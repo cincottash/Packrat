@@ -393,7 +393,8 @@ void PhoneFiles::copyPath()
     for (const Item& i : chosen()) paths << i.path;
     if (paths.isEmpty()) paths << m_folder;
     QGuiApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
-    emit said(QStringLiteral("Copied: %1").arg(paths.size() == 1 ? paths.first() : items(int(paths.size()))));
+    // Short: Android 13 and newer show the copied text themselves, in the corner beside this message.
+    emit said(paths.size() == 1 ? QStringLiteral("The path was copied.") : QStringLiteral("%1 paths were copied.").arg(paths.size()));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -626,7 +627,7 @@ void PhoneFiles::properties()
 
 void PhoneFiles::newFolder()
 {
-    m_ask(Question{QStringLiteral("New Folder"), {}, QStringLiteral("text"), {}, {QStringLiteral("Make It"), QStringLiteral("Cancel")}},
+    m_ask(Question{QStringLiteral("New Folder"), {}, QStringLiteral("text"), {}, {QStringLiteral("Create"), QStringLiteral("Cancel")}},
           [this](int button, const QString& typed) {
               if (button != 0) return;
               const QString name = typed.trimmed();
@@ -650,7 +651,7 @@ void PhoneFiles::newFolder()
 void PhoneFiles::newFile()
 {
     m_ask(Question{QStringLiteral("New File"), QStringLiteral("An empty text file, to be filled in the editor."), QStringLiteral("text"), {},
-                   {QStringLiteral("Make It"), QStringLiteral("Cancel")}},
+                   {QStringLiteral("Create"), QStringLiteral("Cancel")}},
           [this](int button, const QString& typed) {
               if (button != 0) return;
               const QString name = typed.trimmed();

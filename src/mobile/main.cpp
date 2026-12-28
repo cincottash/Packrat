@@ -5,6 +5,7 @@
 // <key>, --screens home,files,..., --server name|host|tailscale|port|user|media, --key <private key file>). Problems are
 // reported on the command line, never in a dialog.
 #include "AndroidSystem.h"
+#include "IconImages.h"
 #include "PhoneApp.h"
 
 #include <QCommandLineParser>
@@ -145,6 +146,7 @@ int main(int argc, char** argv)
 
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &gui, [] { QCoreApplication::exit(4); }, Qt::QueuedConnection);
+    engine.addImageProvider(QStringLiteral("icons"), new IconImages);   // the engine's from here on
     engine.loadFromModule("YtArch", "Main");
     if (engine.rootObjects().isEmpty()) return fail(QStringLiteral("The interface couldn't be loaded."));
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());

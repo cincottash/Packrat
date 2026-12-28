@@ -5,6 +5,7 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Network Svg)
 qt_add_executable(phone
     main.cpp
     AndroidSystem.cpp
+    IconImages.cpp
     PhoneApp.cpp
     PhoneConfigs.cpp
     PhoneConsole.cpp

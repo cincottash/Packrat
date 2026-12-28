@@ -174,7 +174,8 @@ AppPage {
                 placeholder: "myserver.duckdns.org"
                 hints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 text: page.net.duckDomain
-                onAccepted: { page.net.duckDomain = text; page.net.duckCheck() }
+                enterKey: Qt.EnterKeyDone
+                onAccepted: if (duckCheck.enabled) duckCheck.clicked()
             }
             Field {
                 id: duckToken
@@ -184,11 +185,14 @@ AppPage {
                 hints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 placeholder: page.net.duckHasToken ? "Kept, locked by Android" : "From duckdns.org"
                 info: "Only needed to point the domain at your server's address again."
+                enterKey: Qt.EnterKeyDone
+                onAccepted: Qt.inputMethod.hide()   // changing the address takes its own tap
             }
             Flow {
                 width: parent.width
                 spacing: 10
                 PillButton {
+                    id: duckCheck
                     text: page.net.duckBusy ? "Checking..." : "Check"
                     enabled: !page.net.duckBusy && duckDomain.text.trim().length > 0
                     onClicked: { Qt.inputMethod.hide(); page.net.duckDomain = duckDomain.text; page.net.duckCheck() }
@@ -222,6 +226,8 @@ AppPage {
                 placeholder: "http://192.168.1.20:81"
                 hints: Qt.ImhUrlCharactersOnly | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 text: page.net.npmUrl
+                enterKey: Qt.EnterKeyNext
+                onAccepted: npmEmail.focusBox()
             }
             Field {
                 id: npmEmail
@@ -229,6 +235,8 @@ AppPage {
                 label: "Email"
                 hints: Qt.ImhEmailCharactersOnly | Qt.ImhNoAutoUppercase
                 text: page.net.npmEmail
+                enterKey: Qt.EnterKeyNext
+                onAccepted: npmPassword.focusBox()
             }
             Field {
                 id: npmPassword
@@ -237,8 +245,11 @@ AppPage {
                 echo: TextInput.Password
                 hints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                 placeholder: page.net.npmHasPassword ? "Kept, locked by Android" : ""
+                enterKey: Qt.EnterKeyDone
+                onAccepted: if (npmShow.enabled) npmShow.clicked()
             }
             PillButton {
+                id: npmShow
                 text: page.net.npmBusy ? "Loading..." : "Show the Proxy Hosts"
                 enabled: !page.net.npmBusy && npmUrl.text.trim().length > 0 && npmEmail.text.trim().length > 0 && (page.net.npmHasPassword || npmPassword.text.length > 0)
                 onClicked: { Qt.inputMethod.hide(); page.net.npmLoad(npmUrl.text, npmEmail.text, npmPassword.text); npmPassword.text = "" }

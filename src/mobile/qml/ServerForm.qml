@@ -87,8 +87,17 @@ AppPage {
             info: "Used once, to add this phone's key to the server. It isn't kept."
             onAccepted: page.save()
         }
-        Field { id: port; width: parent.width; label: "Port"; hints: Qt.ImhDigitsOnly }
-        Field { id: media; width: parent.width; label: "Media Folder (Optional)"; placeholder: "/srv/media"; hints: page.plain; info: "Files opens there, and Home shows its drive's free space." }
+        Field { id: port; width: parent.width; label: "Port"; hints: Qt.ImhDigitsOnly; enterKey: Qt.EnterKeyNext; onAccepted: media.focusBox() }
+        Field {
+            id: media
+            width: parent.width
+            label: "Media Folder (Optional)"
+            placeholder: "/srv/media"
+            hints: page.plain
+            enterKey: Qt.EnterKeyDone
+            info: "Files opens there, and Home shows its drive's free space."
+            onAccepted: page.save()
+        }
 
         Words { width: parent.width; visible: page.trouble.length > 0; text: page.trouble; color: Theme.err; wrapMode: Text.Wrap }
         Flow {
