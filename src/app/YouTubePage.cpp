@@ -15,6 +15,7 @@
 #include "ThumbPreview.h"
 #include "VideoModel.h"
 #include "VideoTable.h"
+#include "WrapRow.h"
 #include "core/Format.h"
 #include "core/Naming.h"
 
@@ -79,6 +80,9 @@ const QString kOptions = QStringLiteral("CHANNEL SETTINGS");
 const QString kVideos = QStringLiteral("VIDEOS");
 const QString kProgress = QStringLiteral("DOWNLOAD PROGRESS");
 const QString kActivity = QStringLiteral("ACTIVITY");
+
+constexpr int kTitleWidth = 320;   // the Title column: the other columns and the thumbnail's strip give way before it's narrower
+constexpr int kTitleLeast = 240;   // with less than this left for it, the strip isn't kept free
 
 enum ChannelRole { IdRole = Qt::UserRole + 1, LineRole, BadgeRole, ToneRole };
 
@@ -415,8 +419,8 @@ void YouTubePage::setupCardMover()
 
 QWidget* YouTubePage::buildLeft()
 {
-    auto* col = new QWidget;
-    m_leftCol = new QVBoxLayout(col);
+    auto* col = new CardColumn;
+    m_leftCol = new CardStack(col);
     m_leftCol->setContentsMargins(0, 0, 0, 0);
     m_leftCol->setSpacing(12);
 
@@ -590,9 +594,9 @@ QWidget* YouTubePage::buildLeft()
 
 QWidget* YouTubePage::buildRight()
 {
-    auto* col = new QWidget;
+    auto* col = new CardColumn;
     m_rightWidget = col;
-    m_rightCol = new QVBoxLayout(col);
+    m_rightCol = new CardStack(col);
     m_rightCol->setContentsMargins(0, 0, 0, 0);
     m_rightCol->setSpacing(12);
 
@@ -600,8 +604,7 @@ QWidget* YouTubePage::buildRight()
     QVBoxLayout* b = nullptr;
     m_videosCard = makeCard(kVideos, &b, &m_videosTitle);
     m_rightCol->addWidget(m_videosCard, 4);
-    auto* bar = new QHBoxLayout;
-    bar->setSpacing(8);
+    auto* bar = new WrapRow;
     // Include: the chosen channel's kinds of uploads. Kinds left out are hidden and never downloaded.
     m_includeBtn = new QToolButton;
     m_includeBtn->setObjectName(QStringLiteral("tool"));
@@ -630,18 +633,22 @@ QWidget* YouTubePage::buildRight()
     });
     m_includeBtn->setMenu(includeMenu);
     bar->addWidget(m_includeBtn);
-    auto* upl = new QLabel(QStringLiteral("Uploaded"));
-    bar->addWidget(upl);
+    auto* uploaded = new QWidget;   // the label stays beside its box
+    auto* upl = new QHBoxLayout(uploaded);
+    upl->setContentsMargins(0, 0, 0, 0);
+    upl->setSpacing(8);
+    upl->addWidget(new QLabel(QStringLiteral("Uploaded")));
     m_rangeCombo = choiceBox({{QStringLiteral("any"), QStringLiteral("Any Time")},
                               {QStringLiteral("week"), QStringLiteral("Past Week")},
                               {QStringLiteral("month"), QStringLiteral("Past Month")},
                               {QStringLiteral("year"), QStringLiteral("Past Year")}});
     selectData(m_rangeCombo, m_s.uploadedRange);
-    bar->addWidget(m_rangeCombo);
+    upl->addWidget(m_rangeCombo);
+    bar->addWidget(uploaded);
     m_search = new QLineEdit;
     m_search->setPlaceholderText(QStringLiteral("Search Titles"));
     m_search->setClearButtonEnabled(true);
-    bar->addWidget(m_search, 1);
+    bar->addWidget(m_search);
     b->addLayout(bar);
 
     m_model = new VideoModel(this);
@@ -655,7 +662,7 @@ QWidget* YouTubePage::buildRight()
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
     // Every column's width can be dragged and its heading moved. The Title column takes what's left of the list's
     // width (less the strip kept for the thumbnail) until its own edge is dragged.
-    m_table->setColumns({QStringLiteral("youtube"), {0, 64, 110, 80, 90, 140}, VideoModel::Title, 200, 50, VideoModel::Uploaded,
+    m_table->setColumns({QStringLiteral("youtube"), {0, 64, 110, 80, 90, 140}, VideoModel::Title, kTitleWidth, 50, VideoModel::Uploaded,
                          Qt::DescendingOrder},
                         &m_s.tableState, &m_s.tablesKeepWidths);
     connect(m_table, &ListTable::columnsChanged, this, &YouTubePage::saveSettingsSoon);
@@ -728,6 +735,7 @@ QWidget* YouTubePage::buildRight()
     auto* stats = new QHBoxLayout;
     m_progStats = new QLabel;
     m_progStats->setObjectName(QStringLiteral("muted"));
+    m_progStats->setWordWrap(true);
     m_progBytes = new QLabel;
     m_progBytes->setObjectName(QStringLiteral("muted"));
     m_progBytes->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -773,7 +781,9 @@ QWidget* YouTubePage::buildBottom()
     h->addStretch();
     m_startNote = new QLabel;
     m_startNote->setObjectName(QStringLiteral("muted"));
-    h->addWidget(m_startNote);
+    m_startNote->setWordWrap(true);   // it can name several channels
+    m_startNote->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    h->addWidget(m_startNote, 1);
     m_startBtn = new QPushButton(QStringLiteral("Start Download"));
     m_startBtn->setObjectName(QStringLiteral("primary"));
     m_pauseBtn = new QPushButton(QStringLiteral("Pause Download"));
@@ -1691,26 +1701,29 @@ void YouTubePage::showPreview(int proxyRow)
     m_preview->move(qMax(8, vp->width() - w - 12), y);
 }
 
-// The preview's width: about 30 % of the list (180 to 340 px), less in a narrow list, so that it still fits beside
-// the other columns and a Title of at least 200 px (or the width Title was dragged to).
+// The preview's width: about 30 % of the list (160 to 340 px), less in a narrow list, so that it still fits beside
+// the other columns and a Title most titles fit in (or the width Title was dragged to).
 int YouTubePage::previewWidth() const
 {
-    const QHeaderView* hh = m_table->horizontalHeader();
     const int list = m_table->viewport()->width();
-    int others = 0;
-    for (int i = 0; i < hh->count(); ++i)
-        if (i != VideoModel::Title && !hh->isSectionHidden(i)) others += hh->sectionSize(i);
-    const int title = m_table->fitsWidth() ? 200 : hh->sectionSize(VideoModel::Title);
-    return qMax(180, qMin(qBound(180, list * 30 / 100, 340), list - others - title - 24));
+    const int title = m_table->fitsWidth() ? kTitleWidth : m_table->horizontalHeader()->sectionSize(VideoModel::Title);
+    return qMax(160, qMin(qBound(160, list * 30 / 100, 340), list - m_table->othersWidth() - title - 24));
 }
 
 // While thumbnails are shown, the columns leave a strip free on the list's right for the preview (as Groundhog
-// keeps room for its own), so it never covers another row's Size or Status; without them, the columns use the
-// whole width.
+// keeps room for its own), so it never covers another row's Size or Status. A list too narrow for both gives the
+// titles the room, and the preview then comes over the hovered row's neighbours. Without thumbnails the columns use
+// the whole width.
 void YouTubePage::applyPreviewRoom()
 {
-    if (m_s.showThumbnails) m_table->setRightReserve([this](int) { return previewWidth() + 24; });
-    else m_table->setRightReserve(nullptr);
+    if (!m_s.showThumbnails) {
+        m_table->setRightReserve(nullptr);
+        return;
+    }
+    m_table->setRightReserve([this](int list) {
+        const int strip = previewWidth() + 24;
+        return list - strip - m_table->othersLeast() >= kTitleLeast ? strip : 0;
+    });
 }
 
 void YouTubePage::updateSummary()
@@ -2323,7 +2336,7 @@ bool YouTubePage::canClose()
 
 void YouTubePage::saveState()
 {
-    m_s.tableState = m_table->horizontalHeader()->saveState();
+    m_table->keepState();
     m_saveTimer.stop();
     if (m_channelsSaveTimer.isActive()) {
         m_channelsSaveTimer.stop();

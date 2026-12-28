@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src=".github/readme/film.gif" alt="The link of the channel Small Boat Diaries is pasted and added. Its ten videos are listed, Start Download is pressed, and one after another they turn to Downloaded" width="100%">
+  <img src=".github/readme/film.gif" alt="The link of the channel Small Boat Diaries is pasted and added. Its seven videos are listed, Start Download is pressed, and one after another they turn to Downloaded" width="100%">
 </p>
 
 ## How it works

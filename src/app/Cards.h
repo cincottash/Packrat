@@ -1,27 +1,59 @@
 // A page's cards: made with a title, a padlock and a Hide/Show link, folded by a click on the title row, dragged to
 // another place in their column or into the other one (CardMover), with the folds, the order, each card's column and
-// its lock kept in the settings under the page's key. The left column's width follows a drag on its edge (PanelEdge).
+// its lock kept in the settings under the page's key.
+//
+// The columns' widths follow the cards (the user, 2026-12-28, after a start where Activity alone had the wide column
+// and the list of videos the narrow one: "it always opens with everything formatted correctly for the screen"): the
+// column with the page's main card, wherever that is, takes the page's width; the other one, the side column, has a
+// width of its own, changed by a drag on the edge between them (PanelEdge). Neither gets narrower than its cards
+// need; in a page too narrow even for that, a column scrolls sideways, so nothing is out of reach.
 #pragma once
 
 #include "Settings.h"
 
 #include <QHash>
+#include <QList>
 #include <QObject>
+#include <QSize>
 #include <QStringList>
+#include <QTimer>
+#include <QVBoxLayout>
+#include <QWidget>
 
 class QAbstractButton;
 class QFrame;
 class QLabel;
 class QToolButton;
-class QVBoxLayout;
-class QWidget;
 class CardMover;
 class PanelEdge;
+
+// The cards of a column, one under the other: each as high as its texts and fields need, those with a list (a stretch)
+// as low as their list may get, and the height left over shared out between the lists by their stretch. (QVBoxLayout
+// gives Activity as much as the page's list in a low window, and in a still lower one it takes the missing height from
+// the largest cards, whatever is in them, and cuts lines of text off.)
+class CardStack : public QVBoxLayout {
+public:
+    using QVBoxLayout::QVBoxLayout;
+    int minimumHeightForWidth(int w) const override;
+    void setGeometry(const QRect& r) override;
+
+private:
+    QList<int> leastHeights(int w) const;   // of each item; a hidden one's: -1
+};
+
+// A column of cards inside its scroll area. It scrolls only when the window is lower than what the cards need at
+// least: before that the lists in them get lower. (QScrollArea asks a widget with wrapped texts for the height it would
+// like instead, and scrolled windows in which everything fits.)
+class CardColumn : public QWidget {
+public:
+    using QWidget::QWidget;
+    int heightForWidth(int w) const override { return layout() ? layout()->totalMinimumHeightForWidth(w) : QWidget::heightForWidth(w); }
+};
 
 class Cards : public QObject {
     Q_OBJECT
 public:
-    static constexpr int kLeftWidth = 360;   // the left column's usual width (double-click on its edge: back to it)
+    static constexpr int kLeftWidth = 360;   // the side column's usual width (double-click on the edge: back to it)
 
     Cards(Settings& s, const QString& pageKey, QObject* parent);
     // titleLabel: the title's label, for a page that changes the text (the title stays the card's name).
@@ -30,25 +62,33 @@ public:
     bool isOpen(const QString& title) const;
 
     // After the cards are in their columns (each column: cards, then one stretch). tall: the cards that take the
-    // spare height while open (the first four parts of it, each other one part), in whichever column they are.
-    // orders: where each column's order is kept. leftArea: the left column's scroll area, whose width is dragged.
+    // spare height while open (the first five parts of it, Activity one, each other one two), in whichever column they
+    // are; the first one is the page's main card, whose column takes the page's width.
+    // orders: where each column's order is kept. leftArea: the left column's scroll area.
     void setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, const QStringList& leftTitles, QStringList* leftOrder,
                QVBoxLayout* right, QWidget* rightWidget, const QStringList& rightTitles, QStringList* rightOrder,
                const QStringList& tall);
     void setLocked(bool locked);                                   // Lock Cards: every card
     void setCardLocked(const QString& title, bool locked, bool save = true);   // its padlock: this card alone
     bool isCardLocked(const QString& title) const;                 // its own lock (not Lock Cards)
-    void resetView();                                              // folds, locks, columns, the left column's width
+    void resetView();                                              // folds, locks, columns, the side column's width
 
     CardMover* mover() const { return m_mover; }
-    PanelEdge* leftEdge() const { return m_edge; }
+    PanelEdge* leftEdge() const { return m_edge; }                 // between the columns
     QAbstractButton* lockButton(const QString& title) const { return m_cards.value(title).lock; }
     int leftWidth() const;
     void setLeftWidth(int px, bool save);                          // kept (save) or only shown while dragging
+    bool mainLeft() const;                                         // the main card is in the left column
+    int neededWidth() const;                                       // the page's width with both columns whole
+    int goodWidth() const;                                         // ... and with room for the names in the main list
 
 signals:
     void changed();                 // something to save
     void toggled(const QString& title, bool open);
+    void needChanged();             // neededWidth() or goodWidth() is another one
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
     struct Card {
@@ -61,7 +101,14 @@ private:
     QString key(const QString& title) const { return m_page + QLatin1Char('/') + title; }
     void updateStretch();
     void updateLock(const QString& title);
-    int clampLeft(int px) const;
+    void fit();                                                    // both columns' widths for the page's width
+    void setSideWidth(int px);
+    int usualSide() const;                                         // the side column while its edge hasn't been dragged
+    int clampSide(int px) const;
+    int widthFor(int side, int main) const;                        // the page's width with at least this for each column
+    int leastOf(bool left) const;                                  // the width that column's cards need
+    int columnsRoom() const;                                       // both columns' widths together; 0: not laid out yet
+    QString widthKey() const;
 
     Settings& m_s;
     QString m_page;
@@ -73,7 +120,11 @@ private:
     QWidget* m_leftWidget = nullptr;
     QWidget* m_leftArea = nullptr;
     QWidget* m_rightWidget = nullptr;
+    QWidget* m_rightArea = nullptr;
     QStringList* m_leftOrder = nullptr;
     QStringList* m_rightOrder = nullptr;
     QStringList m_tall;
+    QTimer m_fitSoon;               // a card's content changed: it may need another width
+    QSize m_need;                   // neededWidth() and goodWidth(), as last told
+    int m_asked = 0;                // the side column's width while the edge is dragged (0: the kept one counts)
 };

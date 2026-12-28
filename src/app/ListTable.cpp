@@ -3,12 +3,19 @@
 #include <QApplication>
 #include <QCursor>
 #include <QHeaderView>
+#include <QHelpEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QRubberBand>
 #include <QScrollBar>
+#include <QSignalBlocker>
 #include <QSortFilterProxyModel>
+#include <QToolTip>
+
+#include <numeric>
+
+constexpr int kFillLeast = 140;   // the wide column in a narrow list: at least; below it the list scrolls sideways
 
 void HoverDelegate::paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& i) const
 {
@@ -67,6 +74,9 @@ ListTable::ListTable(QWidget* parent) : QTableView(parent)
         }
         resortNow();
     });
+    m_refit.setSingleShot(true);
+    m_refit.setInterval(120);
+    connect(&m_refit, &QTimer::timeout, this, &ListTable::fitColumns);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -89,6 +99,12 @@ void ListTable::setColumns(const ListColumns& columns, QByteArray* state, QStrin
             connect(src, &QAbstractItemModel::rowsRemoved, this, &ListTable::scheduleResort);
         }
     }
+    if (const QAbstractItemModel* shown = model()) {
+        connect(shown, &QAbstractItemModel::dataChanged, this, &ListTable::valuesChanged);
+        connect(shown, &QAbstractItemModel::rowsInserted, this, &ListTable::valuesChanged);
+        connect(shown, &QAbstractItemModel::modelReset, this, &ListTable::valuesChanged);
+        connect(shown, &QAbstractItemModel::layoutChanged, this, &ListTable::valuesChanged);
+    }
 
     QHeaderView* hh = horizontalHeader();
     m_loading = true;
@@ -110,27 +126,26 @@ void ListTable::setColumns(const ListColumns& columns, QByteArray* state, QStrin
         else sortByColumn(m_cols.sortColumn, m_cols.sortOrder);
     }
     applyHeaderModes();
+    takeWidths();
     m_loading = false;
 
-    connect(hh, &QHeaderView::sectionResized, this, [this](int section, int, int) {
-        if (m_loading) return;
-        if (m_fitting) {   // the list's own fitting: kept, but no reason to write the settings file
-            storeState();
-            return;
-        }
+    connect(hh, &QHeaderView::sectionResized, this, [this](int section, int, int width) {
+        if (m_loading || m_fitting) return;
+        if (section >= 0 && section < m_want.size()) m_want[section] = width;
+        m_dragged.insert(section);
         if (section == m_cols.fill) setFit(false);   // dragged by hand: that width stays
         else fitColumns();
-        storeState();
+        keepState();
         emit columnsChanged();
     });
     connect(hh, &QHeaderView::sectionMoved, this, [this] {
         if (m_loading) return;
-        storeState();
+        keepState();
         emit columnsChanged();
     });
     connect(hh, &QHeaderView::sortIndicatorChanged, this, [this] {
         if (m_loading) return;
-        storeState();
+        keepState();
         emit columnsChanged();
     });
     // A click on a heading: the list starts at its top in the new order.
@@ -167,10 +182,12 @@ void ListTable::resetColumns(bool sortToo)
         hh->resizeSection(i, i == m_cols.fill ? qMax(m_cols.fillMin, m_cols.widths.at(i)) : m_cols.widths.at(i));
     if (sortToo) sortByColumn(m_cols.sortColumn, m_cols.sortOrder);
     applyHeaderModes();
+    takeWidths();
+    m_dragged.clear();
     m_loading = false;
     setFit(m_cols.fill >= 0);
     fitColumns();
-    storeState();
+    keepState();
     emit columnsChanged();
 }
 
@@ -200,24 +217,136 @@ void ListTable::setRightReserve(std::function<int(int)> reserve)
 
 int ListTable::rightReserve() const { return m_reserve ? qMax(0, m_reserve(viewport()->width())) : 0; }
 
-void ListTable::fitColumns()
+// The widths shown are the columns' own from now on.
+void ListTable::takeWidths()
 {
-    if (!m_fit || m_cols.fill < 0 || m_loading || !model()) return;
-    QHeaderView* hh = horizontalHeader();
-    if (m_cols.fill >= hh->count()) return;
-    int others = 0;
-    for (int i = 0; i < hh->count(); ++i)
-        if (i != m_cols.fill && !hh->isSectionHidden(i)) others += hh->sectionSize(i);
-    const int want = qMax(m_cols.fillMin, viewport()->width() - others - rightReserve());
-    if (hh->sectionSize(m_cols.fill) == want) return;
-    m_fitting = true;
-    hh->resizeSection(m_cols.fill, want);
-    m_fitting = false;
+    const QHeaderView* hh = horizontalHeader();
+    m_want.clear();
+    for (int i = 0; i < hh->count(); ++i) m_want << hh->sectionSize(i);
 }
 
-void ListTable::storeState()
+// What a column's heading and values need, up to its own width.
+int ListTable::valuesNeed(int column) const
 {
-    if (m_state) *m_state = horizontalHeader()->saveState();
+    const int own = m_want.value(column);
+    if (m_dragged.contains(column)) return own;
+    auto it = m_need.constFind(column);
+    if (it == m_need.constEnd()) {
+        // The heading's text and its padding (Themes.cpp). Its own size hint keeps room for a sort arrow beside the
+        // text, which is above it here: up to 25 px in every column that the names can have instead.
+        QFont f = horizontalHeader()->font();
+        f.setWeight(QFont::DemiBold);
+        const int heading = QFontMetrics(f).horizontalAdvance(model()->headerData(column, Qt::Horizontal).toString()) + 22;
+        // Not less than a column can be: the header makes it that wide anyway, and the last one ended outside the list.
+        it = m_need.insert(column, qMax(m_cols.minWidth, qMax(heading, sizeHintForColumn(column))));
+    }
+    return qMin(own, *it);
+}
+
+int ListTable::leastOf(int column) const
+{
+    const int least = m_cols.least.value(column, 0);
+    if (least <= 0 || m_dragged.contains(column)) return valuesNeed(column);
+    return qMin(qMax(least, m_cols.minWidth), m_want.value(column));
+}
+
+int ListTable::othersWidth() const
+{
+    int sum = 0;
+    for (int i = 0; i < m_want.size(); ++i)
+        if (i != m_cols.fill && !horizontalHeader()->isSectionHidden(i)) sum += m_want.at(i);
+    return sum;
+}
+
+int ListTable::othersLeast() const
+{
+    int sum = 0;
+    for (int i = 0; i < m_want.size(); ++i)
+        if (i != m_cols.fill && !horizontalHeader()->isSectionHidden(i)) sum += leastOf(i);
+    return sum;
+}
+
+// New values can need more room than the ones before (a status such as "Downloading"): fitted again soon.
+void ListTable::valuesChanged()
+{
+    m_need.clear();
+    if (!m_refit.isActive()) m_refit.start();
+}
+
+void ListTable::fitColumns()
+{
+    QHeaderView* hh = horizontalHeader();
+    const int fill = m_cols.fill;
+    if (fill < 0 || m_loading || m_fitting || !model() || fill >= hh->count() || m_want.size() != hh->count()) return;
+    const int room = viewport()->width() - rightReserve();
+    QList<int> w = m_want;
+    QList<int> beside;   // the columns beside the wide one
+    for (int i = 0; i < w.size(); ++i)
+        if (i != fill && !hh->isSectionHidden(i)) beside << i;
+    auto sum = [&] { return std::accumulate(beside.cbegin(), beside.cend(), 0, [&](int s, int i) { return s + w.at(i); }); };
+    // Narrows them by `over` px together, each by its share of what it can give.
+    auto narrow = [&](int over, auto least) {
+        int give = 0;
+        for (int i : std::as_const(beside)) give += qMax(0, w.at(i) - least(i));
+        over = qMin(over, give);
+        for (int i : std::as_const(beside)) {
+            const int can = qMax(0, w.at(i) - least(i));
+            if (can <= 0) continue;
+            const int cut = int(qint64(over) * can / give);   // of what's left each time: the last one leaves no gap
+            w[i] -= cut;
+            over -= cut;
+            give -= can;
+        }
+    };
+    const int wide = m_fit ? m_cols.fillMin : w.at(fill);
+    if (sum() + wide > room) narrow(sum() + wide - room, [this](int i) { return valuesNeed(i); });
+    const QList<int> whole = w;   // every value beside the wide column still whole
+    if (sum() + wide > room) narrow(sum() + wide - room, [this](int i) { return leastOf(i); });
+    const int left = room - sum();
+    if (left >= qMin(kFillLeast, wide)) {
+        if (m_fit) w[fill] = left;
+        else if (!m_dragged.contains(fill)) w[fill] = qMin(w.at(fill), left);   // kept from another run, too wide for this window
+    } else {   // too narrow for all of them: the list scrolls sideways, and only the wide column's texts are shortened
+        w = whole;
+        w[fill] = wide;
+        // The columns in view are whole ones: the wide column takes what's left beside them, instead of the next
+        // column being cut off at the list's edge.
+        int end = 0;
+        bool in = false;
+        for (int v = 0; v < hh->count(); ++v) {
+            const int i = hh->logicalIndex(v);
+            if (hh->isSectionHidden(i)) continue;
+            if (end + w.at(i) > room) break;
+            end += w.at(i);
+            in = in || i == fill;
+        }
+        if (in && m_fit) w[fill] += room - end;
+    }
+    bool changed = false;
+    m_fitting = true;
+    for (int i = 0; i < w.size(); ++i) {
+        if (hh->isSectionHidden(i) || hh->sectionSize(i) == w.at(i)) continue;
+        hh->resizeSection(i, w.at(i));
+        changed = true;
+    }
+    m_fitting = false;
+    if (changed) keepState();   // kept, but no reason to write the settings file
+}
+
+// The header's state, with the columns' own widths where the list has narrowed them.
+void ListTable::keepState()
+{
+    if (!m_state) return;
+    QHeaderView* hh = horizontalHeader();
+    QList<QPair<int, int>> shown;
+    const QSignalBlocker quiet(hh);
+    for (int i = 0; i < m_want.size() && i < hh->count(); ++i) {
+        if ((i == m_cols.fill && m_fit) || hh->isSectionHidden(i) || hh->sectionSize(i) == m_want.at(i)) continue;
+        shown << qMakePair(i, hh->sectionSize(i));
+        hh->resizeSection(i, m_want.at(i));
+    }
+    *m_state = hh->saveState();
+    for (const auto& [i, px] : std::as_const(shown)) hh->resizeSection(i, px);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -384,6 +513,15 @@ bool ListTable::viewportEvent(QEvent* e)
         const bool result = QTableView::viewportEvent(e);
         fitColumns();
         return result;
+    } else if (e->type() == QEvent::ToolTip && !m_reserve) {   // (a list with a preview beside it shows the name there)
+        // A shortened text is shown whole.
+        auto* help = static_cast<QHelpEvent*>(e);
+        const QModelIndex i = indexAt(help->pos());
+        const QString text = i.data().toString();
+        if (!text.isEmpty() && i.data(Qt::ToolTipRole).toString().isEmpty() && sizeHintForIndex(i).width() > visualRect(i).width()) {
+            QToolTip::showText(help->globalPos(), text, viewport(), visualRect(i));
+            return true;
+        }
     }
     return QTableView::viewportEvent(e);
 }

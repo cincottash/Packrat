@@ -6,9 +6,12 @@
 
 class IconButton : public QToolButton {
 public:
-    explicit IconButton(const QString& paths, QWidget* parent = nullptr);   // SVG elements in a 24 x 24 box, stroked
+    // paths: SVG elements in a 24 x 24 box, stroked; fill='currentColor' fills one with the same color.
+    explicit IconButton(const QString& paths, QWidget* parent = nullptr);
+    void setPaths(const QString& paths);
 
-    static QString panelPaths();           // a window with its left panel (show or hide the sidebar)
+    static QString panelOpenPaths();       // a window with its left panel there (the sidebar is shown)
+    static QString panelFoldedPaths();     // a window without it, and an arrow where it comes from (folded away)
     static QString upPaths();              // an arrow up out of a folder (".." in the server's list)
     static QIcon draw(const QString& paths, const QColor& color, const QSize& size);
 
@@ -17,5 +20,5 @@ protected:
 
 private:
     void redraw();
-    const QString m_paths;
+    QString m_paths;
 };

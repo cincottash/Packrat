@@ -1,6 +1,7 @@
 #include "ConsolePage.h"
 
 #include "MenuHelp.h"
+#include "PathCombo.h"
 #include "Net.h"
 #include "ShellSession.h"
 #include "SshConnection.h"
@@ -29,7 +30,7 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     v->setSpacing(10);
     auto* bar = new QHBoxLayout;
     bar->addWidget(new QLabel(QStringLiteral("Server")));
-    m_servers = new QComboBox;
+    m_servers = new PathCombo(24);
     m_servers->setMinimumWidth(260);
     bar->addWidget(m_servers);
     m_openBtn = new QPushButton(QStringLiteral("Open Session"));
@@ -37,6 +38,7 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     bar->addWidget(m_openBtn);
     m_note = new QLabel;
     m_note->setObjectName(QStringLiteral("muted"));
+    m_note->setWordWrap(true);
     bar->addWidget(m_note, 1);
     v->addLayout(bar);
 
@@ -57,6 +59,7 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     auto* hint = new QLabel(QStringLiteral("Ctrl+Shift+C copies what's selected, Ctrl+Shift+V pastes, Shift+Page Up scrolls back. "
                                            "Every other key goes to the server."));
     hint->setObjectName(QStringLiteral("muted"));
+    hint->setWordWrap(true);
     v->addWidget(hint);
 
     connect(m_openBtn, &QPushButton::clicked, this, [this] {

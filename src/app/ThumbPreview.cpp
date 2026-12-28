@@ -72,7 +72,8 @@ int ThumbPreview::heightForWidth(int w) const
     QFont bold = font();
     bold.setBold(true);
     const int titleH = drawWrapped(nullptr, m_video.title, bold, 0, 0, w - 2 * kPad, 2);
-    return pictureRect(w).bottom() + 8 + titleH + 4 + fontMetrics().lineSpacing() + kPad;
+    const int detailsH = drawWrapped(nullptr, details(), font(), 0, 0, w - 2 * kPad, 2);
+    return pictureRect(w).bottom() + 8 + titleH + 4 + detailsH + kPad;
 }
 
 void ThumbPreview::paintEvent(QPaintEvent*)
@@ -131,12 +132,16 @@ void ThumbPreview::paintEvent(QPaintEvent*)
     p.setPen(pal.color(QPalette::Text));
     int y = pic.bottom() + 8;
     y += drawWrapped(&p, m_video.title, bold, kPad, y, width() - 2 * kPad, 2) + 4;
-    QStringList details;
-    if (m_video.uploaded.isValid()) details << QLocale::system().toString(m_video.uploaded, QLocale::ShortFormat);
-    details << core::kindName(m_video.kind).chopped(1);   // "Video", "Short", "Live Stream"
-    if (!m_size.isEmpty()) details << m_size;
-    p.setFont(font());
     p.setPen(pal.color(QPalette::PlaceholderText));
-    p.drawText(QRect(kPad, y, width() - 2 * kPad, fontMetrics().lineSpacing()), Qt::AlignLeft | Qt::AlignVCenter,
-               fontMetrics().elidedText(details.join(QStringLiteral(" · ")), Qt::ElideRight, width() - 2 * kPad));
+    drawWrapped(&p, details(), font(), kPad, y, width() - 2 * kPad, 2);
+}
+
+// "11/16/2026 · Video · 681 MB"
+QString ThumbPreview::details() const
+{
+    QStringList parts;
+    if (m_video.uploaded.isValid()) parts << QLocale::system().toString(m_video.uploaded, QLocale::ShortFormat);
+    parts << core::kindName(m_video.kind).chopped(1);   // "Video", "Short", "Live Stream"
+    if (!m_size.isEmpty()) parts << m_size;
+    return parts.join(QStringLiteral(" · "));
 }

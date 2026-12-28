@@ -1,20 +1,35 @@
 #include "RemotePreview.h"
 
+#include "Cards.h"
+
+#include <QEvent>
 #include <QIcon>
 #include <QLabel>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QVBoxLayout>
 
 RemotePreview::RemotePreview(QWidget* parent) : QWidget(parent)
 {
     setObjectName(QStringLiteral("previewPane"));
-    auto* v = new QVBoxLayout(this);
+    auto* whole = new QVBoxLayout(this);
+    whole->setContentsMargins(0, 0, 0, 0);
+    m_area = new QScrollArea;
+    m_area->setWidgetResizable(true);
+    m_area->setFrameShape(QFrame::NoFrame);
+    m_area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_area->setFocusPolicy(Qt::NoFocus);
+    whole->addWidget(m_area);
+    auto* all = new CardColumn;   // (scrolls only below the least height)
+    auto* v = new QVBoxLayout(all);
     v->setContentsMargins(10, 6, 6, 6);
     v->setSpacing(8);
     m_picture = new QLabel;
     m_picture->setAlignment(Qt::AlignCenter);
     m_picture->setMinimumHeight(64);
+    m_picture->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);   // it follows the pane's width
     m_name = new QLabel;
     m_name->setWordWrap(true);
     m_name->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -29,12 +44,15 @@ RemotePreview::RemotePreview(QWidget* parent) : QWidget(parent)
     m_text = new QPlainTextEdit;
     m_text->setReadOnly(true);
     m_text->setLineWrapMode(QPlainTextEdit::NoWrap);
+    m_text->setMinimumHeight(80);
     m_text->hide();
     v->addWidget(m_picture);
     v->addWidget(m_name);
     v->addWidget(m_details);
     v->addWidget(m_text, 1);
     v->addStretch(0);
+    m_area->setWidget(all);
+    m_area->viewport()->installEventFilter(this);   // its size, also when the scroll bar comes and goes
     setMinimumWidth(180);
     showMessage(QStringLiteral("Choose a file to see it here."));
 }
@@ -61,6 +79,7 @@ void RemotePreview::showItem(const QIcon& icon, const QString& name, const QStri
     m_details->setText(m_lines.join(QLatin1Char('\n')));
     m_text->clear();
     m_text->hide();
+    m_area->verticalScrollBar()->setValue(0);
 }
 
 void RemotePreview::setImage(const QImage& img)
@@ -74,8 +93,12 @@ void RemotePreview::setImage(const QImage& img)
 void RemotePreview::scaleImage()
 {
     if (m_image.isNull()) return;
-    const int w = qMax(64, width() - 20);
-    const int h = qMin(qMax(64, height() / 2), w * 3 / 2);
+    const QSize room = m_area->viewport()->size();
+    const int w = qMax(64, room.width() - 20);
+    // The height the texts below it leave (half of the pane beside a file's text), so that the pane doesn't scroll
+    // because of its picture.
+    const int texts = qMax(0, m_name->heightForWidth(w)) + qMax(0, m_details->heightForWidth(w)) + 40;
+    const int h = qBound(64, m_text->isHidden() ? room.height() - texts : room.height() / 2, w * 3 / 2);
     m_picture->setPixmap(QPixmap::fromImage(m_image.scaled(w, h, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
 }
 
@@ -89,14 +112,15 @@ void RemotePreview::addDetails(const QStringList& lines)
 {
     m_lines += lines;
     m_details->setText(m_lines.join(QLatin1Char('\n')));
+    scaleImage();
 }
 
 QString RemotePreview::shownName() const { return m_name->text(); }
 bool RemotePreview::showsImage() const { return !m_image.isNull(); }
 bool RemotePreview::showsText() const { return m_text->isVisible() || (!m_text->toPlainText().isEmpty() && !m_text->isHidden()); }
 
-void RemotePreview::resizeEvent(QResizeEvent* e)
+bool RemotePreview::eventFilter(QObject* o, QEvent* e)
 {
-    QWidget::resizeEvent(e);
-    scaleImage();
+    if (e->type() == QEvent::Resize) scaleImage();
+    return QWidget::eventFilter(o, e);
 }

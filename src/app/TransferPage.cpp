@@ -5,6 +5,7 @@
 #include "FileDialogs.h"
 #include "ListTable.h"
 #include "MenuHelp.h"
+#include "PathCombo.h"
 #include "ServerDialog.h"
 #include "SshConnection.h"
 #include "StagingPage.h"
@@ -114,8 +115,8 @@ TransferPage::~TransferPage()
 
 QWidget* TransferPage::buildLeft()
 {
-    auto* col = new QWidget;
-    auto* lay = new QVBoxLayout(col);
+    auto* col = new CardColumn;
+    auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(12);
     QVBoxLayout* b = nullptr;
@@ -151,7 +152,7 @@ QWidget* TransferPage::buildLeft()
     group->addButton(m_toFolder);
     (m_s.transferTarget == QLatin1String("folder") ? m_toFolder : m_toServer)->setChecked(true);
     b->addWidget(m_toServer);
-    m_serverCombo = new QComboBox;
+    m_serverCombo = new PathCombo(16);
     m_serverCombo->setToolTip(QStringLiteral("The servers set up on the Server page."));
     b->addWidget(m_serverCombo);
     b->addWidget(m_toFolder);
@@ -237,8 +238,8 @@ QWidget* TransferPage::buildLeft()
 
 QWidget* TransferPage::buildRight()
 {
-    auto* col = new QWidget;
-    auto* lay = new QVBoxLayout(col);
+    auto* col = new CardColumn;
+    auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(12);
     QVBoxLayout* b = nullptr;
@@ -271,8 +272,7 @@ QWidget* TransferPage::buildRight()
     m_emptyText->setAlignment(Qt::AlignCenter);
     m_emptyText->setAttribute(Qt::WA_TransparentForMouseEvents);
     m_files->viewport()->installEventFilter(this);   // keeps the empty text centred
-    m_summary = new QLabel;
-    m_summary->setObjectName(QStringLiteral("muted"));
+    m_summary = note(QString());
     b->addWidget(m_summary);
 
     lay->addWidget(m_cards->make(kProgress, &b), 0);
@@ -283,8 +283,7 @@ QWidget* TransferPage::buildRight()
     m_bar->setRange(0, 100);
     m_bar->setTextVisible(false);
     b->addWidget(m_bar);
-    m_stats = new QLabel;
-    m_stats->setObjectName(QStringLiteral("muted"));
+    m_stats = note(QString());
     b->addWidget(m_stats);
 
     lay->addWidget(m_cards->make(kActivity, &b), 1);
@@ -311,9 +310,9 @@ QWidget* TransferPage::buildBottom()
     h->addWidget(m_refreshBtn);
     h->addWidget(m_previewBtn);
     h->addStretch();
-    m_note = new QLabel;
-    m_note->setObjectName(QStringLiteral("muted"));
-    h->addWidget(m_note);
+    m_note = note(QString());   // wraps before it makes the window wider
+    m_note->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    h->addWidget(m_note, 1);
     m_startBtn = new QPushButton(QStringLiteral("Start Transfer"));
     m_startBtn->setObjectName(QStringLiteral("primary"));
     m_stopBtn = new QPushButton(QStringLiteral("Stop Transfer"));
@@ -393,11 +392,12 @@ void TransferPage::showSummary()
 {
     const QString from = source();
     if (from.isEmpty() || !QFileInfo(from).isDir()) {
-        m_summary->setText(QStringLiteral("%1 doesn't exist yet: the Staging page's Add to Ready Folder makes it.").arg(QDir::toNativeSeparators(from)));
+        m_summary->setText(QStringLiteral("%1 doesn't exist yet: the Staging page's Add to Ready Folder makes it.")
+                               .arg(core::fmt::breakable(QDir::toNativeSeparators(from))));
         return;
     }
     QString text = QStringLiteral("%1, %2, in %3").arg(core::fmt::countOf(m_fileModel->rowCount(), QStringLiteral("file"), QStringLiteral("files")),
-                                                       core::fmt::size(m_total), QDir::toNativeSeparators(from));
+                                                       core::fmt::size(m_total), core::fmt::breakable(QDir::toNativeSeparators(from)));
     if (!m_leftOut.isEmpty())
         text += QStringLiteral(" (%1 left out: Refresh lists them again)").arg(core::fmt::countOf(m_leftOut.size(), QStringLiteral("file"), QStringLiteral("files")));
     m_summary->setText(text);
@@ -452,7 +452,7 @@ void TransferPage::listFiles()
     m_leftOut.clear();   // everything in the folder is listed again
     const QString from = source();
     if (from.isEmpty() || !QFileInfo(from).isDir()) {
-        m_summary->setText(QStringLiteral("%1 doesn't exist yet: the Staging page's Add to Ready Folder makes it.").arg(QDir::toNativeSeparators(from)));
+        showSummary();
         updateEmptyText();
         updateButtons();
         return;
@@ -691,7 +691,7 @@ void TransferPage::onRsyncOutput()
             continue;
         if (m_dryRun) m_wouldSend << name;
         else {
-            m_current->setText(QStringLiteral("Sending %1").arg(name));
+            m_current->setText(QStringLiteral("Sending %1").arg(core::fmt::breakable(name)));
             markSent(name);
         }
     }
@@ -738,7 +738,7 @@ void TransferPage::startSftp()
                 QMetaObject::invokeMethod(qApp, [self, i, rel] {
                     if (!self) return;
                     self->setStatus(i, QStringLiteral("Sending"));
-                    self->m_current->setText(QStringLiteral("Sending %1").arg(rel));
+                    self->m_current->setText(QStringLiteral("Sending %1").arg(core::fmt::breakable(rel)));
                 }, Qt::QueuedConnection);
                 QString err;
                 bool ok = s.makeFolder(core::parentRemote(remote), &err);
@@ -827,7 +827,7 @@ void TransferPage::resetView()
     m_files->resetColumns();   // widths, order and sort as at the start; File fills the list again
 }
 void TransferPage::selectAll() { m_files->selectAll(); }
-void TransferPage::saveState() { m_s.transferTableState = m_files->horizontalHeader()->saveState(); }
+void TransferPage::saveState() { m_files->keepState(); }
 
 bool TransferPage::canClose()
 {

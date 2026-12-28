@@ -15,10 +15,14 @@
 
 ## Panels and lists
 
-- **Sidebar:** the panel button at the top left (or Ctrl+B) folds it away and brings it back.
+- **Sidebar:** the panel button at the top left (or Ctrl+B) folds it away and brings it back. Its picture shows which:
+  with a filled panel while the sidebar is there, with an arrow while it's folded away.
 - **Panels:** drag the edge between the columns, or the sidebar's edge; double-click it for the usual width.
 - **Lists:** drag a column's edge to resize it, its heading to move it, click a heading to sort. Right-click a
   heading for **Reset Column Widths**.
+- **Window size:** everything follows it. The page's main list gets the wide column, wherever its card is. In a narrow
+  window the sidebar and the other column get narrower first; then the sidebar folds away by itself, and comes back when
+  there's room.
 
 ## Keyboard shortcuts
 

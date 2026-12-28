@@ -7,11 +7,16 @@
 //   round. Widths, order and sort are kept in the settings as soon as they change.
 // - One wide column (the name or title) takes the list's spare width until its own edge is dragged; Reset Column
 //   Widths (a right-click on the headings) and View > Reset View Options bring that back.
+// - In a narrow list the other columns give way first: down to what their headings and values need, then (names and
+//   other long texts) to the least set for them. With more room they get their own widths back, which are the ones
+//   kept. The list scrolls sideways only when even that doesn't fit. A shortened text is shown whole when hovered.
 // - Rows never move under the pointer: after the values change, the list is sorted again only once the pointer
 //   is off it.
 #pragma once
 
+#include <QHash>
 #include <QItemSelectionModel>
+#include <QSet>
 #include <QStyledItemDelegate>
 #include <QTableView>
 #include <QTimer>
@@ -25,10 +30,13 @@ struct ListColumns {
     QString key;                         // the list's name in Settings::tablesKeepWidths ("youtube", "torrents"...)
     QList<int> widths;                   // each column's width at the start and after a reset (logical order)
     int fill = -1;                       // the column that takes the spare width; -1: none
-    int fillMin = 200;                   // it never gets narrower than this by itself (the list scrolls sideways)
+    int fillMin = 200;                   // the other columns give way before it gets narrower than this
     int minWidth = 50;                   // the narrowest any column can be dragged
     int sortColumn = 0;                  // the sort at the start and after View > Reset View Options
     Qt::SortOrder sortOrder = Qt::AscendingOrder;
+    // How narrow the other columns may get by themselves (logical order): a width, their longer texts then shortened;
+    // 0 or missing: never narrower than their heading and values.
+    QList<int> least = {};
 };
 
 class ListTable : public QTableView {
@@ -44,6 +52,9 @@ public:
     QMenu* headerMenu();                      // the headings' right-click menu (built anew; the caller shows it)
     bool fitsWidth() const { return m_fit; }  // the wide column takes the spare width
     void fitColumns();
+    int othersWidth() const;                  // the columns beside the wide one: their own widths together ...
+    int othersLeast() const;                  // ... and as narrow as they get by themselves
+    void keepState();                         // the header's state into the settings (pages: before the app closes)
     // Room kept free on the right of the columns (for a preview drawn there), worked out from the list's width.
     void setRightReserve(std::function<int(int viewportWidth)> reserve);
     int rightReserve() const;
@@ -75,8 +86,11 @@ private:
     QPoint intoColumns(QPoint viewportPos) const;
     void updateBand();
     void setHover(int row);
-    void storeState();
     void setFit(bool on);
+    void takeWidths();
+    int valuesNeed(int column) const;
+    int leastOf(int column) const;
+    void valuesChanged();
     void applyHeaderModes();
     void scheduleResort();
 
@@ -94,6 +108,10 @@ private:
     ListColumns m_cols;
     QByteArray* m_state = nullptr;
     QStringList* m_keep = nullptr;
+    QList<int> m_want;                   // each column's own width (logical order), also while it's narrowed
+    mutable QHash<int, int> m_need;      // valuesNeed(), worked out once until the values change
+    QSet<int> m_dragged;                 // dragged since the start: never narrowed by the list
+    QTimer m_refit;
     bool m_fit = false;
     bool m_fitting = false;              // the list sizes its wide column itself
     bool m_loading = false;              // widths, order or sort being put back

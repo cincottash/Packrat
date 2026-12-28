@@ -209,6 +209,9 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(400);
     connect(&m_saveTimer, &QTimer::timeout, this, [this] { m_s.save(appdata::settingsFile()); });
+    m_fitSidebarSoon.setSingleShot(true);
+    m_fitSidebarSoon.setInterval(0);
+    connect(&m_fitSidebarSoon, &QTimer::timeout, this, &MainWindow::fitSidebar);
     m_themePreviewTimer.setSingleShot(true);
     m_themePreviewTimer.setInterval(90);
     connect(&m_themePreviewTimer, &QTimer::timeout, this, [this] {
@@ -233,7 +236,7 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     m_sidebarEdge = new PanelEdge(m_sidebarHolder, 6, 3, "sidebarEdge");
     m_sidebarEdge->moving = [this](int px) { setSidebarWidth(px, false); };
     m_sidebarEdge->done = [this](int px) { setSidebarWidth(px, true); };
-    m_sidebarEdge->reset = [this] { setSidebarWidth(kSidebarWidth, true); };
+    m_sidebarEdge->reset = [this] { setSidebarWidth(usualSidebarWidth(), true); };
     v->addWidget(body, 1);
     setCentralWidget(central);
 
@@ -256,11 +259,11 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
 
     applyTheme();
     if (m_s.alwaysOnTop) setWindowFlag(Qt::WindowStaysOnTopHint, true);
+    fitLeast();
     if (!m_s.geometry.isEmpty()) {
         restoreGeometry(m_s.geometry);
     } else {
-        const QRect avail = QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->availableGeometry() : QRect(0, 0, 1600, 900);
-        resize(qMin(1500, avail.width() * 92 / 100), qMin(880, avail.height() * 90 / 100));
+        setGeometry(firstGeometry(QGuiApplication::primaryScreen() ? QGuiApplication::primaryScreen()->availableGeometry() : QRect(0, 0, 1600, 900)));
     }
     qApp->installEventFilter(this);   // every window the app opens follows Window Opacity
     applyOpacity();
@@ -285,8 +288,8 @@ QWidget* MainWindow::buildHeader()
     h->setSpacing(10);
     // Folds the sidebar away and brings it back, at the window's top left (the user, 2026-12-28: "it should fold the
     // way claude desktop has a fold/collapse button").
-    m_sidebarBtn = new IconButton(IconButton::panelPaths());
-    connect(m_sidebarBtn, &QToolButton::clicked, this, [this] { setSidebarShown(m_s.sidebarHidden, true); });
+    m_sidebarBtn = new IconButton(IconButton::panelOpenPaths());
+    connect(m_sidebarBtn, &QToolButton::clicked, this, [this] { setSidebarShown(!sidebarShown(), true); });
     h->addWidget(m_sidebarBtn);
     auto* icon = new QLabel;
     {
@@ -379,6 +382,8 @@ void MainWindow::addPage(Page* page, QListWidgetItem* item)
     m_stack->addWidget(page);
     item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
     item->setToolTip(QString());
+    if (Cards* c = page->findChild<Cards*>(Qt::FindDirectChildrenOnly))
+        connect(c, &Cards::needChanged, this, [this] { m_fitSidebarSoon.start(); });   // not in the middle of a page's own layout
     connect(page, &Page::badgeChanged, this, &MainWindow::updateBadges);
     connect(page, &Page::statusChanged, this, &MainWindow::updateHeader);
     connect(page, &Page::activityToggled, this, [this, page](bool shown) {
@@ -894,7 +899,7 @@ void MainWindow::resetView()
     }
     if (m_topAct->isChecked()) m_topAct->setChecked(false);
     if (m_lockAct->isChecked()) m_lockAct->setChecked(false);
-    setSidebarWidth(kSidebarWidth, true);
+    setSidebarWidth(usualSidebarWidth(), true);
     setSidebarShown(true, false);
     for (QAction* a : m_dataUnitGroup->actions()) a->setChecked(a->data().toString() == m_s.dataUnit);
     for (QAction* a : m_speedUnitGroup->actions()) a->setChecked(a->data().toString() == m_s.speedUnit);
@@ -909,7 +914,16 @@ void MainWindow::resetView()
 
 int MainWindow::sidebarWidth() const
 {
-    return qBound(kSidebarLeast, m_s.panelWidth(QStringLiteral("sidebar"), kSidebarWidth), kSidebarMost);
+    int w = m_s.panelWidth(QStringLiteral("sidebar"), 0);
+    if (w <= 0) w = usualSidebarWidth();
+    return qBound(kSidebarLeast, w, qMax(kSidebarLeast, sidebarMost()));
+}
+
+// The sidebar's width while its edge hasn't been dragged: narrower before the names in the pages' lists are shortened.
+int MainWindow::usualSidebarWidth() const
+{
+    if (!m_sidebarHolder || !isVisible()) return kSidebarWidth;
+    return qBound(kSidebarLeast, centralWidget()->width() - pagesNeed(true), kSidebarWidth);
 }
 
 // The room the sidebar takes: its own width, 0 folded away, or something between while it slides.
@@ -922,7 +936,8 @@ void MainWindow::setSidebarRoom(int px)
 
 void MainWindow::updateSidebarButton()
 {
-    const bool shown = !m_s.sidebarHidden;
+    const bool shown = sidebarShown();
+    m_sidebarBtn->setPaths(shown ? IconButton::panelOpenPaths() : IconButton::panelFoldedPaths());
     const QString keys = m_sidebarAct->shortcut().toString(QKeySequence::NativeText);
     m_sidebarBtn->setToolTip((shown ? QStringLiteral("Hide the sidebar") : QStringLiteral("Show the sidebar"))
                              + (keys.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(keys)));
@@ -932,10 +947,89 @@ void MainWindow::updateSidebarButton()
 void MainWindow::setSidebarShown(bool shown, bool slide)
 {
     m_s.sidebarHidden = !shown;
+    m_sidebarAnyway = shown && m_sidebarNoRoom;
+    m_sidebarNoRoom = false;
+    placeSidebar(slide);
+    fitLeast();
+    saveSettingsSoon();
+}
+
+int MainWindow::pagesNeed(bool good) const
+{
+    int need = 0;
+    for (const Page* p : m_pages) {
+        const Cards* c = p->findChild<Cards*>(Qt::FindDirectChildrenOnly);
+        const QFrame* bar = p->findChild<QFrame*>(QStringLiteral("bottomBar"));
+        need = qMax(need, qMax(!c ? p->minimumSizeHint().width() : good ? c->goodWidth() : c->neededWidth(), bar ? bar->minimumSizeHint().width() : 0));
+    }
+    return need;
+}
+
+// The narrowest the window gets: the header and the pages' button rows whole. The sidebar doesn't count, as it folds
+// away before that (with it, half of a 1920 px screen would be 10 px too narrow for the window), and neither do the
+// columns, which get narrower with the window and scroll sideways below what they need.
+void MainWindow::fitLeast()
+{
+    int least = 0;
+    if (const QFrame* header = findChild<QFrame*>(QStringLiteral("header"))) least = header->minimumSizeHint().width();
+    for (const Page* p : m_pages) {
+        const QFrame* bar = p->findChild<QFrame*>(QStringLiteral("bottomBar"));
+        least = qMax(least, bar ? bar->minimumSizeHint().width() : p->minimumSizeHint().width());
+    }
+    if (m_sidebarAnyway) least += kSidebarLeast;
+    if (minimumWidth() != least) setMinimumWidth(least);
+}
+
+// The widest the sidebar can be with nothing on the pages cut off.
+int MainWindow::sidebarMost() const
+{
+    return m_sidebarHolder && isVisible() ? qMin(kSidebarMost, centralWidget()->width() - pagesNeed()) : kSidebarMost;
+}
+
+// In a narrow window the sidebar gives way first, down to the width its page names need. In one too narrow even for
+// that (half of a small screen) it folds away by itself instead of the cards being cut off, and comes back when
+// there's room. The same for every page, so that it doesn't come and go with them. Its button still brings it back;
+// it then stays until the window has had room for it.
+void MainWindow::fitSidebar()
+{
+    if (!m_sidebarHolder || !isVisible()) return;
+    const bool room = sidebarMost() >= kSidebarLeast;
+    if (room) m_sidebarAnyway = false;
+    const bool away = !room && !m_s.sidebarHidden && !m_sidebarAnyway;
+    const bool changed = away != m_sidebarNoRoom;
+    m_sidebarNoRoom = away;
+    showSidebarWidth(sidebarWidth());
+    if (changed) placeSidebar(false);
+    fitLeast();
+}
+
+QRect MainWindow::firstGeometry(const QRect& screen)
+{
+    constexpr int kTitleBar = 32;
+    const QSize size(qMin(1680, screen.width() * 92 / 100), qMin(1050, (screen.height() - kTitleBar) * 92 / 100));
+    return QRect(screen.x() + (screen.width() - size.width()) / 2,
+                 screen.y() + kTitleBar + (screen.height() - kTitleBar - size.height()) / 2, size.width(), size.height());
+}
+
+void MainWindow::resizeEvent(QResizeEvent* e)
+{
+    QMainWindow::resizeEvent(e);
+    fitSidebar();
+}
+
+void MainWindow::showEvent(QShowEvent* e)
+{
+    QMainWindow::showEvent(e);
+    fitSidebar();
+}
+
+void MainWindow::placeSidebar(bool slide)
+{
+    const bool shown = sidebarShown();
     m_sidebarAct->setChecked(shown);
     updateSidebarButton();
-    saveSettingsSoon();
-    if (m_sidebarSlide) m_sidebarSlide->stop();   // clicked again while it slides: from where it is (deleted by itself)
+    if (m_sidebarSlide) m_sidebarSlide->stop();   // clicked again while it slides: from where it is
+    m_sidebarSlide = nullptr;                     // (it deletes itself, but only later)
     if (!shown && m_sidebar->hasFocus() && m_stack->currentWidget()) m_stack->currentWidget()->setFocus();
     const int from = m_sidebarHolder->isHidden() ? 0 : m_sidebarHolder->minimumWidth();
     const int to = shown ? sidebarWidth() : 0;
@@ -952,21 +1046,30 @@ void MainWindow::setSidebarShown(bool shown, bool slide)
     m_sidebarSlide->setStartValue(from);
     m_sidebarSlide->setEndValue(to);
     connect(m_sidebarSlide, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) { setSidebarRoom(v.toInt()); });
-    connect(m_sidebarSlide, &QVariantAnimation::finished, this, [this, shown] { m_sidebarHolder->setVisible(shown); });
+    connect(m_sidebarSlide, &QVariantAnimation::finished, this, [this, shown] {
+        m_sidebarSlide = nullptr;   // (it deletes itself)
+        m_sidebarHolder->setVisible(shown);
+        m_fitSidebarSoon.start();   // the window may have been resized meanwhile
+    });
     m_sidebarSlide->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
+void MainWindow::showSidebarWidth(int px)
+{
+    auto* holder = static_cast<SidebarHolder*>(m_sidebarHolder);
+    if (holder->full != px) {
+        holder->full = px;
+        holder->place();
+    }
+    if (sidebarShown() && !m_sidebarSlide) setSidebarRoom(px);
 }
 
 void MainWindow::setSidebarWidth(int px, bool save)
 {
-    const int w = qBound(kSidebarLeast, px, kSidebarMost);
-    auto* holder = static_cast<SidebarHolder*>(m_sidebarHolder);
-    if (holder->full != w) {
-        holder->full = w;
-        holder->place();
-    }
-    if (!m_s.sidebarHidden) setSidebarRoom(w);
+    const int w = qBound(kSidebarLeast, px, qMax(kSidebarLeast, sidebarMost()));
+    showSidebarWidth(w);
     if (!save) return;
-    const int keep = w == kSidebarWidth ? 0 : w;   // the usual width isn't written down
+    const int keep = w == usualSidebarWidth() ? 0 : w;   // the usual width isn't written down
     if (m_s.panelWidth(QStringLiteral("sidebar"), 0) == keep) return;
     m_s.setPanelWidth(QStringLiteral("sidebar"), keep);
     saveSettingsSoon();

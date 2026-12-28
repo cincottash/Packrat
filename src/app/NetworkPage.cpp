@@ -197,8 +197,8 @@ NetworkPage::~NetworkPage() = default;
 
 QWidget* NetworkPage::buildLeft()
 {
-    auto* col = new QWidget;
-    auto* lay = new QVBoxLayout(col);
+    auto* col = new CardColumn;
+    auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(12);
     QVBoxLayout* b = nullptr;
@@ -210,6 +210,8 @@ QWidget* NetworkPage::buildLeft()
     b->addWidget(m_vpnState);
     m_vpnLocation = new QComboBox;
     m_vpnLocation->setEditable(true);
+    m_vpnLocation->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);   // not the longest location's width
+    m_vpnLocation->setMinimumContentsLength(14);                                            // "Smart Location" whole
     m_vpnLocation->addItem(QStringLiteral("Smart Location"), QStringLiteral("smart"));
     m_vpnLocation->setToolTip(QStringLiteral("Where to connect. Load Locations lists them all."));
     auto* loadLoc = new QPushButton(QStringLiteral("Load Locations"));
@@ -337,8 +339,8 @@ QWidget* NetworkPage::buildLeft()
 
 QWidget* NetworkPage::buildRight()
 {
-    auto* col = new QWidget;
-    auto* lay = new QVBoxLayout(col);
+    auto* col = new CardColumn;
+    auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(12);
     QVBoxLayout* b = nullptr;
@@ -346,7 +348,7 @@ QWidget* NetworkPage::buildRight()
     // Device takes the spare width (until its own edge is dragged); the address, system and status keep theirs.
     m_devices = table(this, {QStringLiteral("Device"), QStringLiteral("Tailscale Address"), QStringLiteral("System"), QStringLiteral("Status")},
                       &m_deviceModel);
-    m_devices->setColumns({QStringLiteral("network_devices"), {240, 150, 100, 240}, 0, 200, 50, 0, Qt::AscendingOrder},
+    m_devices->setColumns({QStringLiteral("network_devices"), {240, 150, 100, 240}, 0, 200, 50, 0, Qt::AscendingOrder, {0, 0, 0, 130}},
                           &m_s.networkDevicesTableState, &m_s.tablesKeepWidths);
     connect(m_devices, &ListTable::columnsChanged, this, &NetworkPage::saveSettingsSoon);
     m_devices->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -375,7 +377,7 @@ QWidget* NetworkPage::buildRight()
     lay->addWidget(m_cards->make(kHosts, &b), 2);
     // Domains takes the spare width (until its own edge is dragged); On keeps its own.
     m_hosts = table(this, {QStringLiteral("Domains"), QStringLiteral("Goes To"), QStringLiteral("Certificate"), QStringLiteral("On")}, &m_hostModel);
-    m_hosts->setColumns({QStringLiteral("network_hosts"), {280, 220, 180, 70}, 0, 200, 50, 0, Qt::AscendingOrder},
+    m_hosts->setColumns({QStringLiteral("network_hosts"), {280, 220, 180, 70}, 0, 200, 50, 0, Qt::AscendingOrder, {0, 130, 110, 0}},
                         &m_s.networkHostsTableState, &m_s.tablesKeepWidths);
     connect(m_hosts, &ListTable::columnsChanged, this, &NetworkPage::saveSettingsSoon);
     m_hosts->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -875,8 +877,8 @@ void NetworkPage::resetView()
 
 void NetworkPage::saveState()
 {
-    m_s.networkDevicesTableState = m_devices->horizontalHeader()->saveState();
-    m_s.networkHostsTableState = m_hosts->horizontalHeader()->saveState();
+    m_devices->keepState();
+    m_hosts->keepState();
 }
 
 bool NetworkPage::eventFilter(QObject* watched, QEvent* e)

@@ -83,4 +83,29 @@ QString countOf(qint64 n, const QString& one, const QString& many)
     return count(n) + QLatin1Char(' ') + (n == 1 ? one : many);
 }
 
+QString breakable(const QString& path)
+{
+    constexpr int kLongest = 16;            // letters in a row without a place to go on in the next line
+    const QChar place(0x200B);              // a zero-width space: nothing to see
+    QString s;
+    s.reserve(path.size() + path.size() / 6);
+    int run = 0;
+    for (const QChar c : path) {
+        if (run >= kLongest && !c.isLowSurrogate() && !c.isMark()) {
+            s += place;
+            run = 0;
+        }
+        s += c;
+        if (c.isSpace()) {
+            run = 0;
+        } else if (QStringLiteral("\\/._-").contains(c)) {
+            s += place;
+            run = 0;
+        } else {
+            ++run;
+        }
+    }
+    return s;
+}
+
 }  // namespace core::fmt
