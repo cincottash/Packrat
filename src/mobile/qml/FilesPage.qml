@@ -15,6 +15,7 @@ AppPage {
     elidePath: true
     backIcon: choosing ? "close" : "home"
     backText: choosing ? "Select Nothing" : "Home"
+    covered: bottomBars.height + (newButton.visible ? newButton.height + Theme.margin : 0)
 
     onShown: if (App.server.on && !files.folder) files.start()
     Connections {

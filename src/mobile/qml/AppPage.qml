@@ -15,6 +15,7 @@ Rectangle {
     property bool needsServer: false
     default property alias content: body.data
     property alias actions: actionRow.data
+    property real covered: 0                  // the height of the buttons over the page's bottom: messages stay above them
     property int edgeGap: 4                   // beside the last button: more when it's a filled one, not an icon
     readonly property var win: ApplicationWindow.window
     // Held sideways the keyboard leaves room for a few lines only: the bar makes way for them.

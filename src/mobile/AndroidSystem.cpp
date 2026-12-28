@@ -12,6 +12,10 @@
 #include <QJniEnvironment>
 #include <QJniObject>
 #include <QScreen>
+#include <QWindow>
+#include <qpa/qplatformscreen.h>
+#include <qpa/qplatformwindow.h>
+#include <qpa/qwindowsysteminterface.h>
 
 #include <cmath>
 #endif
@@ -191,6 +195,28 @@ double fontScale()
     return failed() || f <= 0 ? 1.0 : double(f);
 }
 
+void followScale()
+{
+    const QJniObject a = activity();
+    QScreen* s = QGuiApplication::primaryScreen();
+    if (!a.isValid() || !s) return;
+    const float density = QJniObject::callStaticMethod<jfloat>(kSystem, "density", "(Landroid/app/Activity;)F", a.object());
+    const qreal dpi = density * s->handle()->logicalBaseDpi().first;
+    if (failed() || density <= 0 || qAbs(s->handle()->logicalDpi().first - dpi) < 0.5) return;
+    // Qt reads the scale only when the window's size in the screen's pixels changes as well.
+    for (QWindow* w : QGuiApplication::topLevelWindows()) {
+        if (!w->handle()) continue;
+        const QRect r = w->handle()->geometry();
+        QJniObject::callStaticMethod<void>("org/qtproject/qt/android/QtDisplayManager", "setApplicationDisplayMetrics", "(Landroid/app/Activity;II)V",
+                                           a.object(), jint(r.width()), jint(r.height()));
+        if (failed()) return;
+        QWindowSystemInterface::handleScreenLogicalDotsPerInchChange(s, dpi, dpi);
+        QWindowSystemInterface::handleWindowDevicePixelRatioChanged(w);
+        QWindowSystemInterface::handleGeometryChange(w, r);
+        QWindowSystemInterface::handleExposeEvent(w, QRect(QPoint(), r.size()));
+    }
+}
+
 bool tailscaleInstalled()
 {
     const QJniObject a = activity();
@@ -223,6 +249,7 @@ void onConfiguration(std::function<void()> changed) { g_configuration = std::mov
 void setUp() {}
 void watchInsets(std::function<void(Insets)>) {}
 void askForInsets() {}
+void followScale() {}
 double fontScale() { return qEnvironmentVariableIsSet("YTA_FONT_SCALE") ? qEnvironmentVariable("YTA_FONT_SCALE").toDouble() : 1.0; }
 void setLightSystemBars(bool) {}
 void keepScreenOn(bool) {}

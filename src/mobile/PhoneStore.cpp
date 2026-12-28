@@ -11,6 +11,14 @@
 
 namespace {
 QString g_folder;
+
+// Empty: written; otherwise what went wrong.
+QString writeFile(const QString& path, const QJsonObject& o)
+{
+    QSaveFile f(path);
+    if (f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(o).toJson()) > 0 && f.commit()) return QString();
+    return QStringLiteral("The phone couldn't save it: %1").arg(f.errorString());
+}
 }
 
 // Where the shared SSH code keeps the known server keys (SshConnection.cpp).
@@ -22,6 +30,7 @@ PhoneStore::PhoneStore(const QString& folder, QObject* parent) : QObject(parent)
 {
     QDir().mkpath(folder);
     g_folder = folder;
+    m_writer.setMaxThreadCount(1);   // one after the other, in order
     load();
 }
 
@@ -58,10 +67,9 @@ void PhoneStore::load()
 
 bool PhoneStore::write(const QString& file, const QJsonObject& o)
 {
-    QSaveFile f(QDir(m_folder).filePath(file));
-    if (f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(o).toJson()) > 0 && f.commit()) return true;
-    emit trouble(QStringLiteral("The phone couldn't save it: %1").arg(f.errorString()));
-    return false;
+    const QString error = writeFile(QDir(m_folder).filePath(file), o);
+    if (!error.isEmpty()) emit trouble(error);
+    return error.isEmpty();
 }
 
 void PhoneStore::save()
@@ -71,9 +79,16 @@ void PhoneStore::save()
     for (const SavedCommand& c : m_commands) commands << QJsonObject{{QStringLiteral("name"), c.name}, {QStringLiteral("command"), c.command}};
     QJsonObject configs;
     for (auto it = m_configs.begin(); it != m_configs.end(); ++it) configs.insert(it.key(), QJsonArray::fromStringList(it.value()));
-    write(QStringLiteral("phone.json"), QJsonObject{{QStringLiteral("servers"), servers}, {QStringLiteral("current"), m_current},
-                                                    {QStringLiteral("configs"), configs}, {QStringLiteral("commands"), commands},
-                                                    {QStringLiteral("settings"), m_settings}});
+    const QJsonObject o{{QStringLiteral("servers"), servers}, {QStringLiteral("current"), m_current}, {QStringLiteral("configs"), configs},
+                        {QStringLiteral("commands"), commands}, {QStringLiteral("settings"), m_settings}};
+    // In the background: a file is only safe after a flush, which takes seconds while the phone writes something big. Of
+    // several waiting only the newest is written.
+    const int turn = ++m_saves;
+    m_writer.start([this, o, turn, path = QDir(m_folder).filePath(QStringLiteral("phone.json"))] {
+        if (turn != m_saves) return;
+        const QString error = writeFile(path, o);
+        if (!error.isEmpty()) QMetaObject::invokeMethod(this, [this, error] { emit trouble(error); }, Qt::QueuedConnection);
+    });
 }
 
 int PhoneStore::indexOf(const QString& name) const

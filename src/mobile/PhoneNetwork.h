@@ -106,6 +106,7 @@ private:
     int m_wanted = -1;                                        // on (1) or off (0) was asked for and isn't so yet
     int m_waits = 0;
     QTimer m_watch;
+    QString m_about;                                          // the server these three are about
     QString m_serverText, m_serverName, m_serverIp;
     QString m_duckText, m_npmText;
     int m_duckState = 0;

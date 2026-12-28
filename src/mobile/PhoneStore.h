@@ -11,6 +11,9 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QStringList>
+#include <QThreadPool>
+
+#include <atomic>
 
 struct SavedCommand {
     QString name, command;
@@ -72,4 +75,6 @@ private:
     QList<SavedCommand> m_commands;
     QJsonObject m_settings, m_secrets;
     QHash<QString, QString> m_open;                                  // secrets read already
+    std::atomic<int> m_saves{0};
+    QThreadPool m_writer;                                            // last: its work is done before the rest goes
 };

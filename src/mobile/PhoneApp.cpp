@@ -145,6 +145,7 @@ void PhoneApp::begin()
     android_system::onBack([this] { emit backPressed(); });
     android_system::onLink([this](const QString& l) { link(l); });
     android_system::onConfiguration([this] {
+        android_system::followScale();
         readTextSize();
         windowTurned();
     });

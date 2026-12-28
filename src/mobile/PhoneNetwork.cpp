@@ -18,6 +18,7 @@
 
 PhoneNetwork::PhoneNetwork(PhoneStore& store, PhoneServer& server, QObject* parent) : QObject(parent), m_store(store), m_server(server)
 {
+    m_about = store.current();
     m_watch.setInterval(700);
     connect(&m_watch, &QTimer::timeout, this, &PhoneNetwork::lookHere);
     connect(&server, &PhoneServer::changed, this, &PhoneNetwork::routesChanged);
@@ -25,9 +26,12 @@ PhoneNetwork::PhoneNetwork(PhoneStore& store, PhoneServer& server, QObject* pare
     connect(&store, &PhoneStore::currentChanged, this, [this] {
         ++m_round;
         m_routes.clear();
-        m_serverText.clear();
-        m_serverName.clear();
-        m_serverIp.clear();
+        if (m_about != m_store.current()) {   // another server, not a change to this one
+            m_about = m_store.current();
+            m_serverText.clear();
+            m_serverName.clear();
+            m_serverIp.clear();
+        }
         emit routesChanged();
         emit tailscaleChanged();
     });

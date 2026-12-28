@@ -110,7 +110,12 @@ public class PhoneSystem {
         return a.getResources().getConfiguration().fontScale;
     }
 
-    private static Boolean barsLight;       // the last wish; null: none yet
+    // How many of the screen's pixels one of the interface's has.
+    public static float density(Activity a) {
+        return a.getResources().getDisplayMetrics().density;
+    }
+
+    private static Boolean barsLight;      // the last wish; null: none yet
 
     static void barsAgain(Activity a) {
         if (barsLight != null) lightBars(a, barsLight);

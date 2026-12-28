@@ -34,7 +34,7 @@ AppPage {
         contentItem: Item {
             Rectangle {
                 id: dot
-                x: Theme.margin
+                x: Theme.margin + 2   // in the middle of the icons below, the texts in one line with theirs
                 anchors.verticalCenter: parent.verticalCenter
                 width: 22
                 height: 22
@@ -46,7 +46,7 @@ AppPage {
             }
             Column {
                 id: words
-                anchors { left: dot.right; leftMargin: 14; right: parent.right; rightMargin: Theme.margin; verticalCenter: parent.verticalCenter }
+                anchors { left: dot.right; leftMargin: 16; right: parent.right; rightMargin: Theme.margin; verticalCenter: parent.verticalCenter }
                 spacing: 2
                 Words { width: parent.width; text: choice.text; wrapMode: Text.Wrap }
                 Muted { width: parent.width; text: choice.info; visible: text.length > 0; wrapMode: Text.Wrap }

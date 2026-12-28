@@ -93,7 +93,7 @@ ApplicationWindow {
         id: toast
         z: 10
         anchors.horizontalCenter: parent.horizontalCenter
-        y: win.height - Math.max(App.safeBottom, App.keyboard) - height - 84
+        y: win.height - Math.max(App.safeBottom, App.keyboard) - height - Math.max(84, (stack.currentItem ? stack.currentItem.covered : 0) + 12)
     }
 
     function showQuestion() {
