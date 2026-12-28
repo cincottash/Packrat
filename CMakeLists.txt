@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 # The app's name lives here (and nowhere else): rename it in one place.
 set(APP_NAME "yt-arch")
 set(APP_ORG "cincottash")
-project(yt_arch VERSION 0.1.0 LANGUAGES CXX)
+project(yt_arch VERSION 0.1.0 LANGUAGES C CXX)
 # Release builds pass the real version (e.g. -DRELEASE_VERSION=1.2.3); local builds show 0.1.0-dev.
 set(RELEASE_VERSION "" CACHE STRING "Version shown in the app (set by the release workflow)")
 if(RELEASE_VERSION)
@@ -14,6 +14,17 @@ endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+add_subdirectory(third_party/libvterm)   # the Console's terminal, for the PC app and the phone app
+
+# The phone app is another program over the same server code: Android builds only that one.
+option(PHONE_PREVIEW "Build the phone app for this PC, to look at its screens" OFF)
+if(ANDROID OR PHONE_PREVIEW)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui)
+    qt_standard_project_setup(REQUIRES 6.5)
+    add_subdirectory(src/mobile)
+    return()
+endif()
 
 # STATIC_BUILD=ON (with a static Qt) makes one self-contained exe: Qt and every library it uses are linked in,
 # so nothing has to be installed next to it. Development builds leave it OFF for faster linking.
@@ -87,8 +98,8 @@ if(WIN32)
     find_library(USRSCTP_STATIC NAMES libusrsctp.a REQUIRED)
     target_link_libraries(app PRIVATE ${LIBTORRENT_STATIC} ${DATACHANNEL_STATIC} ${JUICE_STATIC} ${USRSCTP_STATIC} ssl crypto
                           Threads::Threads mswsock iphlpapi)
-    # SSH and SFTP (libssh2, with OpenSSL's libcrypto) for the Server, Transfer and Console pages; libvterm for the
-    # Console's terminal. In the static build the linker takes their .a files.
+    # SSH and SFTP (libssh2, with OpenSSL's libcrypto) for the Server, Transfer and Console pages. In the static build the
+    # linker takes their .a files.
     target_link_libraries(app PRIVATE vterm ssh2 crypto ws2_32 crypt32 bcrypt)
 else()
     # The same libraries, built by packaging/linux/build-deps.sh (its folder in CMAKE_PREFIX_PATH): Ubuntu's own are
@@ -97,10 +108,8 @@ else()
     find_package(LibtorrentRasterbar CONFIG REQUIRED)
     find_library(SSH2_LIBRARY NAMES ssh2 REQUIRED)
     find_path(SSH2_INCLUDE_DIR NAMES libssh2.h REQUIRED)
-    find_library(VTERM_LIBRARY NAMES vterm REQUIRED)
-    find_path(VTERM_INCLUDE_DIR NAMES vterm.h REQUIRED)
-    target_include_directories(app PRIVATE ${SSH2_INCLUDE_DIR} ${VTERM_INCLUDE_DIR})
-    target_link_libraries(app PRIVATE LibtorrentRasterbar::torrent-rasterbar ${SSH2_LIBRARY} ${VTERM_LIBRARY}
+    target_include_directories(app PRIVATE ${SSH2_INCLUDE_DIR})
+    target_link_libraries(app PRIVATE LibtorrentRasterbar::torrent-rasterbar ${SSH2_LIBRARY} vterm
                           OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
 endif()
 

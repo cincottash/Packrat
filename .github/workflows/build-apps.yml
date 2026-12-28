@@ -1,10 +1,13 @@
-# Builds yt-arch for Windows (a single yt-arch.exe) and Linux (yt-arch-x86_64.AppImage).
+# Builds yt-arch for Windows (a single yt-arch.exe) and Linux (yt-arch-x86_64.AppImage), and its phone app for Android.
 #
-# - Pull requests and manual runs: build both, check that each works, and keep them as downloadable artifacts of the
-#   run for 14 days (nothing is published).
-# - Every merge into main: the same, then publish a GitHub Release with both files attached, tagged with the next
+# - Pull requests and manual runs: build all three, check them, and keep them as downloadable artifacts of the run for
+#   14 days (nothing is published).
+# - Every merge into main: the same, then publish a GitHub Release with the three files attached, tagged with the next
 #   version (v0.1.0 for the first, then v0.1.1, v0.1.2 ...).
 # - A version tag pushed by hand (git tag v1.0.0; git push origin v1.0.0) also publishes a release.
+#
+# The phone app is signed with the key in two repository secrets: ANDROID_KEYSTORE_BASE64 (the PKCS12 keystore, base64)
+# and ANDROID_KEYSTORE_PASSWORD. Android updates an installed app only from the same key, so a release without them fails.
 
 name: Build apps
 
@@ -90,7 +93,7 @@ jobs:
             mingw-w64-ucrt-x86_64-harfbuzz mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-libpng
             mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-pcre2 mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-libb2 mingw-w64-ucrt-x86_64-brotli mingw-w64-ucrt-x86_64-bzip2
-            mingw-w64-ucrt-x86_64-libssh2 mingw-w64-ucrt-x86_64-libvterm
+            mingw-w64-ucrt-x86_64-libssh2
             mingw-w64-ucrt-x86_64-libtorrent-rasterbar mingw-w64-ucrt-x86_64-boost
 
       - name: Build the .exe (one self-contained file)
@@ -161,7 +164,7 @@ jobs:
           path: ~/deps
           key: deps-ubuntu-22.04-${{ hashFiles('packaging/linux/build-deps.sh') }}
 
-      - name: Build libssh2, libvterm and libtorrent
+      - name: Build libssh2 and libtorrent
         if: steps.deps.outputs.cache-hit != 'true'
         run: bash packaging/linux/build-deps.sh "$HOME/deps"
 
@@ -182,11 +185,141 @@ jobs:
           path: dist/yt-arch-x86_64.AppImage
           retention-days: 14
 
+  android:
+    name: Android APK
+    needs: version
+    # The phone app for arm64 phones, signed with the app's own key.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ANDROID_NDK_VERSION: "26.1.10909125"   # the NDK Qt 6.8 is built with
+      ANDROID_ABI: arm64-v8a
+      # The app's signing certificate (public; the key itself is in the secrets)
+      SIGNER_SHA256: 4d7136d60911bb52f2085a714df2c810b36bfd29b5c35f3fb8f848296e115754
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Android NDK and SDK parts
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${ANDROID_NDK_VERSION}" \
+            "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+
+      # The desktop Qt that Qt for Android's build tools run on, then Qt for Android (since Qt 6.7 its packages are
+      # published for every host at once, as "all_os"). In that order, so QT_ROOT_DIR is Android's.
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          host: linux
+          target: desktop
+          arch: linux_gcc_64
+          cache: true
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.8.3"
+          host: all_os
+          target: android
+          arch: android_arm64_v8a
+          cache: true
+
+      - uses: actions/cache@v4
+        id: deps
+        with:
+          path: ~/android-deps
+          key: android-deps-arm64-${{ hashFiles('packaging/android/build-deps.sh') }}
+
+      - name: OpenSSL and libssh2 for Android
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: bash packaging/android/build-deps.sh "$HOME/android-deps" "$ANDROID_ABI"
+
+      # Gradle's own downloads, kept between runs: Maven Central refuses GitHub's machines now and then ("429 Too Many
+      # Requests").
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-qt6.8.3-${{ hashFiles('android/build.gradle') }}
+          restore-keys: gradle-qt6.8.3-
+
+      - name: Build the APK
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          host="${QT_HOST_PATH:-$(dirname "$QT_ROOT_DIR")/gcc_64}"
+          "$QT_ROOT_DIR/bin/qt-cmake" -S . -B build-android -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DQT_HOST_PATH="$host" -DANDROID_SDK_ROOT="$ANDROID_HOME" -DANDROID_NDK_ROOT="$ANDROID_NDK_ROOT" \
+            -DANDROID_DEPS_DIR="$HOME/android-deps" -DRELEASE_VERSION="$VERSION"
+          cmake --build build-android
+          # Packaging downloads Gradle's libraries: tried again after a minute when Maven Central refuses.
+          for attempt in 1 2 3; do
+            cmake --build build-android --target apk && break
+            [ "$attempt" = 3 ] && exit 1
+            echo "Packaging failed (attempt $attempt); trying again in 60 s"
+            sleep 60
+          done
+
+      - name: Sign and check the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          apk=$(find build-android -name '*-release-unsigned.apk' | head -n 1)
+          test -n "$apk"
+          bt="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p dist
+          out=dist/yt-arch-android.apk
+          "$bt/zipalign" -f -P 16 4 "$apk" aligned.apk
+          keystore="$RUNNER_TEMP/signing.keystore"
+          trap 'rm -f "$keystore"' EXIT
+          if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" ]]; then
+            base64 -d <<< "$KEYSTORE_BASE64" > "$keystore"
+            alias=ytarch
+          elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            echo "::error::The signing key isn't in the repository's secrets: a release can't be signed"; exit 1
+          else
+            # A pull request from a fork can't read the secrets: a key for this run only, good for trying the app.
+            echo "::warning::Signed with a key made for this run: it can't update an installed yt-arch"
+            KEYSTORE_PASSWORD=android
+            alias=run
+            keytool -genkeypair -keystore "$keystore" -storepass android -keypass android -alias run \
+              -dname "CN=yt-arch test" -keyalg RSA -keysize 2048 -validity 30 > /dev/null
+          fi
+          export KEYSTORE_PASSWORD
+          "$bt/apksigner" sign --ks "$keystore" --ks-key-alias "$alias" --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEYSTORE_PASSWORD --out "$out" aligned.apk
+          "$bt/apksigner" verify --print-certs "$out" > certs.txt
+          cat certs.txt
+          if [[ "$alias" == "ytarch" ]] && ! grep -qi "SHA-256 digest: $SIGNER_SHA256" certs.txt; then
+            echo "::error::The APK isn't signed with the app's own key"; exit 1
+          fi
+          # The app's library and OpenSSL are in it.
+          unzip -l "$out" > contents.txt
+          for f in libyt-arch-phone_arm64-v8a.so libcrypto_3.so libssl_3.so; do
+            grep -q "lib/$ANDROID_ABI/$f" contents.txt || { echo "missing from the APK: $f"; grep 'lib/' contents.txt; exit 1; }
+          done
+          "$bt/aapt2" dump badging "$out" > badging.txt
+          grep -q "package: name='org.cincottash.ytarch'" badging.txt || { head -n 5 badging.txt; exit 1; }
+          head -n 1 badging.txt
+          ls -l dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yt-arch-android
+          path: dist/yt-arch-android.apk
+          retention-days: 14
+
   release:
     name: Publish release
     # Every merge into main, and any v* tag pushed by hand. Pull requests and manual runs don't publish.
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [version, windows, linux]
+    needs: [version, windows, linux, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write             # to create the release and its tag
@@ -208,7 +341,7 @@ jobs:
           # For a merge this also creates the tag on the merged commit (a tag made this way doesn't start another run).
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "yt-arch $VERSION" --generate-notes --latest=false \
-            dist/yt-arch.exe dist/yt-arch-x86_64.AppImage
+            dist/yt-arch.exe dist/yt-arch-x86_64.AppImage dist/yt-arch-android.apk
           # "Latest" goes to the highest version, not to the release published last: two quick merges can finish in
           # either order.
           highest=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --exclude-pre-releases \

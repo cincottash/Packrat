@@ -6,6 +6,7 @@
 #include "MenuHelp.h"
 #include "Net.h"
 #include "PathBar.h"
+#include "PhoneCodeDialog.h"
 #include "RemotePreview.h"
 #include "ServerDialog.h"
 #include "SshConnection.h"
@@ -505,7 +506,13 @@ QWidget* ServerPage::buildLeft()
     b->addLayout(row);
     m_connectBtn = new QPushButton(QStringLiteral("Connect"));
     m_connectBtn->setObjectName(QStringLiteral("primary"));
-    b->addWidget(m_connectBtn);
+    m_phoneBtn = new QPushButton(QStringLiteral("Add to Phone…"));
+    m_phoneBtn->setToolTip(QStringLiteral("Shows a QR code: the phone app scans it and has this server's settings (never the password)."));
+    auto* connectRow = new QHBoxLayout;
+    connectRow->addWidget(m_connectBtn, 1);
+    connectRow->addWidget(m_phoneBtn);
+    b->addLayout(connectRow);
+    connect(m_phoneBtn, &QPushButton::clicked, this, &ServerPage::addToPhone);
     connect(add, &QPushButton::clicked, this, &ServerPage::addServer);
     connect(m_editBtn, &QPushButton::clicked, this, &ServerPage::editServer);
     connect(m_removeBtn, &QPushButton::clicked, this, &ServerPage::removeServer);
@@ -795,6 +802,10 @@ void ServerPage::buildMenu()
     QAction* connectAct = m_menu->addAction(QStringLiteral("&Connect"), this, &ServerPage::connectCurrent);
     QAction* disconnectAct = m_menu->addAction(QStringLiteral("&Disconnect"), this, &ServerPage::disconnect);
     m_menu->addAction(QStringLiteral("&Add Server…"), this, &ServerPage::addServer);
+    QAction* phoneAct = m_menu->addAction(QStringLiteral("Add to &Phone…"), this, &ServerPage::addToPhone);
+    connect(m_menu, &QMenu::aboutToShow, this, [this, phoneAct] {
+        menus::setAvailable(phoneAct, currentProfile() != nullptr, QStringLiteral("Add a server first."));
+    });
     m_menu->addSeparator();
 
     // Commands of the list. Those whose keys a text box also has (Ctrl+C, Ctrl+V, Ctrl+A, Delete...) work while the
@@ -945,6 +956,7 @@ void ServerPage::serverMenu(const QPoint& pos)
         m.addSeparator();
         menus::setAvailable(m.addAction(QStringLiteral("Edit…"), this, &ServerPage::editServer), !m_connecting, QStringLiteral("Connecting now."));
         menus::setAvailable(m.addAction(QStringLiteral("Remove"), this, &ServerPage::removeServer), !m_connecting, QStringLiteral("Connecting now."));
+        m.addAction(QStringLiteral("Add to Phone…"), this, &ServerPage::addToPhone);
         m.addSeparator();
     }
     m.addAction(QStringLiteral("Add Server…"), this, &ServerPage::addServer);
@@ -982,8 +994,10 @@ void ServerPage::refreshServerList()
     int current = -1;
     for (int i = 0; i < m_s.servers.size(); ++i) {
         const core::SshProfile& p = m_s.servers.at(i);
-        auto* it = new QListWidgetItem(QStringLiteral("%1\n%2@%3%4").arg(p.name, p.user, p.host,
+        auto* it = new QListWidgetItem(QStringLiteral("%1\n%2@%3%4").arg(p.name, p.user, p.address(),
                                                                        p.port == 22 ? QString() : QStringLiteral(":%1").arg(p.port)));
+        if (!p.host.isEmpty() && !p.tailscaleHost.isEmpty())
+            it->setToolTip(QStringLiteral("At home: %1\nThrough Tailscale: %2").arg(p.host, p.tailscaleHost));
         m_servers->addItem(it);
         if (p.name == m_s.currentServer) current = i;
     }
@@ -995,6 +1009,12 @@ void ServerPage::refreshServerList()
         m_servers->setCurrentRow(current < 0 ? 0 : current);
         if (current < 0) m_s.currentServer = m_s.servers.first().name;
     }
+}
+
+void ServerPage::serversEdited()
+{
+    refreshServerList();
+    emit serversChanged();
 }
 
 static QStringList namesExcept(const QList<core::SshProfile>& list, const QString& except)
@@ -1071,6 +1091,24 @@ void ServerPage::removeServer()
     updateButtons();
 }
 
+// The address in use, when the server has two: " at home (192.168.1.20)", " through Tailscale (100.101.102.103)".
+QString ServerPage::wayText() const
+{
+    const core::SshRoute& r = m_conn->route();
+    if (r.host.isEmpty() || (!r.tailscale && m_conn->profile().tailscaleHost.isEmpty())) return {};
+    return r.tailscale ? QStringLiteral(" through Tailscale (%1)").arg(r.host) : QStringLiteral(" at home (%1)").arg(r.host);
+}
+
+// The chosen server's settings as a QR code for the phone app.
+void ServerPage::addToPhone()
+{
+    const core::SshProfile* p = currentProfile();
+    if (!p) return;
+    const bool here = m_conn->isOpen() && m_conn->profile().name == p->name;
+    PhoneCodeDialog d(*p, here ? m_conn->fingerprint() : QString(), this);
+    d.exec();
+}
+
 void ServerPage::connectCurrent()
 {
     const core::SshProfile* cur = currentProfile();
@@ -1078,7 +1116,7 @@ void ServerPage::connectCurrent()
     const core::SshProfile p = *cur;
     m_connecting = true;
     updateButtons();
-    log(QStringLiteral("Connecting to %1 (%2@%3)…").arg(p.name, p.user, p.host));
+    log(QStringLiteral("Connecting to %1 (%2@%3)…").arg(p.name, p.user, p.address()));
     connectServer(m_conn, p, this, [this, p](bool ok, const QString& error) {
         m_connecting = false;
         if (!ok) {
@@ -1087,7 +1125,7 @@ void ServerPage::connectCurrent()
             updateButtons();
             return;
         }
-        log(QStringLiteral("Connected to %1.").arg(p.name));
+        log(QStringLiteral("Connected to %1%2.").arg(p.name, wayText()));
         updateButtons();
         refreshStatus();
         m_conn->run<QString>([](core::SshSession& s) {
@@ -1159,7 +1197,7 @@ void ServerPage::refreshStatus()
             }
         }
         QStringList lines;
-        lines << QStringLiteral("Connected to %1.").arg(m_conn->profile().name);
+        lines << QStringLiteral("Connected to %1%2.").arg(m_conn->profile().name, wayText());
         lines << (disk.isEmpty() ? QStringLiteral("Disk space of %1: unknown.").arg(media) : QStringLiteral("Media drive: %1.").arg(disk));
         lines << (jf.isEmpty() ? QStringLiteral("Jellyfin: not found as a service or Docker container.") : QStringLiteral("Jellyfin: %1.").arg(jf));
         if (!up.isEmpty()) lines << QStringLiteral("Server: %1.").arg(up);
@@ -1394,6 +1432,7 @@ void ServerPage::updateButtons()
     m_connectBtn->style()->polish(m_connectBtn);
     m_editBtn->setEnabled(have && !m_connecting);
     m_removeBtn->setEnabled(have && !m_connecting);
+    m_phoneBtn->setEnabled(have);
     const bool ready = open && !m_transferring;
     m_pathBar->setEnabled(ready);
     m_filter->setEnabled(ready && !trash);

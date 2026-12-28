@@ -2,6 +2,7 @@
 
 #include "MenuHelp.h"
 #include "Net.h"
+#include "ShellSession.h"
 #include "SshConnection.h"
 #include "TerminalWidget.h"
 #include "Themes.h"
@@ -20,81 +21,6 @@
 #include <QTabBar>
 #include <QTabWidget>
 #include <QVBoxLayout>
-
-// ---------------------------------------------------------------------------------------------------------------
-// One SSH terminal session, on its own thread
-
-ShellSession::ShellSession(const core::SshProfile& p, const QString& secret, bool acceptNewKey, const QString& startFolder, QObject* parent)
-    : QThread(parent), m_profile(p), m_secret(secret), m_folder(startFolder), m_accept(acceptNewKey)
-{
-}
-
-ShellSession::~ShellSession()
-{
-    m_stop = true;
-    wait(5000);
-}
-
-void ShellSession::write(const QByteArray& data)
-{
-    QMutexLocker lock(&m_mutex);
-    m_pending += data;
-}
-
-void ShellSession::resizeTerminal(int cols, int rows)
-{
-    QMutexLocker lock(&m_mutex);
-    m_cols = cols;
-    m_rows = rows;
-    m_resize = true;
-}
-
-void ShellSession::run()
-{
-    core::SshSession s;
-    QString error, fp;
-    core::SshSession::HostKey hk = core::SshSession::HostKey::Known;
-    if (!s.connect(m_profile, m_secret, knownHostsFile(), m_accept, &error, &hk, &fp)) {
-        emit failed(error, int(hk), fp);
-        return;
-    }
-    int cols, rows;
-    {
-        QMutexLocker lock(&m_mutex);
-        cols = m_cols;
-        rows = m_rows;
-        m_resize = false;
-    }
-    if (!s.openShell(cols, rows, &error)) {
-        emit failed(error, int(core::SshSession::HostKey::Known), QString());
-        return;
-    }
-    emit opened();
-    if (!m_folder.isEmpty()) s.writeShell((QStringLiteral("cd %1 && clear\n").arg(core::shellQuote(m_folder))).toUtf8());
-    char buf[32768];
-    while (!m_stop) {
-        const int n = s.readShell(buf, sizeof buf);
-        if (n < 0) break;
-        if (n > 0) emit output(QByteArray(buf, n));
-        QByteArray out;
-        bool resize = false;
-        {
-            QMutexLocker lock(&m_mutex);
-            out.swap(m_pending);
-            resize = m_resize;
-            m_resize = false;
-            cols = m_cols;
-            rows = m_rows;
-        }
-        if (!out.isEmpty() && !s.writeShell(out)) break;
-        if (resize) s.resizeShell(cols, rows);
-    }
-    s.disconnect();
-    emit closed();
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// The page
 
 ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
 {
@@ -166,7 +92,7 @@ ConsolePage::~ConsolePage()
 void ConsolePage::serversChanged()
 {
     m_servers->clear();
-    for (const core::SshProfile& p : m_s.servers) m_servers->addItem(QStringLiteral("%1 (%2@%3)").arg(p.name, p.user, p.host), p.name);
+    for (const core::SshProfile& p : m_s.servers) m_servers->addItem(QStringLiteral("%1 (%2@%3)").arg(p.name, p.user, p.address()), p.name);
     m_openBtn->setEnabled(!m_s.servers.isEmpty());
     m_note->setText(m_s.servers.isEmpty() ? QStringLiteral("Add a server on the Server page first.") : QString());
     const int i = m_servers->findData(m_s.currentServer);
@@ -199,7 +125,7 @@ void ConsolePage::openSession(const core::SshProfile& p, const QString& folder)
     m_tabs->setCurrentIndex(i);
     m_empty->hide();
     applyLook();
-    term->feed(QStringLiteral("Connecting to %1 (%2@%3)…\r\n").arg(p.name, p.user, p.host).toUtf8());
+    term->feed(QStringLiteral("Connecting to %1 (%2@%3)…\r\n").arg(p.name, p.user, p.address()).toUtf8());
     start(term, p, secrets::load(serverSecretName(p)), false, folder, 0);
     emit badgeChanged();
     emit statusChanged();
@@ -227,7 +153,7 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
     connect(session, &ShellSession::failed, this, [this, t, p, secret, folder, round](const QString& error, int hostKey, const QString& fp) {
         if (!t) return;
         if (hostKey == int(core::SshSession::HostKey::Unknown) && round < 3) {
-            QMessageBox box(QMessageBox::Question, QStringLiteral("Trust This Server?"), QStringLiteral("First connection to %1 (%2).").arg(p.name, p.host),
+            QMessageBox box(QMessageBox::Question, QStringLiteral("Trust This Server?"), QStringLiteral("First connection to %1 (%2).").arg(p.name, p.address()),
                             QMessageBox::NoButton, this);
             box.setInformativeText(QStringLiteral("Its key is %1. Trust it from now on? If the key ever changes, the app warns and "
                                                   "won't connect.").arg(fp));
@@ -242,7 +168,7 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
                                  (p.auth == QLatin1String("key") && error.contains(QLatin1String("didn't accept the key")) && secret.isEmpty()))) {
             bool ok = false;
             const QString what = p.auth == QLatin1String("password") ? QStringLiteral("Password") : QStringLiteral("Key Passphrase");
-            const QString typed = QInputDialog::getText(this, what, QStringLiteral("%1 for %2@%3:").arg(what, p.user, p.host), QLineEdit::Password, QString(), &ok);
+            const QString typed = QInputDialog::getText(this, what, QStringLiteral("%1 for %2@%3:").arg(what, p.user, p.address()), QLineEdit::Password, QString(), &ok);
             if (ok && !typed.isEmpty()) {
                 if (QMessageBox::question(this, QStringLiteral("Keep It?"), QStringLiteral("Keep the %1 in %2 for next time?").arg(what.toLower(), secrets::where()))
                     == QMessageBox::Yes)

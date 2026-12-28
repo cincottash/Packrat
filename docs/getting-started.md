@@ -1,0 +1,41 @@
+# Getting started
+
+[← Guide](README.md)
+
+yt-arch is one window for a home **Jellyfin** library: download YouTube channels, name your other downloads the way
+Jellyfin reads them, send them to the server, and look after the server and its network, from the PC or from an Android
+phone. It's free and open source (GPL-3.0).
+
+![The YouTube page: three channels on the left, the chosen channel's videos on the right with their type, upload dates, lengths, sizes and states, and the channel's own options below the list of channels](../.github/screenshot.png)
+
+## First start
+
+- **Windows:** run [`yt-arch.exe`](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch.exe): one file,
+  nothing to install. It isn't signed, so SmartScreen may ask the first time: **More info ▸ Run anyway**.
+- **Linux:** see [yt-arch on Linux](linux.md).
+- **Android:** see [The phone app](phone.md).
+
+At the first start the app asks where to keep its data (settings, the list of channels, the download tools); the
+suggested folder is fine. It then fetches the tools it needs into that folder: **yt-dlp** (kept up to date by
+itself), **ffmpeg** and **Deno**. An ffmpeg already on your PC is used instead of a second copy.
+
+## The first download
+
+1. Paste a channel's link (`https://www.youtube.com/@name`, or any page of the channel) into **Add Channel** and
+   press **Add**. Its videos, Shorts and live streams are listed.
+2. In **Channel Settings**, choose where it goes with **Save To**: your Jellyfin library folder.
+3. Tick the videos you want.
+4. Press **Start Download**.
+
+Everything else about channels: **[YouTube](youtube.md)**.
+
+## The pages
+
+| Page | What it's for |
+|---|---|
+| **[YouTube](youtube.md)** | Whole channels: choose what each includes, its quality, format, subtitles and naming |
+| **[Torrents](torrents.md)** | The torrents in qBittorrent, or downloaded by the app's own engine, and a search |
+| **[Staging](staging-and-transfer.md#staging)** | Jellyfin-named copies of downloaded films and shows |
+| **[Transfer](staging-and-transfer.md#transfer)** | Sending them to the server |
+| **[Server](server.md)** and **[Console](server.md#console)** | The server's status, a full file manager on it, and terminal tabs |
+| **[Network](network.md)** | ExpressVPN, Tailscale, DuckDNS and Nginx Proxy Manager in one place |

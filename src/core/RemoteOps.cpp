@@ -17,6 +17,10 @@ QString quoted(const QStringList& paths)
     return out.join(QLatin1Char(' '));
 }
 
+// Prints "<word><tab><path>" (the path quoted already). Not with echo: only some shells' echo makes a tab of "\t", and
+// a login shell on Ubuntu (bash) doesn't.
+QString tell(const char* word, const QString& path) { return QStringLiteral("printf '%s\\t%s\\n' ") + QLatin1String(word) + QLatin1Char(' ') + path; }
+
 // "./name": a name that starts with "-" is never taken for an option (zip has no "--").
 QString dotSlash(const QString& name) { return name.startsWith(QLatin1Char('/')) ? name : QStringLiteral("./") + name; }
 
@@ -103,33 +107,38 @@ QList<Props> parseProps(const QString& output)
 
 // ---- Copy, move ----
 
-QString copyPairsCommand(const QList<QPair<QString, QString>>& pairs)
+namespace {
+// True only while nothing is there: something may have come since the folder was listed.
+QString nothingAt(const QString& path)
 {
-    // -T: a folder copied onto a folder of the same name is merged into it (not put inside it).
-    QStringList parts;
-    for (const auto& [from, to] : pairs)
-        parts << QStringLiteral("cp -a -T -- %1 %2 || { echo \"FAIL\\t\"%1; s=1; }").arg(q(from), q(to));
-    return QStringLiteral("s=0; %1; exit $s").arg(parts.join(QStringLiteral("; ")));
+    return QStringLiteral("{ { [ ! -e %1 ] && [ ! -L %1 ]; } || { printf '%s\\n' %2 >&2; false; }; }")
+        .arg(q(path), q(QStringLiteral("something named %1 is there now").arg(path.section(QLatin1Char('/'), -1))));
 }
 
-QString movePairsCommand(const QList<QPair<QString, QString>>& pairs)
+QString eachPair(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over, const QString& plain, const QString& replacing)
+{
+    QStringList parts;
+    for (const auto& [from, to] : pairs) {
+        const QString work = over.contains(to) ? replacing.arg(q(from), q(to)) : nothingAt(to) + QStringLiteral(" && ") + plain.arg(q(from), q(to));
+        parts << QStringLiteral("{ %1; } || { %2; s=1; }").arg(work, tell("FAIL", q(from)));
+    }
+    return QStringLiteral("s=0; %1; exit $s").arg(parts.join(QStringLiteral("; ")));
+}
+}  // namespace
+
+QString copyPairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over)
+{
+    // -T: a folder copied onto a folder of the same name is merged into it (not put inside it).
+    const QString cp = QStringLiteral("cp -a -T -- %1 %2");
+    return eachPair(pairs, over, cp, cp);
+}
+
+QString movePairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over)
 {
     // mv -T can't replace a folder that has things in it: then it's merged (copied over), and the original removed
     // only once that copy succeeded.
-    QStringList parts;
-    for (const auto& [from, to] : pairs)
-        parts << QStringLiteral("{ mv -T -- %1 %2 2>/dev/null || { [ -d %1 ] && [ -d %2 ] && cp -a -T -- %1 %2 && rm -rf -- %1; }; } "
-                                "|| { echo \"FAIL\\t\"%1; s=1; }")
-                     .arg(q(from), q(to));
-    return QStringLiteral("s=0; %1; exit $s").arg(parts.join(QStringLiteral("; ")));
-}
-
-QString moveBackCommand(const QList<QPair<QString, QString>>& pairs)
-{
-    QStringList parts;
-    for (const auto& [from, to] : pairs)
-        parts << QStringLiteral("{ [ ! -e %2 ] && [ ! -L %2 ] && mv -T -- %1 %2; } || { echo \"FAIL\\t\"%1; s=1; }").arg(q(from), q(to));
-    return QStringLiteral("s=0; %1; exit $s").arg(parts.join(QStringLiteral("; ")));
+    return eachPair(pairs, over, QStringLiteral("mv -T -- %1 %2"),
+                    QStringLiteral("{ mv -T -- %1 %2 2>/dev/null || { [ -d %1 ] && [ -d %2 ] && cp -a -T -- %1 %2 && rm -rf -- %1; }; }"));
 }
 
 QString existingCommand(const QString& folder, const QStringList& names)
@@ -166,14 +175,14 @@ QString freeName(const QString& name, const QStringList& taken, bool isDir, bool
 QString trashCommand(const QStringList& paths)
 {
     return QStringLiteral(
-               "if command -v gio >/dev/null 2>&1; then s=0; for p in %1; do gio trash -- \"$p\" 2>/dev/null || { echo \"FAIL\\t$p\"; s=1; }; done; exit $s; fi; "
+               "if command -v gio >/dev/null 2>&1; then s=0; for p in %1; do gio trash -- \"$p\" 2>/dev/null || { %2; s=1; }; done; exit $s; fi; "
                "t=\"$HOME/.local/share/Trash\"; mkdir -p \"$t/files\" \"$t/info\" || exit 1; s=0; "
                "for p in %1; do b=$(basename -- \"$p\"); n=\"$b\"; i=1; "
                "while [ -e \"$t/files/$n\" ] || [ -e \"$t/info/$n.trashinfo\" ]; do i=$((i+1)); n=\"$b.$i\"; done; "
                "a=\"$(cd -- \"$(dirname -- \"$p\")\" && pwd)/$b\"; "
                "printf '[Trash Info]\\nPath=%s\\nDeletionDate=%s\\n' \"$a\" \"$(date +%Y-%m-%dT%H:%M:%S)\" > \"$t/info/$n.trashinfo\" "
-               "&& mv -- \"$p\" \"$t/files/$n\" || { echo \"FAIL\\t$p\"; s=1; }; done; exit $s")
-        .arg(quoted(paths));
+               "&& mv -- \"$p\" \"$t/files/$n\" || { [ -e \"$t/files/$n\" ] || rm -f -- \"$t/info/$n.trashinfo\"; %2; s=1; }; done; exit $s")
+        .arg(quoted(paths), tell("FAIL", QStringLiteral("\"$p\"")));
 }
 
 QString trashListCommand()
@@ -222,9 +231,9 @@ QString restoreCommand(const QList<TrashItem>& items)
     for (const TrashItem& t : items) {
         const QString file = q(t.trashDir + QStringLiteral("/files/") + t.name), info = q(t.trashDir + QStringLiteral("/info/") + t.name + QStringLiteral(".trashinfo"));
         const QString to = q(t.originalPath);
-        parts << QStringLiteral("if [ -e %1 ] || [ -L %1 ]; then echo \"EXISTS\\t\"%1; s=1; "
-                                "else mkdir -p -- \"$(dirname -- %1)\" && mv -T -- %2 %1 && rm -f -- %3 || { echo \"FAIL\\t\"%1; s=1; }; fi")
-                     .arg(to, file, info);
+        parts << QStringLiteral("if [ -e %1 ] || [ -L %1 ]; then %4; s=1; "
+                                "else mkdir -p -- \"$(dirname -- %1)\" && mv -T -- %2 %1 && rm -f -- %3 || { %5; s=1; }; fi")
+                     .arg(to, file, info, tell("EXISTS", to), tell("FAIL", to));
     }
     return QStringLiteral("s=0; %1; exit $s").arg(parts.join(QStringLiteral("; ")));
 }
@@ -236,7 +245,7 @@ QString deleteFromTrashCommand(const QList<TrashItem>& items)
         // Only ever inside a Trash folder's files/ and info/.
         if (t.name.isEmpty() || t.name.contains(QLatin1Char('/')) || t.name == QLatin1String("..") || t.name == QLatin1String(".")) continue;
         const QString file = q(t.trashDir + QStringLiteral("/files/") + t.name), info = q(t.trashDir + QStringLiteral("/info/") + t.name + QStringLiteral(".trashinfo"));
-        parts << QStringLiteral("{ rm -rf -- %1 && rm -f -- %2; } || { echo \"FAIL\\t\"%1; s=1; }").arg(file, info);
+        parts << QStringLiteral("{ rm -rf -- %1 && rm -f -- %2; } || { %3; s=1; }").arg(file, info, tell("FAIL", file));
     }
     if (parts.isEmpty()) return QStringLiteral("true");
     return QStringLiteral("s=0; %1; exit $s").arg(parts.join(QStringLiteral("; ")));
@@ -250,12 +259,14 @@ QString compressCommand(const QString& folder, const QStringList& names, const Q
     for (const QString& n : names) items << q(dotSlash(n));
     const QString list = items.join(QLatin1Char(' '));
     const QString archive = q(dotSlash(archiveName));
-    if (kind == ArchiveKind::TarGz) return QStringLiteral("cd -- %1 && tar -czf %2 %3").arg(q(folder), archive, list);
+    // tar would write over an archive of that name, zip would add to it.
+    const QString start = QStringLiteral("cd -- %1 && %2 && ").arg(q(folder), nothingAt(dotSlash(archiveName)));
+    if (kind == ArchiveKind::TarGz) return start + QStringLiteral("tar -czf %1 %2").arg(archive, list);
     // zip when it's there, else Python's own zip module (Ubuntu always has python3).
-    return QStringLiteral("cd -- %1 && if command -v zip >/dev/null 2>&1; then zip -r -q -y %2 %3; "
-                          "elif command -v python3 >/dev/null 2>&1; then python3 -m zipfile -c %2 %3; "
-                          "else echo 'Neither zip nor python3 is on the server.' >&2; exit 127; fi")
-        .arg(q(folder), archive, list);
+    return start + QStringLiteral("if command -v zip >/dev/null 2>&1; then zip -r -q -y %1 %2; "
+                                  "elif command -v python3 >/dev/null 2>&1; then python3 -m zipfile -c %1 %2; "
+                                  "else echo 'Neither zip nor python3 is on the server.' >&2; exit 127; fi")
+                       .arg(archive, list);
 }
 
 bool isArchive(const QString& name) { return !lowerSuffixKind(name).isEmpty(); }
@@ -268,6 +279,19 @@ QString archiveBaseName(const QString& name)
     return name;
 }
 
+static QString pythonUnzip()
+{
+    // Python's own "zipfile -e" writes over files that are there. Its extract() leaves out "..", "." and a leading slash
+    // in the names, so they are looked up the same way.
+    return QStringLiteral(
+        "import os, sys, zipfile\n"
+        "z = zipfile.ZipFile(sys.argv[1])\n"
+        "for i in z.infolist():\n"
+        "    p = os.path.join(sys.argv[2], *[c for c in i.filename.split('/') if c not in ('', '.', '..')])\n"
+        "    if i.is_dir() or not os.path.lexists(p):\n"
+        "        z.extract(i, sys.argv[2])\n");
+}
+
 QString extractCommand(const QString& archive, const QString& destFolder)
 {
     // Never over files that are there already (tar --skip-old-files, unzip -n, 7z -aos, unrar -o-).
@@ -277,9 +301,9 @@ QString extractCommand(const QString& archive, const QString& destFolder)
     if (kind == QLatin1String("tar")) run = QStringLiteral("tar --skip-old-files -xf %1 -C %2").arg(a, d);
     else if (kind == QLatin1String("zip"))
         run = QStringLiteral("if command -v unzip >/dev/null 2>&1; then unzip -q -n %1 -d %2; "
-                             "elif command -v python3 >/dev/null 2>&1; then python3 -m zipfile -e %1 %2; "
+                             "elif command -v python3 >/dev/null 2>&1; then python3 -c %3 %1 %2; "
                              "else echo 'Neither unzip nor python3 is on the server.' >&2; exit 127; fi")
-                  .arg(a, d);
+                  .arg(a, d, q(pythonUnzip()));
     else if (kind == QLatin1String("7z"))
         run = QStringLiteral("if command -v 7z >/dev/null 2>&1; then 7z x -aos -bd -y -o%2 %1 >/dev/null; elif command -v 7za >/dev/null 2>&1; then 7za x -aos -bd -y -o%2 %1 >/dev/null; "
                              "else echo '7z isn'\\''t on the server (sudo apt install 7zip).' >&2; exit 127; fi")
@@ -325,8 +349,7 @@ QString searchCommand(const QString& folder, const QString& text, bool hidden, i
     pattern = QLatin1Char('*') + pattern + QLatin1Char('*');
     const QString skipHidden = hidden ? QString() : QStringLiteral("-name '.*' -prune -o ");
     return QStringLiteral("cd -- %1 && find . -mindepth 1 %2-iname %3 -printf '%y\\t%s\\t%T@\\t%P\\n' 2>/dev/null | head -n %4")
-        .arg(q(folder), skipHidden, q(pattern))
-        .arg(limit);
+        .arg(q(folder), skipHidden, q(pattern), QString::number(limit));   // together: a name may hold "%4"
 }
 
 QList<Found> parseSearch(const QString& output)

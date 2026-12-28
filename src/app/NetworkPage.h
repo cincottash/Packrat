@@ -40,8 +40,13 @@ public:
     void log(const QString& text, bool detailed = false) override;
 
     void refreshAll();
+    void serversChanged();              // the Server page's list changed
+    void showTailscale(const core::TailscaleStatus& s);   // fills the card and the list
     static QString expressVpnTool();
     static QString tailscaleTool();
+
+signals:
+    void serverEdited();                // a server got its Tailscale address here
 
 protected:
     void showEvent(QShowEvent* e) override;
@@ -58,6 +63,10 @@ private:
     void vpnLocations();
     void tailscaleStatus();
     void tailscaleUpDown(bool up);
+    void tailscaleStartService();
+    void useForServer(const QString& server, const core::TailscaleDevice& d);
+    QMenu* deviceMenu(const core::TailscaleDevice& d, QWidget* parent);   // Use for Server: one line for each server
+    void showServerLink();
     void duckUpdate();
     void duckCheck();
     void npmLoad();
@@ -79,6 +88,10 @@ private:
     QLabel* m_tsState = nullptr;
     QPushButton* m_tsUp = nullptr;
     QPushButton* m_tsDown = nullptr;
+    QPushButton* m_tsService = nullptr;
+    QPushButton* m_tsUse = nullptr;
+    QLabel* m_tsServer = nullptr;
+    int m_serviceTries = 0;             // after Start the Tailscale Service: looks again until it answers
     ListTable* m_devices = nullptr;
     QStandardItemModel* m_deviceModel = nullptr;
     QLabel* m_devicesEmpty = nullptr;

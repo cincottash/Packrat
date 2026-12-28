@@ -52,6 +52,8 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, StagingPage* staging)
     auto* console = new ConsolePage(s);
     QObject::connect(server, &ServerPage::serversChanged, transfer, &TransferPage::serversChanged);
     QObject::connect(server, &ServerPage::serversChanged, console, &ConsolePage::serversChanged);
+    QObject::connect(server, &ServerPage::serversChanged, network, &NetworkPage::serversChanged);
+    QObject::connect(network, &NetworkPage::serverEdited, server, &ServerPage::serversEdited);
     QObject::connect(server, &ServerPage::openConsole, console, [console, window](const core::SshProfile& p, const QString& folder) {
         console->openSession(p, folder);
         if (*window) (*window)->showPage(QStringLiteral("console"));

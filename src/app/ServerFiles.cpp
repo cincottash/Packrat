@@ -286,7 +286,7 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
             return;
         }
         const QString what = QStringLiteral("%1 %2 to %3").arg(move ? QStringLiteral("Moving") : QStringLiteral("Copying"), items(pairs.size()), destFolder);
-        p->runJob({what, move ? remote::movePairsCommand(pairs) : remote::copyPairsCommand(pairs)},
+        p->runJob({what, move ? remote::movePairsCommand(pairs, replacing) : remote::copyPairsCommand(pairs, replacing)},
                   [self, pairs, move, what, replacing](int code, const QString& out, const QString&) {
                       if (!self) return;
                       ServerPage* q = self;
@@ -364,13 +364,15 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
         qint64 total = 0;
         QStringList taken = names;
         bool replaced = false;
+        QSet<QString> over;   // the files that may be replaced; for the others something may have come meanwhile
         for (const QString& l : localPaths) {
             const QFileInfo fi(l);
             QString name = fi.fileName();
+            bool replacing = false;
             if (names.contains(name)) {
                 if (answer == Conflict::Skip) continue;
                 if (answer == Conflict::KeepBoth) name = remote::freeName(name, taken, fi.isDir(), false);
-                else replaced = true;
+                else replaced = replacing = true;
             }
             taken << name;
             const QString target = core::joinRemote(destFolder, name);
@@ -385,11 +387,13 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
                     if (f.isDir()) folders << to;
                     else if (f.isFile()) {
                         files << qMakePair(f.absoluteFilePath(), to);
+                        if (replacing) over << to;
                         total += f.size();
                     }
                 }
             } else if (fi.isFile()) {
                 files << qMakePair(fi.absoluteFilePath(), target);
+                if (replacing) over << target;
                 total += fi.size();
             }
         }
@@ -402,7 +406,7 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
         p->m_progress->show();
         p->updateButtons();
         p->log(QStringLiteral("Uploading %1 (%2) to %3…").arg(items(tops.size()), core::fmt::size(total), destFolder));
-        p->m_conn->run<QStringList>([folders, files, total, stop, self](core::SshSession& s) {
+        p->m_conn->run<QStringList>([folders, files, over, total, stop, self](core::SshSession& s) {
             QStringList errors;
             for (const QString& f : folders) {
                 QString err;
@@ -428,8 +432,9 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
                 QByteArray out, err;
                 int code = 0;
                 QString e;
-                s.exec(remote::movePairsCommand(finish), &out, &err, &code, &e);
-                for (const QString& f : failedLines(QString::fromUtf8(out))) errors << QStringLiteral("%1: couldn't be put in place").arg(f);
+                s.exec(remote::movePairsCommand(finish, over), &out, &err, &code, &e);
+                for (const QString& f : failedLines(QString::fromUtf8(out)))
+                    errors << QStringLiteral("%1: couldn't get its real name (something with that name may have come meanwhile). It's complete.").arg(f);
             }
             if (*stop) errors << QStringLiteral("Stopped: the rest wasn't sent.");
             return errors;
@@ -747,7 +752,7 @@ void ServerPage::undo()
         QList<QPair<QString, QString>> back;
         for (auto it = step.pairs.crbegin(); it != step.pairs.crend(); ++it) back << qMakePair(it->second, it->first);
         // Never over something that's at the old place now: that one is left, and the log says so.
-        runJob({QStringLiteral("Undoing %1").arg(step.text), remote::moveBackCommand(back)}, refresh);
+        runJob({QStringLiteral("Undoing %1").arg(step.text), remote::movePairsCommand(back)}, refresh);
         break;
     }
     case UndoStep::Copy: {   // the copies go to the Trash (never deleted outright)
@@ -831,12 +836,8 @@ void ServerPage::renameSelection()
     } else {
         steps = pairs;
     }
-    // mv -n: a name that's taken is never written over (the dialog checks this too).
-    QStringList parts;
-    for (const auto& [from, to] : steps)
-        parts << QStringLiteral("{ [ ! -e %2 ] && [ ! -L %2 ] && mv -T -- %1 %2; } || { echo \"FAIL\\t\"%1; s=1; }").arg(core::shellQuote(from), core::shellQuote(to));
-    const QString cmd = QStringLiteral("s=0; %1; exit $s").arg(parts.join(QStringLiteral("; ")));
-    runJob({QStringLiteral("Renaming %1").arg(items(pairs.size())), cmd}, [this, pairs](int code, const QString&, const QString&) {
+    // A name that's taken is never written over (the dialog checks this too).
+    runJob({QStringLiteral("Renaming %1").arg(items(pairs.size())), remote::movePairsCommand(steps)}, [this, pairs](int code, const QString&, const QString&) {
         if (code == 0) m_undo << UndoStep{UndoStep::Rename, pairs, {}, pairs.size() == 1 ? QStringLiteral("Rename") : QStringLiteral("Rename of %1").arg(items(pairs.size()))};
         openFolder(m_path);
     });

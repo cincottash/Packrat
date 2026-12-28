@@ -1,0 +1,81 @@
+<?xml version="1.0"?>
+<!-- The phone app for Android (Qt's template with the app's own activity, look and permissions). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.cincottash.ytarch"
+    android:installLocation="auto"
+    android:versionCode="-- %%INSERT_VERSION_CODE%% --"
+    android:versionName="-- %%INSERT_VERSION_NAME%% --">
+    <!-- Listed here instead of Qt's %%INSERT_PERMISSIONS line, which adds what every Qt module could ever want. The code from
+         the PC is read by Google's own scanner, which needs no camera permission in this app. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <!-- Android hides other apps: without this the app couldn't tell whether Tailscale is installed. -->
+    <queries>
+        <package android:name="com.tailscale.ipn" />
+    </queries>
+
+    <supports-screens
+        android:anyDensity="true"
+        android:largeScreens="true"
+        android:normalScreens="true"
+        android:smallScreens="true" />
+    <!-- allowBackup is off: the server list, and the key sealed by this phone's key store, are of no use on another phone.
+         enableOnBackInvokedCallback: Back goes to the app's own handler (PhoneSystem.java) on every Android from 13 on. -->
+    <application
+        android:name="org.qtproject.qt.android.bindings.QtApplication"
+        android:hardwareAccelerated="true"
+        android:label="yt-arch"
+        android:icon="@mipmap/ic_launcher"
+        android:theme="@style/PhoneTheme"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/no_backup"
+        android:fullBackupContent="false"
+        android:enableOnBackInvokedCallback="true">
+        <activity
+            android:name="org.cincottash.ytarch.PhoneActivity"
+            android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
+            android:launchMode="singleTop"
+            android:screenOrientation="unspecified"
+            android:windowSoftInputMode="adjustResize"
+            android:label="yt-arch"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Add to Phone's code, read with the phone's own camera app: it opens here with the server filled in. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="yt-arch" android:host="server" />
+            </intent-filter>
+
+            <meta-data
+                android:name="android.app.lib_name"
+                android:value="-- %%INSERT_APP_LIB_NAME%% --" />
+
+            <meta-data
+                android:name="android.app.arguments"
+                android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
+
+            <!-- The app's events go on when another app is in front: a console session or an upload isn't cut off at once.
+                 Android still freezes or ends the app later as it sees fit. -->
+            <meta-data
+                android:name="android.app.background_running"
+                android:value="true" />
+        </activity>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.qtprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/qtprovider_paths"/>
+        </provider>
+    </application>
+</manifest>

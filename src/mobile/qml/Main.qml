@@ -1,0 +1,150 @@
+// The window: one screen at a time over Home, the question dialog, the menu sheet, the messages, and the lock.
+import QtQuick
+import QtQuick.Controls.Basic
+
+ApplicationWindow {
+    id: win
+    width: 412
+    height: 892
+    visible: true
+    title: Qt.application.name
+    color: Theme.bg
+
+    font.pixelSize: Theme.body
+    palette.window: Theme.bg
+    palette.windowText: Theme.text
+    palette.base: Theme.input
+    palette.text: Theme.text
+    palette.button: Theme.card
+    palette.buttonText: Theme.text
+    palette.dark: Theme.accent
+    palette.mid: Theme.border
+    palette.highlight: Theme.accent
+    palette.highlightedText: Theme.accentText
+    palette.placeholderText: Theme.muted
+
+    // Before Android 15 the system makes the window smaller for the keyboard: its height isn't known there.
+    readonly property bool keyboardUp: App.keyboard > 0 || Qt.inputMethod.visible
+
+    // ---- Going from screen to screen ----
+    function go(page, properties) {
+        Qt.inputMethod.hide()
+        return stack.push(Qt.resolvedUrl(page + ".qml"), properties || {})
+    }
+    function goBack() {
+        Qt.inputMethod.hide()
+        if (stack.depth > 1) stack.pop()
+        else App.leave()
+    }
+    function goHome() {
+        Qt.inputMethod.hide()
+        if (stack.depth > 1) stack.pop(null)
+    }
+    // The phone's Back button: the topmost thing answers it.
+    function back() {
+        if (sheet.visible) return sheet.close()
+        if (question.visible) return question.stepBack()
+        if (App.locked) return App.leave()
+        if (stack.busy) return
+        if (stack.currentItem.closePopup()) return
+        if (!stack.currentItem.handleBack()) goBack()
+    }
+    function openSheet(title, info, actions, after) {
+        Qt.inputMethod.hide()
+        sheet.show(title, info, actions, after)
+    }
+    function say(text) { toast.say(text) }
+
+    StackView {
+        id: stack
+        anchors {
+            fill: parent
+            topMargin: App.safeTop; leftMargin: App.safeLeft; rightMargin: App.safeRight
+            bottomMargin: Math.max(App.safeBottom, App.keyboard)
+        }
+        visible: !App.locked
+        initialItem: HomePage {}
+        pushEnter: Transition {
+            NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 130 }
+            NumberAnimation { property: "x"; from: 40; to: 0; duration: 160; easing.type: Easing.OutCubic }
+        }
+        pushExit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 90 } }
+        popEnter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 130 } }
+        popExit: Transition {
+            NumberAnimation { property: "opacity"; from: 1; to: 0; duration: 110 }
+            NumberAnimation { property: "x"; from: 0; to: 40; duration: 130; easing.type: Easing.InCubic }
+        }
+    }
+
+    LockPage {
+        anchors.fill: parent
+        visible: App.locked
+    }
+
+    SheetMenu { id: sheet }
+
+    QuestionDialog {
+        id: question
+        property int asked: 0
+        onAnswered: (button, typed) => App.answer(asked, button, typed)
+    }
+
+    Toast {
+        id: toast
+        z: 10
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: win.height - Math.max(App.safeBottom, App.keyboard) - height - Math.max(84, (stack.currentItem ? stack.currentItem.covered : 0) + 12)
+    }
+
+    function showQuestion() {
+        const q = App.question
+        // Answered or taken back somewhere else: it doesn't stay on the screen.
+        if (question.opened && question.asked && q.id !== question.asked) question.dismiss()
+        // While the app is locked nothing is asked: a question says something about the server.
+        if (App.locked || !q.id || q.id === question.asked) return
+        question.asked = q.id
+        question.ask(q)
+    }
+
+    Connections {
+        target: App
+        // Later: the dialog that was just answered closes first.
+        function onQuestionChanged() { Qt.callLater(win.showQuestion) }
+        function onLockedChanged() {
+            if (App.locked) {
+                // Dialogs are drawn over the lock: none stays open. The server's question is asked again afterwards.
+                Qt.inputMethod.hide()
+                sheet.close()
+                stack.currentItem.closePopup()
+                question.dismiss()
+                question.asked = 0
+            } else {
+                Qt.callLater(win.showQuestion)
+            }
+        }
+        function onSaid(text) { toast.say(text) }
+        function onBackPressed() { win.back() }
+        function onCodeRead(fields) {
+            stack.pop(null, StackView.Immediate)
+            stack.push(Qt.resolvedUrl("ServerForm.qml"), { fields: fields, fromCode: true })
+        }
+    }
+
+    // For the pictures main.cpp takes of each screen (--screenshot).
+    function showScreen(name) {
+        const pages = {
+            files: "FilesPage", configs: "ConfigsPage", editor: "EditorPage", console: "ConsolePage", network: "NetworkPage", services: "ServicesPage",
+            log: "LogPage", servers: "ServersPage", addserver: "ServerForm", settings: "SettingsPage", themes: "ThemesPage"
+        }
+        const part = name.split(":")
+        sheet.close()
+        if (part[0] !== "same") stack.pop(null, StackView.Immediate)
+        if (part[0] === "services" || part[0] === "log") App.services.refresh()
+        if (part[0] === "log") App.services.openLog(0)
+        if (pages[part[0]]) stack.push(Qt.resolvedUrl(pages[part[0]] + ".qml"), {}, StackView.Immediate)
+        else if (part[0] !== "home" && part[0] !== "same" && part[0] !== "question") return false
+        if (part[0] === "question") question.ask({ title: "Restart Jellyfin?", text: "Whoever is watching something now is interrupted for a moment.", buttons: ["Restart", "Cancel"] })
+        if (part.length > 1 && stack.currentItem.preview) return stack.currentItem.preview(part[1], part.slice(2).join(":")) !== false
+        return true
+    }
+}

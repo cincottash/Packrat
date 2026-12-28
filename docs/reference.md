@@ -1,0 +1,55 @@
+# Reference
+
+[← Guide](README.md)
+
+[Command line](#command-line) · [The app data folder](#the-app-data-folder) · [Passwords and keys](#passwords-and-keys) ·
+[Credits](#credits) · [Theme credits](#theme-credits)
+
+## Command line
+
+| Option | What it does |
+|---|---|
+| `--update-all` | Check every channel and download what's chosen, with no window, then quit (for Windows Task Scheduler). The log goes to `update-all.log` in the app data folder. |
+| `--data-folder <folder>` | Use this app data folder for this run only. |
+| `--sample` | Open made-up sample channels whose downloads are only simulated (nothing is saved). |
+| `--self-check` | Check that every part of the program is there (SQLite, HTTPS, pictures, the torrent engine, SSH), print the result, and quit. |
+| `--screenshot <file.png>` | Paint the window off-screen into a picture and quit (for this guide's pictures), with `--page`, `--theme`, `--size`, `--hover`, `--download`, `--settings-page` and more (`--help` lists them). |
+
+## The app data folder
+
+Chosen at the first start; **File ▸ Change App Data Folder** moves it.
+
+| What | Where |
+|---|---|
+| Settings | `settings.json` |
+| Channels and their videos | `channels.json` |
+| yt-dlp, ffmpeg, Deno | `tools\` |
+| The built-in torrent engine's torrents | `torrents\` |
+| The IMDb title list | `imdb\` |
+
+## Passwords and keys
+
+Passwords, keys and tokens (servers, qBittorrent, Jellyfin, DuckDNS, Nginx Proxy Manager) are kept in Windows
+Credential Manager under `yt-arch/…`, never in a file. On Linux they're files in the app data folder that only your
+user can read. The phone app keeps its key and saved passwords encrypted by Android's Keystore, and none of it goes into
+Android's backups.
+
+## Credits
+
+Built with [Qt](https://www.qt.io) (LGPL-3.0), [libtorrent](https://libtorrent.org), [libssh2](https://libssh2.org),
+[libvterm](https://www.leonerd.org.uk/code/libvterm/) (MIT, with [repairs](../third_party/libvterm/CHANGES.md)) and
+[OpenSSL](https://www.openssl.org); the phone app's editor and console use the font
+[JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License). Downloads from YouTube are made by
+[yt-dlp](https://github.com/yt-dlp/yt-dlp) with [ffmpeg](https://ffmpeg.org) and [Deno](https://deno.com), which the app
+fetches from their own releases. Sponsor segments come from [SponsorBlock](https://sponsor.ajay.app).
+
+Information courtesy of IMDb ([imdb.com](https://www.imdb.com)). Used with permission. The app uses IMDb's
+non-commercial datasets, downloaded to your own PC.
+
+## Theme credits
+
+The Dark Themes and Light Themes use colors from these open-source editor color schemes, adjusted for
+readability as app themes: Nord, Dracula, Solarized, Gruvbox, One Dark / One Light, Tokyo Night, Catppuccin
+(Mocha, Macchiato, Frappé, Latte), Rosé Pine (main, Moon, Dawn), Everforest, Kanagawa (Wave, Lotus), Ayu (Dark,
+Mirage, Light), Palenight, Night Owl, Cobalt2, Synthwave '84, Tomorrow (Night and Day), Monokai and Zenburn.
+Thanks to their authors.
