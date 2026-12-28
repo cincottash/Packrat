@@ -137,7 +137,7 @@ protected:
 class RemoteMime : public QMimeData {
     Q_OBJECT
 public:
-    static QString internalFormat() { return QStringLiteral("application/x-yt-arch-remote"); }
+    static QString internalFormat() { return QStringLiteral("application/x-packrat-remote"); }
     std::function<QStringList()> download;                     // local copies of the items (empty: none)
     QStringList formats() const override;
     bool hasFormat(const QString& mime) const override;

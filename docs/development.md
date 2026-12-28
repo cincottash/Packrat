@@ -4,7 +4,8 @@
 
 The app is C++20 with Qt 6 (6.5 or newer) and CMake.
 
-[Windows](#windows) · [Linux](#linux) · [Android](#android) · [Releases](#releases) · [Code layout](#code-layout)
+[Windows](#windows) · [Linux](#linux) · [Android](#android) · [Releases](#releases) ·
+[Changing the icon](#changing-the-icon) · [Code layout](#code-layout)
 
 ## Windows
 
@@ -30,7 +31,7 @@ versions; the second builds the app and packs it as one file:
 
 ```
 bash packaging/linux/build-deps.sh ~/deps
-QT_ROOT_DIR=~/Qt/6.12.0/gcc_64 bash packaging/linux/build-appimage.sh ~/deps ~/yt-arch-build
+QT_ROOT_DIR=~/Qt/6.12.0/gcc_64 bash packaging/linux/build-appimage.sh ~/deps ~/packrat-build
 ```
 
 ## Android
@@ -50,13 +51,24 @@ The APK it makes is unsigned; sign it with your own key (`zipalign`, then `apksi
 ## Releases
 
 `.github/workflows/build-apps.yml` builds all three versions on GitHub and lists the packages the Linux and Android builds
-need. A pull request keeps its builds for 14 days under [Actions](https://github.com/cincottash/yt-arch/actions); every
+need. A pull request keeps its builds for 14 days under [Actions](https://github.com/cincottash/Packrat/actions); every
 merge into `main` publishes the next version with the three files attached.
 
 The phone app is signed with the key in the repository's secrets (`ANDROID_KEYSTORE_BASE64` and
 `ANDROID_KEYSTORE_PASSWORD`): Android updates an installed app only from the same key. In a fork's pull request, which
 can't read them, the APK gets a key made for that run. To publish releases from a fork, add a key of your own (alias
 `ytarch`) and put its certificate's SHA-256 in the workflow.
+
+## Changing the icon
+
+`resources/icon.svg` is the icon from 32 px up, `resources/icon_small.svg` the same head without its finest lines, for up to
+24 px. The Windows icon is made from both with the small tool `packaging/make_icon.cpp` (it needs Qt SVG):
+
+```
+make_icon resources/icon.svg resources/icon_small.svg packaging/icon.ico
+```
+
+Android's icon is drawn in `android/res/drawable` (`icon_foreground.xml`, and `icon_monochrome.xml` for themed icons).
 
 ## Code layout
 

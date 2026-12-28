@@ -5,7 +5,9 @@
 #include "FileDialogs.h"
 #include "ListTable.h"
 #include "MenuHelp.h"
+#include "PathCombo.h"
 #include "Themes.h"
+#include "WrapRow.h"
 #include "core/Format.h"
 #include "core/Imdb.h"
 
@@ -361,18 +363,16 @@ void StagingPage::setCardOpen(const QString& name, bool open, bool save) { m_car
 
 QWidget* StagingPage::buildLeft()
 {
-    auto* col = new QWidget;
-    m_leftCol = new QVBoxLayout(col);
+    auto* col = new CardColumn;
+    m_leftCol = new CardStack(col);
     m_leftCol->setContentsMargins(0, 0, 0, 0);
     m_leftCol->setSpacing(12);
 
     // STAGING FOLDER
     QVBoxLayout* b = nullptr;
     m_leftCol->addWidget(makeCard(kFolder, &b));
-    m_folderCombo = new QComboBox;
+    m_folderCombo = new PathCombo(18);
     m_folderCombo->setToolTip(QStringLiteral("The folder the downloads are in. qBittorrent's download folders are listed."));
-    m_folderCombo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_folderCombo->setMinimumContentsLength(18);
     QStringList folders = qbittorrentFolders();
     if (!m_s.stagingFolder.isEmpty() && !folders.contains(m_s.stagingFolder, Qt::CaseInsensitive)) folders.prepend(m_s.stagingFolder);
     if (folders.isEmpty()) folders << QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
@@ -474,15 +474,15 @@ QWidget* StagingPage::buildLeft()
 
 QWidget* StagingPage::buildRight()
 {
-    auto* col = new QWidget;
+    auto* col = new CardColumn;
     m_rightWidget = col;
-    m_rightCol = new QVBoxLayout(col);
+    m_rightCol = new CardStack(col);
     m_rightCol->setContentsMargins(0, 0, 0, 0);
     m_rightCol->setSpacing(12);
 
     QVBoxLayout* b = nullptr;
     m_rightCol->addWidget(makeCard(kFiles, &b), 4);
-    auto* bar = new QHBoxLayout;
+    auto* bar = new WrapRow;
     m_showCombo = new QComboBox;
     m_showCombo->addItem(QStringLiteral("Show: All"), QStringLiteral("all"));
     m_showCombo->addItem(QStringLiteral("Show: Needs a Match"), QStringLiteral("needs"));
@@ -493,7 +493,7 @@ QWidget* StagingPage::buildRight()
     m_search = new QLineEdit;
     m_search->setPlaceholderText(QStringLiteral("Search Files and Matches"));
     m_search->setClearButtonEnabled(true);
-    bar->addWidget(m_search, 1);
+    bar->addWidget(m_search);
     b->addLayout(bar);
 
     m_model = new StagingModel(this);
@@ -509,7 +509,7 @@ QWidget* StagingPage::buildRight()
     // edge is dragged. Long paths are shortened in the middle, where they say the least.
     m_table->setTextElideMode(Qt::ElideMiddle);
     m_table->setColumns({QStringLiteral("staging"), {250, 240, 0, 150}, StagingModel::NewName, 220, 60, StagingModel::File,
-                         Qt::AscendingOrder},
+                         Qt::AscendingOrder, {150, 130, 0, 0}},
                         &m_s.stagingTableState, &m_s.tablesKeepWidths);
     connect(m_table, &ListTable::columnsChanged, this, &StagingPage::saveSettingsSoon);
     m_table->viewport()->installEventFilter(this);
@@ -578,7 +578,9 @@ QWidget* StagingPage::buildBottom()
     h->addWidget(m_progress);
     m_note = new QLabel;
     m_note->setObjectName(QStringLiteral("muted"));
-    h->addWidget(m_note);
+    m_note->setWordWrap(true);   // a file's long name goes on in the next line instead of making the window wider
+    m_note->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    h->addWidget(m_note, 1);
     m_addBtn = new QPushButton(QStringLiteral("Add to Ready Folder"));
     m_addBtn->setObjectName(QStringLiteral("primary"));
     connect(m_addBtn, &QPushButton::clicked, this, [this] { addToReady(true); });
@@ -1072,7 +1074,7 @@ void StagingPage::addToReady(bool ask)
             QMetaObject::invokeMethod(qApp, [self, permille, file] {
                 if (!self) return;
                 self->m_progress->setValue(permille);
-                self->m_note->setText(file);
+                self->m_note->setText(core::fmt::breakable(file));
             }, Qt::QueuedConnection);
             return !*stop;
         });
@@ -1304,7 +1306,7 @@ bool StagingPage::canClose()
 
 void StagingPage::saveState()
 {
-    m_s.stagingTableState = m_table->horizontalHeader()->saveState();
+    m_table->keepState();
     if (m_stop) *m_stop = true;
 }
 

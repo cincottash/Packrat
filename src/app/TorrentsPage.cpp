@@ -6,11 +6,13 @@
 #include "FileDialogs.h"
 #include "MenuHelp.h"
 #include "Net.h"
+#include "PathCombo.h"
 #include "QbtClient.h"
 #include "StagingPage.h"
 #include "ListTable.h"
 #include "Themes.h"
 #include "TorrentSearcher.h"
+#include "WrapRow.h"
 #include "core/Format.h"
 
 #include <QApplication>
@@ -258,27 +260,24 @@ TorrentsPage::~TorrentsPage() { m_lt->stop(); }
 
 QWidget* TorrentsPage::buildLeft()
 {
-    auto* col = new QWidget;
-    auto* lay = new QVBoxLayout(col);
+    auto* col = new CardColumn;
+    auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(12);
     QVBoxLayout* b = nullptr;
     lay->addWidget(m_cards->make(kEngine, &b));
-    auto* engineForm = new QFormLayout;
+    m_engineForm = new QFormLayout;   // both engines' fields too, so that all of them line up; the other one's are hidden
+    m_engineForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_engineCombo = new QComboBox;
     m_engineCombo->addItem(QStringLiteral("qBittorrent Web UI"), QStringLiteral("qbittorrent"));
     m_engineCombo->addItem(QStringLiteral("Built-In Engine"), QStringLiteral("builtin"));
     m_engineCombo->setToolTip(QStringLiteral("qBittorrent Web UI: the torrents of the qBittorrent program on this PC or another one.\n"
                                              "Built-In Engine: the app downloads torrents itself, while it runs."));
-    engineForm->addRow(QStringLiteral("Engine"), m_engineCombo);
-    b->addLayout(engineForm);
+    m_engineForm->addRow(QStringLiteral("Engine"), m_engineCombo);
+    b->addLayout(m_engineForm);
     connect(m_engineCombo, &QComboBox::activated, this, [this] { setEngine(m_engineCombo->currentData().toString()); });
 
     // qBittorrent's Web UI
-    m_qbtBox = new QWidget;
-    auto* qv = new QVBoxLayout(m_qbtBox);
-    qv->setContentsMargins(0, 0, 0, 0);
-    auto* form = new QFormLayout;
     m_url = new QLineEdit(m_s.qbtUrl);
     m_url->setPlaceholderText(QStringLiteral("http://localhost:8080"));
     m_user = new QLineEdit(m_s.qbtUser);
@@ -286,24 +285,17 @@ QWidget* TorrentsPage::buildLeft()
     m_password->setEchoMode(QLineEdit::Password);
     m_password->setPlaceholderText(QStringLiteral("Web UI Password"));
     m_password->setToolTip(QStringLiteral("Kept in %1.").arg(secrets::where()));
-    form->addRow(QStringLiteral("Web UI Address"), m_url);
-    form->addRow(QStringLiteral("User"), m_user);
-    form->addRow(QStringLiteral("Password"), m_password);
-    qv->addLayout(form);
-    auto* note = new QLabel(QStringLiteral("qBittorrent shows its torrents to this app through its Web UI. In qBittorrent: "
+    m_engineForm->addRow(QStringLiteral("Web UI Address"), m_url);
+    m_engineForm->addRow(QStringLiteral("User"), m_user);
+    m_engineForm->addRow(QStringLiteral("Password"), m_password);
+    m_qbtNote = new QLabel(QStringLiteral("qBittorrent shows its torrents to this app through its Web UI. In qBittorrent: "
                                            "Tools, Options, Web UI: tick Web User Interface, and set a user name and password "
                                            "(or tick Bypass Authentication for Clients on Localhost)."));
-    note->setObjectName(QStringLiteral("muted"));
-    note->setWordWrap(true);
-    qv->addWidget(note);
-    b->addWidget(m_qbtBox);
+    m_qbtNote->setObjectName(QStringLiteral("muted"));
+    m_qbtNote->setWordWrap(true);
+    b->addWidget(m_qbtNote);
 
     // The built-in engine
-    m_ltBox = new QWidget;
-    auto* lv = new QVBoxLayout(m_ltBox);
-    lv->setContentsMargins(0, 0, 0, 0);
-    auto* ltForm = new QFormLayout;
-    ltForm->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
     m_port = new QSpinBox;
     m_port->setRange(1024, 65535);
     m_port->setValue(m_s.torrentPort > 0 ? m_s.torrentPort : 1024);
@@ -331,18 +323,16 @@ QWidget* TorrentsPage::buildLeft()
         applyBuiltinOptions();
         log(m_s.torrentVpnOnly ? QStringLiteral("Torrents: only through the VPN.") : QStringLiteral("Torrents: any connection, with or without the VPN."));
     });
-    ltForm->addRow(QStringLiteral("Connection"), m_connection);
-    ltForm->addRow(QStringLiteral("Port"), m_port);
-    ltForm->addRow(QStringLiteral("Download Limit"), m_downLimit);
-    ltForm->addRow(QStringLiteral("Upload Limit"), m_upLimit);
-    lv->addLayout(ltForm);
-    auto* ltNote = new QLabel(QStringLiteral("Torrents download inside this app while it runs (libtorrent %1), and carry on where they "
+    m_engineForm->addRow(QStringLiteral("Connection"), m_connection);
+    m_engineForm->addRow(QStringLiteral("Port"), m_port);
+    m_engineForm->addRow(QStringLiteral("Download Limit"), m_downLimit);
+    m_engineForm->addRow(QStringLiteral("Upload Limit"), m_upLimit);
+    m_ltNote = new QLabel(QStringLiteral("Torrents download inside this app while it runs (libtorrent %1), and carry on where they "
                                              "stopped when it starts again. Windows may ask once whether to let the app through its firewall.")
                                   .arg(BuiltinTorrents::libraryVersion()));
-    ltNote->setObjectName(QStringLiteral("muted"));
-    ltNote->setWordWrap(true);
-    lv->addWidget(ltNote);
-    b->addWidget(m_ltBox);
+    m_ltNote->setObjectName(QStringLiteral("muted"));
+    m_ltNote->setWordWrap(true);
+    b->addWidget(m_ltNote);
     for (QSpinBox* sb : {m_port, m_downLimit, m_upLimit})
         connect(sb, &QSpinBox::editingFinished, this, &TorrentsPage::applyBuiltinOptions);
     connect(m_port, &QSpinBox::valueChanged, this, [this] { m_port->setSpecialValueText(QString()); });
@@ -373,10 +363,8 @@ QWidget* TorrentsPage::buildLeft()
     r2->addStretch();
     b->addLayout(r2);
     auto* form2 = new QFormLayout;
-    m_saveTo = new QComboBox;
+    m_saveTo = new PathCombo(12);
     m_saveTo->setToolTip(QStringLiteral("Where the torrent is saved. qBittorrent's own folders are listed."));
-    m_saveTo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-    m_saveTo->setMinimumContentsLength(12);
     m_saveTo->addItem(QStringLiteral("Default Folder"), QString());
     for (const QString& f : StagingPage::qbittorrentFolders()) m_saveTo->addItem(QDir::toNativeSeparators(f), f);
     if (!m_s.torrentSaveTo.isEmpty()) {
@@ -411,13 +399,13 @@ QWidget* TorrentsPage::buildLeft()
 
 QWidget* TorrentsPage::buildRight()
 {
-    auto* col = new QWidget;
-    auto* lay = new QVBoxLayout(col);
+    auto* col = new CardColumn;
+    auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(12);
     QVBoxLayout* b = nullptr;
     lay->addWidget(m_cards->make(kList, &b), 4);
-    auto* bar = new QHBoxLayout;
+    auto* bar = new WrapRow;
     m_filterCombo = new QComboBox;
     m_filterCombo->addItem(QStringLiteral("Show: All"), QStringLiteral("all"));
     m_filterCombo->addItem(QStringLiteral("Show: Downloading"), QStringLiteral("downloading"));
@@ -428,7 +416,7 @@ QWidget* TorrentsPage::buildRight()
     m_search->setPlaceholderText(QStringLiteral("Search Torrents"));
     m_search->setClearButtonEnabled(true);
     bar->addWidget(m_filterCombo);
-    bar->addWidget(m_search, 1);
+    bar->addWidget(m_search);
     b->addLayout(bar);
     m_model = new TorrentModel(this);
     auto* filter = new TorrentFilter(this);
@@ -445,7 +433,7 @@ QWidget* TorrentsPage::buildRight()
     // Every column can be dragged and moved; Name takes what's left of the width until its own edge is dragged.
     // The list updates every 2 s, but sorts again only while the pointer is off it (rows never move under it).
     m_table->setColumns({QStringLiteral("torrents"), {0, 80, 130, 85, 85, 90, 120, 55}, TorrentModel::Name, 200, 50, TorrentModel::Name,
-                         Qt::AscendingOrder},
+                         Qt::AscendingOrder, {0, 0, 110}},   // Done: room for its bar beside the number
                         &m_s.torrentsTableState, &m_s.tablesKeepWidths);
     connect(m_table, &ListTable::columnsChanged, this, &TorrentsPage::saveSettingsSoon);
     m_table->viewport()->installEventFilter(this);
@@ -457,6 +445,8 @@ QWidget* TorrentsPage::buildRight()
     m_emptyText->setGeometry(0, 0, 800, 200);
     m_summary = new QLabel;
     m_summary->setObjectName(QStringLiteral("muted"));
+    m_summary->setWordWrap(true);
+    m_summary->hide();   // while it says nothing: no empty line under the list
     b->addWidget(m_summary);
     connect(m_filterCombo, &QComboBox::currentIndexChanged, this, [this, filter] {
         filter->show = m_filterCombo->currentData().toString();
@@ -593,7 +583,7 @@ QVariant SearchModel::headerData(int section, Qt::Orientation o, int role) const
 void TorrentsPage::buildSearch(QVBoxLayout* b)
 {
     m_searcher = new TorrentSearcher(this);
-    auto* bar = new QHBoxLayout;
+    auto* bar = new WrapRow;
     m_query = new QLineEdit;
     m_query->setPlaceholderText(QStringLiteral("Search Torrent Sites"));
     m_query->setClearButtonEnabled(true);
@@ -605,7 +595,7 @@ void TorrentsPage::buildSearch(QVBoxLayout* b)
     m_plugin->addItem(QStringLiteral("All Plugins"), QStringLiteral("all"));
     m_plugin->setToolTip(QStringLiteral("The search plugins: add or update them in qBittorrent (Search tab, Search plugins…)."));
     m_searchBtn = new QPushButton(QStringLiteral("Search"));
-    bar->addWidget(m_query, 1);
+    bar->addWidget(m_query);
     bar->addWidget(m_category);
     bar->addWidget(m_plugin);
     bar->addWidget(m_searchBtn);
@@ -619,8 +609,8 @@ void TorrentsPage::buildSearch(QVBoxLayout* b)
     m_results->setTextElideMode(Qt::ElideMiddle);
     m_results->setContextMenuPolicy(Qt::CustomContextMenu);
     m_results->setMinimumHeight(140);
-    m_results->setColumns({QStringLiteral("torrent_search"), {0, 85, 70, 80, 140, 100}, SearchModel::Name, 220, 50, SearchModel::Seeds,
-                           Qt::DescendingOrder},
+    m_results->setColumns({QStringLiteral("torrent_search"), {0, 85, 80, 90, 140, 100}, SearchModel::Name, 220, 50, SearchModel::Seeds,
+                           Qt::DescendingOrder, {0, 0, 0, 0, 100, 0}},
                           &m_s.torrentSearchTableState, &m_s.tablesKeepWidths);
     connect(m_results, &ListTable::columnsChanged, this, &TorrentsPage::saveSettingsSoon);
     b->addWidget(m_results, 1);
@@ -830,8 +820,10 @@ void TorrentsPage::setEngine(const QString& key)
         saveSettingsSoon();
     }
     m_engineCombo->setCurrentIndex(m_engineCombo->findData(engineKey()));
-    m_qbtBox->setVisible(m_engine == m_qbt);
-    m_ltBox->setVisible(m_engine == m_lt);
+    for (QWidget* field : std::initializer_list<QWidget*>{m_url, m_user, m_password}) m_engineForm->setRowVisible(field, m_engine == m_qbt);
+    for (QWidget* field : std::initializer_list<QWidget*>{m_connection, m_port, m_downLimit, m_upLimit}) m_engineForm->setRowVisible(field, m_engine == m_lt);
+    m_qbtNote->setVisible(m_engine == m_qbt);
+    m_ltNote->setVisible(m_engine == m_lt);
     if (m_pluginsAsked && m_searcher->viaQbt() != (m_engine == m_qbt && m_connected)) fillPlugins();
     if (!m_connected && !m_connecting) m_status->setText(m_engine == m_lt ? QStringLiteral("Stopped.") : QStringLiteral("Not connected."));
     updateButtons();
@@ -925,6 +917,7 @@ void TorrentsPage::disconnectEngine()
     m_last.clear();
     m_model->setTorrents({});
     m_summary->clear();
+    m_summary->hide();
     m_saveTo->setItemText(0, QStringLiteral("Default Folder"));
     m_status->setText(m_engine == m_lt ? QStringLiteral("Stopped.") : QStringLiteral("Not connected."));
     if (wasBuiltin) log(QStringLiteral("The built-in engine stopped; its torrents carry on when it starts again."));
@@ -973,6 +966,7 @@ void TorrentsPage::refresh()
         m_summary->setText(QStringLiteral("%1 · %2 downloading · ↓ %3 · ↑ %4")
                                .arg(core::fmt::countOf(list.size(), QStringLiteral("torrent"), QStringLiteral("torrents")), core::fmt::count(active),
                                     core::fmt::speed(double(down)), core::fmt::speed(double(up))));
+        m_summary->show();
         updateButtons();
         emit badgeChanged();
         emit refreshed();
@@ -1165,7 +1159,7 @@ void TorrentsPage::resetView()
 }
 void TorrentsPage::focusSearch() { m_search->setFocus(); m_search->selectAll(); }
 void TorrentsPage::selectAll() { m_table->selectAll(); }
-void TorrentsPage::saveState() { m_s.torrentsTableState = m_table->horizontalHeader()->saveState(); }
+void TorrentsPage::saveState() { m_table->keepState(); }
 
 void TorrentsPage::log(const QString& text, bool detailed)
 {

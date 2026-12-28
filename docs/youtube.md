@@ -58,7 +58,7 @@ blanks a Failed, Unavailable or Deleted status.
 ## Keeping channels up to date
 
 **Check for New Videos** finds new uploads; those of the kinds a channel includes are ticked by themselves. The Settings
-window can check every few hours while the app runs, and `yt-arch --update-all` does a whole round without a window, for
+window can check every few hours while the app runs, and `Packrat --update-all` does a whole round without a window, for
 Windows Task Scheduler ([command line](reference.md#command-line)).
 
 ## Members-only or age-restricted videos

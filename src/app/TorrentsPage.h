@@ -15,6 +15,7 @@
 
 class QAction;
 class QComboBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -154,8 +155,9 @@ private:
 
     QScrollArea* m_leftScroll = nullptr;
     QComboBox* m_engineCombo = nullptr;
-    QWidget* m_qbtBox = nullptr;            // the Web UI's fields
-    QWidget* m_ltBox = nullptr;             // the built-in engine's fields
+    QFormLayout* m_engineForm = nullptr;    // the fields of both engines; only the chosen one's show
+    QLabel* m_qbtNote = nullptr;
+    QLabel* m_ltNote = nullptr;
     QComboBox* m_connection = nullptr;      // any connection, or only through the VPN
     QSpinBox* m_port = nullptr;
     QSpinBox* m_downLimit = nullptr;

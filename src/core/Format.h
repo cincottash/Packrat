@@ -19,5 +19,8 @@ QString length(int seconds);              // "0:58", "18:42", "1:02:03"
 QString timeLeft(qint64 seconds);         // "~45 s", "~12 min", "~1 h 12 min", "~2 d 3 h"
 QString count(qint64 n);                  // "1,234" (the system's thousands separator)
 QString countOf(qint64 n, const QString& one, const QString& many);   // "1 video", "3 videos"
+// A path or a file's name for a label that wraps: it may go on in the next line after a \, /, ., _ or -, and anywhere
+// in a very long word. Without that, a long path makes its label (and with it the whole column) as wide as itself.
+QString breakable(const QString& path);
 
 }  // namespace core::fmt

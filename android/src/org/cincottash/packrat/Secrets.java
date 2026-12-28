@@ -1,7 +1,7 @@
 // The app's secrets (this phone's SSH key, DuckDNS's token, a password) are written to its folder only sealed: AES-GCM
 // with a key made inside Android's key store, which never gives it out. On another phone, or after the app is
 // uninstalled, what was sealed can't be read any more.
-package org.cincottash.ytarch;
+package org.cincottash.packrat;
 
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
@@ -17,7 +17,7 @@ import javax.crypto.spec.GCMParameterSpec;
 
 public class Secrets {
     private static final String STORE = "AndroidKeyStore";
-    private static final String NAME = "yt-arch-secrets";
+    private static final String NAME = "packrat-secrets";
     private static final String CIPHER = "AES/GCM/NoPadding";
 
     private static SecretKey key() throws Exception {
@@ -47,7 +47,7 @@ public class Secrets {
             System.arraycopy(body, 0, out, 1 + iv.length, body.length);
             return out;
         } catch (Exception e) {
-            Log.w("yt-arch", "seal: " + e);
+            Log.w("Packrat", "seal: " + e);
             return null;
         }
     }
@@ -59,7 +59,7 @@ public class Secrets {
             c.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(128, Arrays.copyOfRange(sealed, 1, 1 + n)));
             return c.doFinal(sealed, 1 + n, sealed.length - 1 - n);
         } catch (Exception e) {
-            Log.w("yt-arch", "unseal: " + e);
+            Log.w("Packrat", "unseal: " + e);
             return null;
         }
     }

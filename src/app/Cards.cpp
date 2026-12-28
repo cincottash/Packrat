@@ -6,6 +6,7 @@
 #include <QAbstractButton>
 #include <QAbstractScrollArea>
 #include <QBoxLayout>
+#include <QEvent>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -55,9 +56,10 @@ protected:
     }
 };
 
-constexpr int kLeftLeast = 260;   // the left column: at least (or what its cards need, up to the usual width)
-constexpr int kLeftMost = 900;    // at most (and the right column keeps kRightLeast)
-constexpr int kRightLeast = 400;
+constexpr int kSideLeast = 260;   // the side column: at least (or what its cards need) ...
+constexpr int kSideMost = 900;    // ... and at most (and the main column keeps kMainLeast, or what its cards need)
+constexpr int kMainLeast = 560;   // the page's list with all of its columns
+constexpr int kMainGood = 720;    // ... and with its names whole, as a rule
 
 int gapOf(QWidget* panel)
 {
@@ -68,7 +70,61 @@ int gapOf(QWidget* panel)
 
 }  // namespace
 
-Cards::Cards(Settings& s, const QString& pageKey, QObject* parent) : QObject(parent), m_s(s), m_page(pageKey) {}
+QList<int> CardStack::leastHeights(int w) const
+{
+    QList<int> all;
+    for (int i = 0; i < count(); ++i) {
+        const QLayoutItem* item = itemAt(i);
+        const bool byWidth = item->hasHeightForWidth();
+        if (item->isEmpty()) all << -1;
+        else if (stretch(i) > 0) all << (byWidth ? item->minimumHeightForWidth(w) : item->minimumSize().height());
+        else all << (byWidth ? item->heightForWidth(w) : item->sizeHint().height());
+    }
+    return all;
+}
+
+int CardStack::minimumHeightForWidth(int w) const
+{
+    const QMargins m = contentsMargins();
+    int sum = 0;
+    for (int h : leastHeights(w - m.left() - m.right()))
+        if (h >= 0) sum += h + (sum > 0 ? spacing() : 0);
+    return sum + m.top() + m.bottom();
+}
+
+void CardStack::setGeometry(const QRect& r)
+{
+    QLayout::setGeometry(r);
+    const QRect in = r.marginsRemoved(contentsMargins());
+    const QList<int> least = leastHeights(in.width());
+    int spare = in.height() + spacing(), weights = 0;
+    for (int i = 0; i < count(); ++i) {
+        if (least.at(i) < 0) continue;
+        spare -= least.at(i) + spacing();
+        weights += stretch(i);
+    }
+    spare = qMax(0, spare);
+    int y = in.top();
+    for (int i = 0; i < count(); ++i) {
+        if (least.at(i) < 0) continue;
+        int h = least.at(i);
+        if (const int weight = stretch(i); weight > 0) {
+            const int share = spare * weight / weights;   // of what's left each time: the last list ends at the bottom
+            weights -= weight;
+            spare -= share;
+            h += share;
+        }
+        itemAt(i)->setGeometry(QRect(in.left(), y, in.width(), h));
+        y += h + spacing();
+    }
+}
+
+Cards::Cards(Settings& s, const QString& pageKey, QObject* parent) : QObject(parent), m_s(s), m_page(pageKey)
+{
+    m_fitSoon.setSingleShot(true);
+    m_fitSoon.setInterval(0);
+    connect(&m_fitSoon, &QTimer::timeout, this, &Cards::fit);
+}
 
 QFrame* Cards::make(const QString& title, QVBoxLayout** body, QLabel** titleLabel)
 {
@@ -142,12 +198,14 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
         auto* area = new QScrollArea;
         area->setObjectName(QStringLiteral("rightColumn"));
         area->setFrameShape(QFrame::NoFrame);
-        area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         area->setWidgetResizable(true);
         delete holder->layout()->replaceWidget(rightWidget, area);   // its place and its share of the width
         area->setWidget(rightWidget);
         rightArea = area;
     }
+    m_rightArea = rightArea;
+    // Sideways only in a page too narrow for what the cards need (see fit()).
+    if (auto* area = qobject_cast<QAbstractScrollArea*>(leftArea)) area->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     m_mover = new CardMover(this);
     m_mover->addColumn(QStringLiteral("left"), left, leftWidget, leftArea);
     m_mover->addColumn(QStringLiteral("right"), right, rightWidget, rightArea);
@@ -163,21 +221,30 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
         *m_leftOrder = m_mover->order(QStringLiteral("left"));
         *m_rightOrder = m_mover->order(QStringLiteral("right"));
         updateStretch();
+        fit();   // the main card may be in the other column now
         emit changed();
     });
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it)
         if (!isOpen(it.key())) setOpen(it.key(), false, false);
     updateStretch();
 
-    // The edge between the two columns: dragged, the left column gets wider or narrower and the page follows at once;
-    // the width is kept per page. Double-click (or right-click, Reset Panel Width): the usual width.
-    if (leftArea->parentWidget()) {
+    // The edge between the two columns: dragged, the columns get wider or narrower and the page follows at once; the
+    // side column's width is kept per page. Double-click (or right-click, Reset Panel Width): the usual width.
+    if (QWidget* parent = leftArea->parentWidget()) {
         m_edge = new PanelEdge(leftArea, gapOf(leftArea), 0, "leftColumnEdge");
         m_edge->moving = [this](int px) { setLeftWidth(px, false); };
         m_edge->done = [this](int px) { setLeftWidth(px, true); };
-        m_edge->reset = [this] { setLeftWidth(kLeftWidth, true); };
+        m_edge->reset = [this] {
+            m_s.setPanelWidth(widthKey(), 0);
+            m_asked = 0;   // (a double-click is a press first)
+            fit();
+            emit changed();
+        };
+        parent->installEventFilter(this);
     }
-    leftArea->setFixedWidth(clampLeft(m_s.panelWidth(m_page, kLeftWidth)));
+    leftWidget->installEventFilter(this);
+    rightWidget->installEventFilter(this);
+    fit();
 }
 
 void Cards::updateStretch()
@@ -188,7 +255,8 @@ void Cards::updateStretch()
         for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) {
             if (col->indexOf(it->frame) < 0) continue;
             const bool tall = m_tall.contains(it.key()) && isOpen(it.key());
-            const int weight = m_tall.indexOf(it.key()) == 0 ? 4 : 1;   // the first tall card gets the most
+            // The page's main list gets the most of the spare height, Activity the least.
+            const int weight = m_tall.indexOf(it.key()) == 0 ? 5 : it.key() == QLatin1String("ACTIVITY") ? 1 : 2;
             col->setStretchFactor(it->frame, tall ? weight : 0);
             anyTall = anyTall || tall;
         }
@@ -243,43 +311,114 @@ void Cards::updateLock(const QString& title)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The left column's width
+// The columns' widths
 
 int Cards::leftWidth() const { return m_leftArea ? m_leftArea->width() : kLeftWidth; }
 
-int Cards::clampLeft(int px) const
+bool Cards::mainLeft() const
 {
-    int least = kLeftLeast;
-    if (m_leftWidget) {
-        // What the cards in it need (their fields and buttons side by side), with the scroll bar; never more than
-        // the usual width, which always fitted.
-        auto* area = qobject_cast<QAbstractScrollArea*>(m_leftArea);
-        const int bar = area ? area->verticalScrollBar()->sizeHint().width() : 0;
-        least = qBound(kLeftLeast, m_leftWidget->minimumSizeHint().width() + bar, kLeftWidth);
-    }
-    int most = kLeftMost;
-    QWidget* parent = m_leftArea ? m_leftArea->parentWidget() : nullptr;
-    if (parent && parent->isVisible() && parent->layout()) {
-        // The right column keeps room for its cards.
-        const QMargins m = parent->layout()->contentsMargins();
-        const int right = m_rightWidget ? qMax(kRightLeast, m_rightWidget->minimumSizeHint().width()) : kRightLeast;
-        most = qMin(kLeftMost, parent->width() - m.left() - m.right() - gapOf(m_leftArea) - right);
-    }
+    return m_mover && !m_tall.isEmpty() && m_mover->columnOf(m_tall.first()) == QLatin1String("left");
+}
+
+// The side column's width is kept for the side it is on: what suits the settings' column needn't suit the other one.
+QString Cards::widthKey() const { return mainLeft() ? m_page + QStringLiteral("/right") : m_page; }
+
+int Cards::leastOf(bool left) const
+{
+    // What the cards in it need (their fields and buttons side by side), with the scroll bar.
+    const QWidget* w = left ? m_leftWidget : m_rightWidget;
+    const auto* area = qobject_cast<QAbstractScrollArea*>(left ? m_leftArea : m_rightArea);
+    return (w ? w->minimumSizeHint().width() : 0) + (area ? area->verticalScrollBar()->sizeHint().width() : 0);
+}
+
+int Cards::columnsRoom() const
+{
+    const QWidget* parent = m_leftArea ? m_leftArea->parentWidget() : nullptr;
+    if (!parent || !parent->isVisible() || !parent->layout()) return 0;
+    const QMargins m = parent->layout()->contentsMargins();
+    return parent->width() - m.left() - m.right() - gapOf(m_leftArea);
+}
+
+int Cards::widthFor(int side, int main) const
+{
+    const QWidget* parent = m_leftArea ? m_leftArea->parentWidget() : nullptr;
+    const QMargins m = parent && parent->layout() ? parent->layout()->contentsMargins() : QMargins();
+    const bool left = mainLeft();
+    return m.left() + m.right() + gapOf(m_leftArea) + qMax(side, leastOf(!left)) + qMax(main, leastOf(left));
+}
+
+int Cards::neededWidth() const { return widthFor(kSideLeast, kMainLeast); }
+
+int Cards::goodWidth() const { return widthFor(kLeftWidth, kMainGood); }
+
+// kLeftWidth, narrower (as far as its cards allow) before the names in the main list are shortened.
+int Cards::usualSide() const
+{
+    const int room = columnsRoom();
+    return clampSide(room > 0 ? qMin(kLeftWidth, room - kMainGood) : kLeftWidth);
+}
+
+int Cards::clampSide(int px) const
+{
+    const bool left = mainLeft();
+    const int least = qMax(kSideLeast, leastOf(!left));
+    int most = kSideMost;
+    if (const int room = columnsRoom(); room > 0) most = qMin(most, room - qMax(kMainLeast, leastOf(left)));
     return qBound(least, px, qMax(least, most));
+}
+
+void Cards::setSideWidth(int px)
+{
+    const bool left = mainLeft();
+    QWidget* wide = left ? m_leftArea : m_rightArea;
+    QWidget* side = left ? m_rightArea : m_leftArea;
+    if (!wide || !side) return;
+    if (side->minimumWidth() == px && side->maximumWidth() == px && wide->maximumWidth() == QWIDGETSIZE_MAX) return;
+    wide->setMinimumWidth(0);
+    wide->setMaximumWidth(QWIDGETSIZE_MAX);
+    side->setFixedWidth(px);
+    QWidget* parent = m_leftArea->parentWidget();
+    if (auto* box = parent ? qobject_cast<QBoxLayout*>(parent->layout()) : nullptr) {
+        box->setStretchFactor(wide, 1);
+        box->setStretchFactor(side, 0);
+        box->activate();
+    }
+}
+
+void Cards::fit()
+{
+    if (!m_leftArea || !m_mover || m_mover->dragging()) return;   // (a held card's place changes the columns)
+    const int asked = m_asked > 0 ? m_asked : m_s.panelWidth(widthKey(), 0);
+    setSideWidth(asked > 0 ? clampSide(asked) : usualSide());
+    const QSize need(neededWidth(), goodWidth());
+    if (need == m_need) return;
+    m_need = need;
+    emit needChanged();
+}
+
+bool Cards::eventFilter(QObject* o, QEvent* e)
+{
+    if (o == m_leftWidget || o == m_rightWidget) {
+        if (e->type() == QEvent::LayoutRequest) m_fitSoon.start();
+    } else if (e->type() == QEvent::Resize || e->type() == QEvent::Show) {   // the page's columns together
+        fit();
+        if (e->type() == QEvent::Show) m_fitSoon.start();   // once they are visible
+    }
+    return QObject::eventFilter(o, e);
 }
 
 void Cards::setLeftWidth(int px, bool save)
 {
     if (!m_leftArea) return;
-    const int w = clampLeft(px);
-    if (m_leftArea->minimumWidth() != w || m_leftArea->maximumWidth() != w) {
-        m_leftArea->setFixedWidth(w);
-        if (QWidget* parent = m_leftArea->parentWidget(); parent && parent->layout()) parent->layout()->activate();
-    }
+    const int room = columnsRoom();
+    const int w = clampSide(mainLeft() && room > 0 ? room - px : px);
+    m_asked = save ? 0 : w;
+    setSideWidth(w);
     if (!save) return;
-    const int keep = w == kLeftWidth ? 0 : w;   // the usual width isn't written down
-    const int was = m_s.panelWidth(m_page, 0);
-    m_s.setPanelWidth(m_page, keep);
+    const QString key = widthKey();
+    const int keep = w == usualSide() ? 0 : w;   // the usual width isn't written down
+    const int was = m_s.panelWidth(key, 0);
+    m_s.setPanelWidth(key, keep);
     if (was != keep) emit changed();
 }
 
@@ -290,6 +429,8 @@ void Cards::resetView()
     if (m_mover) m_mover->applyOrders({});   // every card back to its usual column and place
     if (m_leftOrder) m_leftOrder->clear();
     if (m_rightOrder) m_rightOrder->clear();
-    setLeftWidth(kLeftWidth, true);
+    for (const QString& k : {m_page, m_page + QStringLiteral("/right")}) m_s.setPanelWidth(k, 0);
+    m_asked = 0;
+    fit();
     updateStretch();
 }

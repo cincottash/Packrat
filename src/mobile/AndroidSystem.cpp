@@ -26,8 +26,8 @@ namespace android_system {
 
 namespace {
 
-const char* const kSystem = "org/cincottash/ytarch/PhoneSystem";
-const char* const kSecrets = "org/cincottash/ytarch/Secrets";
+const char* const kSystem = "org/cincottash/packrat/PhoneSystem";
+const char* const kSecrets = "org/cincottash/packrat/Secrets";
 
 std::function<void(Insets)> g_insets;
 std::function<void()> g_back;

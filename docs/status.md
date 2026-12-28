@@ -2,7 +2,7 @@
 
 [← Guide](README.md)
 
-**Work in progress**, and *yt-arch* is a working name. The YouTube part works and has been tested with real downloads;
+**Work in progress.** The YouTube part works and has been tested with real downloads;
 the rest is built and tested on test data, but not yet against a real Jellyfin server.
 
 | Part | State | What has been tried |
@@ -22,7 +22,6 @@ the rest is built and tested on test data, but not yet against a real Jellyfin s
 
 ## Still to do
 
-- **A new name.** *yt-arch* is a working name.
 - **Real-world tests:** changing files on the real server and sending to it (transfer, library refresh), a torrent
   download with the VPN on, qBittorrent's Web UI, ExpressVPN connect and disconnect, Tailscale, DuckDNS and Nginx
   Proxy Manager.

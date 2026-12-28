@@ -147,7 +147,7 @@ int main(int argc, char** argv)
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &gui, [] { QCoreApplication::exit(4); }, Qt::QueuedConnection);
     engine.addImageProvider(QStringLiteral("icons"), new IconImages);   // the engine's from here on
-    engine.loadFromModule("YtArch", "Main");
+    engine.loadFromModule("Packrat", "Main");
     if (engine.rootObjects().isEmpty()) return fail(QStringLiteral("The interface couldn't be loaded."));
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
     if (!window) return fail(QStringLiteral("No window."));

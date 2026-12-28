@@ -9,7 +9,7 @@ home and, through [Tailscale](network.md#away-from-home-tailscale), anywhere els
 
 ## Installing it
 
-1. On the phone, download **[yt-arch-android.apk](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch-android.apk)**
+1. On the phone, download **[Packrat-android.apk](https://github.com/cincottash/Packrat/releases/latest/download/Packrat-android.apk)**
    and open it. Android asks once whether to allow apps from that source; on a Samsung phone, **Auto Blocker** (in the
    phone's Settings, under Security and privacy) has to be off while you install it.
 2. On the PC, choose **Add to Phone…** on the Server page; in the phone app, **Add a Server** and **Scan the Code From

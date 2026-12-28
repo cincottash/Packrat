@@ -21,6 +21,7 @@ protected:
 
 private:
     QRect pictureRect(int w) const;
+    QString details() const;
     core::Video m_video;
     QString m_size;
     QImage m_image;

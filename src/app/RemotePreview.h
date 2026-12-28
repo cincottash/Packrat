@@ -7,6 +7,7 @@
 
 class QLabel;
 class QPlainTextEdit;
+class QScrollArea;
 
 class RemotePreview : public QWidget {
     Q_OBJECT
@@ -22,10 +23,11 @@ public:
     bool showsText() const;
 
 protected:
-    void resizeEvent(QResizeEvent* e) override;
+    bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
     void scaleImage();
+    QScrollArea* m_area;   // all of it: in a low window it scrolls, so no line of the details is cut off
     QLabel* m_picture;
     QLabel* m_name;
     QLabel* m_details;

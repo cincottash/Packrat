@@ -278,7 +278,7 @@ int main(int argc, char* argv[])
 #endif
 
     QCommandLineParser cli;
-    cli.setApplicationDescription(QStringLiteral("Downloads, sorts and names media for a Jellyfin library."));
+    cli.setApplicationDescription(QStringLiteral("Downloads media, names it for Jellyfin, sends it to the server and looks after that server."));
     cli.addHelpOption();
     cli.addVersionOption();
     cli.addOption({QStringLiteral("data-folder"), QStringLiteral("Use this app data folder for this run only."), QStringLiteral("folder")});
@@ -312,6 +312,10 @@ int main(int argc, char* argv[])
     if (cli.isSet(QStringLiteral("screenshot"))) return screenshot(app, cli);
 
     const bool unattended = cli.isSet(QStringLiteral("update-all"));
+    // The first start since the app was renamed: the settings of its old name are copied. Not in a trial run, and not
+    // with a data folder of its own.
+    appdata::TakenOver takenOver;
+    if (!cli.isSet(QStringLiteral("data-folder")) && !cli.isSet(QStringLiteral("sample"))) takenOver = appdata::takeOverOldName();
     if (unattended) {
 #ifdef Q_OS_WIN
         // A Windows program with a window prints nothing; started from a console, it prints there.
@@ -363,6 +367,10 @@ int main(int argc, char* argv[])
     if (sample) youtube->setChannels(core::sampleChannels(sampleDefaults(settings)));
     else youtube->setChannels(core::loadChannels(QDir(appdata::folder()).filePath(QStringLiteral("channels.json")), settings.defaults));
     w.show();
+    if (const QString line = appdata::describe(takenOver); !line.isEmpty()) w.log(line);
+    if (settings.layoutTidied)
+        w.log(QStringLiteral("The cards and the columns are back in their usual places, this once, so that everything fits the "
+                             "window. Arrange them as you like: they stay that way from now on."));
     // The chosen torrent engine connects by itself (the built-in one picks up its torrents where they stopped).
     if (!sample)
         for (Page* p : more)

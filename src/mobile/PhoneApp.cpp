@@ -196,7 +196,7 @@ void PhoneApp::unlock()
         return;
     }
     m_unlocking = true;
-    android_system::askToUnlock(QStringLiteral("Unlock yt-arch"), QStringLiteral("It can sign in to your server"), [this](bool ok) {
+    android_system::askToUnlock(QStringLiteral("Unlock " APP_NAME), QStringLiteral("It can sign in to your server"), [this](bool ok) {
         m_unlocking = false;
         if (!ok) return;   // the Unlock button stays
         setLocked(false);

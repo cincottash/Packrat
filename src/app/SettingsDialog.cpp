@@ -411,7 +411,7 @@ QWidget* SettingsDialog::downloadsPage()
     });
     v->addWidget(row({auto_, hours, hoursUnit}));
     v->addWidget(note(QStringLiteral("To check while the app is closed, Windows' Task Scheduler can run "
-                                     "yt-arch.exe --update-all: it checks every channel, downloads what's chosen and "
+                                     "Packrat.exe --update-all: it checks every channel, downloads what's chosen and "
                                      "quits, with no window. Its log is update-all.log in the app data folder.")));
     v->addStretch();
     return page;
@@ -521,7 +521,7 @@ QWidget* SettingsDialog::toolsPage()
     auto* v = new QVBoxLayout(page);
     v->setSpacing(10);
     v->addWidget(heading(QStringLiteral("DOWNLOAD TOOLS")));
-    v->addWidget(note(QStringLiteral("yt-arch downloads with yt-dlp, joins sound and picture with ffmpeg, and needs Deno "
+    v->addWidget(note(QStringLiteral("Packrat downloads with yt-dlp, joins sound and picture with ffmpeg, and needs Deno "
                                      "to read YouTube's pages. All three are free and are fetched into the app data folder "
                                      "the first time they're needed.")));
     auto* table = new QTableWidget(3, 3);

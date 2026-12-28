@@ -75,6 +75,7 @@ void fields(Settings& s, F&& f)
     // The kinds shown are each channel's Include now (ChannelOptions); "show_kinds" is no longer read.
     f("uploaded_range", s.uploadedRange);
     f("geometry", s.geometry);
+    f("layout_version", s.layoutVersion);
     // The video list's layout: "table_state" held it before the Type column; that layout no longer fits the columns.
     f("video_table_state", s.tableState);
     f("selected_channel", s.selectedChannel);
@@ -137,7 +138,10 @@ bool Settings::load(const QString& path)
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return false;
     const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    layoutVersion = 0;   // a file without it is from before it was kept
     fields(*this, [&](const char* k, auto& v) { get(o, k, v); });
+    if (layoutVersion < kLayoutVersion) layoutTidied = resetLayout();
+    layoutVersion = kLayoutVersion;
     defaults = core::ChannelOptions::fromJson(o.value(QLatin1String("channel_defaults")).toObject(), core::ChannelOptions());
     servers.clear();
     for (const QJsonValue& v : o.value(QLatin1String("servers")).toArray()) {
@@ -182,24 +186,13 @@ bool Settings::save(const QString& path) const
 void Settings::resetView()
 {
     const Settings d;
+    resetLayout();
     theme = d.theme;
     foldedCards = d.foldedCards;
-    leftCards = d.leftCards;
-    rightCards = d.rightCards;
-    stagingLeftCards = d.stagingLeftCards;
-    stagingRightCards = d.stagingRightCards;
-    stagingTableState.clear();
-    serverTableState.clear();
-    serverSplit.clear();
     serverPreview = d.serverPreview;
-    transferLeftCards = transferRightCards = serverLeftCards = serverRightCards = QStringList();
-    torrentsLeftCards = torrentsRightCards = networkLeftCards = networkRightCards = QStringList();
-    torrentsTableState.clear();
-    torrentSearchTableState.clear();
     lockCards = d.lockCards;
     lockedCards = d.lockedCards;
     sidebarHidden = d.sidebarHidden;
-    panelWidths = d.panelWidths;
     detailedLog = d.detailedLog;
     alwaysOnTop = d.alwaysOnTop;
     showThumbnails = d.showThumbnails;
@@ -208,13 +201,25 @@ void Settings::resetView()
     speedUnit = d.speedUnit;
     speedAverageSeconds = d.speedAverageSeconds;
     uploadedRange = d.uploadedRange;
-    tableState.clear();
-    transferTableState.clear();
-    networkDevicesTableState.clear();
-    networkHostsTableState.clear();
-    tablesKeepWidths.clear();
     stagingShow = d.stagingShow;
     torrentsShow = d.torrentsShow;
+}
+
+bool Settings::resetLayout()
+{
+    bool changed = false;
+    // The cards' places, the dragged widths of columns and sidebar, and the lists that keep a dragged width.
+    for (QStringList* list : {&leftCards, &rightCards, &stagingLeftCards, &stagingRightCards, &transferLeftCards, &transferRightCards,
+                              &serverLeftCards, &serverRightCards, &torrentsLeftCards, &torrentsRightCards, &networkLeftCards,
+                              &networkRightCards, &panelWidths, &tablesKeepWidths}) {
+        changed = changed || !list->isEmpty();
+        list->clear();
+    }
+    // The lists' own states (also kept when nothing was dragged, so they don't count as a change).
+    for (QByteArray* state : {&tableState, &stagingTableState, &serverTableState, &serverSplit, &torrentsTableState,
+                              &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState})
+        state->clear();
+    return changed;
 }
 
 int Settings::panelWidth(const QString& key, int usual) const

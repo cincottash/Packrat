@@ -204,7 +204,7 @@ bool PhoneStore::phoneKey(core::sshkeys::KeyPair* pair, QString* error)
     // The first time (or Android's key store no longer opens the old one): a new key. The date tells two of them apart
     // in the server's list.
     const QString today = QDate::currentDate().toString(Qt::ISODate);
-    if (!core::sshkeys::makeKeyInMemory(QStringLiteral("yt-arch-phone-%1").arg(today), pair, error)) return false;
+    if (!core::sshkeys::makeKeyInMemory(QStringLiteral("packrat-phone-%1").arg(today), pair, error)) return false;
     if (!setSecret(QStringLiteral("phone-key"), QString::fromUtf8(pair->privatePem))) {
         if (error) *error = QStringLiteral("Android couldn't lock this phone's key away, so it wasn't kept.");
         return false;

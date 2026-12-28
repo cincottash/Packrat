@@ -29,8 +29,8 @@ bool makeKeyInMemory(const QString& comment, KeyPair* pair, QString* error);
 // permissions sshd insists on. Running it again changes nothing.
 QString installCommand(const QString& publicLine);
 
-// The copy in WSL, which rsync signs in with: ~/.ssh/yt-arch_ed25519 (WSL's own keys are left alone).
-QString wslIdentity();                            // "~/.ssh/yt-arch_ed25519", as ssh -i takes it
+// The copy in WSL, which rsync signs in with: ~/.ssh/packrat_ed25519 (WSL's own keys are left alone).
+QString wslIdentity();                            // "~/.ssh/packrat_ed25519", as ssh -i takes it
 QStringList wslCopyArgs();                        // wsl.exe's arguments; the key's bytes go to its input
 QByteArray wslKeyBytes(const QByteArray& keyFile);  // the private key with Unix line ends (OpenSSH in WSL wants them)
 

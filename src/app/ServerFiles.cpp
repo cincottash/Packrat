@@ -114,7 +114,7 @@ void ServerPage::runJob(const Job& job, std::function<void(int, const QString&, 
     m_progress->show();
     updateButtons();
     log(job.what + QStringLiteral("…"));
-    m_summary->setText(job.what + QStringLiteral("… (Stop ends it)"));
+    m_summary->setText(core::fmt::breakable(job.what) + QStringLiteral("… (Stop ends it)"));
     auto stop = m_conn->stopFlag();
     m_conn->clearStop();
     struct R {
@@ -568,7 +568,7 @@ QStringList ServerPage::downloadForDrag(const QList<RemoteEntry>& sel)
     // Windows waits for the drop while the files come down (into a folder of their own, which Explorer then moves
     // them out of). The window still repaints meanwhile; clicks and keys wait.
     const QString dir = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
-                            .filePath(QStringLiteral("yt-arch-drag/%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"))));
+                            .filePath(QStringLiteral(APP_NAME "-drag/%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"))));
     QStringList result;
     bool finished = false;
     QEventLoop loop;
@@ -1197,7 +1197,9 @@ void ServerPage::updateStatusLine()
         }
         if (!m_s.serverShowHidden)
             for (const RemoteEntry& e : m_model->entries()) hidden += baseName(e.name).startsWith(QLatin1Char('.'));
-        if (m_view == View::Search) parts << QStringLiteral("%1 found for \"%2\" below %3").arg(core::fmt::count(dirs + files), m_searchText, m_path);
+        if (m_view == View::Search)
+            parts << QStringLiteral("%1 found for \"%2\" below %3")
+                         .arg(core::fmt::count(dirs + files), core::fmt::breakable(m_searchText), core::fmt::breakable(m_path));
         else if (m_view == View::Trash) parts << QStringLiteral("Trash: %1").arg(items(dirs + files));
         else {
             parts << core::fmt::countOf(dirs, QStringLiteral("folder"), QStringLiteral("folders"));
@@ -1294,7 +1296,7 @@ void ServerPage::showSampleForScreenshot()
     log(QStringLiteral("Copying 1 item to /srv/media/Movies: done."));
     // The list's columns narrow enough to all fit beside the preview at the pictures' width.
     m_previewTimer.stop();
-    m_split->setSizes({140, 520, 220});
+    m_split->setSizes({140, 540, 200});
     m_table->horizontalHeader()->resizeSection(RemoteModel::Size, 65);
     m_table->horizontalHeader()->resizeSection(RemoteModel::Modified, 145);
     m_table->horizontalHeader()->resizeSection(RemoteModel::Kind, 90);

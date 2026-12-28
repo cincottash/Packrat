@@ -1,6 +1,6 @@
 // The app's one activity: Qt's, which also passes on links that come while the app runs (Add to Phone's code, read by
 // the phone's camera) and, on Android 9, the answer of the phone's own unlock screen.
-package org.cincottash.ytarch;
+package org.cincottash.packrat;
 
 import android.content.Intent;
 import android.content.res.Configuration;

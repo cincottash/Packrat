@@ -14,7 +14,7 @@ struct Options {
     QString source;            // a local folder (Windows path); its contents are sent
     QString destination;       // "user@host:/path" or a local folder (Windows path)
     int port = 22;             // for a server
-    QString identity;          // the key ssh signs in with ("~/.ssh/yt-arch_ed25519", as WSL sees it); empty: ssh's own
+    QString identity;          // the key ssh signs in with ("~/.ssh/packrat_ed25519", as WSL sees it); empty: ssh's own
     bool dryRun = false;       // list what would be sent, send nothing
     bool removeSent = false;   // take sent files out of the source folder
     QStringList leaveOut;      // files not sent, relative to the source ("Show/S01/E01.mkv")

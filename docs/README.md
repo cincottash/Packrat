@@ -1,6 +1,6 @@
-# The yt-arch guide
+# The Packrat guide
 
-[← yt-arch](../README.md)
+[← Packrat](../README.md)
 
 New here? Start with [Getting started](getting-started.md).
 

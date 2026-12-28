@@ -1,7 +1,9 @@
 #include "Themes.h"
 
+#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QColor>
+#include <QLineEdit>
 #include <QPalette>
 #include <QProxyStyle>
 #include <QStyleFactory>
@@ -119,6 +121,10 @@ QTableView { background: @input; alternate-background-color: @log_bg; border: 1p
 QTableView::item { padding: 2px 6px; }
 QHeaderView::section { background: @card; color: @muted; border: none;
     padding: 5px 6px 5px 10px; font-weight: 600; }
+/* The sort arrow above its heading, as in Windows' own lists: beside it, it covered the headings aligned to the right. */
+QHeaderView::up-arrow, QHeaderView::down-arrow { subcontrol-origin: border; subcontrol-position: top center; width: 8px; height: 8px; }
+QHeaderView::up-arrow { image: url(@up); }
+QHeaderView::down-arrow { image: url(@down); }
 /* The line under the headings is the header's own, so it reaches past the last column too. */
 QHeaderView { background: @card; border: none; border-bottom: 1px solid @border; }
 QTableCornerButton::section { background: @card; border: none; }
@@ -177,11 +183,19 @@ QFrame#dropSpot { background: transparent; border: none; }
 }
 
 namespace {
-// Fusion underlines every shortcut letter (File, Edit, View...) all the time; this draws them plain.
+// Fusion underlines every shortcut letter (File, Edit, View...) all the time; this draws them plain. The number and
+// date boxes get the left margin of the other fields here: a style sheet's padding doesn't reach their text.
 class NoUnderlineStyle : public QProxyStyle
 {
 public:
     using QProxyStyle::QProxyStyle;
+    void polish(QWidget* widget) override
+    {
+        QProxyStyle::polish(widget);
+        if (qobject_cast<QAbstractSpinBox*>(widget))
+            if (auto* field = widget->findChild<QLineEdit*>()) field->setTextMargins(6, 0, 0, 0);
+    }
+    using QProxyStyle::polish;
     int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override
     {
         if (hint == QStyle::SH_UnderlineShortcut) return 0;

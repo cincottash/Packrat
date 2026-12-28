@@ -22,7 +22,9 @@ struct Settings {
     bool lockCards = false;              // View > Lock Cards (and the box in the header): no card can be dragged
     QStringList lockedCards;             // cards locked one by one (their padlock), as page/TITLE
     bool sidebarHidden = false;          // the sidebar folded away (the header's panel button, View > Show Sidebar)
-    QStringList panelWidths;             // dragged widths, as key=px: a page's left column (its key), "sidebar"
+    // Dragged widths, as key=px: a page's side column at the left (the page's key) or at the right (key/right, with
+    // the page's main card at the left), and "sidebar".
+    QStringList panelWidths;
     QString page = QStringLiteral("youtube");   // the page shown
     bool detailedLog = false;
     bool alwaysOnTop = false;
@@ -33,6 +35,11 @@ struct Settings {
     int speedAverageSeconds = 10;                 // 5, 10, 30, 60: the download speed shown is averaged over this long
     QString uploadedRange = QStringLiteral("any");   // any, week, month, year
     QByteArray geometry;
+    // Which way of laying the pages out the saved places and widths are from. A file from an older one has every card,
+    // column and list put back to its usual place and width once (load(); layoutTidied: something was changed).
+    static constexpr int kLayoutVersion = 2;
+    int layoutVersion = kLayoutVersion;
+    bool layoutTidied = false;           // (not saved)
     QByteArray tableState;
     QString selectedChannel;
     // Lists: the pages' tables (widths, order and sort; tableState and the pages' own below are the rest), the
@@ -128,6 +135,7 @@ struct Settings {
     bool load(const QString& path);
     bool save(const QString& path) const;
     void resetView();
-    void resetOptions();                 // everything the Settings window holds (the library folder stays)
+    bool resetLayout();                  // the part of it that is places and widths; true: something was changed
+    void resetOptions();                // everything the Settings window holds (the library folder stays)
     void restoreOptions(const Settings& from);   // the Settings window's own fields back from a copy (its Cancel)
 };

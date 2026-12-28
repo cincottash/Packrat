@@ -43,9 +43,12 @@ public:
     StagingPage* staging() const { return m_staging; }
     void showPage(const QString& key);
     QString currentPage() const;
+    void log(const QString& text);             // a line in the Activity log of the page shown
     static constexpr int kSidebarWidth = 200;   // the sidebar's usual width (double-click on its edge: back to it)
     void setSidebarWidth(int px, bool save);   // kept (save) or only shown while its edge is dragged
     void setSidebarShown(bool shown, bool slide);   // folded away or back (kept); slide: over 180 ms
+    bool sidebarShown() const { return !m_s.sidebarHidden && !m_sidebarNoRoom; }
+    static QRect firstGeometry(const QRect& screen);   // the window at the first start, on a screen with this free room
     PanelEdge* sidebarEdge() const { return m_sidebarEdge; }
     Shortcuts* shortcuts() const { return m_shortcuts; }
 
@@ -61,6 +64,8 @@ public:
 
 protected:
     void closeEvent(QCloseEvent* e) override;
+    void resizeEvent(QResizeEvent* e) override;
+    void showEvent(QShowEvent* e) override;
     bool eventFilter(QObject* watched, QEvent* e) override;
 
 private:
@@ -69,14 +74,20 @@ private:
     void unitsChanged();
     QWidget* buildHeader();
     QWidget* buildSidebar();
-    int sidebarWidth() const;                  // its own width, also while it's folded away
+    int sidebarWidth() const;                  // its own width (less in a narrow window), also while it's folded away
+    int usualSidebarWidth() const;
+    int sidebarMost() const;
+    void showSidebarWidth(int px);
     void setSidebarRoom(int px);
-    void updateSidebarButton();                // its tooltip: what it does now, and its keys
+    void placeSidebar(bool slide);
+    void updateSidebarButton();                // its icon, and its tooltip: what it does now, and its keys
+    void fitSidebar();                         // folded away while the window is too narrow for it and the page
+    void fitLeast();                           // the window's least width
+    int pagesNeed(bool good = false) const;   // the widest page's width with nothing cut off (good: and names whole)
     void addPage(Page* page, QListWidgetItem* item);
     void pageChanged();
     void updateHeader();
     void updateBadges();
-    void log(const QString& text);
 
     QAction* addThemeAction(QMenu* menu, const QString& text, const QString& key);
     void applyTheme();
@@ -121,6 +132,9 @@ private:
     QWidget* m_sidebarHolder = nullptr;      // the sidebar's place in the window (a SidebarHolder)
     QPointer<QVariantAnimation> m_sidebarSlide;
     PanelEdge* m_sidebarEdge = nullptr;
+    QTimer m_fitSidebarSoon;
+    bool m_sidebarNoRoom = false;           // folded away by fitSidebar() (not the user's choice, so not kept)
+    bool m_sidebarAnyway = false;            // brought back in a window too narrow for it: stays
     QSlider* m_opacitySlider = nullptr;
     QLabel* m_opacityValue = nullptr;
     QHash<QString, QAction*> m_goActions;

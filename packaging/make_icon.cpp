@@ -1,5 +1,6 @@
-// Renders resources/icon.svg to packaging/icon.ico (16-256 px, PNG-compressed entries) for the Windows exe.
-// Build and run it once after changing the SVG; see the README ("Changing the icon").
+// Renders resources/icon.svg (32 px and up) and resources/icon_small.svg (up to 24 px) to packaging/icon.ico (16-256 px,
+// PNG-compressed entries) for the Windows exe. Build and run it once after changing an SVG; see docs/development.md
+// ("Changing the icon").
 #include <QBuffer>
 #include <QFile>
 #include <QGuiApplication>
@@ -11,13 +12,13 @@
 int main(int argc, char* argv[])
 {
     QGuiApplication app(argc, argv);
-    if (argc < 3) {
-        qWarning("usage: make_icon <icon.svg> <icon.ico>");
+    if (argc < 4) {
+        qWarning("usage: make_icon <icon.svg> <icon_small.svg> <icon.ico>");
         return 2;
     }
-    QSvgRenderer svg(QString::fromLocal8Bit(argv[1]));
-    if (!svg.isValid()) {
-        qWarning("can't read %s", argv[1]);
+    QSvgRenderer large(QString::fromLocal8Bit(argv[1])), small(QString::fromLocal8Bit(argv[2]));
+    if (!large.isValid() || !small.isValid()) {
+        qWarning("can't read %s", argv[large.isValid() ? 2 : 1]);
         return 1;
     }
     const int sizes[] = {16, 20, 24, 32, 40, 48, 64, 128, 256};
@@ -27,7 +28,7 @@ int main(int argc, char* argv[])
         img.fill(Qt::transparent);
         QPainter p(&img);
         p.setRenderHint(QPainter::Antialiasing);
-        svg.render(&p);
+        (s <= 24 ? small : large).render(&p);
         p.end();
         QByteArray png;
         QBuffer buf(&png);
@@ -52,9 +53,9 @@ int main(int argc, char* argv[])
         offset += quint32(pngs[i].size());
     }
     for (const QByteArray& p : pngs) ico.append(p);
-    QFile out(QString::fromLocal8Bit(argv[2]));
+    QFile out(QString::fromLocal8Bit(argv[3]));
     if (!out.open(QIODevice::WriteOnly) || out.write(ico) != ico.size()) {
-        qWarning("can't write %s", argv[2]);
+        qWarning("can't write %s", argv[3]);
         return 1;
     }
     return 0;

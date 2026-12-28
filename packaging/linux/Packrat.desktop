@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Packrat
+Comment=Download, name and send media to a Jellyfin server
+Exec=Packrat
+Icon=Packrat
+Categories=AudioVideo;Network;
+Terminal=false

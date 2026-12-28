@@ -16,7 +16,7 @@
 
 namespace {
 const char* kFolderProp = "yta_folder";
-const QString kInternalMime = QStringLiteral("application/x-yt-arch-remote");
+const QString kInternalMime = QStringLiteral("application/x-packrat-remote");
 }  // namespace
 
 PathBar::PathBar(QWidget* parent) : QFrame(parent)
@@ -150,6 +150,15 @@ void PathBar::fit()
 {
     const int room = width() - 40;
     int used = 0;
+    if (!m_buttons.isEmpty()) {   // the folder shown is always there: a name too long for the bar is shortened
+        QToolButton* last = m_buttons.last();
+        const QString f = last->property(kFolderProp).toString();
+        const QString name = f == QLatin1String("/") ? f : f.section(QLatin1Char('/'), -1);
+        last->setText(name);
+        last->ensurePolished();
+        if (const int over = last->sizeHint().width() + m_arrows.last()->sizeHint().width() - room; over > 0 && room > 0)
+            last->setText(last->fontMetrics().elidedText(name, Qt::ElideMiddle, qMax(20, last->fontMetrics().horizontalAdvance(name) - over)));
+    }
     int firstShown = int(m_buttons.size());
     for (int i = int(m_buttons.size()) - 1; i >= 0; --i) {
         const int w = m_buttons.at(i)->sizeHint().width() + m_arrows.at(i)->sizeHint().width();

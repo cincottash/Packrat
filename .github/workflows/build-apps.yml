@@ -1,4 +1,4 @@
-# Builds yt-arch for Windows (a single yt-arch.exe) and Linux (yt-arch-x86_64.AppImage), and its phone app for Android.
+# Builds Packrat for Windows (a single Packrat.exe) and Linux (Packrat-x86_64.AppImage), and its phone app for Android.
 #
 # - Pull requests and manual runs: build all three, check them, and keep them as downloadable artifacts of the run for
 #   14 days (nothing is published).
@@ -104,10 +104,10 @@ jobs:
             -DCMAKE_PREFIX_PATH=/ucrt64/qt6-static -DRELEASE_VERSION="$VERSION"
           cmake --build build
           mkdir -p dist
-          cp build/yt-arch.exe dist/
+          cp build/Packrat.exe dist/
           ls -l dist
           # Fail if the exe needs any DLL that isn't part of Windows.
-          if objdump -p dist/yt-arch.exe | grep "DLL Name" | grep -iE "lib(stdc|gcc|winpthread|png|z|freetype|harfbuzz|crypto|ssl|ssh2|vterm|torrent|datachannel)|Qt6"; then
+          if objdump -p dist/Packrat.exe | grep "DLL Name" | grep -iE "lib(stdc|gcc|winpthread|png|z|freetype|harfbuzz|crypto|ssl|ssh2|vterm|torrent|datachannel)|Qt6"; then
             echo "The exe depends on DLLs that aren't part of Windows"; exit 1
           fi
 
@@ -116,24 +116,24 @@ jobs:
         run: |
           $t = $env:RUNNER_TEMP
           # Every part is there: SQLite, HTTPS, pictures, the torrent engine, SSH.
-          $p = Start-Process dist/yt-arch.exe -ArgumentList "--self-check" -PassThru -Wait -RedirectStandardOutput "$t\check.txt"
+          $p = Start-Process dist/Packrat.exe -ArgumentList "--self-check" -PassThru -Wait -RedirectStandardOutput "$t\check.txt"
           Get-Content "$t\check.txt"
           if ($p.ExitCode -ne 0) { throw "The self-check failed (exit $($p.ExitCode))" }
           # Draws the window off-screen to a picture and exits: Qt, its plugins and the pages all load.
-          $p = Start-Process dist/yt-arch.exe -ArgumentList "--sample", "--screenshot", "$t\windows.png" -PassThru -Wait
+          $p = Start-Process dist/Packrat.exe -ArgumentList "--sample", "--screenshot", "$t\windows.png" -PassThru -Wait
           if ($p.ExitCode -ne 0 -or -not (Test-Path "$t\windows.png")) { throw "The screenshot check failed (exit $($p.ExitCode))" }
           # Starts normally and keeps running.
           $env:QT_QPA_PLATFORM = "offscreen"
-          $p = Start-Process dist/yt-arch.exe -ArgumentList "--data-folder", "$t\appdata" -PassThru
+          $p = Start-Process dist/Packrat.exe -ArgumentList "--data-folder", "$t\appdata" -PassThru
           Start-Sleep -Seconds 15
-          if ($p.HasExited) { throw "yt-arch.exe exited early with code $($p.ExitCode)" }
+          if ($p.HasExited) { throw "Packrat.exe exited early with code $($p.ExitCode)" }
           Stop-Process -Id $p.Id -Force
-          "yt-arch.exe started and kept running"
+          "Packrat.exe started and kept running"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: yt-arch-windows
-          path: dist/yt-arch.exe
+          name: Packrat-windows
+          path: dist/Packrat.exe
           retention-days: 14
 
   linux:
@@ -174,15 +174,15 @@ jobs:
         run: |
           bash packaging/linux/build-appimage.sh "$HOME/deps" "$RUNNER_TEMP/out" "$VERSION"
           mkdir -p dist
-          mv "$RUNNER_TEMP/out/yt-arch-x86_64.AppImage" dist/
+          mv "$RUNNER_TEMP/out/Packrat-x86_64.AppImage" dist/
 
       - name: Check the AppImage
-        run: bash .github/ci/check-appimage.sh dist/yt-arch-x86_64.AppImage
+        run: bash .github/ci/check-appimage.sh dist/Packrat-x86_64.AppImage
 
       - uses: actions/upload-artifact@v4
         with:
-          name: yt-arch-linux
-          path: dist/yt-arch-x86_64.AppImage
+          name: Packrat-linux
+          path: dist/Packrat-x86_64.AppImage
           retention-days: 14
 
   android:
@@ -274,22 +274,22 @@ jobs:
           test -n "$apk"
           bt="$ANDROID_HOME/build-tools/36.0.0"
           mkdir -p dist
-          out=dist/yt-arch-android.apk
+          out=dist/Packrat-android.apk
           "$bt/zipalign" -f -P 16 4 "$apk" aligned.apk
           keystore="$RUNNER_TEMP/signing.keystore"
           trap 'rm -f "$keystore"' EXIT
           if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" ]]; then
             base64 -d <<< "$KEYSTORE_BASE64" > "$keystore"
-            alias=ytarch
+            alias=ytarch      # the key's name in the keystore, from before the app was called Packrat
           elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
             echo "::error::The signing key isn't in the repository's secrets: a release can't be signed"; exit 1
           else
             # A pull request from a fork can't read the secrets: a key for this run only, good for trying the app.
-            echo "::warning::Signed with a key made for this run: it can't update an installed yt-arch"
+            echo "::warning::Signed with a key made for this run: it can't update an installed Packrat"
             KEYSTORE_PASSWORD=android
             alias=run
             keytool -genkeypair -keystore "$keystore" -storepass android -keypass android -alias run \
-              -dname "CN=yt-arch test" -keyalg RSA -keysize 2048 -validity 30 > /dev/null
+              -dname "CN=Packrat test" -keyalg RSA -keysize 2048 -validity 30 > /dev/null
           fi
           export KEYSTORE_PASSWORD
           "$bt/apksigner" sign --ks "$keystore" --ks-key-alias "$alias" --ks-pass env:KEYSTORE_PASSWORD \
@@ -301,18 +301,18 @@ jobs:
           fi
           # The app's library and OpenSSL are in it.
           unzip -l "$out" > contents.txt
-          for f in libyt-arch-phone_arm64-v8a.so libcrypto_3.so libssl_3.so; do
+          for f in libPackrat-phone_arm64-v8a.so libcrypto_3.so libssl_3.so; do
             grep -q "lib/$ANDROID_ABI/$f" contents.txt || { echo "missing from the APK: $f"; grep 'lib/' contents.txt; exit 1; }
           done
           "$bt/aapt2" dump badging "$out" > badging.txt
-          grep -q "package: name='org.cincottash.ytarch'" badging.txt || { head -n 5 badging.txt; exit 1; }
+          grep -q "package: name='org.cincottash.packrat'" badging.txt || { head -n 5 badging.txt; exit 1; }
           head -n 1 badging.txt
           ls -l dist
 
       - uses: actions/upload-artifact@v4
         with:
-          name: yt-arch-android
-          path: dist/yt-arch-android.apk
+          name: Packrat-android
+          path: dist/Packrat-android.apk
           retention-days: 14
 
   release:
@@ -340,8 +340,8 @@ jobs:
           ls -l dist
           # For a merge this also creates the tag on the merged commit (a tag made this way doesn't start another run).
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "yt-arch $VERSION" --generate-notes --latest=false \
-            dist/yt-arch.exe dist/yt-arch-x86_64.AppImage dist/yt-arch-android.apk
+            --title "Packrat $VERSION" --generate-notes --latest=false \
+            dist/Packrat.exe dist/Packrat-x86_64.AppImage dist/Packrat-android.apk
           # "Latest" goes to the highest version, not to the release published last: two quick merges can finish in
           # either order.
           highest=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --exclude-pre-releases \

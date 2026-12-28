@@ -3,6 +3,7 @@
 #include "AppData.h"
 #include "Cards.h"
 #include "FileDialogs.h"
+#include "IconButton.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "PathBar.h"
@@ -10,6 +11,7 @@
 #include "RemotePreview.h"
 #include "ServerDialog.h"
 #include "SshConnection.h"
+#include "WrapRow.h"
 #include "core/Format.h"
 
 #include <QApplication>
@@ -67,6 +69,16 @@ QIcon serverIcon(QStyle::StandardPixmap which)
     return *it;
 }
 
+// ".."'s arrow, in the theme's text color: the style's own is black, nearly invisible on a dark theme.
+static QIcon upIcon()
+{
+    static QHash<QRgb, QIcon> icons;
+    const QColor color = QApplication::palette().color(QPalette::Text);
+    auto it = icons.find(color.rgb());
+    if (it == icons.end()) it = icons.insert(color.rgb(), IconButton::draw(IconButton::upPaths(), color, QSize(16, 16)));
+    return *it;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The list's model and sort
 
@@ -96,7 +108,7 @@ QVariant RemoteModel::data(const QModelIndex& index, int role) const
             if (index.column() == Name) return QStringLiteral("..");
             return QString();   // its Kind blank, as File Explorer's (the tooltip says what it is)
         case Qt::DecorationRole:
-            if (index.column() == Name) return serverIcon(QStyle::SP_FileDialogToParent);
+            if (index.column() == Name) return upIcon();
             break;
         case Qt::ToolTipRole: return QStringLiteral("The folder above (double-click, Enter or Backspace).");
         case Qt::TextAlignmentRole: return int(Qt::AlignLeft | Qt::AlignVCenter);
@@ -486,8 +498,8 @@ ServerPage::~ServerPage() = default;
 
 QWidget* ServerPage::buildLeft()
 {
-    auto* col = new QWidget;
-    auto* lay = new QVBoxLayout(col);
+    auto* col = new CardColumn;
+    auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(12);
     QVBoxLayout* b = nullptr;
@@ -552,16 +564,15 @@ QWidget* ServerPage::buildLeft()
 
 QWidget* ServerPage::buildRight()
 {
-    auto* col = new QWidget;
-    auto* lay = new QVBoxLayout(col);
+    auto* col = new CardColumn;
+    auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(12);
     QVBoxLayout* b = nullptr;
     lay->addWidget(m_cards->make(kFiles, &b), 4);
 
     // ← → / › mnt › Media    [Filter          ]
-    auto* bar = new QHBoxLayout;
-    bar->setSpacing(6);
+    auto* bar = new WrapRow(6);
     m_backBtn = new QToolButton;
     m_backBtn->setObjectName(QStringLiteral("tool"));
     m_backBtn->setText(QStringLiteral("←"));
@@ -576,11 +587,14 @@ QWidget* ServerPage::buildRight()
     m_filter->setToolTip(QStringLiteral("Shows the names in this folder that hold this text (Ctrl+I). Enter searches every folder below "
                                         "this one too (Ctrl+F); Esc clears it."));
     m_filter->setClearButtonEnabled(true);
-    m_filter->setFixedWidth(240);
+    m_filter->setFixedWidth(220);
     m_filter->installEventFilter(this);
     bar->addWidget(m_backBtn);
     bar->addWidget(m_forwardBtn);
-    bar->addWidget(m_pathBar, 1);
+    // Not as wide as the parts it shows now: the ones that don't fit are behind its "…".
+    m_pathBar->setMinimumWidth(180);
+    m_pathBar->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    bar->addWidget(m_pathBar);
     bar->addWidget(m_filter);
     b->addLayout(bar);
     connect(m_backBtn, &QToolButton::clicked, this, &ServerPage::back);
@@ -671,7 +685,7 @@ QWidget* ServerPage::buildRight()
     m_split->setStretchFactor(0, 0);
     m_split->setStretchFactor(1, 1);
     m_split->setStretchFactor(2, 0);
-    m_split->setSizes({160, 700, 240});
+    m_split->setSizes({140, 760, 200});
     if (!m_s.serverSplit.isEmpty()) m_split->restoreState(m_s.serverSplit);
     m_preview->setVisible(m_s.serverPreview);
     connect(m_split, &QSplitter::splitterMoved, this, [this] {
@@ -687,6 +701,7 @@ QWidget* ServerPage::buildRight()
     m_emptyText->setGeometry(0, 0, 700, 200);
     m_summary = new QLabel;
     m_summary->setObjectName(QStringLiteral("muted"));
+    m_summary->setWordWrap(true);
     b->addWidget(m_summary);
 
     auto open = [this] {
@@ -1481,7 +1496,7 @@ void ServerPage::resetView()
 {
     m_cards->resetView();
     m_table->resetColumns();   // widths, order and sort as at the start; Name fills the list again
-    m_split->setSizes({160, 700, 240});
+    m_split->setSizes({140, 760, 200});
     m_s.serverSplit.clear();
     if (m_previewAct) m_previewAct->setChecked(m_s.serverPreview);
 }
@@ -1500,7 +1515,7 @@ bool ServerPage::canClose()
 
 void ServerPage::saveState()
 {
-    m_s.serverTableState = m_table->horizontalHeader()->saveState();
+    m_table->keepState();
     m_s.serverSplit = m_split->saveState();
 }
 

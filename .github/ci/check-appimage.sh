@@ -2,7 +2,7 @@
 # Checks a finished AppImage: every part is there, it draws its window, starts and keeps running, and copes with
 # Wayland desktops and with no display at all. Needs xvfb.
 #
-#   bash .github/ci/check-appimage.sh yt-arch-x86_64.AppImage [folder for the pictures]
+#   bash .github/ci/check-appimage.sh Packrat-x86_64.AppImage [folder for the pictures]
 set -euo pipefail
 
 app=$(realpath "$1")
@@ -19,7 +19,7 @@ APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen "$app" --self-check
 
 "$app" --appimage-extract > /dev/null
 run=$tmp/squashfs-root/AppRun
-if ldd "$tmp/squashfs-root/usr/bin/yt-arch" | grep "not found"; then echo "Libraries are missing"; exit 1; fi
+if ldd "$tmp/squashfs-root/usr/bin/Packrat" | grep "not found"; then echo "Libraries are missing"; exit 1; fi
 
 echo "== it draws its window"
 QT_QPA_PLATFORM=offscreen "$run" --sample --screenshot "$pictures/linux.png"
