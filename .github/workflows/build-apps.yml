@@ -2,9 +2,12 @@
 #
 # - Pull requests and manual runs: build all three, check them, and keep them as downloadable artifacts of the run for
 #   14 days (nothing is published).
-# - Every merge into main: the same, then publish a GitHub Release with the PC's two files attached, tagged with the next
+# - Every merge into main: the same, then publish a GitHub Release with the three files attached, tagged with the next
 #   version (v0.1.0 for the first, then v0.1.1, v0.1.2 ...).
 # - A version tag pushed by hand (git tag v1.0.0; git push origin v1.0.0) also publishes a release.
+#
+# The phone app is signed with the key in two repository secrets: ANDROID_KEYSTORE_BASE64 (the PKCS12 keystore, base64)
+# and ANDROID_KEYSTORE_PASSWORD. Android updates an installed app only from the same key, so a release without them fails.
 
 name: Build apps
 
@@ -185,13 +188,14 @@ jobs:
   android:
     name: Android APK
     needs: version
-    # The phone app for arm64 phones. Checked, and kept with the run (14 days), signed with a key made for this run only:
-    # good for trying it, but an installed copy updates only from the same key. Releases don't carry it yet.
+    # The phone app for arm64 phones, signed with the app's own key.
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
       ANDROID_NDK_VERSION: "26.1.10909125"   # the NDK Qt 6.8 is built with
       ANDROID_ABI: arm64-v8a
+      # The app's signing certificate (public; the key itself is in the secrets)
+      SIGNER_SHA256: 4d7136d60911bb52f2085a714df2c810b36bfd29b5c35f3fb8f848296e115754
     steps:
       - uses: actions/checkout@v4
 
@@ -262,17 +266,39 @@ jobs:
           done
 
       - name: Sign and check the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           apk=$(find build-android -name '*-release-unsigned.apk' | head -n 1)
           test -n "$apk"
           bt="$ANDROID_HOME/build-tools/36.0.0"
-          keytool -genkeypair -keystore run.keystore -storepass android -keypass android -alias run \
-            -dname "CN=yt-arch test" -keyalg RSA -keysize 2048 -validity 30 > /dev/null
           mkdir -p dist
-          out=dist/yt-arch-android-arm64-test.apk
+          out=dist/yt-arch-android.apk
           "$bt/zipalign" -f -P 16 4 "$apk" aligned.apk
-          "$bt/apksigner" sign --ks run.keystore --ks-pass pass:android --key-pass pass:android --out "$out" aligned.apk
-          "$bt/apksigner" verify "$out"
+          keystore="$RUNNER_TEMP/signing.keystore"
+          trap 'rm -f "$keystore"' EXIT
+          if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" ]]; then
+            base64 -d <<< "$KEYSTORE_BASE64" > "$keystore"
+            alias=ytarch
+          elif [[ "$GITHUB_EVENT_NAME" == "push" ]]; then
+            echo "::error::The signing key isn't in the repository's secrets: a release can't be signed"; exit 1
+          else
+            # A pull request from a fork can't read the secrets: a key for this run only, good for trying the app.
+            echo "::warning::Signed with a key made for this run: it can't update an installed yt-arch"
+            KEYSTORE_PASSWORD=android
+            alias=run
+            keytool -genkeypair -keystore "$keystore" -storepass android -keypass android -alias run \
+              -dname "CN=yt-arch test" -keyalg RSA -keysize 2048 -validity 30 > /dev/null
+          fi
+          export KEYSTORE_PASSWORD
+          "$bt/apksigner" sign --ks "$keystore" --ks-key-alias "$alias" --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEYSTORE_PASSWORD --out "$out" aligned.apk
+          "$bt/apksigner" verify --print-certs "$out" > certs.txt
+          cat certs.txt
+          if [[ "$alias" == "ytarch" ]] && ! grep -qi "SHA-256 digest: $SIGNER_SHA256" certs.txt; then
+            echo "::error::The APK isn't signed with the app's own key"; exit 1
+          fi
           # The app's library and OpenSSL are in it.
           unzip -l "$out" > contents.txt
           for f in libyt-arch-phone_arm64-v8a.so libcrypto_3.so libssl_3.so; do
@@ -285,15 +311,15 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: yt-arch-android-arm64
-          path: dist/yt-arch-android-arm64-test.apk
+          name: yt-arch-android
+          path: dist/yt-arch-android.apk
           retention-days: 14
 
   release:
     name: Publish release
     # Every merge into main, and any v* tag pushed by hand. Pull requests and manual runs don't publish.
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [version, windows, linux]
+    needs: [version, windows, linux, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write             # to create the release and its tag
@@ -315,7 +341,7 @@ jobs:
           # For a merge this also creates the tag on the merged commit (a tag made this way doesn't start another run).
           gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "yt-arch $VERSION" --generate-notes --latest=false \
-            dist/yt-arch.exe dist/yt-arch-x86_64.AppImage
+            dist/yt-arch.exe dist/yt-arch-x86_64.AppImage dist/yt-arch-android.apk
           # "Latest" goes to the highest version, not to the release published last: two quick merges can finish in
           # either order.
           highest=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --exclude-pre-releases \

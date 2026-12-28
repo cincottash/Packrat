@@ -6,14 +6,15 @@ Free and open source (GPL-3.0); on a PC it's one file to run, nothing to install
 
 **[⬇ Download for Windows](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch.exe)** ·
 **[⬇ Download for Linux](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch-x86_64.AppImage)**
-(AppImage) · [All releases](https://github.com/cincottash/yt-arch/releases)
+(AppImage) ·
+**[⬇ Download for Android](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch-android.apk)** (APK) ·
+[All releases](https://github.com/cincottash/yt-arch/releases)
 
 > [!NOTE]
 > **Work in progress**, and *yt-arch* is a working name. The YouTube part works and has been tested with real
 > downloads; the rest is built and tested on test data, but not yet against a real Jellyfin server. The Linux version
-> is new and hasn't been used on a real Linux desktop yet. The Android app is newer still: it isn't among the downloads
-> yet, only in the [automatic builds](https://github.com/cincottash/yt-arch/actions). [Status](#status) says exactly
-> what works.
+> is new and hasn't been used on a real Linux desktop yet. The Android app is newer still: tried on Android's emulator,
+> not yet on a real phone. [Status](#status) says exactly what works.
 
 ![The YouTube page: three channels on the left, the chosen channel's videos on the right with their type, upload dates, lengths, sizes and states, and the channel's own options below the list of channels](.github/screenshot.png)
 
@@ -201,8 +202,9 @@ category and all plugins or one; double-click a result to download it with the e
 
 ### The phone app
 
-1. Install the APK (from the newest run of the [automatic builds](https://github.com/cincottash/yt-arch/actions), under
-   *Artifacts*, or your own build). Android asks once whether to allow apps from that source.
+1. On the phone, download [yt-arch-android.apk](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch-android.apk)
+   and open it. Android asks once whether to allow apps from that source; on a Samsung phone, **Auto Blocker** (in the
+   phone's Settings, under Security and privacy) has to be off while you install it.
 2. On the PC, choose **Add to Phone…** on the Server page; in the phone app, **Add a Server** and **Scan the Code From
    the PC**. Or type the server in by hand.
 3. The phone makes a key of its own, asks for the server's password once to add it there, and doesn't keep the
@@ -247,7 +249,7 @@ phone, the **Network** screen finds the address once the server has Tailscale, a
   download with the VPN on, qBittorrent's Web UI, ExpressVPN connect and disconnect, Tailscale, DuckDNS and Nginx
   Proxy Manager.
 - **Linux:** use on a real Linux desktop.
-- **Phone app:** use on a real phone and over a real Tailscale network, then a place among the downloads.
+- **Phone app:** use on a real phone and over a real Tailscale network.
 
 <details>
 <summary><b>Reference: command line, where things are kept</b></summary>
