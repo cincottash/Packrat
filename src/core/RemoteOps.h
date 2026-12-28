@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include <QList>
 #include <QPair>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 
@@ -35,12 +36,11 @@ QString propsCommand(const QStringList& paths);
 QList<Props> parseProps(const QString& output);
 
 // ---- Copy, move, duplicate ----
-// Each item to its full new path (from, to). A folder onto a folder of that name is merged into it. Prints
-// "FAIL\t<from>" for each that didn't work; exit code 1 then.
-QString copyPairsCommand(const QList<QPair<QString, QString>>& pairs);
-QString movePairsCommand(const QList<QPair<QString, QString>>& pairs);
-// Undo's moves: each only where nothing is at the target now (a file made there since is never written over).
-QString moveBackCommand(const QList<QPair<QString, QString>>& pairs);
+// Each item to its full new path (from, to), only where nothing is there at that moment: a file that came since the
+// folder was listed is never written over. `over`: the new paths the user chose Replace for; a folder onto a folder of
+// that name is merged into it. Prints "FAIL\t<from>" for each that didn't work; exit code 1 then.
+QString copyPairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over = {});
+QString movePairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over = {});
 // Which of these names are already in the folder: prints each one found on its own line.
 QString existingCommand(const QString& folder, const QStringList& names);
 // "Movie.mkv" -> "Movie (Copy).mkv", then "Movie (Copy 2).mkv" ...; or "Movie (2).mkv" ... (keepBoth): the first
