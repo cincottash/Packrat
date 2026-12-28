@@ -22,8 +22,11 @@
 #include <QFileInfo>
 #include <QStandardPaths>
 #include <QThread>
+#include <atomic>
 #include <cerrno>
+#include <memory>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 namespace core {
@@ -115,6 +118,47 @@ int connectState(qintptr s)
 #endif
     if (::getsockopt(RawSocket(s), SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&e), &len) != 0) return -1;
     return e == 0 ? 1 : -1;
+}
+
+// A name's addresses, looked up on a thread of its own: a name that doesn't resolve now (a Tailscale one while
+// Tailscale is off) can take many seconds, and the other address mustn't wait for it.
+struct NameLookup {
+    addrinfo* found = nullptr;
+    std::atomic<bool> done{false};
+    ~NameLookup()
+    {
+        if (found) freeaddrinfo(found);
+    }
+};
+
+std::shared_ptr<NameLookup> lookUp(const QString& host, int port)
+{
+    auto l = std::make_shared<NameLookup>();
+    const QByteArray h = host.toUtf8(), p = QByteArray::number(port);
+    auto ask = [h, p](int flags, addrinfo** found) {
+        addrinfo hints{};
+        hints.ai_family = AF_UNSPEC;
+        hints.ai_socktype = SOCK_STREAM;
+        hints.ai_flags = flags;
+        if (getaddrinfo(h.constData(), p.constData(), &hints, found) != 0) *found = nullptr;
+        return *found != nullptr;
+    };
+    if (ask(AI_NUMERICHOST, &l->found)) {   // 192.168.1.20: nothing to look up
+        l->done = true;
+        return l;
+    }
+    std::thread([l, ask] {
+        ask(0, &l->found);
+        l->done = true;
+    }).detach();
+    return l;
+}
+
+// An error that means the network connection itself is gone (not that the server refused something).
+bool connectionGone(int e)
+{
+    return e == LIBSSH2_ERROR_SOCKET_SEND || e == LIBSSH2_ERROR_SOCKET_RECV || e == LIBSSH2_ERROR_SOCKET_DISCONNECT ||
+           e == LIBSSH2_ERROR_SOCKET_TIMEOUT || e == LIBSSH2_ERROR_TIMEOUT;
 }
 
 thread_local QByteArray t_password;   // for keyboard-interactive sign-in
@@ -331,6 +375,7 @@ void SshSession::closeAll()
     // (A connected socket is always in m_live until then.)
     if (m_live.exchange(-1) >= 0) closeSocket(m_socket);
     m_socket = -1;
+    m_lost = false;
 }
 
 void SshSession::abort()
@@ -348,7 +393,8 @@ int SshSession::dial(const QList<SshRoute>& routes, int port, QString* error)
     // nothing is there): the next one starts after a short head start, or at once when the one before has failed.
     constexpr int kHeadStart = 400, kGiveUp = 15000;
     struct Try {
-        addrinfo* found = nullptr;
+        std::shared_ptr<NameLookup> lookup;
+        bool looking = false;        // the name's addresses aren't known yet
         addrinfo* next = nullptr;    // the name's next address, when this one fails
         qintptr socket = -1;
         bool started = false, over = false;
@@ -397,23 +443,29 @@ int SshSession::dial(const QList<SshRoute>& routes, int port, QString* error)
                     waiting = true;
                     break;
                 }
-                t.started = true;
+                t.started = t.looking = true;
+                t.lookup = lookUp(routes.at(int(i)).host, port);
+                lastStart = clock.elapsed();
+            }
+            if (t.over) continue;
+            if (t.looking) {
+                if (!t.lookup->done) {
+                    running = true;
+                    continue;
+                }
+                t.looking = false;
                 const QString host = routes.at(int(i)).host;
-                addrinfo hints{};
-                hints.ai_family = AF_UNSPEC;
-                hints.ai_socktype = SOCK_STREAM;
-                if (getaddrinfo(host.toUtf8().constData(), QByteArray::number(port).constData(), &hints, &t.found) != 0 || !t.found) {
-                    t.found = nullptr;
+                if (!t.lookup->found) {
                     t.over = true;
                     t.why = QStringLiteral("%1 can't be found (check the address).").arg(host);
                     continue;
                 }
                 t.why = QStringLiteral("%1 doesn't answer on port %2.").arg(host).arg(port);
-                t.next = t.found;
+                t.next = t.lookup->found;
                 step(t);
-                lastStart = clock.elapsed();   // after the name was looked up, which can take a while
+                if (t.over) continue;
+                lastStart = clock.elapsed();   // the head start counts from here, not from the name's lookup
             }
-            if (t.over) continue;
             const int state = connectState(t.socket);
             if (state > 0) {
                 winner = int(i);
@@ -434,7 +486,7 @@ int SshSession::dial(const QList<SshRoute>& routes, int port, QString* error)
     for (size_t i = 0; i < tries.size(); ++i) {
         Try& t = tries[i];
         if (int(i) != winner && t.socket >= 0) closeSocket(t.socket);
-        if (t.found) freeaddrinfo(t.found);
+        if (t.looking) t.why = QStringLiteral("%1 can't be found (check the address).").arg(routes.at(int(i)).host);
         if (!t.why.isEmpty()) why << t.why;
     }
     if (winner < 0) {
@@ -448,6 +500,16 @@ int SshSession::dial(const QList<SshRoute>& routes, int port, QString* error)
     // Nagle's algorithm until the last little packet was acknowledged.
     int on = 1;
     ::setsockopt(RawSocket(m_socket), IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof on);
+#ifdef Q_OS_LINUX   // Android too
+    // A phone changes networks: a connection whose other end is gone ends after 20 seconds, not after 15 minutes, both
+    // when something was sent and never acknowledged and when only an answer is waited for.
+    const int idle = 10, every = 5, times = 2, unacknowledged = 20000;
+    ::setsockopt(int(m_socket), SOL_SOCKET, SO_KEEPALIVE, &on, sizeof on);
+    ::setsockopt(int(m_socket), IPPROTO_TCP, TCP_KEEPIDLE, &idle, sizeof idle);
+    ::setsockopt(int(m_socket), IPPROTO_TCP, TCP_KEEPINTVL, &every, sizeof every);
+    ::setsockopt(int(m_socket), IPPROTO_TCP, TCP_KEEPCNT, &times, sizeof times);
+    ::setsockopt(int(m_socket), IPPROTO_TCP, TCP_USER_TIMEOUT, &unacknowledged, sizeof unacknowledged);
+#endif
     return winner;
 }
 
@@ -533,10 +595,15 @@ bool SshSession::connect(const SshProfile& p, const QString& secret, const QStri
                          HostKey* hostKey, QString* fingerprint)
 {
     disconnect();
+    m_refused = false;
     auto fail = [&](const QString& e) {
         if (error) *error = e;
         disconnect();
         return false;
+    };
+    auto refuse = [&](const QString& e) {
+        m_refused = !lost();
+        return fail(e);
     };
     QList<SshRoute> left = p.routes();
     if (left.isEmpty()) return fail(QStringLiteral("This server has no address yet."));
@@ -620,11 +687,11 @@ bool SshSession::connect(const SshProfile& p, const QString& secret, const QStri
             ok = libssh2_userauth_keyboard_interactive_ex(m_session, user.constData(), unsigned(user.size()), kbdCallback) == 0;
             t_password.clear();
         }
-        if (!ok) return fail(QStringLiteral("The server refused the user name or password."));
+        if (!ok) return refuse(QStringLiteral("The server refused the user name or password."));
     } else if (!p.keyData.isEmpty()) {
         ok = libssh2_userauth_publickey_frommemory(m_session, user.constData(), size_t(user.size()), nullptr, 0, p.keyData.constData(),
                                                    size_t(p.keyData.size()), nullptr) == 0;
-        if (!ok) return fail(QStringLiteral("The server didn't accept this device's key: %1").arg(lastError(m_session)));
+        if (!ok) return refuse(QStringLiteral("The server didn't accept this device's key: %1").arg(lastError(m_session)));
     } else {
         const QString keyFile = p.keyFile.isEmpty() ? defaultKeyFile() : p.keyFile;
         if (keyFile.isEmpty() || !QFileInfo::exists(keyFile))
@@ -636,7 +703,7 @@ bool SshSession::connect(const SshProfile& p, const QString& secret, const QStri
         // A saved secret that isn't this key's (a password typed into Key Passphrase): the key may have none.
         if (!ok && !pass.isEmpty())
             ok = libssh2_userauth_publickey_fromfile_ex(m_session, user.constData(), unsigned(user.size()), nullptr, kf.constData(), nullptr) == 0;
-        if (!ok) return fail(QStringLiteral("The server didn't accept the key %1: %2").arg(QDir::toNativeSeparators(keyFile), lastError(m_session)));
+        if (!ok) return refuse(QStringLiteral("The server didn't accept the key %1: %2").arg(QDir::toNativeSeparators(keyFile), lastError(m_session)));
     }
     return true;
 }
@@ -668,7 +735,7 @@ bool SshSession::exec(const QString& command, QByteArray* out, QByteArray* err, 
     // Both streams at once (non-blocking), so a command that writes a lot to one never waits on the other.
     libssh2_session_set_blocking(m_session, 0);
     char buf[16384];
-    bool stopped = false;
+    bool stopped = false, broken = false;
     for (;;) {
         bool any = false;
         ssize_t n;
@@ -676,11 +743,19 @@ bool SshSession::exec(const QString& command, QByteArray* out, QByteArray* err, 
             if (out) out->append(buf, qsizetype(n));
             any = true;
         }
-        while ((n = libssh2_channel_read_stderr(ch, buf, sizeof buf)) > 0) {
+        broken = n < 0 && connectionGone(int(n));
+        while (!broken && (n = libssh2_channel_read_stderr(ch, buf, sizeof buf)) > 0) {
             if (err) err->append(buf, qsizetype(n));
             any = true;
         }
-        if (libssh2_channel_eof(ch)) break;
+        if (libssh2_channel_eof(ch)) {
+            broken = false;
+            break;
+        }
+        if (broken || m_aborted) {   // without this it would wait for the end of a command that can't answer any more
+            broken = true;
+            break;
+        }
         if (cancel && cancel()) {
             stopped = true;
             break;
@@ -688,11 +763,18 @@ bool SshSession::exec(const QString& command, QByteArray* out, QByteArray* err, 
         if (!any) waitSocket(100);
     }
     libssh2_session_set_blocking(m_session, 1);
-    libssh2_channel_close(ch);
-    if (exitCode) *exitCode = stopped ? -1 : libssh2_channel_get_exit_status(ch);
+    if (!broken) libssh2_channel_close(ch);
+    if (exitCode) *exitCode = stopped || broken ? -1 : libssh2_channel_get_exit_status(ch);
     libssh2_channel_free(ch);
-    if (stopped && error) *error = QStringLiteral("Stopped.");
-    return !stopped;
+    if (broken) m_lost = true;
+    if (error && stopped) *error = QStringLiteral("Stopped.");
+    if (error && broken) *error = QStringLiteral("The connection was lost.");
+    return !stopped && !broken;
+}
+
+bool SshSession::lost() const
+{
+    return m_lost || m_aborted || (m_session && connectionGone(libssh2_session_last_errno(m_session)));
 }
 
 LIBSSH2_SFTP* SshSession::sftp(QString* error)
@@ -1028,7 +1110,7 @@ bool SshSession::openShell(int cols, int rows, QString* error)
     return true;
 }
 
-int SshSession::readShell(char* buffer, int size)
+int SshSession::readShell(char* buffer, int size, int waitMs)
 {
     if (!m_shell) return -1;
     ssize_t n = libssh2_channel_read(m_shell, buffer, size_t(size));
@@ -1038,7 +1120,7 @@ int SshSession::readShell(char* buffer, int size)
     if (libssh2_channel_eof(m_shell)) return -1;
     if (n == LIBSSH2_ERROR_EAGAIN || n == 0) {
         // Short: the console's thread also sends the keys typed meanwhile, so a key waits at most this long.
-        waitSocket(8);
+        waitSocket(waitMs);
         return 0;
     }
     return -1;

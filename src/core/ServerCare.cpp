@@ -193,6 +193,33 @@ Service serviceForFile(const QString& path, const QList<Service>& services)
     return best;
 }
 
+bool isComposeFile(const QString& path)
+{
+    const QString name = path.section(QLatin1Char('/'), -1).toLower();
+    return name == QLatin1String(".env") ||
+           ((name.startsWith(QLatin1String("docker-compose")) || name.startsWith(QLatin1String("compose"))) &&
+            (name.endsWith(QLatin1String(".yml")) || name.endsWith(QLatin1String(".yaml"))));
+}
+
+QString composeApplyCommand(const QString& path)
+{
+    // Docker's own part first, the older separate program when that isn't there.
+    return QStringLiteral("cd %1 && if docker compose version >/dev/null 2>&1; then docker compose up -d; else docker-compose up -d; fi 2>&1")
+        .arg(shellQuote(parentRemote(path)));
+}
+
+QString tailscaleCommand()
+{
+    return QStringLiteral("if command -v tailscale >/dev/null 2>&1; then tailscale status --json 2>&1; "
+                          "elif docker exec tailscale tailscale version >/dev/null 2>&1; then docker exec tailscale tailscale status --json 2>&1; "
+                          "else echo NONE; fi");
+}
+
+QString publicAddressCommand()
+{
+    return QStringLiteral("curl -fsS -4 --max-time 10 https://api.ipify.org 2>/dev/null || wget -q -4 -T 10 -O - https://api.ipify.org 2>/dev/null");
+}
+
 // ---- Add to Phone ----
 
 QString toPhoneCode(const SshProfile& p, const QString& fingerprint)

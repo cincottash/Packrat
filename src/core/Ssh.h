@@ -76,6 +76,8 @@ public:
     void disconnect();
     bool isConnected() const { return m_session != nullptr; }
     const SshRoute& route() const { return m_route; }            // the address in use since connect()
+    bool lost() const;                                           // the network connection broke (a call failed for that)
+    bool refused() const { return m_refused; }                   // connect() failed because of the password or key
     // From another thread: the network connection is cut, so a call that waits on it (a server that stopped
     // answering) fails at once instead of after the 30-second time limit. disconnect() still has to follow.
     void abort();
@@ -102,7 +104,8 @@ public:
 
     // The interactive terminal: a shell on a pseudo-terminal of this size. Reads and writes don't block.
     bool openShell(int cols, int rows, QString* error);
-    int readShell(char* buffer, int size);                       // bytes read, 0: none now, -1: closed
+    // Bytes read, 0: none within waitMs, -1: closed.
+    int readShell(char* buffer, int size, int waitMs = 8);
     bool writeShell(const QByteArray& data);
     void resizeShell(int cols, int rows);
     bool shellClosed() const;
@@ -137,6 +140,7 @@ private:
     std::atomic<qintptr> m_live{-1};      // the socket, for abort() from another thread
     std::atomic<bool> m_aborted{false};   // abort() was called: connect() stops trying
     SshRoute m_route;
+    bool m_lost = false, m_refused = false;
 };
 
 // A quoted argument for a POSIX shell: 'it'\''s'.

@@ -42,13 +42,19 @@ public:
         core::SshSession::HostKey hostKey = core::SshSession::HostKey::Known;
         QString fingerprint;
         QString home;
+        bool refused = false;       // the server didn't accept the password or key
+        core::SshRoute route;       // the address in use
     };
     void open(const core::SshProfile& p, const QString& secret, const QString& knownHosts, bool acceptNewKey,
               std::function<void(Opened)> done);
     void close();
+    // Cuts the network connection now, from the window's thread: work that waits on a server that no longer answers
+    // fails at once, and what follows it too, until open() is called again.
+    void cut();
     bool isOpen() const { return m_open; }
     bool busy() const { return m_pending > 0; }
     const core::SshProfile& profile() const { return m_profile; }
+    const core::SshRoute& route() const { return m_route; }     // the address in use, or used last
     // A flag long work (uploads, downloads) checks to stop early.
     std::shared_ptr<std::atomic_bool> stopFlag() const { return m_stop; }
     void stop() { *m_stop = true; }
@@ -63,6 +69,7 @@ private:
     std::shared_ptr<core::SshSession> m_session;
     std::shared_ptr<std::atomic_bool> m_stop = std::make_shared<std::atomic_bool>(false);
     core::SshProfile m_profile;
+    core::SshRoute m_route;
     bool m_open = false;
     int m_pending = 0;
 };

@@ -32,6 +32,8 @@ void SshConnection::open(const core::SshProfile& p, const QString& secret, const
     run<Opened>([p, secret, knownHosts, acceptNewKey](core::SshSession& s) {
         Opened o;
         o.ok = s.connect(p, secret, knownHosts, acceptNewKey, &o.error, &o.hostKey, &o.fingerprint);
+        o.refused = s.refused();
+        o.route = s.route();
         if (o.ok) {
             QString err;
             o.home = s.realPath(QStringLiteral("."), &err);
@@ -39,6 +41,7 @@ void SshConnection::open(const core::SshProfile& p, const QString& secret, const
         return o;
     }, [this, done](Opened o) {
         m_open = o.ok;
+        m_route = o.route;
         if (done) done(o);
     });
 }
@@ -50,6 +53,12 @@ void SshConnection::close()
         s.disconnect();
         return true;
     }, {});
+}
+
+void SshConnection::cut()
+{
+    m_open = false;
+    m_session->abort();
 }
 
 QString knownHostsFile() { return QDir(appdata::folder()).filePath(QStringLiteral("known_hosts")); }

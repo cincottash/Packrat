@@ -39,6 +39,16 @@ QString actionError(const Service& s, const QString& stderrText);
 // The service a config file belongs to, if it's plain from its path or name (else an empty name).
 Service serviceForFile(const QString& path, const QList<Service>& services);
 
+// After a docker-compose.yml (or the .env beside it) was saved: Docker makes the containers in its folder again with the
+// new settings. A restart alone would go on with the old ones.
+bool isComposeFile(const QString& path);
+QString composeApplyCommand(const QString& path);
+
+// The server's own place in Tailscale's network: prints `tailscale status --json`, or NONE when it has no Tailscale
+// (core::parseTailscaleStatus reads it). And the internet address of the network it's in, for DuckDNS.
+QString tailscaleCommand();
+QString publicAddressCommand();
+
 // Add to Phone: a server's settings as a link in a QR code. No password and no key in it; the fingerprint of the
 // server's key, so the phone knows the server without a question.
 QString toPhoneCode(const SshProfile& p, const QString& fingerprint);

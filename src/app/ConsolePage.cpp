@@ -2,6 +2,7 @@
 
 #include "MenuHelp.h"
 #include "Net.h"
+#include "ShellSession.h"
 #include "SshConnection.h"
 #include "TerminalWidget.h"
 #include "Themes.h"
@@ -20,81 +21,6 @@
 #include <QTabBar>
 #include <QTabWidget>
 #include <QVBoxLayout>
-
-// ---------------------------------------------------------------------------------------------------------------
-// One SSH terminal session, on its own thread
-
-ShellSession::ShellSession(const core::SshProfile& p, const QString& secret, bool acceptNewKey, const QString& startFolder, QObject* parent)
-    : QThread(parent), m_profile(p), m_secret(secret), m_folder(startFolder), m_accept(acceptNewKey)
-{
-}
-
-ShellSession::~ShellSession()
-{
-    m_stop = true;
-    wait(5000);
-}
-
-void ShellSession::write(const QByteArray& data)
-{
-    QMutexLocker lock(&m_mutex);
-    m_pending += data;
-}
-
-void ShellSession::resizeTerminal(int cols, int rows)
-{
-    QMutexLocker lock(&m_mutex);
-    m_cols = cols;
-    m_rows = rows;
-    m_resize = true;
-}
-
-void ShellSession::run()
-{
-    core::SshSession s;
-    QString error, fp;
-    core::SshSession::HostKey hk = core::SshSession::HostKey::Known;
-    if (!s.connect(m_profile, m_secret, knownHostsFile(), m_accept, &error, &hk, &fp)) {
-        emit failed(error, int(hk), fp);
-        return;
-    }
-    int cols, rows;
-    {
-        QMutexLocker lock(&m_mutex);
-        cols = m_cols;
-        rows = m_rows;
-        m_resize = false;
-    }
-    if (!s.openShell(cols, rows, &error)) {
-        emit failed(error, int(core::SshSession::HostKey::Known), QString());
-        return;
-    }
-    emit opened();
-    if (!m_folder.isEmpty()) s.writeShell((QStringLiteral("cd %1 && clear\n").arg(core::shellQuote(m_folder))).toUtf8());
-    char buf[32768];
-    while (!m_stop) {
-        const int n = s.readShell(buf, sizeof buf);
-        if (n < 0) break;
-        if (n > 0) emit output(QByteArray(buf, n));
-        QByteArray out;
-        bool resize = false;
-        {
-            QMutexLocker lock(&m_mutex);
-            out.swap(m_pending);
-            resize = m_resize;
-            m_resize = false;
-            cols = m_cols;
-            rows = m_rows;
-        }
-        if (!out.isEmpty() && !s.writeShell(out)) break;
-        if (resize) s.resizeShell(cols, rows);
-    }
-    s.disconnect();
-    emit closed();
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// The page
 
 ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
 {
