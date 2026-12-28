@@ -175,7 +175,11 @@ const Planned kPages[] = {
     {"SOURCES", "youtube", "YouTube", "▶"},   {"SOURCES", "torrents", "Torrents", "⇣"},
     {"LIBRARY", "staging", "Staging", "✎"},   {"LIBRARY", "transfer", "Transfer", "⇄"},
     {"LIBRARY", "server", "Server", "▤"},     {"SYSTEM", "console", "Console", ">_"},
+#ifdef Q_OS_WIN
     {"SYSTEM", "network", "Network", "⛨"},
+#else
+    {"SYSTEM", "network", "Network", "◈"},   // the usual Linux fonts don't have the shield
+#endif
 };
 
 }  // namespace

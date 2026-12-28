@@ -238,6 +238,20 @@ bool chooseDisplayPlugin()
                     "or choose an \"X11\" or \"Xorg\" session at the login screen.\n", APP_NAME);
     return false;
 }
+
+// The AppImage brings Ubuntu's OpenSSL, which looks for the certificate authorities where Ubuntu keeps them. On other
+// systems (Fedora, openSUSE, Arch) they're elsewhere, and the torrent engine would refuse every HTTPS tracker.
+void findCertificates()
+{
+    if (!qEnvironmentVariableIsEmpty("SSL_CERT_FILE") || !qEnvironmentVariableIsEmpty("SSL_CERT_DIR")) return;
+    if (QFile::exists(QStringLiteral("/usr/lib/ssl/certs/ca-certificates.crt"))) return;
+    for (const char* file : {"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
+                             "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem"})
+        if (QFile::exists(QString::fromLatin1(file))) {
+            qputenv("SSL_CERT_FILE", file);
+            return;
+        }
+}
 #endif
 
 }  // namespace
@@ -246,6 +260,7 @@ int main(int argc, char* argv[])
 {
 #ifdef Q_OS_LINUX
     if (!chooseDisplayPlugin()) return 1;   // before QApplication: a plain message instead of a crash
+    findCertificates();
 #endif
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral(APP_NAME));

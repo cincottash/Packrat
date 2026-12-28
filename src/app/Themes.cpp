@@ -101,8 +101,8 @@ QPushButton#primary:disabled { background: @track; color: @muted; }
 QPushButton#record { background: @err_bg; color: @err; border: 1px solid @err; font-weight: 600; padding: 7px 18px; }
 QPushButton#record:disabled { background: @track; color: @muted; border-color: @border; }
 QToolButton#link { border: none; color: @accent; padding: 2px 0; background: transparent; }
-/* The header's flat button that folds the sidebar. */
-QToolButton#headerButton { border: none; border-radius: 6px; padding: 5px 7px; background: transparent; color: @text; }
+/* The header's flat button that folds the sidebar: no taller than the header's text, so the header doesn't grow. */
+QToolButton#headerButton { border: none; border-radius: 5px; padding: 2px 6px; background: transparent; color: @text; }
 QToolButton#headerButton:hover, QToolButton#headerButton:pressed { background: @track; }
 /* The Server page's path: a box like a text box, each folder a flat button in it. */
 QFrame#pathBar { background: @input; border: 1px solid @border; border-radius: 6px; }

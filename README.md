@@ -2,12 +2,16 @@
 
 One window for a home **Jellyfin** library: download YouTube channels, name your other downloads the way Jellyfin
 reads them, send them to the server, and look after the server and its network. Free and open source (GPL-3.0),
-one file to run on Windows.
+one file to run, nothing to install.
+
+**[⬇ Download for Windows](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch.exe)** ·
+**[⬇ Download for Linux](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch-x86_64.AppImage)**
+(AppImage) · [All releases](https://github.com/cincottash/yt-arch/releases)
 
 > [!NOTE]
-> **Work in progress.** There's no release to download yet, and *yt-arch* is a working name. The YouTube part works
-> and has been tested with real downloads; the rest is built and tested on test data, but not yet against a real
-> Jellyfin server. [Status](#status) says exactly what works.
+> **Work in progress**, and *yt-arch* is a working name. The YouTube part works and has been tested with real
+> downloads; the rest is built and tested on test data, but not yet against a real Jellyfin server. The Linux version
+> is new and hasn't been used on a real Linux desktop yet. [Status](#status) says exactly what works.
 
 ![The YouTube page: three channels on the left, the chosen channel's videos on the right with their type, upload dates, lengths, sizes and states, and the channel's own options below the list of channels](.github/screenshot.png)
 
@@ -89,14 +93,17 @@ one file to run on Windows.
 | **Torrents: built-in engine** | ✅ Works (without the VPN) | A real torrent from the internet (an open film, 123 MB) downloaded in 43 seconds; two engines on one PC, a restart, pause and resume. The VPN-only mode not yet tried with the VPN on. |
 | **Network** | 🟠 Started | ExpressVPN's status is read for real; connecting, Tailscale, DuckDNS and Nginx Proxy Manager are untested. |
 | **Jellyfin library refresh** | 🟠 Untested | Asks Jellyfin to scan after downloads (needs an API key); not yet tried with a real server. |
-| **Linux** | ⬜ Not yet | The code is meant to build on Linux, but it hasn't been built there yet. |
-| **Releases** | ⬜ Not yet | No automatic builds or releases on GitHub yet. |
+| **Linux** | 🟡 Built, hardly tried | The AppImage is built on Ubuntu 22.04, starts there, draws its window, and every part answers its self-check. Not yet used on a real Linux desktop. |
 
 ---
 
 ## How to use it
 
 ### First start
+
+**Windows:** run `yt-arch.exe`. It isn't signed, so SmartScreen may ask the first time: **More info ▸ Run anyway**.
+**Linux:** make the AppImage executable (`chmod +x yt-arch-x86_64.AppImage`) and run it. On a Wayland desktop it runs
+through XWayland.
 
 At the first start the app asks where to keep its data (settings, the list of channels, the download tools); the
 suggested folder is fine. It then fetches the tools it needs into that folder: **yt-dlp** (kept up to date by
@@ -172,8 +179,8 @@ Choose the **Engine**:
 - **qBittorrent Web UI:** in qBittorrent, turn on **Tools ▸ Options ▸ Web UI**, set a user name and password, then
   press **Connect**.
 - **Built-In Engine:** press **Start Engine**. Torrents download while the app runs and carry on where they stopped
-  when it starts again. **Connection: Only Through the VPN** keeps them on the VPN's connection; while the VPN is
-  off nothing is sent.
+  when it starts again. **Connection: Only Through the VPN** keeps them on the VPN's connection, links to `.torrent`
+  files included; while the VPN is off nothing is sent.
 
 **Open in Staging** takes a finished torrent's folder to the Staging page.
 
@@ -197,12 +204,11 @@ category and all plugins or one; double-click a result to download it with the e
 
 ## Work in progress and to do
 
-- **A new name.** *yt-arch* is a working name; the app gets its final name before the first release.
+- **A new name.** *yt-arch* is a working name.
 - **Real-world tests:** changing files on the real server and sending to it (transfer, library refresh), a torrent
   download with the VPN on, qBittorrent's Web UI, ExpressVPN connect and disconnect, Tailscale, DuckDNS and Nginx
   Proxy Manager.
-- **Releases:** automatic builds on GitHub (the Windows exe and a Linux AppImage) and a release for every merge.
-- **Linux:** a first build and tests.
+- **Linux:** use on a real Linux desktop.
 
 <details>
 <summary><b>Reference: command line, where things are kept</b></summary>
@@ -214,7 +220,7 @@ category and all plugins or one; double-click a result to download it with the e
 | `--update-all` | Check every channel and download what's chosen, with no window, then quit (for Windows Task Scheduler). The log goes to `update-all.log` in the app data folder. |
 | `--data-folder <folder>` | Use this app data folder for this run only. |
 | `--sample` | Open made-up sample channels whose downloads are only simulated (nothing is saved). |
-| `--check-sqlite` | Check that the IMDb title list can be read, print yes or no, and quit. |
+| `--self-check` | Check that every part of the program is there (SQLite, HTTPS, pictures, the torrent engine, SSH), print the result, and quit. |
 | `--screenshot <file.png>` | Paint the window off-screen into a picture and quit (for these README pictures), with `--page`, `--theme`, `--size`, `--hover`, `--download`, `--settings-page` and more (`--help` lists them). |
 
 **The app data folder** (chosen at the first start; **File ▸ Change App Data Folder** moves it):
@@ -228,7 +234,8 @@ category and all plugins or one; double-click a result to download it with the e
 | The IMDb title list | `imdb\` |
 
 Passwords, keys and tokens (servers, qBittorrent, Jellyfin, DuckDNS, Nginx Proxy Manager) are kept in Windows
-Credential Manager under `yt-arch/…`, never in a file.
+Credential Manager under `yt-arch/…`, never in a file. On Linux they're files in the app data folder that only your
+user can read.
 
 </details>
 
@@ -249,6 +256,17 @@ For the single self-contained exe, also install `mingw-w64-ucrt-x86_64-qt6-stati
 `-DSTATIC_BUILD=ON -DCMAKE_PREFIX_PATH=/ucrt64/qt6-static`. libtorrent, libssh2, libvterm and OpenSSL are linked
 in as static libraries.
 
+On Linux (the AppImage is built on Ubuntu 22.04 with Qt 6.12, which needs CMake 3.25 or newer: Ubuntu 22.04's own is
+older, `pip install cmake` gives a new one), the first script builds libssh2, libvterm and libtorrent, which Ubuntu
+only has in older versions; the second builds the app and packs it as one file:
+
+```
+bash packaging/linux/build-deps.sh ~/deps
+QT_ROOT_DIR=~/Qt/6.12.0/gcc_64 bash packaging/linux/build-appimage.sh ~/deps ~/yt-arch-build
+```
+
+The packages they need are listed in `.github/workflows/build-apps.yml`, which builds both versions on GitHub.
+
 **Code layout**
 
 | Folder | What's there |
@@ -256,7 +274,7 @@ in as static libraries.
 | `src/core` | No window code: channels and videos (`Library`), naming (`Naming`), `.nfo` files (`Nfo`), the yt-dlp engine and download queue, release names and IMDb matching (`ReleaseName`, `Imdb`, `Staging`), SSH and SFTP (`Ssh`), rsync (`Rsync`), service answers (`Services`). |
 | `src/app` | The window and its pages, cards (`Cards`, `CardMover`), lists (`ListTable`), menus and shortcuts (`Shortcuts`), settings, themes, the built-in torrent engine (`BuiltinTorrents`), the terminal (`TerminalWidget`). |
 | `resources` | The icon and small pictures the themes use. |
-| `packaging` | The Windows icon and version info (`app.rc.in`), the icon tool, the Linux desktop entry. |
+| `packaging` | The Windows icon and version info (`app.rc.in`), the icon tool, the Linux desktop entry and AppImage scripts. |
 
 </details>
 
