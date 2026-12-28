@@ -23,6 +23,9 @@ ApplicationWindow {
     palette.highlightedText: Theme.accentText
     palette.placeholderText: Theme.muted
 
+    // Before Android 15 the system makes the window smaller for the keyboard: its height isn't known there.
+    readonly property bool keyboardUp: App.keyboard > 0 || Qt.inputMethod.visible
+
     // ---- Going from screen to screen ----
     function go(page, properties) {
         Qt.inputMethod.hide()

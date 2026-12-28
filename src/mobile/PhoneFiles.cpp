@@ -2,9 +2,9 @@
 
 #include "core/ConfigFiles.h"
 #include "core/Format.h"
+#include "core/NaturalOrder.h"
 
 #include <QClipboard>
-#include <QCollator>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -244,15 +244,12 @@ void PhoneFiles::show()
         if (!searching() && !m_filter.isEmpty() && !i.entry.name.contains(m_filter, Qt::CaseInsensitive)) continue;
         m_shown << i;
     }
-    QCollator c;
-    c.setNumericMode(true);   // Season 2 before Season 10
-    c.setCaseSensitivity(Qt::CaseInsensitive);
     const QString by = sortBy();
     std::stable_sort(m_shown.begin(), m_shown.end(), [&](const Item& a, const Item& b) {
         if (a.entry.isDir != b.entry.isDir) return a.entry.isDir;
         if (by == QLatin1String("date") && a.entry.modified != b.entry.modified) return a.entry.modified > b.entry.modified;
         if (by == QLatin1String("size") && !a.entry.isDir && a.entry.size != b.entry.size) return a.entry.size > b.entry.size;
-        return c.compare(a.entry.name, b.entry.name) < 0;
+        return core::naturalCompare(a.entry.name, b.entry.name) < 0;
     });
     // What was selected and is gone, isn't selected any more.
     QSet<QString> there;

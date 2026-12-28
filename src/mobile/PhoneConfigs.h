@@ -52,12 +52,13 @@ signals:
     void fileChanged();
     void textReady(const QString& text);                             // opened, or brought back: into the editor
     void saved(const QString& text);                                 // what the server has now
+    void written(const QString& path);                               // saved or undone: its folder has changed
     void said(const QString& text);
     void openFailed();
 
 private:
     void saveNow(const QString& text, bool force);
-    void offerToApply();
+    void offerToApply(const QString& otherwise);                     // the text to say when nothing uses the file
     QVariantMap row(const core::config::ConfigFile& f, bool known) const;
 
     PhoneStore& m_store;

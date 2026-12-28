@@ -5,8 +5,10 @@ import QtQuick.Controls.Basic
 Rectangle {
     id: row
     property var keys: []                     // [{key, text, icon, on}]
+    property bool tight: false                // little room (held sideways): lower keys
+    readonly property int usual: tight ? 40 : Math.max(52, Theme.sp(18) + 32)
     signal pressed(string key)
-    height: Math.max(52, Theme.sp(18) + 32)
+    height: usual
     color: Theme.card
     Rectangle { width: parent.width; height: 1; color: Theme.border }
     ListView {
@@ -54,8 +56,8 @@ Rectangle {
             background: Item {
                 Rectangle {
                     anchors.fill: parent
-                    anchors.topMargin: 6
-                    anchors.bottomMargin: 6
+                    anchors.topMargin: row.tight ? 3 : 6
+                    anchors.bottomMargin: row.tight ? 3 : 6
                     radius: 8
                     color: k.modelData.on ? Theme.accent : k.pressed ? Qt.alpha(Theme.text, 0.22) : Qt.alpha(Theme.text, 0.07)
                 }

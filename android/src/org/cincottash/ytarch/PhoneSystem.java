@@ -30,6 +30,8 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScanner;
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions;
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning;
 
+import org.qtproject.qt.android.InPlaceTyping;
+
 import java.util.WeakHashMap;
 
 public class PhoneSystem {
@@ -97,6 +99,7 @@ public class PhoneSystem {
 
     public static void askForInsets(final Activity a) {
         a.runOnUiThread(() -> {
+            InPlaceTyping.install(a.getWindow().getDecorView());
             WindowInsets in = a.getWindow().getDecorView().getRootWindowInsets();
             if (in != null) report(in);
         });
@@ -107,8 +110,14 @@ public class PhoneSystem {
     }
 
     public static void lightBars(final Activity a, final boolean light) {
-        if (Build.VERSION.SDK_INT < 30) return;
         a.runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT < 30) {
+                View v = a.getWindow().getDecorView();
+                int icons = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                int now = v.getSystemUiVisibility();
+                v.setSystemUiVisibility(light ? now | icons : now & ~icons);
+                return;
+            }
             WindowInsetsController c = a.getWindow().getInsetsController();
             int both = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             if (c != null) c.setSystemBarsAppearance(light ? both : 0, both);

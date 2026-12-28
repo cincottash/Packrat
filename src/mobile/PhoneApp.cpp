@@ -44,6 +44,9 @@ PhoneApp::PhoneApp(const QString& folder, QObject* parent)
     connect(&m_server, &PhoneServer::said, this, &PhoneApp::said);
     connect(&m_files, &PhoneFiles::said, this, &PhoneApp::said);
     connect(&m_configs, &PhoneConfigs::said, this, &PhoneApp::said);
+    connect(&m_configs, &PhoneConfigs::written, this, [this](const QString& path) {
+        if (!m_files.searching() && path.section(QLatin1Char('/'), 0, -2) == m_files.folder()) m_files.refresh();
+    });
     connect(&m_services, &PhoneServices::said, this, &PhoneApp::said);
     connect(&m_network, &PhoneNetwork::said, this, &PhoneApp::said);
     connect(&m_console, &PhoneConsole::said, this, &PhoneApp::said);
@@ -111,7 +114,11 @@ void PhoneApp::setTheme(const QString& key)
 
 void PhoneApp::applyBars() { android_system::setLightSystemBars(!dark()); }
 
-void PhoneApp::windowTurned() { android_system::askForInsets(); }
+void PhoneApp::windowTurned()
+{
+    android_system::askForInsets();
+    applyBars();   // Qt gives them their usual colour again when the phone is turned: white on a light theme
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Coming and going

@@ -14,7 +14,10 @@ Popup {
     dim: true
     padding: 0
     x: parent ? (parent.width - width) / 2 : 0
-    y: parent ? parent.height - height : 0
+    y: parent ? parent.height - height + away : 0
+    // How far below its place it is while it slides. Not y itself: an animation leaves its last value there, and the
+    // same menu opened a second time would stay below the edge.
+    property real away: 0
     width: parent ? Math.min(parent.width - App.safeLeft - App.safeRight, 560) : 400
     height: Math.min(implicitHeight, parent ? parent.height - App.safeTop - 24 : 600)
     implicitHeight: head.height + list.contentHeight + safeBottom + 12
@@ -33,12 +36,11 @@ Popup {
         if (f) f()
     }
 
-    enter: Transition { NumberAnimation { property: "y"; from: sheet.parent.height; duration: 160; easing.type: Easing.OutCubic } }
-    exit: Transition { NumberAnimation { property: "y"; to: sheet.parent.height; duration: 120; easing.type: Easing.InCubic } }
+    enter: Transition { NumberAnimation { property: "away"; from: sheet.height; to: 0; duration: 160; easing.type: Easing.OutCubic } }
+    exit: Transition { NumberAnimation { property: "away"; from: 0; to: sheet.height; duration: 120; easing.type: Easing.InCubic } }
 
-    background: Item {
-        Rectangle { anchors.fill: parent; radius: 18; color: Theme.card; border.color: Theme.border }
-        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 1; rightMargin: 1 } height: 18; color: Theme.card }
+    background: Item {      // its lower corners are below the screen's edge
+        Rectangle { width: parent.width; height: parent.height + 20; radius: 18; color: Theme.card; border.color: Theme.border }
     }
     contentItem: Item {
         Column {

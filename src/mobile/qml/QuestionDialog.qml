@@ -10,6 +10,8 @@ Popup {
     signal answered(int button, string typed)
     readonly property int below: Math.max(App.safeBottom, App.keyboard)
     readonly property real room: parent ? parent.height - App.safeTop - below - 24 : 600
+    // Held sideways the keyboard leaves room for the box alone; its Done is the "yes", and without it all is back.
+    readonly property bool tight: !!question.input && room < 190
 
     parent: Overlay.overlay
     modal: true
@@ -18,7 +20,7 @@ Popup {
     closePolicy: Popup.CloseOnEscape
     width: parent ? Math.min(parent.width - App.safeLeft - App.safeRight - 32, 460) : 360
     height: Math.min(implicitHeight, room)
-    implicitHeight: words.implicitHeight + buttonGrid.implicitHeight + 60
+    implicitHeight: tight ? words.implicitHeight + 28 : words.implicitHeight + buttonGrid.implicitHeight + 60
     x: parent ? (parent.width - width) / 2 : 0
     y: App.safeTop + 12 + Math.max(0, (room - height) / 2)
     Overlay.modal: Rectangle { color: "#99000000" }
@@ -27,10 +29,14 @@ Popup {
         question = q
         answered_ = false
         box.text = q.typed || ""
+        // Before it opens: the box of an earlier question still has the focus in here, and would bring the keyboard up.
+        if (!q.input) words.focus = true
         open()
         if (q.input) {
             box.focusBox()
             Qt.inputMethod.show()
+        } else {
+            Qt.inputMethod.hide()
         }
     }
     function give(button) {
@@ -51,7 +57,7 @@ Popup {
     contentItem: Item {
         Flickable {
             id: scroll
-            anchors { left: parent.left; right: parent.right; top: parent.top; bottom: buttonGrid.top; margins: 20; bottomMargin: 16 }
+            anchors { left: parent.left; right: parent.right; top: parent.top; bottom: buttonGrid.top; margins: 20; topMargin: dialog.tight ? 14 : 20; bottomMargin: dialog.tight ? 0 : 16 }
             contentHeight: words.implicitHeight
             contentWidth: width
             clip: true
@@ -63,6 +69,7 @@ Popup {
                 spacing: 12
                 Words {
                     width: parent.width
+                    visible: !dialog.tight
                     text: dialog.question.title || ""
                     font.pixelSize: Theme.sp(18)
                     font.weight: Font.DemiBold
@@ -70,7 +77,7 @@ Popup {
                 }
                 Words {
                     width: parent.width
-                    visible: text.length > 0
+                    visible: text.length > 0 && !dialog.tight
                     text: dialog.question.text || ""
                     color: Theme.muted
                     wrapMode: Text.Wrap
@@ -80,6 +87,7 @@ Popup {
                     id: box
                     width: parent.width
                     visible: !!dialog.question.input
+                    placeholder: dialog.tight ? dialog.question.title || "" : ""
                     echo: dialog.question.input === "password" ? TextInput.Password : TextInput.Normal
                     hints: dialog.question.input === "password" ? Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
                                                                : Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
@@ -90,7 +98,9 @@ Popup {
         }
         GridLayout {
             id: buttonGrid
-            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 20; rightMargin: 20; bottomMargin: 18 }
+            anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 20; rightMargin: 20; bottomMargin: dialog.tight ? 14 : 18 }
+            visible: !dialog.tight
+            height: visible ? implicitHeight : 0
             columnSpacing: 10
             rowSpacing: 8
             readonly property var texts: dialog.question.buttons || []

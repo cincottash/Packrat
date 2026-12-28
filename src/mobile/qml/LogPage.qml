@@ -28,7 +28,7 @@ AppPage {
             required property string modelData
             width: list.width
             text: modelData
-            wrapMode: Text.WrapAnywhere
+            wrapMode: Text.Wrap
             font.family: "JetBrains Mono"
             font.pixelSize: Theme.sp(Math.max(10, App.textSize - 2))
         }

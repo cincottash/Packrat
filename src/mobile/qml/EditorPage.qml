@@ -12,6 +12,7 @@ AppPage {
     subtitle: configs.opening ? "Opening..." : configs.saving ? "Saving..." : dirty ? "Not saved" : configs.writable ? configs.path : "Read only: " + configs.path
     elidePath: !dirty && !configs.opening && !configs.saving
     needsServer: !configs.path
+    edgeGap: configs.writable ? 12 : 4
 
     function backClicked() { if (!handleBack()) win.goBack() }
     function handleBack() {
@@ -59,7 +60,7 @@ AppPage {
             iconName: "undo"
             text: "Undo"
             enabled: edit.canUndo && !edit.readOnly
-            onClicked: edit.undo()
+            onClicked: edit.step(true)
         },
         IconButton {
             iconName: "more"
@@ -79,7 +80,7 @@ AppPage {
     function showMore() {
         win.openSheet(configs.name, configs.path, [
             { text: "Find", icon: "search", run: () => { page.finding = true; findBox.forceActiveFocus(); Qt.inputMethod.show() } },
-            { text: "Redo", icon: "refresh", off: !edit.canRedo, run: () => edit.redo() },
+            { text: "Redo", icon: "refresh", off: !edit.canRedo, run: () => edit.step(false) },
             { text: "Copy Everything", icon: "copy", run: () => { edit.selectAll(); edit.copy(); edit.deselect(); page.win.say("The whole file was copied.") } },
             { text: configs.pinnedFile ? "Unpin From Config Files" : "Pin to Config Files", icon: "bookmark", run: () => configs.togglePin(configs.path) },
             { text: "Undo the Last Save", info: "Brings the version before it back", icon: "undo", off: !configs.canUndoSave || configs.saving, run: () => configs.undoSave() }
@@ -188,7 +189,29 @@ AppPage {
             readOnly: page.configs.opening || !page.configs.writable
             inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase | Qt.ImhMultiLine
             Accessible.name: "Text of " + page.configs.name
-            onTextChanged: page.check()
+            // Enter begins the new line under the start of the one before it: in YAML the indentation is the meaning.
+            property int lengthBefore: 0
+            property bool stepping: false        // undo and redo bring their own text back
+            onTextChanged: {
+                if (length === lengthBefore + 1 && !stepping) Qt.callLater(indent)
+                lengthBefore = length
+                page.check()
+            }
+            function indent() {
+                const at = cursorPosition
+                if (at < 1 || getText(at - 1, at) !== "\n") return
+                const above = getText(0, at - 1)
+                const line = above.slice(above.lastIndexOf("\n") + 1)
+                const deeper = /\.ya?ml$/.test(page.configs.name) && /:\s*$/.test(line) && !/^\s*#/.test(line)
+                const room = line.match(/^[ \t]*/)[0] + (deeper ? "  " : "")
+                if (room) insert(at, room)
+            }
+            function step(back) {
+                stepping = true
+                if (back) undo()
+                else redo()
+                stepping = false
+            }
             onCursorRectangleChanged: if (activeFocus || page.finding) scroll.follow()
             cursorDelegate: Rectangle {
                 width: 2
@@ -210,9 +233,9 @@ AppPage {
     KeyRow {
         id: keys
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        visible: edit.activeFocus && App.keyboard > 0 && !edit.readOnly
-        height: visible ? implicitHeight_ : 0
-        readonly property int implicitHeight_: Math.max(52, Theme.sp(18) + 32)
+        visible: edit.activeFocus && page.win.keyboardUp && !edit.readOnly
+        height: visible ? usual : 0
+        tight: page.tight
         keys: [
             { key: "tab", text: "Tab" }, { key: ":", text: ":" }, { key: "-", text: "-" }, { key: "\"", text: "\"" }, { key: "/", text: "/" },
             { key: "#", text: "#" }, { key: "=", text: "=" }, { key: "left", icon: "back", name: "Left" }, { key: "right", icon: "next", name: "Right" },

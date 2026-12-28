@@ -49,10 +49,16 @@ AppPage {
 
     function showCommands() {
         const c = session.commands
-        const list = c.map((x, i) => ({ text: x.name, info: x.command, icon: "console", off: session.state !== "open", run: () => session.useCommand(i) }))
+        // Then the keyboard, for Enter.
+        let used = false
+        const list = c.map((x, i) => ({ text: x.name, info: x.command, icon: "console", off: session.state !== "open", run: () => { session.useCommand(i); used = true } }))
         list.push({ text: "Save a Command", icon: "plus", run: () => session.addCommand() })
         if (c.length) list.push({ text: "Remove a Command", icon: "trash", run: () => Qt.callLater(showRemove) })
-        win.openSheet("Saved Commands", "They're typed in for you; Enter runs them.", list)
+        win.openSheet("Saved Commands", "They're typed in for you; Enter runs them.", list, () => {
+            if (!used) return
+            term.forceActiveFocus()
+            Qt.inputMethod.show()
+        })
     }
     function showRemove() {
         win.openSheet("Remove a Command", "", session.commands.map((x, i) => ({ text: x.name, info: x.command, icon: "trash", danger: true, run: () => session.removeCommand(i) })))
@@ -131,6 +137,7 @@ AppPage {
     KeyRow {
         id: keys
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        tight: page.tight
         keys: [
             { key: "esc", text: "Esc" }, { key: "tab", text: "Tab" }, { key: "ctrl", text: "Ctrl", on: page.session.ctrl },
             { key: "up", icon: "up", name: "Up" }, { key: "down", icon: "down", name: "Down" }, { key: "left", icon: "back", name: "Left" }, { key: "right", icon: "next", name: "Right" },

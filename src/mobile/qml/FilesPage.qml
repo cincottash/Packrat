@@ -288,7 +288,7 @@ AppPage {
 
     PillButton {
         id: newButton
-        visible: !page.choosing && !page.files.searching && page.files.folder.length > 0 && App.keyboard === 0
+        visible: !page.choosing && !page.files.searching && page.files.folder.length > 0 && !page.win.keyboardUp
         anchors { right: parent.right; rightMargin: Theme.margin; bottom: bottomBars.top; bottomMargin: Theme.margin }
         implicitHeight: Math.max(56, Theme.sp(16) + 38)
         primary: true

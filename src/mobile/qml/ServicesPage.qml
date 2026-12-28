@@ -46,7 +46,10 @@ AppPage {
                 Item {
                     id: head
                     // The state stands beside the name when both fit, otherwise (large text) under it.
-                    readonly property bool beside: nameText.implicitWidth + 10 + stateText.implicitWidth <= width
+                    // Measured apart: a Text that was cut reports the cut width.
+                    readonly property bool beside: nameSize.advanceWidth + 16 + stateSize.advanceWidth <= width
+                    TextMetrics { id: nameSize; font: nameText.font; text: nameText.text }
+                    TextMetrics { id: stateSize; font: stateText.font; text: stateText.text }
                     width: parent.width
                     height: beside ? names.implicitHeight : names.implicitHeight + 6 + stateText.implicitHeight
                     Column {
@@ -59,6 +62,8 @@ AppPage {
                             text: card.modelData.name
                             font.pixelSize: Theme.medium
                             font.weight: Font.DemiBold
+                            wrapMode: Text.Wrap
+                            maximumLineCount: 2
                             elide: Text.ElideRight
                         }
                         Muted { width: parent.width; text: card.modelData.what; elide: Text.ElideMiddle }

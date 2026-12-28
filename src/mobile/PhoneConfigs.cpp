@@ -192,7 +192,8 @@ void PhoneConfigs::saveNow(const QString& text, bool force)
             m_hasOlder = true;
             emit fileChanged();
             emit saved(text);
-            offerToApply();
+            emit written(path);
+            offerToApply(QStringLiteral("Saved."));
             return;
         }
         emit fileChanged();
@@ -239,7 +240,8 @@ void PhoneConfigs::undoSave()
                   if (d.ok) {
                       m_file = d.file;
                       emit textReady(m_file.text);
-                      emit said(QStringLiteral("The version before is back."));
+                      emit written(path);
+                      offerToApply(QStringLiteral("The version before is back."));
                   } else {
                       emit said(d.error.isEmpty() ? QStringLiteral("The connection was lost.") : d.error);
                   }
@@ -249,7 +251,7 @@ void PhoneConfigs::undoSave()
 }
 
 // After a save: what uses the file goes on with the old settings until it's started again.
-void PhoneConfigs::offerToApply()
+void PhoneConfigs::offerToApply(const QString& otherwise)
 {
     const QString path = m_file.path;
     if (care::isComposeFile(path)) {
@@ -278,10 +280,10 @@ void PhoneConfigs::offerToApply()
         QString e;
         s.exec(care::servicesCommand(), &out, nullptr, nullptr, &e);
         return out;
-    }, [this, path](QByteArray out) {
+    }, [this, path, otherwise](QByteArray out) {
         const care::Service sv = care::serviceForFile(path, care::parseServices(QString::fromUtf8(out)));
         if (sv.name.isEmpty() || m_file.path != path) {
-            emit said(QStringLiteral("Saved."));
+            emit said(otherwise);
             return;
         }
         m_ask(Question{QStringLiteral("Saved. Restart %1?").arg(sv.title()), QStringLiteral("%1 uses the new settings after a restart. It's off for a moment.").arg(sv.title()), {}, {},

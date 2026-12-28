@@ -18,6 +18,21 @@ AppPage {
         user.text = f.user || ""
         port.text = f.port || "22"
         media.text = f.media || ""
+        before = typed()
+    }
+
+    // Leaving with something typed asks first.
+    property string before
+    function typed() { return [nameBox, host, tailscale, user, password, port, media].map(b => b.text).join("\n") }
+    function handleBack() {
+        if (typed() === before) return false
+        leaving.ask({ title: "Leave Without Saving?", text: old ? "The changes to " + old + " aren't saved yet." : "The new server isn't saved yet.", buttons: ["Leave Without Saving", "Stay"] })
+        return true
+    }
+    function backClicked() { if (!handleBack()) win.goBack() }
+    QuestionDialog {
+        id: leaving
+        onAnswered: (button) => { if (button === 0) page.win.goBack() }
     }
 
     function save() {

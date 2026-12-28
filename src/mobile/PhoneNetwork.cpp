@@ -203,16 +203,16 @@ void PhoneNetwork::lookAtServer()
         const QByteArray t = out.trimmed();
         if (t.isEmpty()) return;
         if (t == "NONE") {
-            m_serverText = QStringLiteral("Tailscale isn't on the server yet. On the server: curl -fsSL https://tailscale.com/install.sh | sh, then sudo tailscale up");
+            m_serverText = QStringLiteral("Tailscale isn't on the server yet. Type there: curl -fsSL https://tailscale.com/install.sh | sh, then sudo tailscale up");
         } else {
             const core::TailscaleStatus s = core::parseTailscaleStatus(t.mid(qMax(qsizetype(0), t.indexOf('{'))));
             if (s.ok && s.state == QLatin1String("Running")) {
                 m_serverName = s.self.dnsName;
                 m_serverIp = s.self.ip;
-                m_serverText = QStringLiteral("On. The server is %1").arg(m_serverName.isEmpty() ? m_serverIp : m_serverName);
+                m_serverText = QStringLiteral("On the server it's on: %1").arg(m_serverName.isEmpty() ? m_serverIp : m_serverName);
             } else if (s.ok) {
-                m_serverText = s.state == QLatin1String("NeedsLogin") ? QStringLiteral("Not signed in. On the server: sudo tailscale up")
-                                                                       : QStringLiteral("Off. On the server: sudo tailscale up");
+                m_serverText = s.state == QLatin1String("NeedsLogin") ? QStringLiteral("On the server it isn't signed in yet. Type there: sudo tailscale up")
+                                                                       : QStringLiteral("On the server it's off. Type there: sudo tailscale up");
             } else {
                 m_serverText = QStringLiteral("The server didn't say: %1").arg(QString::fromUtf8(t.left(200)));
             }

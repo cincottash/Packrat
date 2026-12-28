@@ -15,7 +15,10 @@ Rectangle {
     property bool needsServer: false
     default property alias content: body.data
     property alias actions: actionRow.data
+    property int edgeGap: 4                   // beside the last button: more when it's a filled one, not an icon
     readonly property var win: ApplicationWindow.window
+    // Held sideways the keyboard leaves room for a few lines only: the bar makes way for them.
+    readonly property bool tight: height < 240 && !!win && win.keyboardUp
     signal shown()
 
     // The phone's Back: true when the screen used it itself (closed a search, went a folder back).
@@ -28,7 +31,8 @@ Rectangle {
     Item {
         id: bar
         anchors { left: parent.left; right: parent.right; top: parent.top }
-        height: Math.max(56, words.implicitHeight + 12)
+        height: screen.tight ? 0 : Math.max(56, words.implicitHeight + 12)
+        visible: !screen.tight
         IconButton {
             id: backButton
             anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
@@ -58,7 +62,7 @@ Rectangle {
         }
         Row {
             id: actionRow
-            anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter }
+            anchors { right: parent.right; rightMargin: screen.edgeGap; verticalCenter: parent.verticalCenter }
         }
         Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }

@@ -170,7 +170,8 @@ QVariant TerminalItem::inputMethodQuery(Qt::InputMethodQuery q) const
     case Qt::ImAnchorPosition:
     case Qt::ImAbsolutePosition: return 0;
     case Qt::ImCursorRectangle: return QRectF(0, height() - lineHeight(), 1, lineHeight());
-    case Qt::ImEnterKeyType: return int(Qt::EnterKeyReturn);
+    // Together with ImhMultiLine a plain Enter. "Return" becomes Android's "Done", which closes the keyboard each time.
+    case Qt::ImEnterKeyType: return int(Qt::EnterKeyDefault);
     default: return QQuickItem::inputMethodQuery(q);
     }
 }
