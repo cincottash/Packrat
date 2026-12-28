@@ -1,0 +1,52 @@
+// A button with words: the main one of a screen is filled (primary), a dangerous one is red.
+import QtQuick
+import QtQuick.Controls.Basic
+
+AbstractButton {
+    id: b
+    property bool primary: false
+    property bool danger: false
+    property string iconName
+    implicitHeight: Math.max(Theme.touch, label.implicitHeight + 18)
+    implicitWidth: Math.max(72, row.implicitWidth + 36)
+    focusPolicy: Qt.NoFocus
+    opacity: enabled ? 1 : 0.45
+
+    readonly property color fill: danger ? Theme.err : primary ? Theme.accent : Theme.card
+    readonly property color ink: danger ? (Theme.err.hslLightness > 0.6 ? "#2A0E0E" : "#FFFFFF") : primary ? Theme.accentText : Theme.text
+
+    contentItem: Item {
+        implicitWidth: row.implicitWidth
+        implicitHeight: row.implicitHeight
+        Row {
+            id: row
+            anchors.centerIn: parent
+            spacing: 8
+            Icon {
+                visible: b.iconName.length > 0
+                width: visible ? 20 : 0
+                height: 20
+                anchors.verticalCenter: parent.verticalCenter
+                name: b.iconName
+                color: b.ink
+            }
+            Words {
+                id: label
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, b.width - 24 - (b.iconName.length ? 28 : 0))
+                text: b.text
+                color: b.ink
+                font.pixelSize: Theme.body
+                font.weight: Font.DemiBold
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+            }
+        }
+    }
+    background: Rectangle {
+        radius: height / 2
+        color: b.pressed ? Qt.tint(b.fill, Qt.alpha(b.ink, 0.18)) : b.fill
+        border.width: b.primary || b.danger ? 0 : 1
+        border.color: Theme.border
+    }
+}

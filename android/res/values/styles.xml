@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What shows while the app starts: the dark theme's background instead of a white flash. -->
+<resources>
+    <color name="start_background">#15171C</color>
+    <style name="PhoneTheme" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">@color/start_background</item>
+    </style>
+</resources>

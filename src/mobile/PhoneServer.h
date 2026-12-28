@@ -1,0 +1,114 @@
+// The connection to the server in use: signing in (this phone's key; a password only once, to add that key), which
+// address it goes through (home or Tailscale), noticing when it broke and connecting again, and the server's status.
+#pragma once
+
+#include "PhoneStore.h"
+
+#include "app/SshConnection.h"
+#include "core/ServerCare.h"
+
+#include <QTimer>
+#include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
+#include <functional>
+
+// A question to the user, shown by the one dialog in Main.qml.
+struct Question {
+    QString title, text;
+    QString input;                // "": none, "text", "password"
+    QString typed;                // what the input starts with
+    QStringList buttons;          // the first one is the plain "yes"
+    bool danger = false;          // the first button is red
+};
+using Answer = std::function<void(int button, const QString& typed)>;   // -1: closed without an answer
+
+class PhoneServer : public QObject {
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("App.server")
+    Q_PROPERTY(QString state READ stateName NOTIFY changed)          // none, off, connecting, on, failed
+    Q_PROPERTY(bool on READ isOn NOTIFY changed)
+    Q_PROPERTY(QString name READ name NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(QString through READ through NOTIFY changed)          // "Through Tailscale", "On the Home Network"
+    Q_PROPERTY(bool tailscale READ throughTailscale NOTIFY changed)
+    Q_PROPERTY(QVariantMap status READ status NOTIFY statusChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+public:
+    enum class State { None, Off, Connecting, On, Failed };
+
+    PhoneServer(PhoneStore& store, std::function<void(const Question&, Answer)> ask, QObject* parent = nullptr);
+
+    State state() const { return m_state; }
+    QString stateName() const;
+    bool isOn() const { return m_state == State::On; }
+    QString name() const { return m_store.current(); }
+    QString error() const { return m_error; }
+    QString through() const;
+    bool throughTailscale() const { return isOn() && m_conn.route().tailscale; }
+    QString address() const { return isOn() ? m_conn.route().host : QString(); }
+    QVariantMap status() const { return m_status; }
+    bool busy() const { return m_busy > 0; }
+    QString homeFolder() const { return m_home; }
+    core::SshProfile profile() const { return m_store.server(m_store.current()); }
+
+    // The profile ready to sign in with (this phone's key in it), for a second connection: the console's, a transfer's.
+    core::SshProfile signInProfile() const;
+
+    // Work on the connection's thread; done() comes back here. A connection that broke during it is opened again.
+    template <typename R>
+    void run(std::function<R(core::SshSession&)> work, std::function<void(R)> done)
+    {
+        struct Result {
+            R value;
+            bool lost;
+        };
+        setBusy(+1);
+        const int round = m_round;
+        m_conn.run<Result>([work](core::SshSession& s) {
+            Result r{work(s), false};
+            r.lost = s.lost();
+            return r;
+        }, [this, done, round](Result r) {
+            setBusy(-1);
+            if (round == m_round && r.lost && isOn()) lostIt();
+            if (done) done(r.value);
+        });
+    }
+
+    Q_INVOKABLE void connectNow();
+    Q_INVOKABLE void disconnectNow();
+    Q_INVOKABLE void use(const QString& name);                       // switches to another server and connects
+    Q_INVOKABLE void refreshStatus();
+    void connectWith(const QString& name, const QString& password);  // a server just added
+    void appActive(bool active);                                     // the app came to the front, or went away
+    void reconnect();                                                // the way to the server was changed
+
+signals:
+    void changed();
+    void statusChanged();
+    void busyChanged();
+    void connected();
+    void said(const QString& text);
+
+private:
+    void attempt(const QString& password, bool accept, int round);
+    void opened(const SshConnection::Opened& o, const QString& password, bool accept, int tries);
+    void askPassword(const QString& why, int tries);
+    void addKey();
+    void lostIt();
+    void setState(State s, const QString& error = QString());
+    void setBusy(int d);
+
+    PhoneStore& m_store;
+    std::function<void(const Question&, Answer)> m_ask;
+    SshConnection m_conn;
+    State m_state = State::None;
+    QString m_error, m_home;
+    QVariantMap m_status;
+    int m_round = 0;                  // counts connections: an answer that belongs to an earlier one is left alone
+    int m_busy = 0;
+    bool m_again = false;             // connecting again by itself after the connection broke
+    QTimer m_check;                   // the time a look at the connection may take
+    qint64 m_away = 0;                // when the app went to the back
+};

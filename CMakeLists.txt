@@ -15,6 +15,15 @@ endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
+# The phone app is another program over the same server code: Android builds only that one.
+option(PHONE_PREVIEW "Build the phone app for this PC, to look at its screens" OFF)
+if(ANDROID OR PHONE_PREVIEW)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui)
+    qt_standard_project_setup(REQUIRES 6.5)
+    add_subdirectory(src/mobile)
+    return()
+endif()
+
 # STATIC_BUILD=ON (with a static Qt) makes one self-contained exe: Qt and every library it uses are linked in,
 # so nothing has to be installed next to it. Development builds leave it OFF for faster linking.
 option(STATIC_BUILD "Link everything statically (release exe)" OFF)

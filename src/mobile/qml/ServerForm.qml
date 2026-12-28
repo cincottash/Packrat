@@ -1,0 +1,91 @@
+// Adding a server (by hand, or with the code the PC app shows), or changing one.
+import QtQuick
+import QtQuick.Controls.Basic
+
+AppPage {
+    id: page
+    property string old                       // the server being changed; empty: a new one
+    property var fields: ({})
+    property bool fromCode: false
+    property string trouble
+    title: old ? "Edit " + old : "Add a Server"
+
+    Component.onCompleted: {
+        const f = old ? App.serverFields(old) : fields
+        nameBox.text = f.name || ""
+        host.text = f.host || ""
+        tailscale.text = f.tailscale || ""
+        user.text = f.user || ""
+        port.text = f.port || "22"
+        media.text = f.media || ""
+    }
+
+    function save() {
+        trouble = App.saveServer({
+            name: nameBox.text, host: host.text, tailscale: tailscale.text, user: user.text, port: port.text, media: media.text,
+            password: password.text, trusted: old ? "" : (fields.trusted || "")
+        }, old)
+        if (trouble) return
+        password.text = ""
+        if (old) win.goBack()
+        else win.goHome()
+    }
+
+    readonly property int plain: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+
+    Scroller {
+        gap: 14
+        PillButton {
+            visible: !page.old && !page.fromCode
+            iconName: "scan"
+            text: "Scan the Code From the PC"
+            onClicked: App.scan()
+        }
+        Muted {
+            width: parent.width
+            wrapMode: Text.Wrap
+            visible: !page.old
+            text: page.fromCode ? "Filled in from the PC app's code. Check it, type your password on the server, and tap Connect."
+                                : "The PC app shows the code under Server, Add to Phone. Or fill it in here:"
+        }
+        Field { id: nameBox; width: parent.width; label: "Name"; placeholder: "Media Server"; enterKey: Qt.EnterKeyNext; onAccepted: host.focusBox() }
+        Field { id: host; width: parent.width; label: "Address at Home"; placeholder: "192.168.1.20"; hints: page.plain | Qt.ImhUrlCharactersOnly; enterKey: Qt.EnterKeyNext; onAccepted: tailscale.focusBox() }
+        Field {
+            id: tailscale
+            width: parent.width
+            label: "Tailscale Address (Optional)"
+            placeholder: "100.101.102.103"
+            hints: page.plain | Qt.ImhUrlCharactersOnly
+            enterKey: Qt.EnterKeyNext
+            info: "For when you aren't at home. The Network screen finds it by itself once the server has Tailscale."
+            onAccepted: user.focusBox()
+        }
+        Field { id: user; width: parent.width; label: "User Name on the Server"; hints: page.plain; enterKey: Qt.EnterKeyNext; onAccepted: password.focusBox() }
+        Field {
+            id: password
+            width: parent.width
+            label: page.old ? "Password (Only if the Phone's Key Must Be Added Again)" : "Password"
+            echo: TextInput.Password
+            hints: page.plain | Qt.ImhSensitiveData
+            enterKey: Qt.EnterKeyDone
+            info: "Used once, to add this phone's key to the server. It isn't kept."
+            onAccepted: page.save()
+        }
+        Field { id: port; width: parent.width; label: "Port"; hints: Qt.ImhDigitsOnly }
+        Field { id: media; width: parent.width; label: "Media Folder (Optional)"; placeholder: "/srv/media"; hints: page.plain; info: "Files opens there, and Home shows its drive's free space." }
+
+        Words { width: parent.width; visible: page.trouble.length > 0; text: page.trouble; color: Theme.err; wrapMode: Text.Wrap }
+        Flow {
+            width: parent.width
+            spacing: 10
+            PillButton { primary: true; text: page.old ? "Save" : "Connect"; onClicked: page.save() }
+            PillButton { text: "Cancel"; onClicked: page.win.goBack() }
+            PillButton { visible: page.old.length > 0; text: "Remove From This Phone"; onClicked: App.removeServer(page.old) }
+        }
+    }
+    Connections {
+        target: App
+        // Removed: there's nothing left to edit.
+        function onServersChanged() { if (page.old && page.StackView.status === StackView.Active && !App.servers.some(s => s.name === page.old)) page.win.goBack() }
+    }
+}

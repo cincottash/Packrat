@@ -1,0 +1,368 @@
+#include "PhoneApp.h"
+
+#include "AndroidSystem.h"
+#include "app/Themes.h"
+
+#include <QClipboard>
+#include <QDateTime>
+#include <QGuiApplication>
+#include <QLocale>
+#include <QQmlEngine>
+#include <QStyleHints>
+
+namespace {
+
+PhoneApp* g_app = nullptr;
+
+const themes::Theme& themeFor(const QString& key)
+{
+    const bool dark = QGuiApplication::styleHints()->colorScheme() != Qt::ColorScheme::Light;
+    const QString wanted = key == QLatin1String("system") ? (dark ? QStringLiteral("dark") : QStringLiteral("light")) : key;
+    const QList<themes::Theme>& all = themes::all();
+    for (const themes::Theme& t : all)
+        if (t.key == wanted) return t;
+    for (const themes::Theme& t : all)
+        if (t.key == QLatin1String("dark")) return t;
+    return all.first();
+}
+
+}  // namespace
+
+PhoneApp::PhoneApp(const QString& folder, QObject* parent)
+    : QObject(parent),
+      m_store(folder),
+      m_server(m_store, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
+      m_files(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
+      m_configs(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
+      m_services(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
+      m_network(m_store, m_server),
+      m_console(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); })
+{
+    g_app = this;
+    m_locked = lock() && canLock();
+    m_fontScale = qBound(0.85, android_system::fontScale(), 1.6);
+    connect(&m_server, &PhoneServer::said, this, &PhoneApp::said);
+    connect(&m_files, &PhoneFiles::said, this, &PhoneApp::said);
+    connect(&m_configs, &PhoneConfigs::said, this, &PhoneApp::said);
+    connect(&m_services, &PhoneServices::said, this, &PhoneApp::said);
+    connect(&m_network, &PhoneNetwork::said, this, &PhoneApp::said);
+    connect(&m_console, &PhoneConsole::said, this, &PhoneApp::said);
+    connect(&m_store, &PhoneStore::trouble, this, &PhoneApp::said);
+    connect(&m_store, &PhoneStore::serversChanged, this, &PhoneApp::serversChanged);
+    connect(&m_store, &PhoneStore::currentChanged, this, &PhoneApp::serversChanged);
+    connect(&m_server, &PhoneServer::changed, this, &PhoneApp::serversChanged);
+    connect(&m_store, &PhoneStore::settingsChanged, this, &PhoneApp::settingsChanged);
+    connect(&m_files, &PhoneFiles::workChanged, this, &PhoneApp::updateKeepOn);
+    connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
+        if (theme() == QLatin1String("system")) {
+            emit themeChanged();
+            applyBars();
+        }
+    });
+}
+
+PhoneApp::~PhoneApp() { g_app = nullptr; }
+
+PhoneApp* PhoneApp::create(QQmlEngine*, QJSEngine*)
+{
+    QQmlEngine::setObjectOwnership(g_app, QQmlEngine::CppOwnership);
+    return g_app;
+}
+
+QString PhoneApp::version() const { return QCoreApplication::applicationVersion(); }
+
+// ---------------------------------------------------------------------------------------------------------------
+// The look
+
+QVariantMap PhoneApp::colors() const
+{
+    QVariantMap m;
+    const QString key = theme();
+    const themes::Theme& t = themeFor(key);
+    for (auto it = t.colors.begin(); it != t.colors.end(); ++it) m.insert(it.key(), it.value());
+    return m;
+}
+
+bool PhoneApp::dark() const { return QColor(themeFor(theme()).c(QStringLiteral("bg"))).lightnessF() < 0.5; }
+
+QString PhoneApp::themeName() const { return theme() == QLatin1String("system") ? QStringLiteral("As the Phone") : themeFor(theme()).name; }
+
+QVariantList PhoneApp::themeList() const
+{
+    QVariantList l{QVariantMap{{QStringLiteral("key"), QStringLiteral("system")}, {QStringLiteral("name"), QStringLiteral("As the Phone")},
+                               {QStringLiteral("group"), QString()}}};
+    for (const char* group : {"Dark Themes", "Light Themes", "Screening Room"})
+        for (const themes::Theme& t : themes::all())
+            if (t.group == QLatin1String(group))
+                l << QVariantMap{{QStringLiteral("key"), t.key}, {QStringLiteral("name"), t.name}, {QStringLiteral("group"), t.group},
+                                 {QStringLiteral("bg"), t.c(QStringLiteral("bg"))}, {QStringLiteral("card"), t.c(QStringLiteral("card"))},
+                                 {QStringLiteral("text"), t.c(QStringLiteral("text"))}, {QStringLiteral("accent"), t.c(QStringLiteral("accent"))},
+                                 {QStringLiteral("border"), t.c(QStringLiteral("border"))}};
+    return l;
+}
+
+void PhoneApp::setTheme(const QString& key)
+{
+    if (key == theme()) return;
+    m_store.set(QStringLiteral("theme"), key);
+    emit themeChanged();
+    applyBars();
+}
+
+void PhoneApp::applyBars() { android_system::setLightSystemBars(!dark()); }
+
+void PhoneApp::windowTurned() { android_system::askForInsets(); }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Coming and going
+
+void PhoneApp::begin()
+{
+    if (m_begun) return;
+    m_begun = true;
+    applyBars();
+    android_system::watchInsets([this](android_system::Insets i) {
+        if (i.bars == m_bars && i.keyboard == m_keyboard) return;
+        m_bars = i.bars;
+        m_keyboard = i.keyboard;
+        emit insetsChanged();
+    });
+    android_system::onBack([this] { emit backPressed(); });
+    android_system::onLink([this](const QString& l) { link(l); });
+    const QString l = android_system::startLink();
+    if (!l.isEmpty()) link(l);
+    m_network.look();
+    if (m_locked) unlock();
+    else m_server.connectNow();
+}
+
+void PhoneApp::setActive(bool active)
+{
+    m_console.setResting(!active);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (!active) {
+        if (!m_away) m_away = now;
+        m_server.appActive(false);
+        return;
+    }
+    const qint64 away = m_away ? now - m_away : 0;
+    m_away = 0;
+    if (!m_begun) return;
+    const double scale = qBound(0.85, android_system::fontScale(), 1.6);
+    if (scale != m_fontScale) {
+        m_fontScale = scale;
+        emit fontScaleChanged();
+    }
+    applyBars();
+    m_network.look();
+    emit settingsChanged();   // the phone's own lock may have been set up meanwhile
+    // Away for more than a minute: asked again, as at the start.
+    if (away > 60000 && lock() && canLock() && !m_unlocking) {
+        setLocked(true);
+        unlock();
+    }
+    if (!m_locked) m_server.appActive(true);
+}
+
+void PhoneApp::setLocked(bool on)
+{
+    if (on == m_locked) return;
+    m_locked = on;
+    emit lockedChanged();
+}
+
+void PhoneApp::unlock()
+{
+    if (!m_locked || m_unlocking) return;
+    if (!canLock()) {   // the phone's own lock was taken away: nothing to ask with
+        setLocked(false);
+        m_server.connectNow();
+        return;
+    }
+    m_unlocking = true;
+    android_system::askToUnlock(QStringLiteral("Unlock yt-arch"), QStringLiteral("It can sign in to your server"), [this](bool ok) {
+        m_unlocking = false;
+        if (!ok) return;   // the Unlock button stays
+        setLocked(false);
+        if (m_server.isOn()) m_server.appActive(true);
+        else m_server.connectNow();
+        if (!m_waitingLink.isEmpty()) link(std::exchange(m_waitingLink, QString()));
+    });
+}
+
+bool PhoneApp::canLock() const { return android_system::hasScreenLock(); }
+
+void PhoneApp::setLock(bool on) { m_store.set(QStringLiteral("lock"), on); }
+
+void PhoneApp::setAllowDelete(bool on)
+{
+    if (on == allowDelete()) return;
+    if (!on) return m_store.set(QStringLiteral("allow_delete"), false);
+    ask(Question{QStringLiteral("Allow Deleting From This Phone?"),
+                 QStringLiteral("Files then has a Delete button. It asks each time and moves things to the server's Trash; nothing is deleted for good from the phone."),
+                 {}, {}, {QStringLiteral("Allow"), QStringLiteral("Cancel")}, true},
+        [this](int button, const QString&) {
+            if (button == 0) m_store.set(QStringLiteral("allow_delete"), true);
+            else emit settingsChanged();   // the switch goes back
+        });
+}
+
+void PhoneApp::setTextSize(int s) { m_store.set(QStringLiteral("text_size"), qBound(9, s, 24)); }
+
+void PhoneApp::setKeepOn(bool on)
+{
+    m_store.set(QStringLiteral("keep_on"), on);
+    updateKeepOn();
+}
+
+void PhoneApp::setConsoleShown(bool on)
+{
+    m_consoleShown = on;
+    updateKeepOn();
+}
+
+void PhoneApp::updateKeepOn()
+{
+    // Android holds an app's network back when the screen is off: an upload would stand still.
+    android_system::keepScreenOn((m_consoleShown && keepOn()) || !m_files.work().isEmpty());
+}
+
+void PhoneApp::leave() { android_system::leaveApp(); }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Questions
+
+void PhoneApp::ask(const Question& q, Answer a)
+{
+    m_asked.enqueue(Asked{m_nextId++, q, std::move(a)});
+    if (m_asked.size() == 1) emit questionChanged();
+}
+
+QVariantMap PhoneApp::question() const
+{
+    if (m_asked.isEmpty()) return {};
+    const Asked& a = m_asked.head();
+    return {{QStringLiteral("id"), a.id},          {QStringLiteral("title"), a.q.title},     {QStringLiteral("text"), a.q.text},
+            {QStringLiteral("input"), a.q.input},  {QStringLiteral("typed"), a.q.typed},     {QStringLiteral("buttons"), a.q.buttons},
+            {QStringLiteral("danger"), a.q.danger}};
+}
+
+void PhoneApp::answer(int id, int button, const QString& typed)
+{
+    if (m_asked.isEmpty() || m_asked.head().id != id) return;
+    const Asked a = m_asked.dequeue();
+    if (a.a) a.a(button, typed);
+    emit questionChanged();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Servers
+
+QVariantList PhoneApp::servers() const
+{
+    QVariantList l;
+    for (const core::SshProfile& p : m_store.servers()) {
+        const bool current = p.name == m_store.current();
+        l << QVariantMap{{QStringLiteral("name"), p.name},
+                         {QStringLiteral("home"), p.host.isEmpty() ? QString() : QStringLiteral("%1@%2").arg(p.user, p.host)},
+                         {QStringLiteral("tailscale"), p.tailscaleHost.isEmpty() ? QString() : QStringLiteral("%1@%2").arg(p.user, p.tailscaleHost)},
+                         {QStringLiteral("current"), current},
+                         {QStringLiteral("state"), current ? m_server.stateName() : QStringLiteral("off")}};
+    }
+    return l;
+}
+
+QVariantMap PhoneApp::serverFields(const QString& name) const
+{
+    const core::SshProfile p = m_store.server(name);
+    return {{QStringLiteral("name"), p.name}, {QStringLiteral("host"), p.host}, {QStringLiteral("tailscale"), p.tailscaleHost},
+            {QStringLiteral("user"), p.user}, {QStringLiteral("port"), QString::number(p.port)}, {QStringLiteral("media"), p.mediaFolder},
+            {QStringLiteral("trusted"), p.trustedKey}};
+}
+
+QString PhoneApp::saveServer(const QVariantMap& f, const QString& old)
+{
+    auto get = [&f](const char* k) { return f.value(QString::fromLatin1(k)).toString().trimmed(); };
+    core::SshProfile p = old.isEmpty() ? core::SshProfile() : m_store.server(old);
+    const core::SshProfile before = p;
+    p.name = get("name");
+    p.host = get("host");
+    p.tailscaleHost = get("tailscale");
+    p.user = get("user");
+    p.mediaFolder = get("media");
+    while (p.mediaFolder.size() > 1 && p.mediaFolder.endsWith(QLatin1Char('/'))) p.mediaFolder.chop(1);
+    const QString port = get("port");
+    bool number = true;
+    p.port = port.isEmpty() ? 22 : port.toInt(&number);
+    if (p.host.isEmpty() && p.tailscaleHost.isEmpty()) return QStringLiteral("Type an address: at home, in Tailscale, or both.");
+    for (const QString& h : {p.host, p.tailscaleHost})
+        if (h.contains(QLatin1Char(' ')) || h.contains(QLatin1Char('/')) || h.contains(QLatin1Char('@')))
+            return QStringLiteral("An address is only the name or the number, such as 192.168.1.20.");
+    if (p.user.isEmpty()) return QStringLiteral("Type the user name you sign in with on the server.");
+    if (!number || p.port < 1 || p.port > 65535) return QStringLiteral("The port is a number from 1 to 65535 (usually 22).");
+    if (!p.mediaFolder.isEmpty() && !p.mediaFolder.startsWith(QLatin1Char('/'))) return QStringLiteral("The media folder is a full path, starting with a slash.");
+    if (old.isEmpty()) p.trustedKey = get("trusted");
+    else if (p.host != before.host && p.tailscaleHost != before.tailscaleHost) p.trustedKey.clear();   // another machine
+    if (p.through == QLatin1String("tailscale") && p.tailscaleHost.isEmpty()) p.through = QStringLiteral("auto");
+    if (p.through == QLatin1String("address") && p.host.isEmpty()) p.through = QStringLiteral("auto");
+    const bool current = !old.isEmpty() && old == m_store.current();
+    const QString name = m_store.putServer(p, old);
+    const QString password = f.value(QStringLiteral("password")).toString();
+    if (old.isEmpty() || !password.isEmpty()) m_server.connectWith(name, password);
+    else if (current && (p.host != before.host || p.tailscaleHost != before.tailscaleHost || p.port != before.port || p.user != before.user)) m_server.connectWith(name, QString());
+    return {};
+}
+
+void PhoneApp::removeServer(const QString& name)
+{
+    ask(Question{QStringLiteral("Remove %1 From This Phone?").arg(name),
+                 QStringLiteral("Only the entry in this app goes: nothing on the server changes. This phone's key stays on the server until you take it out there."), {}, {},
+                 {QStringLiteral("Remove"), QStringLiteral("Cancel")}, true},
+        [this, name](int button, const QString&) {
+            if (button != 0) return;
+            const bool current = name == m_store.current();
+            if (current) m_server.disconnectNow();
+            m_store.removeServer(name);
+            emit said(QStringLiteral("%1 was removed from this phone.").arg(name));
+        });
+}
+
+void PhoneApp::link(const QString& code)
+{
+    if (m_locked) {
+        m_waitingLink = code;
+        return;
+    }
+    core::SshProfile p;
+    if (!core::care::fromPhoneCode(code, &p)) {
+        emit said(QStringLiteral("That isn't a code from the PC app (Server, Add to Phone)."));
+        return;
+    }
+    // Only filled in: a link from anywhere never makes the app connect by itself.
+    emit codeRead({{QStringLiteral("name"), p.name}, {QStringLiteral("host"), p.host}, {QStringLiteral("tailscale"), p.tailscaleHost},
+                   {QStringLiteral("user"), p.user}, {QStringLiteral("port"), QString::number(p.port)}, {QStringLiteral("media"), p.mediaFolder},
+                   {QStringLiteral("trusted"), p.trustedKey}});
+}
+
+void PhoneApp::scan()
+{
+    android_system::scanCode([this](const QString& code, const QString& error) {
+        if (!code.isEmpty()) link(code);
+        else if (!error.isEmpty()) emit said(QStringLiteral("The scanner didn't open: %1 The phone's own camera app reads the code too.").arg(error));
+    });
+}
+
+QString PhoneApp::keyText() const
+{
+    if (!hasKey()) return QStringLiteral("Made when this phone connects for the first time, and kept locked by Android.");
+    const QString comment = m_store.publicKeyLine().section(QLatin1Char(' '), 2);
+    const QDate made = m_store.keyMade();
+    return QStringLiteral("Made on this phone on %1 and kept locked by Android. If the phone is lost, open .ssh/authorized_keys on the server from the PC and "
+                          "take out the line that ends in \"%2\".").arg(QLocale::system().toString(made, QLocale::ShortFormat), comment);
+}
+
+void PhoneApp::copyKey()
+{
+    QGuiApplication::clipboard()->setText(m_store.publicKeyLine());
+    emit said(QStringLiteral("The public key was copied. (It isn't secret: only the other half is.)"));
+}
