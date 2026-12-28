@@ -435,7 +435,7 @@ void TransferPage::serversChanged()
 {
     const QSignalBlocker b(m_serverCombo);
     m_serverCombo->clear();
-    for (const core::SshProfile& p : m_s.servers) m_serverCombo->addItem(QStringLiteral("%1 (%2)").arg(p.name, p.host), p.name);
+    for (const core::SshProfile& p : m_s.servers) m_serverCombo->addItem(QStringLiteral("%1 (%2)").arg(p.name, p.address()), p.name);
     if (m_s.servers.isEmpty()) m_serverCombo->addItem(QStringLiteral("No Servers: Add One on the Server Page"), QString());
     const int i = m_serverCombo->findData(m_s.transferServer);
     m_serverCombo->setCurrentIndex(qMax(0, i));
@@ -580,10 +580,37 @@ void TransferPage::start(bool dryRun, bool ask)
     for (int i = 0; i < m_fileModel->rowCount(); ++i) setStatus(i, dryRun ? QStringLiteral("Checking") : QStringLiteral("Waiting"));
     updateButtons();
     if (m_method->currentData().toString() == QLatin1String("sftp") && toServer) startSftp();
-    else startRsync(dryRun);
+    else if (toServer && p->routes().size() > 1) findRoute(dryRun);
+    else startRsync(dryRun, toServer ? p->routes().value(0).host : QString());
 }
 
-void TransferPage::startRsync(bool dryRun)
+// A server with two addresses (home and Tailscale): rsync gets the one that answers now, after the app has seen by its
+// key that it's really this server.
+void TransferPage::findRoute(bool dryRun)
+{
+    const core::SshProfile p = *server();
+    m_current->setText(QStringLiteral("Looking for %1…").arg(p.name));
+    m_stop = std::make_shared<std::atomic_bool>(false);
+    auto stop = m_stop;
+    QPointer<TransferPage> self(this);
+    connectServer(m_conn, p, this, [this, self, stop, dryRun, name = p.name](bool ok, const QString& error) {
+        if (!self) return;
+        const core::SshRoute route = m_conn->route();
+        m_conn->close();
+        if (*stop) return done(false, QStringLiteral("Stopped."), dryRun);
+        if (!ok) return done(false, error, dryRun);
+        log(route.tailscale ? QStringLiteral("%1 answers through Tailscale (%2).").arg(name, route.host)
+                            : QStringLiteral("%1 answers at home (%2).").arg(name, route.host));
+        startRsync(dryRun, route.host);
+    }, [this, self](const core::SshProfile& np) {   // Set Up Key Sign-In ran: the server's settings changed
+        if (!self) return;
+        storeServer(m_s.servers, np);
+        saveSettingsSoon();
+        log(QStringLiteral("Key sign-in set up for %1.").arg(np.name));
+    });
+}
+
+void TransferPage::startRsync(bool dryRun, const QString& host)
 {
     const bool toServer = m_toServer->isChecked();
     const core::SshProfile* p = server();
@@ -594,7 +621,7 @@ void TransferPage::startRsync(bool dryRun)
     o.leaveOut = m_leftOut;   // taken out of the list
     if (toServer) {
         const QString folder = m_to->text().trimmed().isEmpty() ? p->mediaFolder : m_to->text().trimmed();
-        o.destination = QStringLiteral("%1@%2:%3").arg(p->user, p->host, folder);
+        o.destination = QStringLiteral("%1@%2:%3").arg(p->user, host, folder);
         o.port = p->port;
 #ifdef Q_OS_WIN
         if (p->wslKey) o.identity = core::sshkeys::wslIdentity();   // copied there by Set Up Key Sign-In

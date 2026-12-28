@@ -207,6 +207,7 @@ public:
     void pinFolder(const QString& path, bool pin);
     QList<core::RemoteEntry> selectedEntries() const;
     bool busy() const { return m_transferring; }
+    void serversEdited();                                     // another page changed a server's settings (Network)
     // --screenshot --server-sample: the file manager as if connected, with made-up folders (README pictures; nothing
     // is connected and no command works).
     void showSampleForScreenshot();
@@ -230,6 +231,8 @@ private:
     QWidget* buildBottom();
     void buildMenu();
     void refreshServerList();
+    void addToPhone();
+    QString wayText() const;
     void addServer();
     void editServer();
     void removeServer();
@@ -308,6 +311,7 @@ private:
     QPushButton* m_connectBtn = nullptr;
     QPushButton* m_editBtn = nullptr;
     QPushButton* m_removeBtn = nullptr;
+    QPushButton* m_phoneBtn = nullptr;
     QLabel* m_status = nullptr;
     PathBar* m_pathBar = nullptr;
     QToolButton* m_backBtn = nullptr;

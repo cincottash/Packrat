@@ -42,6 +42,7 @@ void SshConnection::open(const core::SshProfile& p, const QString& secret, const
     }, [this, done](Opened o) {
         m_open = o.ok;
         m_route = o.route;
+        m_fingerprint = o.ok ? o.fingerprint : QString();
         if (done) done(o);
     });
 }

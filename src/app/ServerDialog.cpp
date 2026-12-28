@@ -34,7 +34,25 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     m_name->setPlaceholderText(QStringLiteral("Media Server"));
     m_host = new QLineEdit(p.host);
     m_host->setPlaceholderText(QStringLiteral("192.168.1.20 or media.example.org"));
-    m_host->setToolTip(QStringLiteral("The server's address on the network: its IP, its name, or its Tailscale name."));
+    m_host->setToolTip(QStringLiteral("The server's address on the home network (its IP or its name), or a public name."));
+    m_tailscale = new QLineEdit(p.tailscaleHost);
+    m_tailscale->setPlaceholderText(QStringLiteral("Optional: 100.101.102.103"));
+    m_tailscale->setToolTip(QStringLiteral("The same server in Tailscale's network, for when you aren't at home: its 100.x address or its "
+                                           "Tailscale name. The Network page's Use for Server fills it in."));
+    m_through = new QComboBox;
+    m_through->addItem(QStringLiteral("Automatic: Home First, Then Tailscale"), QStringLiteral("auto"));
+    m_through->addItem(QStringLiteral("Home Address Only"), QStringLiteral("address"));
+    m_through->addItem(QStringLiteral("Tailscale Only"), QStringLiteral("tailscale"));
+    m_through->setCurrentIndex(qMax(0, m_through->findData(p.through)));
+    m_through->setToolTip(QStringLiteral("Automatic uses whichever address answers, the home one first. Another machine that happens to "
+                                         "have the home address (in someone else's network) is noticed by its key and left alone."));
+    auto throughNow = [this] {   // one address: nothing to choose
+        const bool both = !m_host->text().trimmed().isEmpty() && !m_tailscale->text().trimmed().isEmpty();
+        m_through->setEnabled(both);
+    };
+    connect(m_host, &QLineEdit::textChanged, this, throughNow);
+    connect(m_tailscale, &QLineEdit::textChanged, this, throughNow);
+    throughNow();
     m_port = new QSpinBox;
     m_port->setRange(1, 65535);
     m_port->setValue(p.port);
@@ -78,6 +96,8 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
                                        "sends there."));
     form->addRow(QStringLiteral("Name"), m_name);
     form->addRow(QStringLiteral("Address"), m_host);
+    form->addRow(QStringLiteral("Tailscale Address"), m_tailscale);
+    form->addRow(QStringLiteral("Connect Through"), m_through);
     form->addRow(QStringLiteral("Port"), m_port);
     form->addRow(QStringLiteral("User"), m_user);
     form->addRow(QStringLiteral("Sign In With"), m_auth);
@@ -145,7 +165,7 @@ void ServerDialog::setUpKey()
 {
     core::SshProfile p = profile();
     QString e;
-    if (p.host.isEmpty()) e = QStringLiteral("Type the server's address first.");
+    if (p.address().isEmpty()) e = QStringLiteral("Type the server's address first.");
     else if (p.user.isEmpty()) e = QStringLiteral("Type the user name first.");
     if (!e.isEmpty()) {
         m_error->setText(e);
@@ -158,7 +178,7 @@ void ServerDialog::setUpKey()
     if (password.isEmpty()) return;
     m_setUpKey->setEnabled(false);
     m_setupRunning = true;
-    m_keyNote->setText(QStringLiteral("Signing in to %1 and adding the key…").arg(p.host));
+    m_keyNote->setText(QStringLiteral("Signing in to %1 and adding the key…").arg(p.address()));
     QPointer<ServerDialog> self(this);
     setUpKeySignIn(this, p, password, keyPath, p.auth == QLatin1String("key") ? m_secret->text() : QString(), [self](KeySetup r) {
         if (!self) return;
@@ -194,7 +214,7 @@ QString askKeySetupPassword(QWidget* parent, const core::SshProfile& p, const QS
                        "isn't kept.\n\nPassword for %2@%3:")
             .arg(QFileInfo::exists(keyPath) ? QStringLiteral("This PC's key (%1)").arg(QDir::toNativeSeparators(keyPath))
                                             : QStringLiteral("A new key for this PC (%1)").arg(QDir::toNativeSeparators(keyPath)),
-                 p.user, p.host,
+                 p.user, p.address(),
                  QStandardPaths::findExecutable(QStringLiteral("wsl.exe")).isEmpty() ? QString()
                                                                                       : QStringLiteral("\nA copy goes into WSL too, for Transfer's rsync."),
                  why.isEmpty() ? QString() : why + QStringLiteral("\n\n")),
@@ -308,6 +328,8 @@ core::SshProfile ServerDialog::profile() const
     core::SshProfile p;
     p.name = m_name->text().trimmed();
     p.host = m_host->text().trimmed();
+    p.tailscaleHost = m_tailscale->text().trimmed();
+    p.through = m_through->currentData().toString();
     p.port = m_port->value();
     p.user = m_user->text().trimmed();
     p.auth = m_auth->currentData().toString();
@@ -320,7 +342,7 @@ core::SshProfile ServerDialog::profile() const
 bool askTrust(QWidget* parent, const core::SshProfile& p, const QString& fingerprint)
 {
     QMessageBox box(QMessageBox::Question, QStringLiteral("Trust This Server?"),
-                    QStringLiteral("First connection to %1 (%2).").arg(p.name.isEmpty() ? p.host : p.name, p.host), QMessageBox::NoButton, parent);
+                    QStringLiteral("First connection to %1 (%2).").arg(p.name.isEmpty() ? p.address() : p.name, p.address()), QMessageBox::NoButton, parent);
     box.setInformativeText(QStringLiteral("Its key is %1. Trust it from now on? If the key ever changes, the "
                                           "app warns and won't connect.").arg(fingerprint));
     QPushButton* yes = box.addButton(QStringLiteral("Trust and Connect"), QMessageBox::AcceptRole);
@@ -338,7 +360,7 @@ void ServerDialog::accept()
     QString e;
     if (p.name.isEmpty()) e = QStringLiteral("Give the server a name.");
     else if (m_names.contains(p.name, Qt::CaseInsensitive)) e = QStringLiteral("Another server already has that name.");
-    else if (p.host.isEmpty()) e = QStringLiteral("Type the server's address.");
+    else if (p.address().isEmpty()) e = QStringLiteral("Type the server's address.");
     else if (p.user.isEmpty()) e = QStringLiteral("Type the user name to sign in with.");
     else if (!p.mediaFolder.isEmpty() && !p.mediaFolder.startsWith(QLatin1Char('/')) && !p.mediaFolder.startsWith(QLatin1Char('~')))
         e = QStringLiteral("The media folder is a path on the server, starting with /.");
@@ -396,7 +418,7 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                     const QString password = askKeySetupPassword(
                         w, p, keyPath,
                         noKey ? QStringLiteral("There's no SSH key on this PC yet, so key sign-in can't work. Set it up now?")
-                              : QStringLiteral("%1 doesn't know this PC's key yet. Add it now?").arg(p.host));
+                              : QStringLiteral("%1 doesn't know this PC's key yet. Add it now?").arg(p.address()));
                     if (password.isEmpty()) {
                         done(false, o.error);
                         return;
@@ -419,7 +441,7 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                 if (askable) {
                     bool ok = false;
                     const QString what = p.auth == QLatin1String("password") ? QStringLiteral("Password") : QStringLiteral("Key Passphrase");
-                    const QString typed = QInputDialog::getText(w, what, QStringLiteral("%1 for %2@%3:").arg(what, p.user, p.host),
+                    const QString typed = QInputDialog::getText(w, what, QStringLiteral("%1 for %2@%3:").arg(what, p.user, p.address()),
                                                                 QLineEdit::Password, QString(), &ok);
                     if (!ok || typed.isEmpty()) {
                         done(false, o.error);

@@ -31,6 +31,8 @@ private:
     void setUpKey();   // Set Up Key Sign-In (setUpKeySignIn below)
     QLineEdit* m_name;
     QLineEdit* m_host;
+    QLineEdit* m_tailscale;
+    QComboBox* m_through;
     QSpinBox* m_port;
     QLineEdit* m_user;
     QComboBox* m_auth;

@@ -92,7 +92,7 @@ ConsolePage::~ConsolePage()
 void ConsolePage::serversChanged()
 {
     m_servers->clear();
-    for (const core::SshProfile& p : m_s.servers) m_servers->addItem(QStringLiteral("%1 (%2@%3)").arg(p.name, p.user, p.host), p.name);
+    for (const core::SshProfile& p : m_s.servers) m_servers->addItem(QStringLiteral("%1 (%2@%3)").arg(p.name, p.user, p.address()), p.name);
     m_openBtn->setEnabled(!m_s.servers.isEmpty());
     m_note->setText(m_s.servers.isEmpty() ? QStringLiteral("Add a server on the Server page first.") : QString());
     const int i = m_servers->findData(m_s.currentServer);
@@ -125,7 +125,7 @@ void ConsolePage::openSession(const core::SshProfile& p, const QString& folder)
     m_tabs->setCurrentIndex(i);
     m_empty->hide();
     applyLook();
-    term->feed(QStringLiteral("Connecting to %1 (%2@%3)…\r\n").arg(p.name, p.user, p.host).toUtf8());
+    term->feed(QStringLiteral("Connecting to %1 (%2@%3)…\r\n").arg(p.name, p.user, p.address()).toUtf8());
     start(term, p, secrets::load(serverSecretName(p)), false, folder, 0);
     emit badgeChanged();
     emit statusChanged();
@@ -153,7 +153,7 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
     connect(session, &ShellSession::failed, this, [this, t, p, secret, folder, round](const QString& error, int hostKey, const QString& fp) {
         if (!t) return;
         if (hostKey == int(core::SshSession::HostKey::Unknown) && round < 3) {
-            QMessageBox box(QMessageBox::Question, QStringLiteral("Trust This Server?"), QStringLiteral("First connection to %1 (%2).").arg(p.name, p.host),
+            QMessageBox box(QMessageBox::Question, QStringLiteral("Trust This Server?"), QStringLiteral("First connection to %1 (%2).").arg(p.name, p.address()),
                             QMessageBox::NoButton, this);
             box.setInformativeText(QStringLiteral("Its key is %1. Trust it from now on? If the key ever changes, the app warns and "
                                                   "won't connect.").arg(fp));
@@ -168,7 +168,7 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
                                  (p.auth == QLatin1String("key") && error.contains(QLatin1String("didn't accept the key")) && secret.isEmpty()))) {
             bool ok = false;
             const QString what = p.auth == QLatin1String("password") ? QStringLiteral("Password") : QStringLiteral("Key Passphrase");
-            const QString typed = QInputDialog::getText(this, what, QStringLiteral("%1 for %2@%3:").arg(what, p.user, p.host), QLineEdit::Password, QString(), &ok);
+            const QString typed = QInputDialog::getText(this, what, QStringLiteral("%1 for %2@%3:").arg(what, p.user, p.address()), QLineEdit::Password, QString(), &ok);
             if (ok && !typed.isEmpty()) {
                 if (QMessageBox::question(this, QStringLiteral("Keep It?"), QStringLiteral("Keep the %1 in %2 for next time?").arg(what.toLower(), secrets::where()))
                     == QMessageBox::Yes)

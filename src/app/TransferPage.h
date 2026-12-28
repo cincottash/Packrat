@@ -70,7 +70,8 @@ private:
     QWidget* buildBottom();
     void buildMenu();
     void updateButtons();
-    void startRsync(bool dryRun);
+    void startRsync(bool dryRun, const QString& host);
+    void findRoute(bool dryRun);
     void startSftp();
     void onRsyncOutput();
     void markSent(const QString& relative);

@@ -44,6 +44,7 @@ struct SshProfile {
     bool isValid() const { return !routes().isEmpty() && !user.isEmpty(); }
     // The addresses to try, in order. One of them is always there when the server has any address at all.
     QList<SshRoute> routes() const;
+    QString address() const { return host.isEmpty() ? tailscaleHost : host; }   // the one shown in lists
     QJsonObject toJson() const;
     static SshProfile fromJson(const QJsonObject& o);
 };

@@ -55,6 +55,7 @@ public:
     bool busy() const { return m_pending > 0; }
     const core::SshProfile& profile() const { return m_profile; }
     const core::SshRoute& route() const { return m_route; }     // the address in use, or used last
+    QString fingerprint() const { return m_fingerprint; }       // of the server's key, once connected
     // A flag long work (uploads, downloads) checks to stop early.
     std::shared_ptr<std::atomic_bool> stopFlag() const { return m_stop; }
     void stop() { *m_stop = true; }
@@ -70,6 +71,7 @@ private:
     std::shared_ptr<std::atomic_bool> m_stop = std::make_shared<std::atomic_bool>(false);
     core::SshProfile m_profile;
     core::SshRoute m_route;
+    QString m_fingerprint;
     bool m_open = false;
     int m_pending = 0;
 };

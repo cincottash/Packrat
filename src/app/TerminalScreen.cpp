@@ -83,7 +83,8 @@ void TerminalScreen::setColors(const QColor& text, const QColor& background, con
 bool TerminalScreen::fitInto(const QSizeF& size)
 {
     const int cols = qMax(20, int((size.width() - 2 * kPad) / m_cw));
-    const int rows = qMax(5, int((size.height() - 2 * kPad) / m_ch));
+    // A phone held sideways has room for three lines above its keyboard: with more, the prompt would be cut off.
+    const int rows = qMax(2, int((size.height() - 2 * kPad) / m_ch));
     if (cols == m_cols && rows == m_rows) return false;
     m_cols = cols;
     m_rows = rows;
