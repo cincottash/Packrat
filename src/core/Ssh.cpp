@@ -4,10 +4,11 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
+#include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <unistd.h>
 #endif
@@ -15,11 +16,15 @@
 #include <libssh2_sftp.h>
 
 #include <QDir>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QFileInfo>
 #include <QStandardPaths>
+#include <QThread>
+#include <cerrno>
 #include <mutex>
+#include <vector>
 
 namespace core {
 
@@ -53,6 +58,65 @@ void closeSocket(qintptr s)
 #endif
 }
 
+void setBlocking(qintptr s, bool on)
+{
+#ifdef Q_OS_WIN
+    u_long nonBlocking = on ? 0 : 1;
+    ioctlsocket(SOCKET(s), FIONBIO, &nonBlocking);
+#else
+    const int flags = fcntl(int(s), F_GETFL, 0);
+    fcntl(int(s), F_SETFL, on ? (flags & ~O_NONBLOCK) : (flags | O_NONBLOCK));
+#endif
+}
+
+// Waits until the socket can be read or written (as asked), at most ms. False: an error.
+bool waitFor(qintptr s, bool read, bool write, int ms)
+{
+#ifdef Q_OS_WIN
+    timeval tv{ms / 1000, (ms % 1000) * 1000};
+    fd_set rd, wr;
+    FD_ZERO(&rd);
+    FD_ZERO(&wr);
+    if (read) FD_SET(SOCKET(s), &rd);
+    if (write) FD_SET(SOCKET(s), &wr);
+    return select(0, &rd, &wr, nullptr, &tv) >= 0;
+#else
+    // poll, not select: an Android app may well have more than 1024 files open, where select's sets end (and
+    // Android stops the app).
+    pollfd p{int(s), short((read ? POLLIN : 0) | (write ? POLLOUT : 0)), 0};
+    return ::poll(&p, 1, ms) >= 0 || errno == EINTR;
+#endif
+}
+
+// How a connection that was started is getting on. 0: still trying, 1: connected, -1: failed.
+int connectState(qintptr s)
+{
+#ifdef Q_OS_WIN
+    timeval none{0, 0};
+    fd_set wr, ex;   // a failed one shows in the third set on Windows
+    FD_ZERO(&wr);
+    FD_ZERO(&ex);
+    FD_SET(SOCKET(s), &wr);
+    FD_SET(SOCKET(s), &ex);
+    if (select(0, nullptr, &wr, &ex, &none) < 0) return -1;
+    if (FD_ISSET(SOCKET(s), &ex)) return -1;
+    if (!FD_ISSET(SOCKET(s), &wr)) return 0;
+#else
+    pollfd p{int(s), POLLOUT, 0};
+    const int n = ::poll(&p, 1, 0);
+    if (n < 0) return errno == EINTR ? 0 : -1;
+    if (n == 0) return 0;
+#endif
+    int e = 0;
+#ifdef Q_OS_WIN
+    int len = sizeof e;
+#else
+    socklen_t len = sizeof e;
+#endif
+    if (::getsockopt(RawSocket(s), SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&e), &len) != 0) return -1;
+    return e == 0 ? 1 : -1;
+}
+
 thread_local QByteArray t_password;   // for keyboard-interactive sign-in
 
 void kbdCallback(const char*, int, const char*, int, int numPrompts, const LIBSSH2_USERAUTH_KBDINT_PROMPT*,
@@ -82,9 +146,23 @@ QString sftpError(LIBSSH2_SFTP* sftp, LIBSSH2_SESSION* s)
 
 }  // namespace
 
+QList<SshRoute> SshProfile::routes() const
+{
+    const SshRoute home{host.trimmed(), false}, tail{tailscaleHost.trimmed(), true};
+    QList<SshRoute> r;
+    if (through != QLatin1String("tailscale") && !home.host.isEmpty()) r << home;
+    if (through != QLatin1String("address") && !tail.host.isEmpty()) r << tail;
+    // Only the other one is filled in: better that than none.
+    if (r.isEmpty() && !home.host.isEmpty()) r << home;
+    if (r.isEmpty() && !tail.host.isEmpty()) r << tail;
+    return r;
+}
+
 QJsonObject SshProfile::toJson() const
 {
-    return QJsonObject{{QStringLiteral("name"), name},   {QStringLiteral("host"), host},       {QStringLiteral("port"), port},
+    return QJsonObject{{QStringLiteral("tailscale_host"), tailscaleHost}, {QStringLiteral("through"), through},
+                       {QStringLiteral("trusted_key"), trustedKey},
+                       {QStringLiteral("name"), name},   {QStringLiteral("host"), host},       {QStringLiteral("port"), port},
                        {QStringLiteral("user"), user},   {QStringLiteral("auth"), auth},       {QStringLiteral("key_file"), keyFile},
                        {QStringLiteral("media_folder"), mediaFolder}, {QStringLiteral("wsl_key"), wslKey},
                        {QStringLiteral("pinned"), QJsonArray::fromStringList(pinned)}, {QStringLiteral("recent"), QJsonArray::fromStringList(recent)}};
@@ -95,6 +173,10 @@ SshProfile SshProfile::fromJson(const QJsonObject& o)
     SshProfile p;
     p.name = o.value(QLatin1String("name")).toString();
     p.host = o.value(QLatin1String("host")).toString();
+    p.tailscaleHost = o.value(QLatin1String("tailscale_host")).toString();
+    p.through = o.value(QLatin1String("through")).toString();
+    if (p.through != QLatin1String("address") && p.through != QLatin1String("tailscale")) p.through = QStringLiteral("auto");
+    p.trustedKey = o.value(QLatin1String("trusted_key")).toString();
     p.port = qBound(1, o.value(QLatin1String("port")).toInt(22), 65535);
     p.user = o.value(QLatin1String("user")).toString();
     p.auth = o.value(QLatin1String("auth")).toString(QStringLiteral("key"));
@@ -130,11 +212,12 @@ void SshSession::setCommandPrefix(const QString& prefix) { commandPrefix() = pre
 namespace {
 // The server offers several keys (Ed25519, ECDSA, RSA) and libssh2 picks one by its own order. A key known for this
 // address in a known_hosts file is asked for first, as OpenSSH does: otherwise the server's ECDSA key was checked
-// against the Ed25519 one OpenSSH had trusted, and a known server counted as new (2026-12-21).
-void preferKnownHostKeys(LIBSSH2_SESSION* s, const QStringList& files, const QString& host, int port)
+// against the Ed25519 one OpenSSH had trusted, and a known server counted as new (2026-12-21). hosts: the server's
+// addresses (home and Tailscale), whose keys count for each other.
+void preferKnownHostKeys(LIBSSH2_SESSION* s, const QStringList& files, const QStringList& hosts, int port)
 {
-    const QByteArray plain = host.toUtf8();
-    const QByteArray bracketed = QStringLiteral("[%1]:%2").arg(host).arg(port).toUtf8();
+    QList<QByteArray> wanted;
+    for (const QString& h : hosts) wanted << (port == 22 ? h : QStringLiteral("[%1]:%2").arg(h).arg(port)).toUtf8();
     QStringList known;
     for (const QString& file : files) {
         if (file.isEmpty() || !QFileInfo::exists(file)) continue;
@@ -147,8 +230,7 @@ void preferKnownHostKeys(LIBSSH2_SESSION* s, const QStringList& files, const QSt
             while (libssh2_knownhost_get(kh, &entry, prev) == 0) {
                 prev = entry;
                 if (!entry->name) continue;   // a hashed name: can't be read back
-                const QByteArray name(entry->name);
-                if (name != (port == 22 ? plain : bracketed)) continue;
+                if (!wanted.contains(QByteArray(entry->name))) continue;
                 QStringList names;
                 switch (entry->typemask & LIBSSH2_KNOWNHOST_KEY_MASK) {
                 case LIBSSH2_KNOWNHOST_KEY_ED25519: names << QStringLiteral("ssh-ed25519"); break;
@@ -224,6 +306,12 @@ bool SshSession::libraryWorks()
 
 void SshSession::disconnect()
 {
+    closeAll();
+    m_aborted = false;
+}
+
+void SshSession::closeAll()
+{
     if (m_shell) {
         libssh2_session_set_blocking(m_session, 1);
         libssh2_channel_close(m_shell);
@@ -242,7 +330,6 @@ void SshSession::disconnect()
     // Whoever takes the socket out of m_live closes it: here, or abort() from another thread before (never twice).
     // (A connected socket is always in m_live until then.)
     if (m_live.exchange(-1) >= 0) closeSocket(m_socket);
-    m_aborted = false;
     m_socket = -1;
 }
 
@@ -250,10 +337,196 @@ void SshSession::abort()
 {
     // Closed, not only shut down: on Windows a shutdown() didn't wake a libssh2 call already waiting (it kept
     // trying until its 30-second limit). disconnect() then doesn't close it a second time.
+    m_aborted = true;   // also for connect(), which may still be trying the addresses
     const qintptr s = m_live.exchange(-1);
-    if (s < 0) return;
-    m_aborted = true;
-    closeSocket(s);
+    if (s >= 0) closeSocket(s);
+}
+
+int SshSession::dial(const QList<SshRoute>& routes, int port, QString* error)
+{
+    // Each address is tried without waiting for the one before it to give up (that takes 20 seconds or more when
+    // nothing is there): the next one starts after a short head start, or at once when the one before has failed.
+    constexpr int kHeadStart = 400, kGiveUp = 15000;
+    struct Try {
+        addrinfo* found = nullptr;
+        addrinfo* next = nullptr;    // the name's next address, when this one fails
+        qintptr socket = -1;
+        bool started = false, over = false;
+        QString why;
+    };
+    std::vector<Try> tries(size_t(routes.size()));
+    auto step = [](Try& t) {         // starts connecting to the next address of this name
+        while (t.next) {
+            const addrinfo* a = t.next;
+            t.next = t.next->ai_next;
+            const RawSocket raw = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
+#ifdef Q_OS_WIN
+            if (raw == INVALID_SOCKET) continue;
+#else
+            if (raw < 0) continue;
+#endif
+            const qintptr s = qintptr(raw);
+            setBlocking(s, false);
+            if (::connect(raw, a->ai_addr, socklen_t(a->ai_addrlen)) == 0) {
+                t.socket = s;
+                return;
+            }
+#ifdef Q_OS_WIN
+            const bool trying = WSAGetLastError() == WSAEWOULDBLOCK;
+#else
+            const bool trying = errno == EINPROGRESS;
+#endif
+            if (trying) {
+                t.socket = s;
+                return;
+            }
+            closeSocket(s);
+        }
+        t.over = true;
+    };
+    int winner = -1;
+    QElapsedTimer clock;
+    clock.start();
+    qint64 lastStart = -kHeadStart;
+    while (winner < 0 && !m_aborted && clock.elapsed() < kGiveUp) {
+        bool running = false, waiting = false;
+        for (size_t i = 0; i < tries.size() && winner < 0; ++i) {
+            Try& t = tries[i];
+            if (!t.started) {
+                if (running && clock.elapsed() - lastStart < kHeadStart) {
+                    waiting = true;
+                    break;
+                }
+                t.started = true;
+                const QString host = routes.at(int(i)).host;
+                addrinfo hints{};
+                hints.ai_family = AF_UNSPEC;
+                hints.ai_socktype = SOCK_STREAM;
+                if (getaddrinfo(host.toUtf8().constData(), QByteArray::number(port).constData(), &hints, &t.found) != 0 || !t.found) {
+                    t.found = nullptr;
+                    t.over = true;
+                    t.why = QStringLiteral("%1 can't be found (check the address).").arg(host);
+                    continue;
+                }
+                t.why = QStringLiteral("%1 doesn't answer on port %2.").arg(host).arg(port);
+                t.next = t.found;
+                step(t);
+                lastStart = clock.elapsed();   // after the name was looked up, which can take a while
+            }
+            if (t.over) continue;
+            const int state = connectState(t.socket);
+            if (state > 0) {
+                winner = int(i);
+                break;
+            }
+            if (state < 0) {
+                closeSocket(t.socket);
+                t.socket = -1;
+                step(t);
+                if (t.over) continue;
+            }
+            running = true;
+        }
+        if (winner >= 0 || (!running && !waiting)) break;
+        QThread::msleep(5);
+    }
+    QStringList why;
+    for (size_t i = 0; i < tries.size(); ++i) {
+        Try& t = tries[i];
+        if (int(i) != winner && t.socket >= 0) closeSocket(t.socket);
+        if (t.found) freeaddrinfo(t.found);
+        if (!t.why.isEmpty()) why << t.why;
+    }
+    if (winner < 0) {
+        if (error) *error = m_aborted ? QStringLiteral("Stopped.") : why.join(QLatin1Char(' '));
+        return -1;
+    }
+    m_socket = tries[size_t(winner)].socket;
+    setBlocking(m_socket, true);   // libssh2 switches it as it needs
+    m_live = m_socket;
+    // Keys typed into the console go out at once (as OpenSSH does for an interactive session), not held back by
+    // Nagle's algorithm until the last little packet was acknowledged.
+    int on = 1;
+    ::setsockopt(RawSocket(m_socket), IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof on);
+    return winner;
+}
+
+SshSession::HostKey SshSession::checkHostKey(const SshProfile& p, const QString& host, const QString& knownHostsFile, bool acceptNewKey,
+                                             QString* fingerprint)
+{
+    size_t keyLen = 0;
+    int keyType = 0;
+    const char* key = libssh2_session_hostkey(m_session, &keyLen, &keyType);
+    const char* hash = libssh2_hostkey_hash(m_session, LIBSSH2_HOSTKEY_HASH_SHA256);
+    const QString fp = hash ? QStringLiteral("SHA256:") + QString::fromLatin1(QByteArray(hash, 32).toBase64(QByteArray::OmitTrailingEquals)) : QString();
+    if (fingerprint) *fingerprint = fp;
+    // What a known_hosts file says about this key for an address of the server.
+    auto lookUp = [&](LIBSSH2_KNOWNHOSTS* in, const QString& name) {
+        return libssh2_knownhost_checkp(in, name.toUtf8().constData(), p.port, key, keyLen,
+                                        LIBSSH2_KNOWNHOST_TYPE_PLAIN | LIBSSH2_KNOWNHOST_KEYENC_RAW, nullptr);
+    };
+    // The server's other address: its key counts here too, whichever way the server is reached.
+    QStringList others;
+    for (const QString& h : {p.host.trimmed(), p.tailscaleHost.trimmed()})
+        if (!h.isEmpty() && h != host) others << h;
+    LIBSSH2_KNOWNHOSTS* kh = libssh2_knownhost_init(m_session);
+    const QByteArray khFile = QFile::encodeName(knownHostsFile);
+    if (QFileInfo::exists(knownHostsFile)) libssh2_knownhost_readfile(kh, khFile.constData(), LIBSSH2_KNOWNHOST_FILE_OPENSSH);
+    int check = lookUp(kh, host);
+    if (check != LIBSSH2_KNOWNHOST_CHECK_MATCH)
+        for (const QString& h : std::as_const(others)) {
+            const int c = lookUp(kh, h);
+            if (c == LIBSSH2_KNOWNHOST_CHECK_MATCH) {
+                // The same server. Its key is noted for this address too, unless an older one is noted there.
+                if (check == LIBSSH2_KNOWNHOST_CHECK_MISMATCH) check = c;
+                else acceptNewKey = true;
+                break;
+            }
+            if (c == LIBSSH2_KNOWNHOST_CHECK_MISMATCH) check = c;   // the server is known, and this isn't it
+        }
+    if (check == LIBSSH2_KNOWNHOST_CHECK_MISMATCH) {
+        libssh2_knownhost_free(kh);
+        return HostKey::Changed;
+    }
+    if (check != LIBSSH2_KNOWNHOST_CHECK_MATCH) {
+        // The fingerprint came with the server's settings (Add to Phone): this key, and no other.
+        if (!p.trustedKey.isEmpty() && !acceptNewKey) {
+            if (fp != p.trustedKey) {
+                libssh2_knownhost_free(kh);
+                return HostKey::Changed;
+            }
+            acceptNewKey = true;
+        }
+        // Already trusted with OpenSSH on this PC (the same key for this address): no question, it's taken over.
+        if (!acceptNewKey && !alsoTrustedFile().isEmpty() && QFileInfo::exists(alsoTrustedFile())) {
+            LIBSSH2_KNOWNHOSTS* other = libssh2_knownhost_init(m_session);
+            const QByteArray otherFile = QFile::encodeName(alsoTrustedFile());
+            if (other && libssh2_knownhost_readfile(other, otherFile.constData(), LIBSSH2_KNOWNHOST_FILE_OPENSSH) >= 0)
+                for (const QString& h : QStringList{host} + others)
+                    if (lookUp(other, h) == LIBSSH2_KNOWNHOST_CHECK_MATCH) acceptNewKey = true;
+            if (other) libssh2_knownhost_free(other);
+        }
+        if (!acceptNewKey) {
+            libssh2_knownhost_free(kh);
+            return HostKey::Unknown;
+        }
+        int bit = LIBSSH2_KNOWNHOST_KEY_SSHRSA;
+        switch (keyType) {
+        case LIBSSH2_HOSTKEY_TYPE_DSS: bit = LIBSSH2_KNOWNHOST_KEY_SSHDSS; break;
+        case LIBSSH2_HOSTKEY_TYPE_ECDSA_256: bit = LIBSSH2_KNOWNHOST_KEY_ECDSA_256; break;
+        case LIBSSH2_HOSTKEY_TYPE_ECDSA_384: bit = LIBSSH2_KNOWNHOST_KEY_ECDSA_384; break;
+        case LIBSSH2_HOSTKEY_TYPE_ECDSA_521: bit = LIBSSH2_KNOWNHOST_KEY_ECDSA_521; break;
+        case LIBSSH2_HOSTKEY_TYPE_ED25519: bit = LIBSSH2_KNOWNHOST_KEY_ED25519; break;
+        default: break;
+        }
+        const QByteArray name = (p.port == 22 ? host : QStringLiteral("[%1]:%2").arg(host).arg(p.port)).toUtf8();
+        libssh2_knownhost_addc(kh, name.constData(), nullptr, key, keyLen, nullptr, 0,
+                               LIBSSH2_KNOWNHOST_TYPE_PLAIN | LIBSSH2_KNOWNHOST_KEYENC_RAW | bit, nullptr);
+        QDir().mkpath(QFileInfo(knownHostsFile).absolutePath());
+        libssh2_knownhost_writefile(kh, khFile.constData(), LIBSSH2_KNOWNHOST_FILE_OPENSSH);
+    }
+    libssh2_knownhost_free(kh);
+    return HostKey::Known;
 }
 
 bool SshSession::connect(const SshProfile& p, const QString& secret, const QString& knownHostsFile, bool acceptNewKey, QString* error,
@@ -265,96 +538,57 @@ bool SshSession::connect(const SshProfile& p, const QString& secret, const QStri
         disconnect();
         return false;
     };
-    // 1) The network connection.
-    addrinfo hints{};
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    addrinfo* found = nullptr;
-    if (getaddrinfo(p.host.toUtf8().constData(), QByteArray::number(p.port).constData(), &hints, &found) != 0 || !found)
-        return fail(QStringLiteral("%1 can't be found (check the address).").arg(p.host));
-    for (addrinfo* a = found; a; a = a->ai_next) {
-        const RawSocket raw = ::socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-#ifdef Q_OS_WIN
-        if (raw == INVALID_SOCKET) continue;
-#else
-        if (raw < 0) continue;
-#endif
-        const qintptr s = qintptr(raw);
-        if (::connect(raw, a->ai_addr, int(a->ai_addrlen)) == 0) {
-            m_socket = s;
-            break;
-        }
-        closeSocket(s);
-    }
-    freeaddrinfo(found);
-    if (m_socket < 0) return fail(QStringLiteral("%1 doesn't answer on port %2.").arg(p.host).arg(p.port));
-    m_live = m_socket;
-    {
-        // Keys typed into the console go out at once (as OpenSSH does for an interactive session), not held back by
-        // Nagle's algorithm until the last little packet was acknowledged.
-        int on = 1;
-        ::setsockopt(RawSocket(m_socket), IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&on), sizeof on);
-    }
-
-    // 2) SSH, and the server's key.
-    m_session = libssh2_session_init();
-    if (!m_session) return fail(QStringLiteral("SSH couldn't start."));
-    libssh2_session_set_blocking(m_session, 1);
-    libssh2_session_set_timeout(m_session, 30000);
-    preferKnownHostKeys(m_session, {knownHostsFile, alsoTrustedFile()}, p.host, p.port);
-    if (libssh2_session_handshake(m_session, libssh2_socket_t(m_socket)) != 0)
-        return fail(QStringLiteral("SSH didn't start: %1").arg(lastError(m_session)));
-    size_t keyLen = 0;
-    int keyType = 0;
-    const char* key = libssh2_session_hostkey(m_session, &keyLen, &keyType);
-    const char* hash = libssh2_hostkey_hash(m_session, LIBSSH2_HOSTKEY_HASH_SHA256);
-    const QString fp = hash ? QStringLiteral("SHA256:") + QString::fromLatin1(QByteArray(hash, 32).toBase64(QByteArray::OmitTrailingEquals)) : QString();
-    if (fingerprint) *fingerprint = fp;
-    LIBSSH2_KNOWNHOSTS* kh = libssh2_knownhost_init(m_session);
-    const QByteArray khFile = QFile::encodeName(knownHostsFile);
-    if (QFileInfo::exists(knownHostsFile)) libssh2_knownhost_readfile(kh, khFile.constData(), LIBSSH2_KNOWNHOST_FILE_OPENSSH);
-    libssh2_knownhost* match = nullptr;
-    const int check = libssh2_knownhost_checkp(kh, p.host.toUtf8().constData(), p.port, key, keyLen,
-                                               LIBSSH2_KNOWNHOST_TYPE_PLAIN | LIBSSH2_KNOWNHOST_KEYENC_RAW, &match);
-    if (check == LIBSSH2_KNOWNHOST_CHECK_MISMATCH) {
-        libssh2_knownhost_free(kh);
-        if (hostKey) *hostKey = HostKey::Changed;
-        return fail(QStringLiteral("The server's key has changed since the last connection (%1). That can mean the server was "
-                                   "reinstalled, or that someone is in between. Not connected.").arg(fp));
-    }
-    if (check != LIBSSH2_KNOWNHOST_CHECK_MATCH) {
-        // Already trusted with OpenSSH on this PC (the same key for this address): no question, it's taken over.
-        if (!acceptNewKey && !alsoTrustedFile().isEmpty() && QFileInfo::exists(alsoTrustedFile())) {
-            LIBSSH2_KNOWNHOSTS* other = libssh2_knownhost_init(m_session);
-            const QByteArray otherFile = QFile::encodeName(alsoTrustedFile());
-            if (other && libssh2_knownhost_readfile(other, otherFile.constData(), LIBSSH2_KNOWNHOST_FILE_OPENSSH) >= 0 &&
-                libssh2_knownhost_checkp(other, p.host.toUtf8().constData(), p.port, key, keyLen,
-                                         LIBSSH2_KNOWNHOST_TYPE_PLAIN | LIBSSH2_KNOWNHOST_KEYENC_RAW, nullptr) == LIBSSH2_KNOWNHOST_CHECK_MATCH)
-                acceptNewKey = true;
-            if (other) libssh2_knownhost_free(other);
-        }
-        if (!acceptNewKey) {
-            libssh2_knownhost_free(kh);
-            if (hostKey) *hostKey = HostKey::Unknown;
-            return fail(QStringLiteral("First connection to %1: its key %2 isn't known yet.").arg(p.host, fp));
-        }
-        int bit = LIBSSH2_KNOWNHOST_KEY_SSHRSA;
-        switch (keyType) {
-        case LIBSSH2_HOSTKEY_TYPE_DSS: bit = LIBSSH2_KNOWNHOST_KEY_SSHDSS; break;
-        case LIBSSH2_HOSTKEY_TYPE_ECDSA_256: bit = LIBSSH2_KNOWNHOST_KEY_ECDSA_256; break;
-        case LIBSSH2_HOSTKEY_TYPE_ECDSA_384: bit = LIBSSH2_KNOWNHOST_KEY_ECDSA_384; break;
-        case LIBSSH2_HOSTKEY_TYPE_ECDSA_521: bit = LIBSSH2_KNOWNHOST_KEY_ECDSA_521; break;
-        case LIBSSH2_HOSTKEY_TYPE_ED25519: bit = LIBSSH2_KNOWNHOST_KEY_ED25519; break;
-        default: break;
-        }
-        const QByteArray name = (p.port == 22 ? p.host : QStringLiteral("[%1]:%2").arg(p.host).arg(p.port)).toUtf8();
-        libssh2_knownhost_addc(kh, name.constData(), nullptr, key, keyLen, nullptr, 0,
-                               LIBSSH2_KNOWNHOST_TYPE_PLAIN | LIBSSH2_KNOWNHOST_KEYENC_RAW | bit, nullptr);
-        QDir().mkpath(QFileInfo(knownHostsFile).absolutePath());
-        libssh2_knownhost_writefile(kh, khFile.constData(), LIBSSH2_KNOWNHOST_FILE_OPENSSH);
-    }
-    libssh2_knownhost_free(kh);
+    QList<SshRoute> left = p.routes();
+    if (left.isEmpty()) return fail(QStringLiteral("This server has no address yet."));
+    const bool several = left.size() > 1;
+    QStringList hosts;
+    for (const QString& h : {p.host.trimmed(), p.tailscaleHost.trimmed()})
+        if (!h.isEmpty()) hosts << h;
     if (hostKey) *hostKey = HostKey::Known;
+    QString wrongHost, wrongKey, noSsh;   // what was wrong with an address that answered, when there's another to try
+    for (;;) {
+        // 1) The network connection.
+        QString why;
+        const int which = dial(left, p.port, &why);
+        if (which < 0) {
+            if (!wrongHost.isEmpty()) {
+                if (hostKey) *hostKey = HostKey::Changed;
+                if (fingerprint) *fingerprint = wrongKey;
+                return fail(QStringLiteral("Another machine answers at %1: its key (%2) isn't your server's, so nothing was sent to it. %3")
+                                .arg(wrongHost, wrongKey, why));
+            }
+            return fail(noSsh.isEmpty() ? why : noSsh + QLatin1Char(' ') + why);
+        }
+        m_route = left.takeAt(which);
+
+        // 2) SSH, and the server's key.
+        m_session = libssh2_session_init();
+        if (!m_session) return fail(QStringLiteral("SSH couldn't start."));
+        libssh2_session_set_blocking(m_session, 1);
+        libssh2_session_set_timeout(m_session, 30000);
+        preferKnownHostKeys(m_session, {knownHostsFile, alsoTrustedFile()}, hosts, p.port);
+        if (libssh2_session_handshake(m_session, libssh2_socket_t(m_socket)) != 0) {
+            noSsh = QStringLiteral("SSH didn't start: %1").arg(lastError(m_session));
+            if (left.isEmpty() || m_aborted) return fail(noSsh);
+            closeAll();
+            continue;
+        }
+        QString fp;
+        const HostKey state = checkHostKey(p, m_route.host, knownHostsFile, acceptNewKey, &fp);
+        if (fingerprint) *fingerprint = fp;
+        if (state == HostKey::Known) break;
+        if (state == HostKey::Changed && !left.isEmpty()) {
+            wrongHost = m_route.host;
+            wrongKey = fp;
+            closeAll();
+            continue;
+        }
+        if (hostKey) *hostKey = state;
+        if (state == HostKey::Unknown) return fail(QStringLiteral("First connection to %1: its key %2 isn't known yet.").arg(m_route.host, fp));
+        return fail(QStringLiteral("The server's key has changed since the last connection%1 (%2). That can mean the server was "
+                                   "reinstalled, or that someone is in between. Not connected.")
+                        .arg(several ? QStringLiteral(" at ") + m_route.host : QString(), fp));
+    }
 
     // 3) Signing in.
     const QByteArray user = p.user.toUtf8();
@@ -387,6 +621,10 @@ bool SshSession::connect(const SshProfile& p, const QString& secret, const QStri
             t_password.clear();
         }
         if (!ok) return fail(QStringLiteral("The server refused the user name or password."));
+    } else if (!p.keyData.isEmpty()) {
+        ok = libssh2_userauth_publickey_frommemory(m_session, user.constData(), size_t(user.size()), nullptr, 0, p.keyData.constData(),
+                                                   size_t(p.keyData.size()), nullptr) == 0;
+        if (!ok) return fail(QStringLiteral("The server didn't accept this device's key: %1").arg(lastError(m_session)));
     } else {
         const QString keyFile = p.keyFile.isEmpty() ? defaultKeyFile() : p.keyFile;
         if (keyFile.isEmpty() || !QFileInfo::exists(keyFile))
@@ -405,14 +643,8 @@ bool SshSession::connect(const SshProfile& p, const QString& secret, const QStri
 
 bool SshSession::waitSocket(int ms)
 {
-    timeval tv{ms / 1000, (ms % 1000) * 1000};
-    fd_set rd, wr;
-    FD_ZERO(&rd);
-    FD_ZERO(&wr);
     const int dir = libssh2_session_block_directions(m_session);
-    if (dir & LIBSSH2_SESSION_BLOCK_INBOUND) FD_SET(RawSocket(m_socket), &rd);
-    if (dir & LIBSSH2_SESSION_BLOCK_OUTBOUND) FD_SET(RawSocket(m_socket), &wr);
-    return select(int(m_socket + 1), &rd, &wr, nullptr, &tv) >= 0;
+    return waitFor(m_socket, dir & LIBSSH2_SESSION_BLOCK_INBOUND, dir & LIBSSH2_SESSION_BLOCK_OUTBOUND, ms);
 }
 
 bool SshSession::exec(const QString& command, QByteArray* out, QByteArray* err, int* exitCode, QString* error,
@@ -690,6 +922,36 @@ bool SshSession::readStart(const QString& remote, qint64 maxBytes, QByteArray* d
     }
     libssh2_sftp_close(h);
     return true;
+}
+
+bool SshSession::writeNew(const QString& remote, const QByteArray& data, QString* error)
+{
+    LIBSSH2_SFTP* s = sftp(error);
+    if (!s) return false;
+    const QByteArray r = remote.toUtf8();
+    LIBSSH2_SFTP_HANDLE* h = libssh2_sftp_open(s, r.constData(), LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | LIBSSH2_FXF_EXCL, 0600);
+    if (!h) {
+        if (error) *error = sftpError(s, m_session);
+        return false;
+    }
+    const char* p = data.constData();
+    qsizetype left = data.size();
+    bool ok = true;
+    while (left > 0) {
+        const ssize_t n = libssh2_sftp_write(h, p, size_t(left));
+        if (n < 0) {
+            if (error) *error = sftpError(s, m_session);
+            ok = false;
+            break;
+        }
+        p += n;
+        left -= n;
+    }
+    if (libssh2_sftp_close(h) != 0 && ok) {
+        if (error) *error = sftpError(s, m_session);
+        ok = false;
+    }
+    return ok;
 }
 
 bool SshSession::download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error)

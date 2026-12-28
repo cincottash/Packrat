@@ -17,6 +17,14 @@ bool makeKey(const QString& path, const QString& comment, QString* error, bool* 
 // The key's public line ("ssh-ed25519 AAAA... comment") from path.pub, or made from the private key by ssh-keygen.
 QString publicKeyLine(const QString& path, QString* error);
 
+// An ed25519 key made in memory (OpenSSL), for where ssh-keygen doesn't exist: the phone, which keeps the private half
+// locked by Android's key store and never writes it to a file.
+struct KeyPair {
+    QByteArray privatePem;                        // PKCS#8, for SshProfile::keyData
+    QString publicLine;                           // "ssh-ed25519 AAAA... comment"
+};
+bool makeKeyInMemory(const QString& comment, KeyPair* pair, QString* error);
+
 // The shell command (run on the server) that adds the public line to ~/.ssh/authorized_keys once, with the
 // permissions sshd insists on. Running it again changes nothing.
 QString installCommand(const QString& publicLine);

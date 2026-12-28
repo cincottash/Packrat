@@ -16,10 +16,18 @@ struct _LIBSSH2_CHANNEL;
 
 namespace core {
 
+// One way to reach a server: its own address (at home, or a public name), or its address in Tailscale's network.
+struct SshRoute {
+    QString host;
+    bool tailscale = false;
+};
+
 // A server as the user set it up (Server page). Passwords and key passphrases live in the credential store.
 struct SshProfile {
     QString name;                       // shown: "Media Server"
-    QString host;
+    QString host;                       // its address at home
+    QString tailscaleHost;              // the same server in Tailscale's network ("media.tail1234.ts.net", 100.x.y.z)
+    QString through = QStringLiteral("auto");   // auto (the address first, then Tailscale), address, tailscale
     int port = 22;
     QString user;
     QString auth = QStringLiteral("key");   // key, password, agent
@@ -28,8 +36,14 @@ struct SshProfile {
     bool wslKey = false;                // Set Up Key Sign-In put a copy of the key in WSL: rsync signs in with it
     QStringList pinned;                 // folders pinned to Places
     QStringList recent;                 // folders opened lately, newest first (8 at most)
+    QString trustedKey;                 // the server key's fingerprint ("SHA256:..."), known before the first connection
+                                        // (Add to Phone): that key is trusted without a question, any other is refused
+    QByteArray keyData;                 // the private key itself, in place of keyFile (the phone's, from Android's
+                                        // key store). Only in memory: toJson() leaves it out.
 
-    bool isValid() const { return !host.isEmpty() && !user.isEmpty(); }
+    bool isValid() const { return !routes().isEmpty() && !user.isEmpty(); }
+    // The addresses to try, in order. One of them is always there when the server has any address at all.
+    QList<SshRoute> routes() const;
     QJsonObject toJson() const;
     static SshProfile fromJson(const QJsonObject& o);
 };
@@ -54,10 +68,14 @@ public:
     // Connects and signs in. The server's key is checked against knownHostsFile (OpenSSH's format): an unknown key
     // fails with *hostKey = Unknown and its fingerprint, unless acceptNewKey (then it's added); a changed key always
     // fails. secret: the password or the key's passphrase (may be empty).
+    // With two addresses (home and Tailscale) the first gets a short head start and the first to answer is used. A
+    // key known for one of them counts for the other: it's the same server. When another machine answers at one of
+    // them (away from home, someone else's 192.168.1.20), nothing is sent to it and the other address is used.
     bool connect(const SshProfile& p, const QString& secret, const QString& knownHostsFile, bool acceptNewKey, QString* error,
                  HostKey* hostKey = nullptr, QString* fingerprint = nullptr);
     void disconnect();
     bool isConnected() const { return m_session != nullptr; }
+    const SshRoute& route() const { return m_route; }            // the address in use since connect()
     // From another thread: the network connection is cut, so a call that waits on it (a server that stopped
     // answering) fails at once instead of after the 30-second time limit. disconnect() still has to follow.
     void abort();
@@ -78,6 +96,9 @@ public:
     bool download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error);
     // The first maxBytes of a file, into memory (the preview pane's pictures and text).
     bool readStart(const QString& remote, qint64 maxBytes, QByteArray* data, QString* error);
+    // A new small file with these bytes, only the owner may read or write it (the config editor's; see ConfigFiles.h).
+    // A file that's there already is never written over: it fails.
+    bool writeNew(const QString& remote, const QByteArray& data, QString* error);
 
     // The interactive terminal: a shell on a pseudo-terminal of this size. Reads and writes don't block.
     bool openShell(int cols, int rows, QString* error);
@@ -102,13 +123,20 @@ public:
 private:
     _LIBSSH2_SFTP* sftp(QString* error);
     bool waitSocket(int ms);
+    void closeAll();                      // what disconnect() does, inside connect()
+    // The first of these addresses that answers becomes m_socket: its place in the list, or -1 (*error says why).
+    int dial(const QList<SshRoute>& routes, int port, QString* error);
+    // The server's key against the known ones (and *fingerprint). acceptNewKey: an unknown one is added.
+    HostKey checkHostKey(const SshProfile& p, const QString& host, const QString& knownHostsFile, bool acceptNewKey,
+                         QString* fingerprint);
 
     _LIBSSH2_SESSION* m_session = nullptr;
     _LIBSSH2_SFTP* m_sftp = nullptr;
     _LIBSSH2_CHANNEL* m_shell = nullptr;
     qintptr m_socket = -1;
     std::atomic<qintptr> m_live{-1};      // the socket, for abort() from another thread
-    std::atomic<bool> m_aborted{false};   // abort() closed it
+    std::atomic<bool> m_aborted{false};   // abort() was called: connect() stops trying
+    SshRoute m_route;
 };
 
 // A quoted argument for a POSIX shell: 'it'\''s'.

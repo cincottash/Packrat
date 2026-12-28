@@ -2,6 +2,10 @@
 
 #include "Ssh.h"
 
+#include <openssl/bio.h>
+#include <openssl/evp.h>
+#include <openssl/pem.h>
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -67,6 +71,44 @@ QString publicKeyLine(const QString& path, QString* error)
     }
     if (error) *error = QStringLiteral("The public half of %1 couldn't be read.").arg(QDir::toNativeSeparators(path));
     return {};
+}
+
+bool makeKeyInMemory(const QString& comment, KeyPair* pair, QString* error)
+{
+    EVP_PKEY* key = nullptr;
+    EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_id(EVP_PKEY_ED25519, nullptr);
+    const bool made = ctx && EVP_PKEY_keygen_init(ctx) > 0 && EVP_PKEY_keygen(ctx, &key) > 0;
+    if (ctx) EVP_PKEY_CTX_free(ctx);
+    unsigned char pub[32];
+    size_t pubLen = sizeof pub;
+    QByteArray pem;
+    bool ok = made && EVP_PKEY_get_raw_public_key(key, pub, &pubLen) > 0 && pubLen == sizeof pub;
+    if (ok) {
+        BIO* bio = BIO_new(BIO_s_mem());
+        ok = bio && PEM_write_bio_PrivateKey(bio, key, nullptr, nullptr, 0, nullptr, nullptr) > 0;
+        if (ok) {
+            char* data = nullptr;
+            const long n = BIO_get_mem_data(bio, &data);
+            pem = QByteArray(data, qsizetype(n));
+        }
+        if (bio) BIO_free(bio);
+    }
+    if (key) EVP_PKEY_free(key);
+    if (!ok) {
+        if (error) *error = QStringLiteral("The key couldn't be made.");
+        return false;
+    }
+    // OpenSSH's public form: each part with its length in front (4 bytes, big end first).
+    auto part = [](const QByteArray& b) {
+        const quint32 n = quint32(b.size());
+        const char len[4] = {char(n >> 24), char(n >> 16), char(n >> 8), char(n)};
+        return QByteArray(len, 4) + b;
+    };
+    const QByteArray blob = part("ssh-ed25519") + part(QByteArray(reinterpret_cast<const char*>(pub), int(sizeof pub)));
+    pair->privatePem = pem;
+    pair->publicLine = QStringLiteral("ssh-ed25519 ") + QString::fromLatin1(blob.toBase64());
+    if (!comment.trimmed().isEmpty()) pair->publicLine += QLatin1Char(' ') + comment.simplified();
+    return true;
 }
 
 QString installCommand(const QString& publicLine)
