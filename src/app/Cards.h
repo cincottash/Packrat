@@ -35,9 +35,10 @@ public:
     void setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, const QStringList& leftTitles, QStringList* leftOrder,
                QVBoxLayout* right, QWidget* rightWidget, const QStringList& rightTitles, QStringList* rightOrder,
                const QStringList& tall);
-    void setLocked(bool locked);                                   // Lock Cards: every card
+    void setAllLocked(bool locked);                                // Lock All Cards, Unlock All Cards: every padlock (the caller saves)
+    bool allLocked() const;
     void setCardLocked(const QString& title, bool locked, bool save = true);   // its padlock: this card alone
-    bool isCardLocked(const QString& title) const;                 // its own lock (not Lock Cards)
+    bool isCardLocked(const QString& title) const;
     void resetView();                                              // folds, locks, columns, the left column's width
 
     CardMover* mover() const { return m_mover; }

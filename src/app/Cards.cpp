@@ -1,6 +1,7 @@
 #include "Cards.h"
 
 #include "CardMover.h"
+#include "IconButton.h"
 #include "PanelEdge.h"
 
 #include <QAbstractButton>
@@ -19,9 +20,9 @@
 namespace {
 
 // A card's padlock, left of its Hide/Show link (the user, 2026-12-20: lock individual cards, as Mandelscape and Red
-// Dawn lock them all). Open and muted while the card can be dragged, shut and in the accent color while it is locked
-// on its own, shut and greyed while Lock Cards keeps every card still. Drawn as Biblioglot draws its padlocks
-// (Icons.cpp, "lock" and "unlock"), in the theme's colors from the palette, so a theme change repaints it.
+// Dawn lock them all). Open and muted while the card can be dragged, shut and in the accent color while it is locked.
+// Drawn as Biblioglot draws its padlocks (Icons.cpp, "lock" and "unlock"), in the theme's colors from the palette, so
+// a theme change repaints it.
 class CardLock : public QAbstractButton {
 public:
     explicit CardLock(QWidget* parent = nullptr) : QAbstractButton(parent)
@@ -33,23 +34,18 @@ public:
         setAttribute(Qt::WA_Hover);   // repainted when the pointer comes and goes
         setFixedSize(20, 20);
     }
-    bool all = false;                 // Lock Cards is on
 
 protected:
     void paintEvent(QPaintEvent*) override
     {
-        const bool shut = isChecked() || all;
-        QColor c = palette().color(QPalette::PlaceholderText);   // the theme's muted text
-        if ((isChecked() && !all) || (isEnabled() && underMouse())) c = palette().color(QPalette::Highlight);   // its accent
-        const QString shape = shut ? QStringLiteral("<rect x='5' y='11' width='14' height='9.5' rx='2'/><path d='M8 11V8a4 4 0 018 0v3'/>")
-                                   : QStringLiteral("<rect x='5' y='11' width='14' height='9.5' rx='2'/><path d='M8 11V8a4 4 0 017.6-1.7'/>");
+        const QColor c = palette().color(isChecked() || underMouse() ? QPalette::Highlight            // the theme's accent
+                                                                     : QPalette::PlaceholderText);    // its muted text
         const QString svg = QStringLiteral("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%1' "
                                            "stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>%2</svg>")
-                                .arg(c.name(), shape);
+                                .arg(c.name(), IconButton::lockPaths(isChecked()));
         QSvgRenderer r(svg.toUtf8());
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        if (!isEnabled()) p.setOpacity(0.7);
         const qreal s = 16;
         r.render(&p, QRectF((width() - s) / 2.0, (height() - s) / 2.0, s, s));
     }
@@ -157,7 +153,6 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     // card in neither list (new, or never moved) has its usual column and place.
     m_mover->applyOrders({{QStringLiteral("left"), *leftOrder}, {QStringLiteral("right"), *rightOrder}});
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) m_mover->setCardLocked(it.key(), isCardLocked(it.key()));
-    m_mover->setLocked(m_s.lockCards);
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) updateLock(it.key());
     connect(m_mover, &CardMover::moved, this, [this] {
         *m_leftOrder = m_mover->order(QStringLiteral("left"));
@@ -201,10 +196,16 @@ void Cards::updateStretch()
 
 bool Cards::isCardLocked(const QString& title) const { return m_s.lockedCards.contains(key(title)); }
 
-void Cards::setLocked(bool locked)
+void Cards::setAllLocked(bool locked)
 {
-    if (m_mover) m_mover->setLocked(locked);
-    for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) updateLock(it.key());
+    for (const QString& title : m_cards.keys()) setCardLocked(title, locked, false);
+}
+
+bool Cards::allLocked() const
+{
+    for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it)
+        if (!isCardLocked(it.key())) return false;
+    return true;
 }
 
 void Cards::setCardLocked(const QString& title, bool locked, bool save)
@@ -222,16 +223,9 @@ void Cards::updateLock(const QString& title)
 {
     auto* lock = static_cast<CardLock*>(m_cards.value(title).lock);
     if (!lock) return;
-    const bool all = m_mover ? m_mover->locked() : m_s.lockCards;
     const bool own = isCardLocked(title);
-    lock->all = all;
     lock->setChecked(own);
-    lock->setEnabled(!all);   // Lock Cards wins while it is on; each card's own lock comes back after
-    if (all) {
-        lock->setToolTip(QStringLiteral("Lock Cards is on: every card stays where it is (View > Lock Cards, or the box at "
-                                        "the top of the window)."));
-        lock->setAccessibleName(QStringLiteral("Card Locked"));
-    } else if (own) {
+    if (own) {
         lock->setToolTip(QStringLiteral("Locked in place: this card can't be dragged, and the other cards move around it. "
                                         "Click to unlock it."));
         lock->setAccessibleName(QStringLiteral("Unlock Card"));

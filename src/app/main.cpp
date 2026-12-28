@@ -116,7 +116,8 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
     if (cli.isSet(QStringLiteral("torrent-engine"))) s.torrentEngine = cli.value(QStringLiteral("torrent-engine"));   // shown only, never started
     // Cards and panels: locked ones, Lock Cards, each column's cards (of the page shown), dragged widths.
     if (cli.isSet(QStringLiteral("lock"))) s.lockedCards = cli.value(QStringLiteral("lock")).split(QLatin1Char(','));
-    s.lockCards = cli.isSet(QStringLiteral("lock-all"));
+    s.lockCards = cli.isSet(QStringLiteral("lock-all"));   // the window locks them all
+    s.sidebarHidden = cli.isSet(QStringLiteral("sidebar-hidden"));
     for (const bool left : {true, false}) {
         const QString opt = left ? QStringLiteral("left-cards") : QStringLiteral("right-cards");
         if (QStringList* order = s.cardOrder(s.page, left); order && cli.isSet(opt)) *order = cli.value(opt).split(QLatin1Char(','));
@@ -208,7 +209,8 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("hover"), QStringLiteral("With --screenshot: show the thumbnail of this row."), QStringLiteral("row")});
     cli.addOption({QStringLiteral("fold"), QStringLiteral("With --screenshot: cards to fold, as page/TITLE."), QStringLiteral("titles")});
     cli.addOption({QStringLiteral("lock"), QStringLiteral("With --screenshot: cards locked one by one, as page/TITLE."), QStringLiteral("titles")});
-    cli.addOption({QStringLiteral("lock-all"), QStringLiteral("With --screenshot: Lock Cards on.")});
+    cli.addOption({QStringLiteral("lock-all"), QStringLiteral("With --screenshot: every card locked.")});
+    cli.addOption({QStringLiteral("sidebar-hidden"), QStringLiteral("With --screenshot: the sidebar folded away.")});
     cli.addOption({QStringLiteral("left-cards"), QStringLiteral("With --screenshot: the left column's cards of the page shown, top to bottom."), QStringLiteral("titles")});
     cli.addOption({QStringLiteral("right-cards"), QStringLiteral("With --screenshot: the right column's cards of the page shown, top to bottom."), QStringLiteral("titles")});
     cli.addOption({QStringLiteral("left-width"), QStringLiteral("With --screenshot: the left column's width (px) on the page shown."), QStringLiteral("px")});

@@ -47,7 +47,7 @@ void CardMover::addCard(const QString& column, QFrame* card, const QString& titl
 // ---------------------------------------------------------------------------------------------------------------
 // Locks
 
-bool CardMover::movable(QFrame* card) const { return !m_locked && m_cards.contains(card) && !m_cards.value(card).fixed; }
+bool CardMover::movable(QFrame* card) const { return m_cards.contains(card) && !m_cards.value(card).fixed; }
 
 void CardMover::showDraggable(QFrame* card)
 {
@@ -57,20 +57,12 @@ void CardMover::showDraggable(QFrame* card)
     QString tip;
     if (movable(card))
         tip = QStringLiteral("Drag this card (by its title or any empty part) to another place, in this column or the other one.");
-    else if (!m_locked)
-        tip = QStringLiteral("Locked in place: its padlock unlocks it.");
     else
-        tip = QStringLiteral("Lock Cards is on: every card stays where it is.");
+        tip = QStringLiteral("Locked in place: its padlock unlocks it.");
     for (QLabel* l : c.titleRow->findChildren<QLabel*>()) {
         l->setCursor(movable(card) ? Qt::OpenHandCursor : Qt::ArrowCursor);
         l->setToolTip(tip);
     }
-}
-
-void CardMover::setLocked(bool locked)
-{
-    m_locked = locked;
-    for (QFrame* f : std::as_const(m_built)) showDraggable(f);
 }
 
 void CardMover::setCardLocked(const QString& title, bool locked)

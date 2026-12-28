@@ -21,6 +21,7 @@ void fields(Settings& s, F&& f)
     f("right_cards", s.rightCards);
     f("lock_cards", s.lockCards);
     f("locked_cards", s.lockedCards);
+    f("sidebar_hidden", s.sidebarHidden);
     f("panel_widths", s.panelWidths);
     f("staging_left_cards", s.stagingLeftCards);
     f("staging_right_cards", s.stagingRightCards);
@@ -197,6 +198,7 @@ void Settings::resetView()
     torrentSearchTableState.clear();
     lockCards = d.lockCards;
     lockedCards = d.lockedCards;
+    sidebarHidden = d.sidebarHidden;
     panelWidths = d.panelWidths;
     detailedLog = d.detailedLog;
     alwaysOnTop = d.alwaysOnTop;

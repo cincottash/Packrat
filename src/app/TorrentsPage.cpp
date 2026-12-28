@@ -1154,7 +1154,7 @@ void TorrentsPage::hideEvent(QHideEvent* e)
     m_poll.stop();   // no polling while another page is shown
 }
 
-void TorrentsPage::setCardsLocked(bool locked) { m_cards->setLocked(locked); }
+void TorrentsPage::setCardsLocked(bool locked) { m_cards->setAllLocked(locked); }
 void TorrentsPage::setActivityShown(bool shown) { m_cards->setOpen(kActivity, shown); }
 bool TorrentsPage::activityShown() const { return m_cards->isOpen(kActivity); }
 void TorrentsPage::resetView()

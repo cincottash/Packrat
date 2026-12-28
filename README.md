@@ -184,8 +184,9 @@ category and all plugins or one; double-click a result to download it with the e
 ### The window
 
 - **Cards:** **Hide** / **Show** folds a card. Drag a card by its title (or any empty part) to another place or into
-  the other column. The padlock locks one card in place; **Lock Cards** in the header (or the View menu) locks them
-  all.
+  the other column. The padlock locks one card in place; **Lock All Cards** in the header (or the View menu) locks
+  them all, and **Unlock All Cards** frees them again.
+- **Sidebar:** the panel button at the top left (or Ctrl+B) folds it away and brings it back.
 - **Panels:** drag the edge between the columns, or the sidebar's edge; double-click it for the usual width.
 - **Lists:** drag a column's edge to resize it, its heading to move it, click a heading to sort. Right-click a
   heading for **Reset Column Widths**.

@@ -741,7 +741,7 @@ QString NetworkPage::statusText() const
 }
 
 QString NetworkPage::statusTone() const { return m_vpn.connected ? QStringLiteral("ok") : QStringLiteral("idle"); }
-void NetworkPage::setCardsLocked(bool locked) { m_cards->setLocked(locked); }
+void NetworkPage::setCardsLocked(bool locked) { m_cards->setAllLocked(locked); }
 void NetworkPage::setActivityShown(bool shown) { m_cards->setOpen(kActivity, shown); }
 bool NetworkPage::activityShown() const { return m_cards->isOpen(kActivity); }
 void NetworkPage::resetView()
