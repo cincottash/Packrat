@@ -68,6 +68,10 @@ public class PhoneSystem {
         });
     }
 
+    static void backKey() {
+        if (watching) back();
+    }
+
     private static void prepare(Activity a) {
         if (!(a instanceof PhoneActivity) || known.containsKey(a)) return;   // not the scanner's or the file picker's
         Object callback = Boolean.TRUE;

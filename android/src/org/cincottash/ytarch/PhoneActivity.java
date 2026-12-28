@@ -21,12 +21,14 @@ public class PhoneActivity extends QtActivity {
         });
     }
 
-    // From Android 13 on PhoneSystem's handler answers Back. The button at the bottom also arrives here as a key, which
-    // Qt would turn into a second Back.
+    // Back never goes to Qt as a key: an open dialog there swallows every key. From Android 13 on PhoneSystem's handler
+    // answers it (the button at the bottom arrives here as well, and would count twice); before that this is all there is.
+    // With the keyboard open, Android has already closed that instead.
     @Override
     public boolean dispatchKeyEvent(KeyEvent e) {
-        if (Build.VERSION.SDK_INT >= 33 && e.getKeyCode() == KeyEvent.KEYCODE_BACK) return true;
-        return super.dispatchKeyEvent(e);
+        if (e.getKeyCode() != KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
+        if (Build.VERSION.SDK_INT < 33 && e.getAction() == KeyEvent.ACTION_UP && !e.isCanceled()) PhoneSystem.backKey();
+        return true;
     }
 
     // Back from another app's screen (the file picker): Android may still have that one's dark icons in the bars.

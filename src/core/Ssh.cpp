@@ -784,7 +784,9 @@ LIBSSH2_SFTP* SshSession::sftp(QString* error)
         return nullptr;
     }
     if (!m_sftp) m_sftp = libssh2_sftp_init(m_session);
-    if (!m_sftp && error) *error = QStringLiteral("The server doesn't offer SFTP: %1").arg(lastError(m_session));
+    if (!m_sftp && error)
+        *error = libssh2_session_last_errno(m_session) ? QStringLiteral("The server doesn't offer SFTP: %1").arg(lastError(m_session))
+                                                       : QStringLiteral("The server doesn't offer SFTP, the part of SSH that files go through.");
     return m_sftp;
 }
 

@@ -164,6 +164,13 @@ int main(int argc, char** argv)
     QObject::connect(window, &QWindow::widthChanged, &app, [&app] {
         for (int ms : {100, 500}) QTimer::singleShot(ms, &app, &PhoneApp::windowTurned);
     });
+    // After a new size (turned, or the keyboard of an Android before 15) the first picture may still be drawn into the
+    // old size's surface, moved up or down. Nothing would draw it again until something on the screen changes.
+    const auto drawAgain = [window] {
+        for (int ms : {30, 150, 400, 1000}) QTimer::singleShot(ms, window, [window] { window->update(); });
+    };
+    QObject::connect(window, &QWindow::widthChanged, window, drawAgain);
+    QObject::connect(window, &QWindow::heightChanged, window, drawAgain);
     QTimer::singleShot(0, &app, &PhoneApp::begin);
     return QGuiApplication::exec();
 }

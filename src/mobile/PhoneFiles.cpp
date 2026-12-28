@@ -162,7 +162,8 @@ void PhoneFiles::start()
 {
     if (!m_folder.isEmpty()) return refresh();
     const QString media = m_server.profile().mediaFolder;
-    load(media.isEmpty() ? m_server.homeFolder() : media, How::Go);
+    const QString first = media.isEmpty() ? m_server.homeFolder() : media;
+    load(first.isEmpty() ? QStringLiteral("/") : first, How::Go);   // no home folder: the server has no SFTP, or says why here
 }
 
 void PhoneFiles::open(const QString& path) { load(path, How::Go); }

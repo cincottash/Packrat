@@ -130,13 +130,6 @@ ApplicationWindow {
         }
     }
 
-    // Older Android versions close the window with Back.
-    onClosing: (close) => {
-        if (Qt.platform.os !== "android") return
-        close.accepted = false
-        back()
-    }
-
     // For the pictures main.cpp takes of each screen (--screenshot).
     function showScreen(name) {
         const pages = {
