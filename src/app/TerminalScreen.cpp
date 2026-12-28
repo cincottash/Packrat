@@ -4,9 +4,13 @@
 #include <QFontMetricsF>
 #include <QPainter>
 
+#include <algorithm>
+#include <cmath>
+
 namespace {
 constexpr int kScrollbackLines = 5000;
 constexpr int kPad = 4;
+constexpr double kReadable = 4.5;   // the least contrast of a text on its background (WCAG AA)
 
 // A cell past the end of a line: the theme's colors. An all-zero cell would be black on black.
 VTermScreenCell emptyCell()
@@ -39,9 +43,6 @@ TerminalScreen::TerminalScreen()
     vterm_screen_set_damage_merge(m_screen, VTERM_DAMAGE_SCROLL);
     vterm_screen_enable_altscreen(m_screen, 1);
     vterm_screen_reset(m_screen, 1);
-    // Something to restore: leaving a full-screen program that never started (a session cut off in one) brought back
-    // libvterm's empty saved pen, and everything after it was black on black.
-    vterm_input_write(m_vt, "\0337", 2);
 }
 
 TerminalScreen::~TerminalScreen()
@@ -90,9 +91,14 @@ void TerminalScreen::setColors(const QColor& text, const QColor& background, con
     update();
 }
 
+int TerminalScreen::columnsIn(const QSizeF& size) const
+{
+    return qMax(20, int((size.width() - 2 * kPad) / m_cw));
+}
+
 bool TerminalScreen::fitInto(const QSizeF& size)
 {
-    const int cols = qMax(20, int((size.width() - 2 * kPad) / m_cw));
+    const int cols = columnsIn(size);
     // A phone held sideways has room for three lines above its keyboard: with more, the prompt would be cut off.
     const int rows = qMax(2, int((size.height() - 2 * kPad) / m_ch));
     if (cols == m_cols && rows == m_rows) return false;
@@ -205,6 +211,30 @@ QColor TerminalScreen::color(const VTermColor& c, bool fg) const
     return QColor(rgb.rgb.red, rgb.rgb.green, rgb.rgb.blue);
 }
 
+double TerminalScreen::contrast(const QColor& a, const QColor& b)
+{
+    const auto light = [](const QColor& c) {
+        const auto part = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * part(c.redF()) + 0.7152 * part(c.greenF()) + 0.0722 * part(c.blueF());
+    };
+    const double x = light(a), y = light(b);
+    return (qMax(x, y) + 0.05) / (qMin(x, y) + 0.05);
+}
+
+// The named colors can be read on the theme's background, not on each other: nano's title is white on blue, and a light
+// theme's white is a dark gray.
+QColor TerminalScreen::readable(const QColor& text, const QColor& on)
+{
+    if (text == on || contrast(text, on) >= kReadable) return text;   // the same color: hidden on purpose
+    const QColor end = contrast(Qt::white, on) >= contrast(Qt::black, on) ? QColor(Qt::white) : QColor(Qt::black);
+    for (double k = 0.2; k < 0.9; k += 0.2) {
+        const QColor c = QColor::fromRgbF(float(text.redF() + (end.redF() - text.redF()) * k), float(text.greenF() + (end.greenF() - text.greenF()) * k),
+                                          float(text.blueF() + (end.blueF() - text.blueF()) * k));
+        if (contrast(c, on) >= kReadable) return c;
+    }
+    return end;
+}
+
 bool TerminalScreen::selected(int line, int col) const
 {
     if (m_selA.x() < 0) return false;
@@ -252,7 +282,11 @@ void TerminalScreen::paint(QPainter& p, const QRectF& area, bool focused) const
             f.setItalic(first.attrs.italic);
             f.setUnderline(first.attrs.underline);
             p.setFont(f);
-            p.setPen(fg);
+            // Lines, blocks and the arrows of a prompt are pictures: they keep the color they were given.
+            const bool words = std::any_of(text.cbegin(), text.cend(), [](QChar c) {
+                return !c.isSpace() && !(c.unicode() >= 0x2500 && c.unicode() <= 0x259F) && !(c.unicode() >= 0xE0A0 && c.unicode() <= 0xE0D7);
+            });
+            p.setPen(words ? readable(fg, bg) : fg);
             p.drawText(QPointF(r.left(), y + m_ascent), text);
         }
     }

@@ -43,10 +43,13 @@ public:
     void setColors(const QColor& text, const QColor& background, const QColor& selection);
     // The rows and columns that fit into this size (at least 20 x 5). True: they changed.
     bool fitInto(const QSizeF& size);
+    int columnsIn(const QSizeF& size) const;             // how many fitInto would make of it
     int columns() const { return m_cols; }
     int rows() const { return m_rows; }
 
     void paint(QPainter& p, const QRectF& area, bool focused) const;
+    static double contrast(const QColor& a, const QColor& b);              // 1 (the same) to 21 (black on white)
+    static QColor readable(const QColor& text, const QColor& on);          // the text's color, moved until it can be read there
 
     void scrollBy(int lines);                            // > 0: back, into what has gone off the top
     void scrollToBottom();

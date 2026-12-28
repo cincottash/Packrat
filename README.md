@@ -287,18 +287,18 @@ The app is C++20 with Qt 6 (6.5 or newer) and CMake. On Windows, with [MSYS2](ht
 ```
 pacman -S mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja ^
           mingw-w64-ucrt-x86_64-qt6-base mingw-w64-ucrt-x86_64-qt6-svg mingw-w64-ucrt-x86_64-libssh2 ^
-          mingw-w64-ucrt-x86_64-libvterm mingw-w64-ucrt-x86_64-libtorrent-rasterbar mingw-w64-ucrt-x86_64-boost
+          mingw-w64-ucrt-x86_64-libtorrent-rasterbar mingw-w64-ucrt-x86_64-boost
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 ```
 
 For the single self-contained exe, also install `mingw-w64-ucrt-x86_64-qt6-static` and configure with
-`-DSTATIC_BUILD=ON -DCMAKE_PREFIX_PATH=/ucrt64/qt6-static`. libtorrent, libssh2, libvterm and OpenSSL are linked
-in as static libraries.
+`-DSTATIC_BUILD=ON -DCMAKE_PREFIX_PATH=/ucrt64/qt6-static`. libtorrent, libssh2 and OpenSSL are linked in as static
+libraries.
 
 On Linux (the AppImage is built on Ubuntu 22.04 with Qt 6.12, which needs CMake 3.25 or newer: Ubuntu 22.04's own is
-older, `pip install cmake` gives a new one), the first script builds libssh2, libvterm and libtorrent, which Ubuntu
-only has in older versions; the second builds the app and packs it as one file:
+older, `pip install cmake` gives a new one), the first script builds libssh2 and libtorrent, which Ubuntu only has in
+older versions; the second builds the app and packs it as one file:
 
 ```
 bash packaging/linux/build-deps.sh ~/deps
@@ -306,7 +306,7 @@ QT_ROOT_DIR=~/Qt/6.12.0/gcc_64 bash packaging/linux/build-appimage.sh ~/deps ~/y
 ```
 
 The phone app is Qt Quick, built with Qt 6.8.3 for Android, JDK 17 and NDK 26.1.10909125, on Windows (in Git Bash) or
-Linux. The script builds libssh2 and libvterm and fetches OpenSSL for Android:
+Linux. The script builds libssh2 and fetches OpenSSL for Android:
 
 ```
 ANDROID_NDK_ROOT=<ndk> bash packaging/android/build-deps.sh ~/android-deps arm64-v8a
@@ -330,6 +330,7 @@ versions on GitHub.
 | `android` | The phone app's Android side: manifest, icons and the Java parts (key storage, unlocking, files, Tailscale, the code scanner). |
 | `resources` | The icon, small pictures the themes use, and the editor and console font. |
 | `packaging` | The Windows icon and version info (`app.rc.in`), the icon tool, the Linux desktop entry and AppImage scripts, the Android app's libraries. |
+| `third_party/libvterm` | The Console's terminal: libvterm 0.3.3 with repairs, listed in its `CHANGES.md`. |
 
 </details>
 
@@ -338,8 +339,8 @@ versions on GitHub.
 Copyright © 2026 cincottash. Licensed under the [GNU General Public License v3.0](LICENSE).
 
 Built with [Qt](https://www.qt.io) (LGPL-3.0), [libtorrent](https://libtorrent.org), [libssh2](https://libssh2.org),
-[libvterm](https://www.leonerd.org.uk/code/libvterm/) and [OpenSSL](https://www.openssl.org); the phone app's editor and
-console use the font [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License). Downloads from
+[libvterm](https://www.leonerd.org.uk/code/libvterm/) (MIT, with [repairs](third_party/libvterm/CHANGES.md)) and
+[OpenSSL](https://www.openssl.org); the phone app's editor and console use the font [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License). Downloads from
 YouTube are made by [yt-dlp](https://github.com/yt-dlp/yt-dlp) with [ffmpeg](https://ffmpeg.org) and
 [Deno](https://deno.com), which the app fetches from their own releases. Sponsor segments come from
 [SponsorBlock](https://sponsor.ajay.app).

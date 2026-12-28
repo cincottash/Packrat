@@ -2,8 +2,7 @@
 # Prepares the libraries the Android app needs besides Qt, for one kind of phone, in the folder given:
 #   OpenSSL   HTTPS and SSH's encryption (Android has none for apps): KDAB's ready-made builds, a pinned commit
 #   libssh2   SSH and SFTP, built here as a static library
-#   libvterm  the Console's terminal, built here as a static library
-# Each source archive is pinned to a version and checked against its SHA-256. Runs on Linux and in Git Bash.
+# The source archive is pinned to a version and checked against its SHA-256. Runs on Linux and in Git Bash.
 #
 #   ANDROID_NDK_ROOT=<ndk> bash packaging/android/build-deps.sh <folder> [arm64-v8a | x86_64]
 set -euo pipefail
@@ -13,17 +12,15 @@ abi=${2:-arm64-v8a}
 ndk=${ANDROID_NDK_ROOT:?"Set ANDROID_NDK_ROOT to the NDK's folder"}
 api=28      # Android 9, the oldest the app runs on
 case $abi in
-    arm64-v8a) triple=aarch64-linux-android ;;
-    x86_64) triple=x86_64-linux-android ;;
+    arm64-v8a | x86_64) ;;
     *) echo "Unknown kind of phone: $abi"; exit 2 ;;
 esac
 
-# In Git Bash the NDK's and CMake's programs are Windows programs: they get C:/... paths.
+# In Git Bash CMake is a Windows program: it gets C:/... paths.
 native() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 mkdir -p "$prefix/$abi/lib" "$prefix/$abi/include"
 prefix=$(native "$(cd "$prefix/$abi" && pwd)")
 ndk=$(native "$ndk")
-bin=$(echo "$ndk"/toolchains/llvm/prebuilt/*/bin)
 work=$(mktemp -d)
 cd "$work"
 
@@ -44,8 +41,6 @@ cp -r android_openssl/ssl_3/include/. "$prefix/include/"
 
 fetch https://github.com/libssh2/libssh2/releases/download/libssh2-1.11.1/libssh2-1.11.1.tar.gz \
       d9ec76cbe34db98eec3539fe2c899d26b0c837cb3eb466a56b0f109cabf658f7
-fetch https://www.leonerd.org.uk/code/libvterm/libvterm-0.3.3.tar.gz \
-      09156f43dd2128bd347cbeebe50d9a571d32c64e0cf18d211197946aff7226e0
 
 echo "== libssh2 ($abi)"
 cmake -S libssh2-1.11.1 -B b-ssh2 -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -57,14 +52,5 @@ cmake -S libssh2-1.11.1 -B b-ssh2 -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DBUILD_EXAMPLES=OFF -DBUILD_TESTING=OFF > ssh2.log 2>&1 || { tail -40 ssh2.log; exit 1; }
 cmake --build b-ssh2 > ssh2-build.log 2>&1 || { tail -40 ssh2-build.log; exit 1; }
 cmake --install b-ssh2 > /dev/null
-
-echo "== libvterm ($abi)"
-mkdir b-vterm
-for c in libvterm-0.3.3/src/*.c; do
-    "$bin/clang" --target=$triple$api -std=c99 -O2 -fPIC -Ilibvterm-0.3.3/include -c "$c" -o "b-vterm/$(basename "$c" .c).o"
-done
-rm -f "$prefix/lib/libvterm.a"
-"$bin/llvm-ar" rcs "$prefix/lib/libvterm.a" b-vterm/*.o
-cp libvterm-0.3.3/include/vterm.h libvterm-0.3.3/include/vterm_keycodes.h "$prefix/include/"
 
 ls -l "$prefix/lib"

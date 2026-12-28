@@ -17,6 +17,9 @@ TerminalItem::TerminalItem(QQuickItem* parent) : QQuickItem(parent)
     setFlag(ItemAcceptsInputMethod);
     setActiveFocusOnTab(true);
     connect(this, &TerminalItem::colorsChanged, this, &TerminalItem::applyColors);
+    m_narrower.setSingleShot(true);
+    m_narrower.setInterval(250);
+    connect(&m_narrower, &QTimer::timeout, this, [this] { fit(); redraw(); });
 }
 
 void TerminalItem::setConsole(PhoneConsole* c)
@@ -70,7 +73,15 @@ void TerminalItem::geometryChange(const QRectF& now, const QRectF& before)
 {
     QQuickItem::geometryChange(now, before);
     if (now.size() == before.size()) return;
-    fit();
+    // A narrower terminal cuts its lines for good, and a phone that's turned gives sizes in between: only one that stays.
+    // Before a session starts there's nothing to cut, and it starts with the size there is.
+    if (m_console && m_console->state() != QLatin1String("closed") &&
+        m_console->terminal().columnsIn(now.size()) < m_console->terminal().columns()) {
+        m_narrower.start();
+    } else {
+        m_narrower.stop();
+        fit();
+    }
     redraw();
 }
 

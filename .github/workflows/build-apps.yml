@@ -90,7 +90,7 @@ jobs:
             mingw-w64-ucrt-x86_64-harfbuzz mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-libpng
             mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-pcre2 mingw-w64-ucrt-x86_64-openssl
             mingw-w64-ucrt-x86_64-libb2 mingw-w64-ucrt-x86_64-brotli mingw-w64-ucrt-x86_64-bzip2
-            mingw-w64-ucrt-x86_64-libssh2 mingw-w64-ucrt-x86_64-libvterm
+            mingw-w64-ucrt-x86_64-libssh2
             mingw-w64-ucrt-x86_64-libtorrent-rasterbar mingw-w64-ucrt-x86_64-boost
 
       - name: Build the .exe (one self-contained file)
@@ -161,7 +161,7 @@ jobs:
           path: ~/deps
           key: deps-ubuntu-22.04-${{ hashFiles('packaging/linux/build-deps.sh') }}
 
-      - name: Build libssh2, libvterm and libtorrent
+      - name: Build libssh2 and libtorrent
         if: steps.deps.outputs.cache-hit != 'true'
         run: bash packaging/linux/build-deps.sh "$HOME/deps"
 
@@ -230,7 +230,7 @@ jobs:
           path: ~/android-deps
           key: android-deps-arm64-${{ hashFiles('packaging/android/build-deps.sh') }}
 
-      - name: OpenSSL, libssh2 and libvterm for Android
+      - name: OpenSSL and libssh2 for Android
         if: steps.deps.outputs.cache-hit != 'true'
         run: bash packaging/android/build-deps.sh "$HOME/android-deps" "$ANDROID_ABI"
 

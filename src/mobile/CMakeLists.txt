@@ -65,14 +65,18 @@ qt_add_resources(phone phone_resources PREFIX "/" BASE ${CMAKE_SOURCE_DIR}/resou
     ${CMAKE_SOURCE_DIR}/resources/fonts/JetBrainsMono-Bold.ttf)
 
 if(ANDROID)
-    # libssh2, libvterm and OpenSSL, built by packaging/android/build-deps.sh: <folder>/<abi>/{include,lib}.
+    # libssh2 and OpenSSL, built by packaging/android/build-deps.sh: <folder>/<abi>/{include,lib}.
     set(ANDROID_DEPS_DIR "" CACHE PATH "The folder packaging/android/build-deps.sh filled")
     set(DEPS "${ANDROID_DEPS_DIR}/${CMAKE_ANDROID_ARCH_ABI}")
     if(NOT EXISTS "${DEPS}/lib/libssh2.a")
         message(FATAL_ERROR "Build the libraries first (packaging/android/build-deps.sh), then pass -DANDROID_DEPS_DIR=<its folder>")
     endif()
+    if(Qt6_VERSION VERSION_GREATER_EQUAL 6.9)
+        find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
+    endif()
+    target_link_libraries(phone PRIVATE Qt6::GuiPrivate)   # AndroidSystem.cpp's followScale
     target_include_directories(phone PRIVATE "${DEPS}/include")
-    target_link_libraries(phone PRIVATE "${DEPS}/lib/libssh2.a" "${DEPS}/lib/libvterm.a" "${DEPS}/lib/libcrypto_3.so" log)
+    target_link_libraries(phone PRIVATE vterm "${DEPS}/lib/libssh2.a" "${DEPS}/lib/libcrypto_3.so" log)
 
     # The version code grows with every release (1.2.3 -> 1002003); a dev build has 0.1.0's.
     string(REGEX MATCH "^([0-9]+)\\.([0-9]+)\\.([0-9]+)" _v "${APP_VERSION}")

@@ -8,6 +8,7 @@
 #include <QImage>
 #include <QPointer>
 #include <QQuickItem>
+#include <QTimer>
 
 class TerminalItem : public QQuickItem {
     Q_OBJECT
@@ -69,6 +70,7 @@ private:
     bool m_fresh = false;
     QString m_composing;              // the word the keyboard is still working on: already sent
     QPoint m_from{-1, -1};
+    QTimer m_narrower;                // see geometryChange
     int m_wasScrollable = -1, m_wasScrolled = -1;
     bool m_wasWhole = false;
 };
