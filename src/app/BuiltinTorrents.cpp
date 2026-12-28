@@ -34,6 +34,8 @@
 #include <QUdpSocket>
 #include <QStandardPaths>
 
+#include <algorithm>
+
 namespace lt = libtorrent;
 
 struct BuiltinTorrents::Impl {
@@ -530,7 +532,18 @@ void BuiltinTorrents::addUrls(const QStringList& urls, const QString& savePath, 
         if (ec) return next(QStringLiteral("That magnet link couldn't be read: %1").arg(text(ec.message())));
         return next(addParams(*d->ses, std::move(atp), saveFolder(savePath)));
     }
-    // A link to a .torrent file: fetch it, then add it like a file.
+    // A link to a .torrent file: fetch it, then add it like a file. Only through the VPN: the fetch is an ordinary web
+    // request that Windows sends its own way, so it's made only while that way is the VPN.
+    if (m_opt.vpnOnly && !m_opt.loopbackOnly) {
+        checkNetwork();
+        if (m_waiting)
+            return next(QStringLiteral("The VPN isn't connected, so the .torrent file isn't fetched. Connect the VPN and add the link again "
+                                       "(a magnet link can be added now: it waits for the VPN)."));
+        const QStringList from = netadapters::outgoingAddresses();
+        if (from.isEmpty() || !std::all_of(from.begin(), from.end(), [this](const QString& a) { return m_bound.contains(a); }))
+            return next(QStringLiteral("Web requests don't go through the VPN on this PC (split tunneling?), so the .torrent file isn't "
+                                       "fetched. Use the magnet link, or download the .torrent file yourself and add it."));
+    }
     if (!m_net) m_net = new QNetworkAccessManager(this);
     QNetworkRequest req{QUrl(url)};
     req.setTransferTimeout(30000);

@@ -9,6 +9,7 @@
 #include <QHostAddress>
 #include <QNetworkInterface>
 #include <QRegularExpression>
+#include <QUdpSocket>
 
 #include <algorithm>
 
@@ -96,6 +97,19 @@ const Adapter* connectedVpn(const QList<Adapter>& all)
     for (const Adapter& a : all)
         if (a.vpn && a.up && !a.addresses.isEmpty()) return &a;
     return nullptr;
+}
+
+QStringList outgoingAddresses()
+{
+    // A UDP socket "connected" to a public address gets the local address the system would send from; no packet goes
+    // out until something is written.
+    QStringList out;
+    for (const char* to : {"1.1.1.1", "2606:4700:4700::1111"}) {
+        QUdpSocket s;
+        s.connectToHost(QHostAddress(QString::fromLatin1(to)), 53);
+        if (s.waitForConnected(500) && usable(s.localAddress())) out << s.localAddress().toString();
+    }
+    return out;
 }
 
 }  // namespace netadapters

@@ -22,5 +22,8 @@ QList<Adapter> list();
 bool looksLikeVpn(const QString& name, const QString& description);
 // The first VPN adapter that is up and has an address; nullptr if none.
 const Adapter* connectedVpn(const QList<Adapter>& all);
+// The addresses this PC reaches the internet from (IPv4, and IPv6 if it has it), as its routes are now: what an
+// ordinary web request uses. Nothing is sent to find out.
+QStringList outgoingAddresses();
 
 }  // namespace netadapters
