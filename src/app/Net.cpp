@@ -150,10 +150,10 @@ bool save(const QString& name, const QString& value)
 {
     QSaveFile f(file(name));
     if (!f.open(QIODevice::WriteOnly)) return false;
+    // Before anything is written: at no moment can another user read it.
+    if (!f.setPermissions(QFile::ReadOwner | QFile::WriteOwner)) return false;
     f.write(value.toUtf8());
-    if (!f.commit()) return false;
-    QFile::setPermissions(file(name), QFile::ReadOwner | QFile::WriteOwner);
-    return true;
+    return f.commit();
 }
 
 QString load(const QString& name)

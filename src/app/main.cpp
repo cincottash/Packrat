@@ -1,4 +1,5 @@
 #include "AppData.h"
+#include "BuiltinTorrents.h"
 #include "ConsolePage.h"
 #include "MainWindow.h"
 #include "NetworkPage.h"
@@ -24,7 +25,10 @@
 #include <QDir>
 #include <QFile>
 #include <QFont>
+#include <QIcon>
+#include <QImageReader>
 #include <QSqlDatabase>
+#include <QSslSocket>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -117,6 +121,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
     // Cards and panels: locked ones, Lock Cards, each column's cards (of the page shown), dragged widths.
     if (cli.isSet(QStringLiteral("lock"))) s.lockedCards = cli.value(QStringLiteral("lock")).split(QLatin1Char(','));
     s.lockCards = cli.isSet(QStringLiteral("lock-all"));
+    s.sidebarHidden = cli.isSet(QStringLiteral("sidebar-hidden"));
     for (const bool left : {true, false}) {
         const QString opt = left ? QStringLiteral("left-cards") : QStringLiteral("right-cards");
         if (QStringList* order = s.cardOrder(s.page, left); order && cli.isSet(opt)) *order = cli.value(opt).split(QLatin1Char(','));
@@ -182,16 +187,93 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
     return rc;
 }
 
+// --self-check: the parts that a build could be missing without anyone noticing at the start. Used by the automatic
+// builds on the finished program.
+int selfCheck()
+{
+    bool all = true;
+    QByteArray text;
+    auto line = [&](const char* what, bool ok, const QString& detail) {
+        all = all && ok;
+        text += QByteArray(ok ? "ok       " : "MISSING  ") + what + (detail.isEmpty() ? QByteArray() : ": " + detail.toUtf8()) + '\n';
+    };
+    line("SQLite (the IMDb title list)", QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE")), QString());
+    line("HTTPS", QSslSocket::supportsSsl(), QStringLiteral("%1, %2").arg(QSslSocket::activeBackend(), QSslSocket::sslLibraryVersionString()));
+    const QList<QByteArray> formats = QImageReader::supportedImageFormats();
+    line("JPEG pictures", formats.contains("jpeg"), QString());
+    line("SVG pictures", formats.contains("svg") && !QIcon(QStringLiteral(":/icon.svg")).pixmap(32, 32).isNull(), QString());
+    {
+        QTemporaryDir tmp;
+        BuiltinOptions o;
+        o.stateFolder = tmp.path();
+        o.defaultSave = tmp.path();
+        o.loopbackOnly = true;   // nothing leaves this computer
+        BuiltinTorrents engine;
+        engine.setOptions(o);
+        bool ok = false;
+        QString error;
+        engine.start([&](bool started, const QString& e) { ok = started; error = e; });
+        line("Built-in torrent engine", ok, ok ? QStringLiteral("libtorrent ") + BuiltinTorrents::libraryVersion() : error);
+        engine.stop();
+    }
+    line("SSH", core::SshSession::libraryWorks(), core::SshSession::libraryVersion());
+    QFile out;
+    if (out.open(stdout, QIODevice::WriteOnly)) out.write(text);
+    return all ? 0 : 1;
+}
+
+#ifdef Q_OS_LINUX
+// The AppImage has Qt's X11 plugin (and the invisible one), not Wayland's: many Wayland desktops tell every Qt program
+// to use Wayland, and Qt would then give up at the start. On Wayland the app runs through XWayland instead.
+bool chooseDisplayPlugin()
+{
+    const QByteArray asked = qgetenv("QT_QPA_PLATFORM").toLower();
+    if (!asked.isEmpty() && !asked.startsWith("wayland")) return true;   // "offscreen", "xcb", ...: the caller's choice
+    if (!qEnvironmentVariableIsEmpty("DISPLAY")) {
+        qputenv("QT_QPA_PLATFORM", "xcb");
+        return true;
+    }
+    fprintf(stderr, "%s needs an X11 display, and none was found (DISPLAY isn't set).\n"
+                    "On a Wayland session it runs through XWayland: turn XWayland on in the desktop's settings,\n"
+                    "or choose an \"X11\" or \"Xorg\" session at the login screen.\n", APP_NAME);
+    return false;
+}
+
+// The AppImage brings Ubuntu's OpenSSL, which looks for the certificate authorities where Ubuntu keeps them. On other
+// systems (Fedora, openSUSE, Arch) they're elsewhere, and the torrent engine would refuse every HTTPS tracker.
+void findCertificates()
+{
+    if (!qEnvironmentVariableIsEmpty("SSL_CERT_FILE") || !qEnvironmentVariableIsEmpty("SSL_CERT_DIR")) return;
+    if (QFile::exists(QStringLiteral("/usr/lib/ssl/certs/ca-certificates.crt"))) return;
+    for (const char* file : {"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt",
+                             "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem"})
+        if (QFile::exists(QString::fromLatin1(file))) {
+            qputenv("SSL_CERT_FILE", file);
+            return;
+        }
+}
+#endif
+
 }  // namespace
 
 int main(int argc, char* argv[])
 {
+#ifdef Q_OS_LINUX
+    if (!chooseDisplayPlugin()) return 1;   // before QApplication: a plain message instead of a crash
+    findCertificates();
+#endif
     QApplication app(argc, argv);
     QApplication::setApplicationName(QStringLiteral(APP_NAME));
     QApplication::setOrganizationName(QStringLiteral(APP_ORG));
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
     themes::installStyle();
+#ifdef Q_OS_WIN
     QApplication::setFont(QFont(QStringLiteral("Segoe UI"), 10));
+#else
+    QFont font = QApplication::font();   // the desktop's own
+    font.setPointSize(10);
+    QApplication::setFont(font);
+#endif
 
     QCommandLineParser cli;
     cli.setApplicationDescription(QStringLiteral("Downloads, sorts and names media for a Jellyfin library."));
@@ -209,6 +291,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("fold"), QStringLiteral("With --screenshot: cards to fold, as page/TITLE."), QStringLiteral("titles")});
     cli.addOption({QStringLiteral("lock"), QStringLiteral("With --screenshot: cards locked one by one, as page/TITLE."), QStringLiteral("titles")});
     cli.addOption({QStringLiteral("lock-all"), QStringLiteral("With --screenshot: Lock Cards on.")});
+    cli.addOption({QStringLiteral("sidebar-hidden"), QStringLiteral("With --screenshot: the sidebar folded away.")});
     cli.addOption({QStringLiteral("left-cards"), QStringLiteral("With --screenshot: the left column's cards of the page shown, top to bottom."), QStringLiteral("titles")});
     cli.addOption({QStringLiteral("right-cards"), QStringLiteral("With --screenshot: the right column's cards of the page shown, top to bottom."), QStringLiteral("titles")});
     cli.addOption({QStringLiteral("left-width"), QStringLiteral("With --screenshot: the left column's width (px) on the page shown."), QStringLiteral("px")});
@@ -220,15 +303,10 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("sample"), QStringLiteral("Open made-up sample channels whose downloads are only simulated (nothing is saved).")});
     cli.addOption({QStringLiteral("update-all"), QStringLiteral("Check every channel and download what's chosen, with no window, then quit "
                                                                 "(for Windows Task Scheduler). The log goes to update-all.log in the app data folder.")});
-    cli.addOption({QStringLiteral("check-sqlite"), QStringLiteral("Check that the IMDb title list can be read (SQLite), print yes or no, and quit.")});
+    cli.addOption({QStringLiteral("self-check"), QStringLiteral("Check that every part of the program is there (SQLite, HTTPS, pictures, torrents, SSH), print the result, and quit.")});
     cli.process(app);
 
-    if (cli.isSet(QStringLiteral("check-sqlite"))) {
-        const bool ok = QSqlDatabase::isDriverAvailable(QStringLiteral("QSQLITE"));
-        QFile out;
-        if (out.open(stdout, QIODevice::WriteOnly)) out.write(ok ? "yes\n" : "no\n");
-        return ok ? 0 : 1;
-    }
+    if (cli.isSet(QStringLiteral("self-check"))) return selfCheck();
     if (cli.isSet(QStringLiteral("screenshot"))) return screenshot(app, cli);
 
     const bool unattended = cli.isSet(QStringLiteral("update-all"));

@@ -96,6 +96,8 @@ public:
     static void setCommandPrefix(const QString& prefix);
     static QString lastError(_LIBSSH2_SESSION* s);
     static QString defaultKeyFile();                              // ~/.ssh/id_ed25519, else id_rsa, else ""
+    static QString libraryVersion();                              // "libssh2 1.11.1"
+    static bool libraryWorks();                                   // it starts, and signs in with ed25519 and RSA keys
 
 private:
     _LIBSSH2_SFTP* sftp(QString* error);

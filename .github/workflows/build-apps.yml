@@ -1,0 +1,217 @@
+# Builds yt-arch for Windows (a single yt-arch.exe) and Linux (yt-arch-x86_64.AppImage).
+#
+# - Pull requests and manual runs: build both, check that each works, and keep them as downloadable artifacts of the
+#   run for 14 days (nothing is published).
+# - Every merge into main: the same, then publish a GitHub Release with both files attached, tagged with the next
+#   version (v0.1.0 for the first, then v0.1.1, v0.1.2 ...).
+# - A version tag pushed by hand (git tag v1.0.0; git push origin v1.0.0) also publishes a release.
+
+name: Build apps
+
+on:
+  pull_request:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Work out the version
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read      # to read the merged pull request's title (for [minor] / [major])
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the whole history with its tags, to find the latest version
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # The commit whose pull request is looked up: the branch's last commit on a pull request, else this commit
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"                     # a tag pushed by hand: use it as is
+          else
+            # The newest release tag in this commit's history, and how many merges came after it. Each merge counts,
+            # also one whose release hasn't been published yet, so two quick merges never get the same number.
+            latest=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' "$GITHUB_SHA" 2>/dev/null || true)
+            if [[ -n "$latest" ]]; then
+              steps=$(git rev-list --count --first-parent "$latest..$GITHUB_SHA")
+              (( steps > 0 )) || steps=1
+              IFS=. read -r major minor patch <<< "${latest#v}"
+              # Only titles, never descriptions: the merged commit's first line and the pull request's title.
+              message=$(git log -1 --format=%s "$GITHUB_SHA")
+              pr_title=$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/pulls" --jq '.[0].title // ""' 2>/dev/null || true)
+              if grep -qi '\[major\]' <<< "$message $pr_title"; then
+                version="$((major + 1)).0.0"
+              elif grep -qi '\[minor\]' <<< "$message $pr_title"; then
+                version="${major}.$((minor + 1)).0"
+              else
+                version="${major}.${minor}.$((patch + steps))"
+              fi
+              echo "Latest release tag: $latest, merges since: $steps"
+            else
+              version=0.1.0                                    # the first release
+            fi
+            if [[ "$GITHUB_EVENT_NAME" != "push" ]]; then
+              version="${version}-test.${GITHUB_RUN_NUMBER}"   # pull requests and manual runs
+            fi
+          fi
+          echo "Version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  windows:
+    name: Windows .exe
+    needs: version
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-qt6-static
+            mingw-w64-ucrt-x86_64-libtiff mingw-w64-ucrt-x86_64-libwebp mingw-w64-ucrt-x86_64-libjpeg-turbo
+            mingw-w64-ucrt-x86_64-harfbuzz mingw-w64-ucrt-x86_64-freetype mingw-w64-ucrt-x86_64-libpng
+            mingw-w64-ucrt-x86_64-zlib mingw-w64-ucrt-x86_64-pcre2 mingw-w64-ucrt-x86_64-openssl
+            mingw-w64-ucrt-x86_64-libb2 mingw-w64-ucrt-x86_64-brotli mingw-w64-ucrt-x86_64-bzip2
+            mingw-w64-ucrt-x86_64-libssh2 mingw-w64-ucrt-x86_64-libvterm
+            mingw-w64-ucrt-x86_64-libtorrent-rasterbar mingw-w64-ucrt-x86_64-boost
+
+      - name: Build the .exe (one self-contained file)
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTATIC_BUILD=ON \
+            -DCMAKE_PREFIX_PATH=/ucrt64/qt6-static -DRELEASE_VERSION="$VERSION"
+          cmake --build build
+          mkdir -p dist
+          cp build/yt-arch.exe dist/
+          ls -l dist
+          # Fail if the exe needs any DLL that isn't part of Windows.
+          if objdump -p dist/yt-arch.exe | grep "DLL Name" | grep -iE "lib(stdc|gcc|winpthread|png|z|freetype|harfbuzz|crypto|ssl|ssh2|vterm|torrent|datachannel)|Qt6"; then
+            echo "The exe depends on DLLs that aren't part of Windows"; exit 1
+          fi
+
+      - name: Check the .exe
+        shell: pwsh
+        run: |
+          $t = $env:RUNNER_TEMP
+          # Every part is there: SQLite, HTTPS, pictures, the torrent engine, SSH.
+          $p = Start-Process dist/yt-arch.exe -ArgumentList "--self-check" -PassThru -Wait -RedirectStandardOutput "$t\check.txt"
+          Get-Content "$t\check.txt"
+          if ($p.ExitCode -ne 0) { throw "The self-check failed (exit $($p.ExitCode))" }
+          # Draws the window off-screen to a picture and exits: Qt, its plugins and the pages all load.
+          $p = Start-Process dist/yt-arch.exe -ArgumentList "--sample", "--screenshot", "$t\windows.png" -PassThru -Wait
+          if ($p.ExitCode -ne 0 -or -not (Test-Path "$t\windows.png")) { throw "The screenshot check failed (exit $($p.ExitCode))" }
+          # Starts normally and keeps running.
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $p = Start-Process dist/yt-arch.exe -ArgumentList "--data-folder", "$t\appdata" -PassThru
+          Start-Sleep -Seconds 15
+          if ($p.HasExited) { throw "yt-arch.exe exited early with code $($p.ExitCode)" }
+          Stop-Process -Id $p.Id -Force
+          "yt-arch.exe started and kept running"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yt-arch-windows
+          path: dist/yt-arch.exe
+          retention-days: 14
+
+  linux:
+    name: Linux AppImage
+    needs: version
+    # The oldest supported Ubuntu, so the AppImage also runs on older distributions.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.12.0"       # as in the Windows build: older versions draw the lists differently
+          cache: true
+
+      - name: Install build tools and the libraries Qt needs
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ninja-build libboost-dev libssl-dev zlib1g-dev \
+            libgl1-mesa-dev libegl1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 \
+            libxcb-shape0 libxcb-render-util0 libxcb-image0 libxcb-randr0 libxcb-xinerama0 libxcb-xkb1 \
+            libfontconfig1 libdbus-1-3 xvfb
+
+      - uses: actions/cache@v4
+        id: deps
+        with:
+          path: ~/deps
+          key: deps-ubuntu-22.04-${{ hashFiles('packaging/linux/build-deps.sh') }}
+
+      - name: Build libssh2, libvterm and libtorrent
+        if: steps.deps.outputs.cache-hit != 'true'
+        run: bash packaging/linux/build-deps.sh "$HOME/deps"
+
+      - name: Build and package the AppImage
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          bash packaging/linux/build-appimage.sh "$HOME/deps" "$RUNNER_TEMP/out" "$VERSION"
+          mkdir -p dist
+          mv "$RUNNER_TEMP/out/yt-arch-x86_64.AppImage" dist/
+
+      - name: Check the AppImage
+        run: bash .github/ci/check-appimage.sh dist/yt-arch-x86_64.AppImage
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yt-arch-linux
+          path: dist/yt-arch-x86_64.AppImage
+          retention-days: 14
+
+  release:
+    name: Publish release
+    # Every merge into main, and any v* tag pushed by hand. Pull requests and manual runs don't publish.
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: [version, windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write             # to create the release and its tag
+    concurrency:
+      group: publish-release      # one release at a time (the number is settled earlier, in the version job)
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: v${{ needs.version.outputs.version }}
+        run: |
+          ls -l dist
+          # For a merge this also creates the tag on the merged commit (a tag made this way doesn't start another run).
+          gh release create "$VERSION" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "yt-arch $VERSION" --generate-notes --latest=false \
+            dist/yt-arch.exe dist/yt-arch-x86_64.AppImage
+          # "Latest" goes to the highest version, not to the release published last: two quick merges can finish in
+          # either order.
+          highest=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --exclude-drafts --exclude-pre-releases \
+            --json tagName --jq '.[].tagName' | sort -V | tail -n 1)
+          echo "Highest release: $highest"
+          gh release edit "$highest" --repo "$GITHUB_REPOSITORY" --latest

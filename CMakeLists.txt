@@ -70,29 +70,38 @@ target_include_directories(app PRIVATE src)
 target_compile_definitions(app PRIVATE
     APP_NAME="${APP_NAME}" APP_ORG="${APP_ORG}" APP_VERSION="${APP_VERSION}")
 target_link_libraries(app PRIVATE Qt6::Widgets Qt6::Svg Qt6::Network Qt6::Sql ZLIB::ZLIB)
-# The built-in torrent engine: libtorrent (Boost's headers, OpenSSL). Its CMake package points at the DLL and
-# declares TORRENT_LINKING_SHARED, so its static library is linked directly, with the settings it was built with
-# (as its pkg-config file lists them). They're only needed where libtorrent's headers are included.
 find_package(Threads REQUIRED)
-find_library(LIBTORRENT_STATIC NAMES libtorrent-rasterbar.a REQUIRED)
-set(LIBTORRENT_DEFS BOOST_ASIO_NO_DEPRECATED BOOST_SYSTEM_USE_UTF8 BOOST_ASIO_ENABLE_CANCELIO TORRENT_ABI_VERSION=2
-    TORRENT_USE_OPENSSL TORRENT_USE_LIBCRYPTO TORRENT_SSL_PEERS OPENSSL_NO_SSL2 OPENSSL_NO_SSL3 OPENSSL_NO_TLS1
-    OPENSSL_NO_TLS1_1 OPENSSL_NO_DTLS1)
-set_source_files_properties(src/app/BuiltinTorrents.cpp PROPERTIES COMPILE_DEFINITIONS "${LIBTORRENT_DEFS}")
-# MSYS2's libtorrent is built with WebTorrent, which needs libdatachannel (and its libjuice and usrsctp): the same
-# package ships them as static libraries.
-find_library(DATACHANNEL_STATIC NAMES libdatachannel-static.a REQUIRED)
-find_library(JUICE_STATIC NAMES libjuice-static.a REQUIRED)
-find_library(USRSCTP_STATIC NAMES libusrsctp.a REQUIRED)
-target_link_libraries(app PRIVATE ${LIBTORRENT_STATIC} ${DATACHANNEL_STATIC} ${JUICE_STATIC} ${USRSCTP_STATIC} ssl crypto Threads::Threads)
 if(WIN32)
-    target_link_libraries(app PRIVATE mswsock iphlpapi)
-endif()
-# SSH and SFTP (libssh2, with OpenSSL's libcrypto) for the Server, Transfer and Console pages; libvterm for the
-# Console's terminal. In the static build the linker takes their .a files.
-target_link_libraries(app PRIVATE vterm ssh2 crypto)
-if(WIN32)
-    target_link_libraries(app PRIVATE ws2_32 crypt32 bcrypt)
+    # The built-in torrent engine: libtorrent (Boost's headers, OpenSSL). MSYS2's CMake package points at the DLL and
+    # declares TORRENT_LINKING_SHARED, so its static library is linked directly, with the settings it was built with
+    # (as its pkg-config file lists them). They're only needed where libtorrent's headers are included.
+    find_library(LIBTORRENT_STATIC NAMES libtorrent-rasterbar.a REQUIRED)
+    set(LIBTORRENT_DEFS BOOST_ASIO_NO_DEPRECATED BOOST_SYSTEM_USE_UTF8 BOOST_ASIO_ENABLE_CANCELIO TORRENT_ABI_VERSION=2
+        TORRENT_USE_OPENSSL TORRENT_USE_LIBCRYPTO TORRENT_SSL_PEERS OPENSSL_NO_SSL2 OPENSSL_NO_SSL3 OPENSSL_NO_TLS1
+        OPENSSL_NO_TLS1_1 OPENSSL_NO_DTLS1)
+    set_source_files_properties(src/app/BuiltinTorrents.cpp PROPERTIES COMPILE_DEFINITIONS "${LIBTORRENT_DEFS}")
+    # MSYS2's libtorrent is built with WebTorrent, which needs libdatachannel (and its libjuice and usrsctp): the same
+    # package ships them as static libraries.
+    find_library(DATACHANNEL_STATIC NAMES libdatachannel-static.a REQUIRED)
+    find_library(JUICE_STATIC NAMES libjuice-static.a REQUIRED)
+    find_library(USRSCTP_STATIC NAMES libusrsctp.a REQUIRED)
+    target_link_libraries(app PRIVATE ${LIBTORRENT_STATIC} ${DATACHANNEL_STATIC} ${JUICE_STATIC} ${USRSCTP_STATIC} ssl crypto
+                          Threads::Threads mswsock iphlpapi)
+    # SSH and SFTP (libssh2, with OpenSSL's libcrypto) for the Server, Transfer and Console pages; libvterm for the
+    # Console's terminal. In the static build the linker takes their .a files.
+    target_link_libraries(app PRIVATE vterm ssh2 crypto ws2_32 crypt32 bcrypt)
+else()
+    # The same libraries, built by packaging/linux/build-deps.sh (its folder in CMAKE_PREFIX_PATH): Ubuntu's own are
+    # too old. libtorrent's CMake package brings its settings and what it needs.
+    find_package(OpenSSL REQUIRED)
+    find_package(LibtorrentRasterbar CONFIG REQUIRED)
+    find_library(SSH2_LIBRARY NAMES ssh2 REQUIRED)
+    find_path(SSH2_INCLUDE_DIR NAMES libssh2.h REQUIRED)
+    find_library(VTERM_LIBRARY NAMES vterm REQUIRED)
+    find_path(VTERM_INCLUDE_DIR NAMES vterm.h REQUIRED)
+    target_include_directories(app PRIVATE ${SSH2_INCLUDE_DIR} ${VTERM_INCLUDE_DIR})
+    target_link_libraries(app PRIVATE LibtorrentRasterbar::torrent-rasterbar ${SSH2_LIBRARY} ${VTERM_LIBRARY}
+                          OpenSSL::SSL OpenSSL::Crypto Threads::Threads)
 endif()
 
 if(STATIC_BUILD)

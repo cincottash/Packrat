@@ -3,6 +3,7 @@
 #include "AppData.h"
 #include "Cards.h"
 #include "FileDialogs.h"
+#include "IconButton.h"
 #include "MenuHelp.h"
 #include "Page.h"
 #include "PanelEdge.h"
@@ -44,6 +45,7 @@
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
+#include <QVariantAnimation>
 #include <QWidgetAction>
 
 #include <algorithm>
@@ -58,6 +60,26 @@ constexpr int kSidebarMost = 360;    // ... and at most
 
 const QString kLockCardsTip = QStringLiteral("Every card stays where it is while this is on: none can be dragged. A card's "
                                              "padlock locks that card alone.");
+
+// Holds the sidebar and slides it: made narrower than the sidebar, it shows the sidebar's right part, so the sidebar
+// moves out to the left instead of being squeezed.
+class SidebarHolder : public QWidget {
+public:
+    using QWidget::QWidget;
+    QWidget* inner = nullptr;
+    int full = 0;   // the sidebar's own width
+    void place()
+    {
+        if (inner) inner->setGeometry(width() - full, 0, full, height());
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* e) override
+    {
+        QWidget::resizeEvent(e);
+        place();
+    }
+};
 
 // The sidebar: small uppercase group titles, and the pages with a sign, their name and a count at the right. Pages
 // still to come are shown muted (disabled, with a tooltip saying so).
@@ -153,7 +175,11 @@ const Planned kPages[] = {
     {"SOURCES", "youtube", "YouTube", "▶"},   {"SOURCES", "torrents", "Torrents", "⇣"},
     {"LIBRARY", "staging", "Staging", "✎"},   {"LIBRARY", "transfer", "Transfer", "⇄"},
     {"LIBRARY", "server", "Server", "▤"},     {"SYSTEM", "console", "Console", ">_"},
+#ifdef Q_OS_WIN
     {"SYSTEM", "network", "Network", "⛨"},
+#else
+    {"SYSTEM", "network", "Network", "◈"},   // the usual Linux fonts don't have the shield
+#endif
 };
 
 }  // namespace
@@ -192,7 +218,7 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     h->addWidget(m_stack, 1);
     // The sidebar's edge: dragged, the sidebar gets wider or narrower and the page follows at once (kept between
     // runs); double-click, its usual width. As the left column's edge on every page (Cards), and Biblioglot's panels.
-    m_sidebarEdge = new PanelEdge(m_sidebar, 6, 3, "sidebarEdge");
+    m_sidebarEdge = new PanelEdge(m_sidebarHolder, 6, 3, "sidebarEdge");
     m_sidebarEdge->moving = [this](int px) { setSidebarWidth(px, false); };
     m_sidebarEdge->done = [this](int px) { setSidebarWidth(px, true); };
     m_sidebarEdge->reset = [this] { setSidebarWidth(kSidebarWidth, true); };
@@ -209,6 +235,8 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     }
     m_youtube->setShortcuts(m_shortcuts);   // its Settings window has the Keyboard Shortcuts page
     buildMenus();
+    setSidebarShown(!m_s.sidebarHidden, false);
+    connect(m_shortcuts, &Shortcuts::changed, this, &MainWindow::updateSidebarButton);
     for (Page* p : std::as_const(m_pages)) p->unitsChanged();   // they were made before the units were set
     connect(m_sidebar, &QListWidget::currentRowChanged, this, [this] { pageChanged(); });
     showPage(m_s.page);
@@ -241,8 +269,13 @@ QWidget* MainWindow::buildHeader()
     auto* header = new QFrame;
     header->setObjectName(QStringLiteral("header"));
     auto* h = new QHBoxLayout(header);
-    h->setContentsMargins(14, 8, 14, 8);
+    h->setContentsMargins(8, 8, 14, 8);
     h->setSpacing(10);
+    // Folds the sidebar away and brings it back, at the window's top left (the user, 2026-12-28: "it should fold the
+    // way claude desktop has a fold/collapse button").
+    m_sidebarBtn = new IconButton(IconButton::panelPaths());
+    connect(m_sidebarBtn, &QToolButton::clicked, this, [this] { setSidebarShown(m_s.sidebarHidden, true); });
+    h->addWidget(m_sidebarBtn);
     auto* icon = new QLabel;
     {
         const qreal dpr = devicePixelRatioF();
@@ -277,8 +310,9 @@ QWidget* MainWindow::buildHeader()
     });
     h->addWidget(m_notKept);
     h->addStretch();
-    // Lock Cards in plain sight, not only in the View menu, as in Red Dawn and Mandelscape (the user, 2026-12-20:
-    // "do it like we do in Mandelscape and Red Dawn"). Shown on the pages that have cards.
+    // Lock Cards in plain sight, not only in the View menu, as in Groundhog (the user, 2026-12-28: "i like the lock
+    // cards the way groundhog does it"): one box for every card; each card's own padlock comes back when it's off.
+    // Shown on the pages that have cards.
     m_lockBox = new QCheckBox(QStringLiteral("Lock Cards"));
     m_lockBox->setToolTip(kLockCardsTip);
     m_lockBox->setChecked(m_s.lockCards);
@@ -300,11 +334,15 @@ QWidget* MainWindow::buildHeader()
 
 QWidget* MainWindow::buildSidebar()
 {
-    m_sidebar = new QListWidget;
+    auto* holder = new SidebarHolder;
+    m_sidebarHolder = holder;
+    m_sidebar = new QListWidget(holder);
+    holder->inner = m_sidebar;
+    holder->full = sidebarWidth();
+    holder->setFixedWidth(holder->full);
     m_sidebar->setObjectName(QStringLiteral("sidebar"));
     m_sidebar->setItemDelegate(new SidebarDelegate(m_sidebar));
     m_sidebar->setMouseTracking(true);
-    m_sidebar->setFixedWidth(qBound(kSidebarLeast, m_s.panelWidth(QStringLiteral("sidebar"), kSidebarWidth), kSidebarMost));
     m_sidebar->setFrameShape(QFrame::NoFrame);
     m_sidebar->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     QString group;
@@ -323,7 +361,7 @@ QWidget* MainWindow::buildSidebar()
         it->setToolTip(QStringLiteral("%1 comes in a later build.").arg(QString::fromLatin1(p.title)));
         m_sidebar->addItem(it);
     }
-    return m_sidebar;
+    return holder;
 }
 
 void MainWindow::addPage(Page* page, QListWidgetItem* item)
@@ -489,6 +527,11 @@ void MainWindow::buildMenus()
         applyOpacity();
         saveSettingsSoon();
     });
+    m_sidebarAct = m_viewMenu->addAction(QStringLiteral("Show &Sidebar"));
+    m_sidebarAct->setCheckable(true);
+    m_sidebarAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+B")));
+    m_sidebarAct->setToolTip(QStringLiteral("The list of pages at the left. Folded away, the Go menu and its keys still change the page."));
+    connect(m_sidebarAct, &QAction::triggered, this, [this](bool on) { setSidebarShown(on, true); });
     m_lockAct = m_viewMenu->addAction(QStringLiteral("&Lock Cards"));
     m_lockAct->setCheckable(true);
     m_lockAct->setChecked(m_s.lockCards);
@@ -844,6 +887,7 @@ void MainWindow::resetView()
     if (m_topAct->isChecked()) m_topAct->setChecked(false);
     if (m_lockAct->isChecked()) m_lockAct->setChecked(false);
     setSidebarWidth(kSidebarWidth, true);
+    setSidebarShown(true, false);
     for (QAction* a : m_dataUnitGroup->actions()) a->setChecked(a->data().toString() == m_s.dataUnit);
     for (QAction* a : m_speedUnitGroup->actions()) a->setChecked(a->data().toString() == m_s.speedUnit);
     for (QAction* a : m_averageGroup->actions()) a->setChecked(a->data().toString() == QString::number(m_s.speedAverageSeconds));
@@ -855,13 +899,64 @@ void MainWindow::resetView()
     saveSettingsSoon();
 }
 
+int MainWindow::sidebarWidth() const
+{
+    return qBound(kSidebarLeast, m_s.panelWidth(QStringLiteral("sidebar"), kSidebarWidth), kSidebarMost);
+}
+
+// The room the sidebar takes: its own width, 0 folded away, or something between while it slides.
+void MainWindow::setSidebarRoom(int px)
+{
+    if (m_sidebarHolder->minimumWidth() == px && m_sidebarHolder->maximumWidth() == px) return;
+    m_sidebarHolder->setFixedWidth(px);
+    if (QWidget* body = m_sidebarHolder->parentWidget(); body && body->layout()) body->layout()->activate();
+}
+
+void MainWindow::updateSidebarButton()
+{
+    const bool shown = !m_s.sidebarHidden;
+    const QString keys = m_sidebarAct->shortcut().toString(QKeySequence::NativeText);
+    m_sidebarBtn->setToolTip((shown ? QStringLiteral("Hide the sidebar") : QStringLiteral("Show the sidebar"))
+                             + (keys.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(keys)));
+    m_sidebarBtn->setAccessibleName(shown ? QStringLiteral("Hide Sidebar") : QStringLiteral("Show Sidebar"));
+}
+
+void MainWindow::setSidebarShown(bool shown, bool slide)
+{
+    m_s.sidebarHidden = !shown;
+    m_sidebarAct->setChecked(shown);
+    updateSidebarButton();
+    saveSettingsSoon();
+    if (m_sidebarSlide) m_sidebarSlide->stop();   // clicked again while it slides: from where it is (deleted by itself)
+    if (!shown && m_sidebar->hasFocus() && m_stack->currentWidget()) m_stack->currentWidget()->setFocus();
+    const int from = m_sidebarHolder->isHidden() ? 0 : m_sidebarHolder->minimumWidth();
+    const int to = shown ? sidebarWidth() : 0;
+    if (!slide || !isVisible() || from == to) {
+        setSidebarRoom(to);
+        m_sidebarHolder->setVisible(shown);
+        return;
+    }
+    setSidebarRoom(from);
+    m_sidebarHolder->show();
+    m_sidebarSlide = new QVariantAnimation(this);
+    m_sidebarSlide->setDuration(180);   // as the cards slide
+    m_sidebarSlide->setEasingCurve(QEasingCurve::OutCubic);
+    m_sidebarSlide->setStartValue(from);
+    m_sidebarSlide->setEndValue(to);
+    connect(m_sidebarSlide, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) { setSidebarRoom(v.toInt()); });
+    connect(m_sidebarSlide, &QVariantAnimation::finished, this, [this, shown] { m_sidebarHolder->setVisible(shown); });
+    m_sidebarSlide->start(QAbstractAnimation::DeleteWhenStopped);
+}
+
 void MainWindow::setSidebarWidth(int px, bool save)
 {
     const int w = qBound(kSidebarLeast, px, kSidebarMost);
-    if (m_sidebar->width() != w || m_sidebar->minimumWidth() != w) {
-        m_sidebar->setFixedWidth(w);
-        if (QWidget* body = m_sidebar->parentWidget(); body && body->layout()) body->layout()->activate();
+    auto* holder = static_cast<SidebarHolder*>(m_sidebarHolder);
+    if (holder->full != w) {
+        holder->full = w;
+        holder->place();
     }
+    if (!m_s.sidebarHidden) setSidebarRoom(w);
     if (!save) return;
     const int keep = w == kSidebarWidth ? 0 : w;   // the usual width isn't written down
     if (m_s.panelWidth(QStringLiteral("sidebar"), 0) == keep) return;

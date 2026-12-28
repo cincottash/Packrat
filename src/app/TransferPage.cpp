@@ -189,18 +189,26 @@ QWidget* TransferPage::buildLeft()
 
     auto* form = new QFormLayout;
     m_method = new QComboBox;
-    m_method->addItem(QStringLiteral("rsync (Through WSL)"), QStringLiteral("rsync"));
+#ifdef Q_OS_WIN
+    const QString rsyncName = QStringLiteral("rsync (Through WSL)");
+    const QString rsyncNote = QStringLiteral("rsync runs in WSL and signs in with WSL's own SSH key, as when it's run by hand. "
+                                             "It sends only what's new or changed, and carries on where a stopped run ended.");
+#else
+    const QString rsyncName = QStringLiteral("rsync");
+    const QString rsyncNote = QStringLiteral("rsync signs in with the server's SSH key, as when it's run by hand. "
+                                             "It sends only what's new or changed, and carries on where a stopped run ended.");
+#endif
+    m_method->addItem(rsyncName, QStringLiteral("rsync"));
     m_method->addItem(QStringLiteral("Built-In Copy (SFTP)"), QStringLiteral("sftp"));
     m_method->setCurrentIndex(qMax(0, m_method->findData(m_s.transferMethod)));
     form->addRow(QStringLiteral("Method"), m_method);
     b->addLayout(form);
     m_methodNote = note(QString());
     b->addWidget(m_methodNote);
-    auto methodChanged = [this] {
+    auto methodChanged = [this, rsyncNote] {
         m_s.transferMethod = m_method->currentData().toString();
         m_methodNote->setText(m_s.transferMethod == QLatin1String("rsync")
-                                  ? QStringLiteral("rsync runs in WSL and signs in with WSL's own SSH key, as when it's run by hand. "
-                                                   "It sends only what's new or changed, and carries on where a stopped run ended.")
+                                  ? rsyncNote
                                   : QStringLiteral("The app copies the files itself with the server's sign-in from the Server page. "
                                                    "Files already there with the same size are skipped."));
         saveSettingsSoon();
@@ -527,7 +535,11 @@ void TransferPage::updateButtons()
         why = QStringLiteral("Type the folder on the server to send to.");
     else if (!toServer && m_to->text().trimmed().isEmpty()) why = QStringLiteral("Choose the folder to send to.");
     else if (m_method->currentData().toString() == QLatin1String("rsync") && !wslAvailable())
+#ifdef Q_OS_WIN
         why = QStringLiteral("WSL isn't installed: choose Built-In Copy, or install WSL with rsync.");
+#else
+        why = QStringLiteral("rsync isn't installed: choose Built-In Copy, or install rsync.");
+#endif
     m_startBtn->setEnabled(!m_running && why.isEmpty());
     m_previewBtn->setEnabled(!m_running && why.isEmpty() && m_method->currentData().toString() == QLatin1String("rsync"));
     m_previewBtn->setToolTip(m_method->currentData().toString() == QLatin1String("rsync") ? QStringLiteral("Asks rsync what it would send, without sending anything.")
@@ -584,12 +596,16 @@ void TransferPage::startRsync(bool dryRun)
         const QString folder = m_to->text().trimmed().isEmpty() ? p->mediaFolder : m_to->text().trimmed();
         o.destination = QStringLiteral("%1@%2:%3").arg(p->user, p->host, folder);
         o.port = p->port;
+#ifdef Q_OS_WIN
         if (p->wslKey) o.identity = core::sshkeys::wslIdentity();   // copied there by Set Up Key Sign-In
+#else
+        if (p->auth == QLatin1String("key")) o.identity = p->keyFile;   // the same key as the app's own sign-in
+#endif
     } else {
         o.destination = m_to->text().trimmed();
     }
-    const QStringList args = core::rsync::wslArgs(o);
-    log(QStringLiteral("wsl.exe %1").arg(args.join(QLatin1Char(' '))), true);
+    const QStringList args = core::rsync::programArgs(o);
+    log(core::rsync::program() + QLatin1Char(' ') + args.join(QLatin1Char(' ')), true);
     log(dryRun ? QStringLiteral("Preview: what rsync would send to %1…").arg(o.destination)
                : QStringLiteral("Sending to %1 with rsync…").arg(o.destination));
     m_proc = new QProcess(this);
@@ -620,7 +636,7 @@ void TransferPage::startRsync(bool dryRun)
         done(false, core::rsync::explain(-1, QString()), dryRun);
     });
     m_stop = std::make_shared<std::atomic_bool>(false);
-    m_proc->start(QStringLiteral("wsl.exe"), args);
+    m_proc->start(core::rsync::program(), args);
 }
 
 void TransferPage::onRsyncOutput()

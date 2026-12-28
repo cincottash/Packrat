@@ -23,6 +23,8 @@ class QMenu;
 class QSlider;
 class QStackedWidget;
 class QToolButton;
+class QVariantAnimation;
+class IconButton;
 class Page;
 class PanelEdge;
 class Shortcuts;
@@ -43,6 +45,7 @@ public:
     QString currentPage() const;
     static constexpr int kSidebarWidth = 200;   // the sidebar's usual width (double-click on its edge: back to it)
     void setSidebarWidth(int px, bool save);   // kept (save) or only shown while its edge is dragged
+    void setSidebarShown(bool shown, bool slide);   // folded away or back (kept); slide: over 180 ms
     PanelEdge* sidebarEdge() const { return m_sidebarEdge; }
     Shortcuts* shortcuts() const { return m_shortcuts; }
 
@@ -66,6 +69,9 @@ private:
     void unitsChanged();
     QWidget* buildHeader();
     QWidget* buildSidebar();
+    int sidebarWidth() const;                  // its own width, also while it's folded away
+    void setSidebarRoom(int px);
+    void updateSidebarButton();                // its tooltip: what it does now, and its keys
     void addPage(Page* page, QListWidgetItem* item);
     void pageChanged();
     void updateHeader();
@@ -110,6 +116,10 @@ private:
     QAction* m_topAct = nullptr;
     QAction* m_lockAct = nullptr;
     QCheckBox* m_lockBox = nullptr;          // Lock Cards in plain sight, in the header (the same as m_lockAct)
+    QAction* m_sidebarAct = nullptr;
+    IconButton* m_sidebarBtn = nullptr;      // in the header, at the left: folds the sidebar away and back
+    QWidget* m_sidebarHolder = nullptr;      // the sidebar's place in the window (a SidebarHolder)
+    QPointer<QVariantAnimation> m_sidebarSlide;
     PanelEdge* m_sidebarEdge = nullptr;
     QSlider* m_opacitySlider = nullptr;
     QLabel* m_opacityValue = nullptr;
