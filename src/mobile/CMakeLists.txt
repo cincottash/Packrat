@@ -27,7 +27,7 @@ qt_add_executable(phone
     ../core/Ssh.cpp
     ../core/SshKeys.cpp
 )
-set_target_properties(phone PROPERTIES OUTPUT_NAME yt-arch-phone)
+set_target_properties(phone PROPERTIES OUTPUT_NAME ${APP_NAME}-phone)
 
 set(SCREENS
     Main Theme Icon IconButton Words Muted PillButton Toggle Field Card ListRow AppPage Scroller SheetMenu KeyRow QuestionDialog
@@ -41,7 +41,7 @@ foreach(name IN LISTS SCREENS)
 endforeach()
 set_source_files_properties(qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 qt_add_qml_module(phone
-    URI YtArch
+    URI Packrat
     RESOURCE_PREFIX /qt/qml
     VERSION 1.0
     QML_FILES ${SCREEN_FILES}
@@ -84,7 +84,7 @@ if(ANDROID)
     math(EXPR PHONE_VERSION_CODE "${CMAKE_MATCH_1} * 1000000 + ${CMAKE_MATCH_2} * 1000 + ${CMAKE_MATCH_3}")
     set_target_properties(phone PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR ${CMAKE_SOURCE_DIR}/android
-        QT_ANDROID_PACKAGE_NAME org.cincottash.ytarch
+        QT_ANDROID_PACKAGE_NAME org.cincottash.packrat
         QT_ANDROID_TARGET_SDK_VERSION 36
         QT_ANDROID_MIN_SDK_VERSION 28
         QT_ANDROID_VERSION_NAME ${APP_VERSION}

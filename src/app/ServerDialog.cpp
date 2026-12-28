@@ -247,7 +247,7 @@ void setUpKeySignIn(QWidget* parent, const core::SshProfile& p, const QString& p
     core::SshProfile withPassword = p;
     withPassword.auth = QStringLiteral("password");
     const bool wslThere = !QStandardPaths::findExecutable(QStringLiteral("wsl.exe")).isEmpty();
-    const QString comment = QStringLiteral("yt-arch on %1").arg(QSysInfo::machineHostName());
+    const QString comment = QStringLiteral(APP_NAME " on %1").arg(QSysInfo::machineHostName());
     const QString kh = knownHostsFile();
     QPointer<QWidget> w(parent);
     conn->run<Result>([withPassword, password, keyPath, accept, passphrase, wslThere, comment, kh](core::SshSession& s) {

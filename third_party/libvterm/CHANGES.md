@@ -1,7 +1,7 @@
 # libvterm 0.3.3 with repairs
 
 This folder holds the sources of [libvterm](https://www.leonerd.org.uk/code/libvterm/) 0.3.3 by Paul Evans (MIT license,
-see `LICENSE`), without its tests and tools. yt-arch builds them into the app. What's different from the original:
+see `LICENSE`), without its tests and tools. Packrat builds them into the app. What's different from the original:
 
 - **Smaller window, scrolling region outside it** (`on_resize`): the region is given up. The next line feed crashed.
 - **Saved cursor** (`savecursor`, `on_resize`): stays with its line and inside the screen when the size changes, and each

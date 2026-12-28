@@ -568,7 +568,7 @@ QStringList ServerPage::downloadForDrag(const QList<RemoteEntry>& sel)
     // Windows waits for the drop while the files come down (into a folder of their own, which Explorer then moves
     // them out of). The window still repaints meanwhile; clicks and keys wait.
     const QString dir = QDir(QStandardPaths::writableLocation(QStandardPaths::TempLocation))
-                            .filePath(QStringLiteral("yt-arch-drag/%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"))));
+                            .filePath(QStringLiteral(APP_NAME "-drag/%1").arg(QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss-zzz"))));
     QStringList result;
     bool finished = false;
     QEventLoop loop;

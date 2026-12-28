@@ -123,16 +123,16 @@ QString installCommand(const QString& publicLine)
         .arg(key);
 }
 
-QString wslIdentity() { return QStringLiteral("~/.ssh/yt-arch_ed25519"); }
+QString wslIdentity() { return QStringLiteral("~/.ssh/packrat_ed25519"); }
 
 QStringList wslCopyArgs()
 {
     // Written beside it first and moved into place, so a half-written key is never used; mode 600 (umask), which
     // ssh insists on.
     return {QStringLiteral("--exec"), QStringLiteral("sh"), QStringLiteral("-c"),
-            QStringLiteral("umask 077; mkdir -p \"$HOME/.ssh\" && cat > \"$HOME/.ssh/yt-arch_ed25519.part\" && "
-                           "mv -f \"$HOME/.ssh/yt-arch_ed25519.part\" \"$HOME/.ssh/yt-arch_ed25519\" && "
-                           "chmod 600 \"$HOME/.ssh/yt-arch_ed25519\"")};
+            QStringLiteral("umask 077; mkdir -p \"$HOME/.ssh\" && cat > \"$HOME/.ssh/packrat_ed25519.part\" && "
+                           "mv -f \"$HOME/.ssh/packrat_ed25519.part\" \"$HOME/.ssh/packrat_ed25519\" && "
+                           "chmod 600 \"$HOME/.ssh/packrat_ed25519\"")};
 }
 
 QByteArray wslKeyBytes(const QByteArray& keyFile)

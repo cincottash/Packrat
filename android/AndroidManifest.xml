@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <!-- The phone app for Android (Qt's template with the app's own activity, look and permissions). -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.cincottash.ytarch"
+    package="org.cincottash.packrat"
     android:installLocation="auto"
     android:versionCode="-- %%INSERT_VERSION_CODE%% --"
     android:versionName="-- %%INSERT_VERSION_NAME%% --">
@@ -26,7 +26,7 @@
     <application
         android:name="org.qtproject.qt.android.bindings.QtApplication"
         android:hardwareAccelerated="true"
-        android:label="yt-arch"
+        android:label="Packrat"
         android:icon="@mipmap/ic_launcher"
         android:theme="@style/PhoneTheme"
         android:allowBackup="false"
@@ -34,12 +34,12 @@
         android:fullBackupContent="false"
         android:enableOnBackInvokedCallback="true">
         <activity
-            android:name="org.cincottash.ytarch.PhoneActivity"
+            android:name="org.cincottash.packrat.PhoneActivity"
             android:configChanges="orientation|uiMode|screenLayout|screenSize|smallestScreenSize|layoutDirection|locale|fontScale|keyboard|keyboardHidden|navigation|mcc|mnc|density"
             android:launchMode="singleTop"
             android:screenOrientation="unspecified"
             android:windowSoftInputMode="adjustResize"
-            android:label="yt-arch"
+            android:label="Packrat"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -50,7 +50,7 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="yt-arch" android:host="server" />
+                <data android:scheme="packrat" android:host="server" />
             </intent-filter>
 
             <meta-data

@@ -48,7 +48,7 @@ void openTailscale();                                  // the app, or its page i
 // The QR code the PC app shows (Add to Phone), read by Google's scanner: it needs no camera permission.
 void scanCode(std::function<void(const QString& code, const QString& error)> done);
 
-// A link the app was started with ("yt-arch://server?..."), once; and links that come while it runs.
+// A link the app was started with ("packrat://server?..."), once; and links that come while it runs.
 QString startLink();
 void onLink(std::function<void(const QString&)> link);
 

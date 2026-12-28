@@ -1,9 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
 
-# The app's name lives here (and nowhere else): rename it in one place.
-set(APP_NAME "yt-arch")
+# The app's name. The phone app's (android/), the Linux menu entry's and the release files' are written out there.
+set(APP_NAME "Packrat")
+set(APP_OLD_NAME "yt-arch")   # until v0.1.1: its settings and saved passwords are taken over (AppData.h, Net.cpp)
 set(APP_ORG "cincottash")
-project(yt_arch VERSION 0.1.0 LANGUAGES C CXX)
+project(packrat VERSION 0.1.0 LANGUAGES C CXX)
 # Release builds pass the real version (e.g. -DRELEASE_VERSION=1.2.3); local builds show 0.1.0-dev.
 set(RELEASE_VERSION "" CACHE STRING "Version shown in the app (set by the release workflow)")
 if(RELEASE_VERSION)
@@ -79,7 +80,7 @@ qt_add_executable(app WIN32 ${SOURCES})
 set_target_properties(app PROPERTIES OUTPUT_NAME ${APP_NAME})
 target_include_directories(app PRIVATE src)
 target_compile_definitions(app PRIVATE
-    APP_NAME="${APP_NAME}" APP_ORG="${APP_ORG}" APP_VERSION="${APP_VERSION}")
+    APP_NAME="${APP_NAME}" APP_OLD_NAME="${APP_OLD_NAME}" APP_ORG="${APP_ORG}" APP_VERSION="${APP_VERSION}")
 target_link_libraries(app PRIVATE Qt6::Widgets Qt6::Svg Qt6::Network Qt6::Sql ZLIB::ZLIB)
 find_package(Threads REQUIRED)
 if(WIN32)
@@ -128,7 +129,7 @@ if(STATIC_BUILD)
 endif()
 
 qt_add_resources(app resources PREFIX "/" BASE resources FILES
-    resources/check.svg resources/check_dark.svg resources/icon.svg
+    resources/check.svg resources/check_dark.svg resources/icon.svg resources/icon_small.svg
     resources/down_light.svg resources/down_dark.svg resources/up_light.svg resources/up_dark.svg)
 
 if(WIN32)

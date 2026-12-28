@@ -182,6 +182,16 @@ const Planned kPages[] = {
 #endif
 };
 
+// The app's icon at `px` device pixels. It's drawn twice: up to 24 px without the whiskers and teeth.
+QPixmap iconPixmap(int px)
+{
+    QPixmap pm(px, px);
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    QSvgRenderer(px <= 24 ? QStringLiteral(":/icon_small.svg") : QStringLiteral(":/icon.svg")).render(&p);
+    return pm;
+}
+
 }  // namespace
 
 MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, const QList<Page*>& more, QWidget* parent)
@@ -190,7 +200,9 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     for (Qt::UIEffect e : {Qt::UI_AnimateMenu, Qt::UI_FadeMenu, Qt::UI_AnimateCombo, Qt::UI_AnimateTooltip, Qt::UI_FadeTooltip})
         m_effectsDefault.insert(int(e), QApplication::isEffectEnabled(e));
     setWindowTitle(QStringLiteral(APP_NAME));
-    setWindowIcon(QIcon(QStringLiteral(":/icon.svg")));
+    QIcon icon;
+    for (int px : {16, 20, 24, 32, 40, 48, 64, 128, 256}) icon.addPixmap(iconPixmap(px));
+    setWindowIcon(icon);
     core::fmt::setUnits(m_s.dataUnit, m_s.speedUnit);   // View > Units, on every page
     m_shortcuts = new Shortcuts(m_s, this);
     connect(m_shortcuts, &Shortcuts::changed, this, &MainWindow::saveSettingsSoon);
@@ -279,11 +291,7 @@ QWidget* MainWindow::buildHeader()
     auto* icon = new QLabel;
     {
         const qreal dpr = devicePixelRatioF();
-        QPixmap pm(QSize(24, 24) * dpr);
-        pm.fill(Qt::transparent);
-        QPainter p(&pm);
-        QSvgRenderer(QStringLiteral(":/icon.svg")).render(&p);
-        p.end();
+        QPixmap pm = iconPixmap(qRound(24 * dpr));
         pm.setDevicePixelRatio(dpr);
         icon->setPixmap(pm);
     }
@@ -594,10 +602,10 @@ void MainWindow::buildMenus()
 
     QMenu* help = mb->addMenu(QStringLiteral("&Help"));
     help->addAction(QStringLiteral("Project &Website"), this, [] {
-        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/cincottash/yt-arch")));
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/cincottash/Packrat")));
     });
     help->addAction(QStringLiteral("&Report a Problem"), this, [] {
-        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/cincottash/yt-arch/issues")));
+        QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/cincottash/Packrat/issues")));
     });
     help->addAction(QStringLiteral("Open App &Data Folder"), this, [] {
         QDesktopServices::openUrl(QUrl::fromLocalFile(appdata::folder()));
@@ -972,7 +980,8 @@ void MainWindow::about()
     box.setTextFormat(Qt::RichText);
     box.setText(QStringLiteral("<b>" APP_NAME "</b> " APP_VERSION));
     box.setInformativeText(QStringLiteral(
-        "Downloads, sorts and names media for a Jellyfin library.<br><br>"
+        "Downloads your media, names it for Jellyfin, sends it to your server and looks after that server.<br>"
+        "Until v0.1.1 it was called " APP_OLD_NAME ".<br><br>"
         "Copyright (C) 2026 cincottash<br>"
         "Free software under the <a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GNU GPL v3.0</a>.<br><br>"
         "Downloads with <a href=\"https://github.com/yt-dlp/yt-dlp\">yt-dlp</a> and "

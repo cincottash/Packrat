@@ -3,6 +3,7 @@
 #include "AppData.h"
 #include "Cards.h"
 #include "FileDialogs.h"
+#include "IconButton.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "PathBar.h"
@@ -67,6 +68,16 @@ QIcon serverIcon(QStyle::StandardPixmap which)
     return *it;
 }
 
+// ".."'s arrow, in the theme's text color: the style's own is black, nearly invisible on a dark theme.
+static QIcon upIcon()
+{
+    static QHash<QRgb, QIcon> icons;
+    const QColor color = QApplication::palette().color(QPalette::Text);
+    auto it = icons.find(color.rgb());
+    if (it == icons.end()) it = icons.insert(color.rgb(), IconButton::draw(IconButton::upPaths(), color, QSize(16, 16)));
+    return *it;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The list's model and sort
 
@@ -96,7 +107,7 @@ QVariant RemoteModel::data(const QModelIndex& index, int role) const
             if (index.column() == Name) return QStringLiteral("..");
             return QString();   // its Kind blank, as File Explorer's (the tooltip says what it is)
         case Qt::DecorationRole:
-            if (index.column() == Name) return serverIcon(QStyle::SP_FileDialogToParent);
+            if (index.column() == Name) return upIcon();
             break;
         case Qt::ToolTipRole: return QStringLiteral("The folder above (double-click, Enter or Backspace).");
         case Qt::TextAlignmentRole: return int(Qt::AlignLeft | Qt::AlignVCenter);

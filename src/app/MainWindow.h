@@ -43,6 +43,7 @@ public:
     StagingPage* staging() const { return m_staging; }
     void showPage(const QString& key);
     QString currentPage() const;
+    void log(const QString& text);             // a line in the Activity log of the page shown
     static constexpr int kSidebarWidth = 200;   // the sidebar's usual width (double-click on its edge: back to it)
     void setSidebarWidth(int px, bool save);   // kept (save) or only shown while its edge is dragged
     void setSidebarShown(bool shown, bool slide);   // folded away or back (kept); slide: over 180 ms
@@ -76,7 +77,6 @@ private:
     void pageChanged();
     void updateHeader();
     void updateBadges();
-    void log(const QString& text);
 
     QAction* addThemeAction(QMenu* menu, const QString& text, const QString& key);
     void applyTheme();

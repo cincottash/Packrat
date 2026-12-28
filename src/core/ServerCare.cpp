@@ -236,13 +236,15 @@ QString toPhoneCode(const SshProfile& p, const QString& fingerprint)
     add("user", p.user);
     add("media", p.mediaFolder);
     add("key", fingerprint);
-    return QStringLiteral("yt-arch://server?") + q.query(QUrl::FullyEncoded);
+    return QStringLiteral("packrat://server?") + q.query(QUrl::FullyEncoded);
 }
 
 bool fromPhoneCode(const QString& code, SshProfile* p)
 {
     const QUrl u(code.trimmed(), QUrl::StrictMode);
-    if (!u.isValid() || u.scheme() != QLatin1String("yt-arch") || u.host() != QLatin1String("server")) return false;
+    // "yt-arch": what the PC app wrote up to v0.1.1, before it was renamed.
+    const bool ours = u.scheme() == QLatin1String("packrat") || u.scheme() == QLatin1String("yt-arch");
+    if (!u.isValid() || !ours || u.host() != QLatin1String("server")) return false;
     const QUrlQuery q(u);
     auto get = [&q](const char* key) { return q.queryItemValue(QString::fromLatin1(key), QUrl::FullyDecoded).trimmed(); };
     if (get("v").toInt() != 1) return false;

@@ -16,7 +16,7 @@
 
 namespace {
 const char* kFolderProp = "yta_folder";
-const QString kInternalMime = QStringLiteral("application/x-yt-arch-remote");
+const QString kInternalMime = QStringLiteral("application/x-packrat-remote");
 }  // namespace
 
 PathBar::PathBar(QWidget* parent) : QFrame(parent)

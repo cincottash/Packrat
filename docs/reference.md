@@ -30,7 +30,7 @@ Chosen at the first start; **File ▸ Change App Data Folder** moves it.
 ## Passwords and keys
 
 Passwords, keys and tokens (servers, qBittorrent, Jellyfin, DuckDNS, Nginx Proxy Manager) are kept in Windows
-Credential Manager under `yt-arch/…`, never in a file. On Linux they're files in the app data folder that only your
+Credential Manager under `Packrat/…`, never in a file. On Linux they're files in the app data folder that only your
 user can read. The phone app keeps its key and saved passwords encrypted by Android's Keystore, and none of it goes into
 Android's backups.
 

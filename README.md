@@ -1,17 +1,17 @@
 <p align="center">
-  <img src=".github/readme/banner.png" alt="A little teal boat with big eyes and a play button for a sail, loaded with crates of videos, comes home to a harbor with a lighthouse at sunset" width="100%">
+  <img src=".github/readme/banner.png" alt="A pack rat looks out over the rail of a little teal boat with a play button for a sail, loaded with crates of videos, coming home to a harbor with a lighthouse at sunset" width="100%">
 </p>
 
-<h1 align="center">yt-arch</h1>
+<h1 align="center">Packrat</h1>
 
 <p align="center">
   <b>Keep what you watch.</b><br>
-  Brings YouTube channels and other downloads home to your Jellyfin server, neatly named, and looks after the server too.
+  Brings your media home to your Jellyfin server, neatly named, and looks after the server too.
 </p>
 
 <p align="center">
-  <a href="https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch.exe"><img src="https://img.shields.io/badge/Download_for_Windows-3B82F6?style=for-the-badge" alt="Download for Windows" height="40"></a>
-  <a href="https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch-android.apk"><img src="https://img.shields.io/badge/Download_for_Android-0F8578?style=for-the-badge" alt="Download for Android" height="40"></a>
+  <a href="https://github.com/cincottash/Packrat/releases/latest/download/Packrat.exe"><img src="https://img.shields.io/badge/Download_for_Windows-3B82F6?style=for-the-badge" alt="Download for Windows" height="40"></a>
+  <a href="https://github.com/cincottash/Packrat/releases/latest/download/Packrat-android.apk"><img src="https://img.shields.io/badge/Download_for_Android-0F8578?style=for-the-badge" alt="Download for Android" height="40"></a>
 </p>
 
 <p align="center">
@@ -66,23 +66,26 @@ console · DuckDNS and Nginx Proxy Manager · 44 color themes · cards you can d
 
 ## Download
 
-- **[yt-arch.exe](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch.exe)** for Windows 10 and 11.
+- **[Packrat.exe](https://github.com/cincottash/Packrat/releases/latest/download/Packrat.exe)** for Windows 10 and 11.
   One file, nothing to install.
-- **[yt-arch-android.apk](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch-android.apk)** for
+- **[Packrat-android.apk](https://github.com/cincottash/Packrat/releases/latest/download/Packrat-android.apk)** for
   phones with Android 9 or newer. How to install it: **[The phone app](docs/phone.md)**.
 
 > [!NOTE]
-> **Work in progress**, and *yt-arch* is a working name. The YouTube part is tested with real downloads. Sending to a
-> real server, and the app on a real phone, are still being tried: **[what works today](docs/status.md)**.
+> **Work in progress.** The YouTube part is tested with real downloads. Sending to a real server, and the app on a real
+> phone, are still being tried: **[what works today](docs/status.md)**.
+>
+> Until v0.1.1 it was called *yt-arch*. [Coming from yt-arch](docs/getting-started.md#coming-from-yt-arch) says what it
+> takes over.
 
 > [!NOTE]
 > Windows may warn about an unknown publisher, because the app isn't code-signed. Choose **More info → Run anyway**.
 
 ### Linux (experimental)
 
-**[yt-arch-x86_64.AppImage](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch-x86_64.AppImage)** is
+**[Packrat-x86_64.AppImage](https://github.com/cincottash/Packrat/releases/latest/download/Packrat-x86_64.AppImage)** is
 checked automatically before each release, but hasn't been used on a real Linux desktop yet. How to start it:
-**[yt-arch on Linux](docs/linux.md)**.
+**[Packrat on Linux](docs/linux.md)**.
 
 ## Guide
 
@@ -91,7 +94,7 @@ checked automatically before each release, but hasn't been used on a real Linux 
 **[Torrents](docs/torrents.md)** · **[Phone app](docs/phone.md)** · **[Network](docs/network.md)** ·
 **[The window](docs/window.md)** · **[Reference](docs/reference.md)** · **[Building from source](docs/development.md)**
 
-Found a bug or have an idea? [Open an issue](https://github.com/cincottash/yt-arch/issues).
+Found a bug or have an idea? [Open an issue](https://github.com/cincottash/Packrat/issues).
 
 ## License
 

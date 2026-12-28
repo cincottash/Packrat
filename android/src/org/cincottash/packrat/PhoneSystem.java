@@ -1,6 +1,6 @@
 // Everything the app asks of Android (called from src/mobile/AndroidSystem.cpp, on Qt's thread; anything that touches
 // the window goes on to Android's main thread). The native methods answer on Android's main thread.
-package org.cincottash.ytarch;
+package org.cincottash.packrat;
 
 import android.app.Activity;
 import android.app.Application;
@@ -36,7 +36,7 @@ import java.util.WeakHashMap;
 
 public class PhoneSystem {
     static final int UNLOCK_REQUEST = 7301;
-    private static final String TAG = "yt-arch";
+    private static final String TAG = "Packrat";
     private static final String TAILSCALE = "com.tailscale.ipn";
 
     private static native void insets(int left, int top, int right, int bottom, int keyboard);

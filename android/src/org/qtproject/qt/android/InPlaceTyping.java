@@ -55,7 +55,7 @@ public final class InPlaceTyping {
             window.updateFocusedEditText();
             if (focused) box.requestFocus();
         } catch (ReflectiveOperationException | RuntimeException e) {
-            Log.w("yt-arch", "Typing stays as Qt does it: " + e);
+            Log.w("Packrat", "Typing stays as Qt does it: " + e);
         }
     }
 }

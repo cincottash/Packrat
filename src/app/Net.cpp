@@ -112,13 +112,20 @@ void Net::jellyfinRefresh(const QString& server, const QString& key, std::functi
 
 namespace secrets {
 
-#ifdef Q_OS_WIN
-static std::wstring target(const QString& name) { return (QStringLiteral(APP_NAME "/") + name).toStdWString(); }
+QStringList places(const QString& name)
+{
+    QStringList p{QStringLiteral(APP_NAME "/") + name};
+#ifdef APP_OLD_NAME
+    p << QStringLiteral(APP_OLD_NAME "/") + name;
+#endif
+    return p;
+}
 
+#ifdef Q_OS_WIN
 bool save(const QString& name, const QString& value)
 {
     const QByteArray blob = value.toUtf8();
-    const std::wstring t = target(name);
+    const std::wstring t = places(name).first().toStdWString();
     CREDENTIALW c{};
     c.Type = CRED_TYPE_GENERIC;
     c.TargetName = const_cast<wchar_t*>(t.c_str());
@@ -131,14 +138,20 @@ bool save(const QString& name, const QString& value)
 
 QString load(const QString& name)
 {
-    PCREDENTIALW c = nullptr;
-    if (!CredReadW(target(name).c_str(), CRED_TYPE_GENERIC, 0, &c)) return {};
-    const QString v = QString::fromUtf8(reinterpret_cast<const char*>(c->CredentialBlob), int(c->CredentialBlobSize));
-    CredFree(c);
-    return v;
+    for (const QString& place : places(name)) {
+        PCREDENTIALW c = nullptr;
+        if (!CredReadW(place.toStdWString().c_str(), CRED_TYPE_GENERIC, 0, &c)) continue;
+        const QString v = QString::fromUtf8(reinterpret_cast<const char*>(c->CredentialBlob), int(c->CredentialBlobSize));
+        CredFree(c);
+        if (!v.isEmpty()) return v;
+    }
+    return {};
 }
 
-void remove(const QString& name) { CredDeleteW(target(name).c_str(), CRED_TYPE_GENERIC, 0); }
+void remove(const QString& name)
+{
+    for (const QString& place : places(name)) CredDeleteW(place.toStdWString().c_str(), CRED_TYPE_GENERIC, 0);
+}
 QString where() { return QStringLiteral("Windows Credential Manager"); }
 #else
 static QString file(const QString& name)

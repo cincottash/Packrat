@@ -2,7 +2,7 @@
 
 [← Guide](README.md)
 
-yt-arch is one window for a home **Jellyfin** library: download YouTube channels, name your other downloads the way
+Packrat is one window for a home **Jellyfin** library: download YouTube channels, name your other downloads the way
 Jellyfin reads them, send them to the server, and look after the server and its network, from the PC or from an Android
 phone. It's free and open source (GPL-3.0).
 
@@ -10,14 +10,22 @@ phone. It's free and open source (GPL-3.0).
 
 ## First start
 
-- **Windows:** run [`yt-arch.exe`](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch.exe): one file,
+- **Windows:** run [`Packrat.exe`](https://github.com/cincottash/Packrat/releases/latest/download/Packrat.exe): one file,
   nothing to install. It isn't signed, so SmartScreen may ask the first time: **More info ▸ Run anyway**.
-- **Linux:** see [yt-arch on Linux](linux.md).
+- **Linux:** see [Packrat on Linux](linux.md).
 - **Android:** see [The phone app](phone.md).
 
 At the first start the app asks where to keep its data (settings, the list of channels, the download tools); the
 suggested folder is fine. It then fetches the tools it needs into that folder: **yt-dlp** (kept up to date by
 itself), **ffmpeg** and **Deno**. An ffmpeg already on your PC is used instead of a second copy.
+
+## Coming from yt-arch
+
+Packrat was called yt-arch until v0.1.1. At its first start it copies yt-arch's settings, channels and download tools to a
+folder of its own, and passwords saved in Windows are found as before. The old folder stays as it was; once Packrat
+runs the way you want, you can delete it. A folder you had named yourself stays in use as it is.
+
+On the phone, Packrat is a new app: add your server to it again ([The phone app](phone.md)), then uninstall yt-arch.
 
 ## The first download
 
