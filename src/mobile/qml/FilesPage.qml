@@ -165,6 +165,7 @@ AppPage {
         onRejected: page.letGo()
     }
 
+    dialogs: [properties]
     PropertiesDialog { id: properties }
     Connections {
         target: page.files

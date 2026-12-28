@@ -30,6 +30,7 @@ AppPage {
         return true
     }
     function backClicked() { if (!handleBack()) win.goBack() }
+    dialogs: [leaving]
     QuestionDialog {
         id: leaving
         onAnswered: (button) => { if (button === 0) page.win.goBack() }

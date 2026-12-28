@@ -23,6 +23,17 @@ Rectangle {
 
     // The phone's Back: true when the screen used it itself (closed a search, went a folder back).
     function handleBack() { return false }
+    // The page's own dialogs: Back closes an open one first. They leave the Back key itself alone, or a phone that has
+    // both the key and the system's Back (three buttons at the bottom) would take two steps at once.
+    property var dialogs: []
+    function closePopup() {
+        for (const d of dialogs) {
+            if (!d.visible) continue
+            d.stepBack()
+            return true
+        }
+        return false
+    }
     // The button at the top left.
     function backClicked() { win.goBack() }
 

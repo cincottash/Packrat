@@ -45,6 +45,7 @@ private:
     QList<core::care::Service> m_list;
     QString m_working;                                               // the service something is being done to
     bool m_loading = false, m_looked = false, m_logLoading = false;
+    bool m_keepOrder = false;                                        // the next look keeps the list's order
     core::care::Service m_logOf;
     QString m_log;
     int m_round = 0;

@@ -100,6 +100,23 @@ AppPage {
             }
         }
 
+        // What came of the way that was just chosen.
+        Card {
+            width: parent.width
+            visible: App.server.state === "connecting" || App.server.state === "failed"
+            Words {
+                width: parent.width
+                wrapMode: Text.Wrap
+                text: App.server.state === "connecting" ? "Connecting to " + App.server.name + "..." : App.server.error
+                color: App.server.state === "connecting" ? Theme.text : Theme.err
+            }
+            PillButton {
+                visible: App.server.state === "failed"
+                text: "Try Again"
+                onClicked: { App.server.connectNow(); page.net.measure() }
+            }
+        }
+
         Card {
             width: parent.width
             heading: "Tailscale on This Phone"

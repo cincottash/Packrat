@@ -26,7 +26,7 @@ QString when(const QDateTime& t)
     return d == QDate::currentDate() ? l.toString(t.time(), QLocale::ShortFormat) : l.toString(d, QLocale::ShortFormat);
 }
 
-// What the list's icon shows.
+// The list's icon: a name in Icon.qml.
 QString kindOf(const core::RemoteEntry& e)
 {
     if (e.isDir) return QStringLiteral("folder");
@@ -34,8 +34,8 @@ QString kindOf(const core::RemoteEntry& e)
     static const QStringList video{"mkv", "mp4", "avi", "mov", "webm", "ts", "m4v"}, sound{"mp3", "flac", "ogg", "m4a", "wav", "opus"},
         picture{"jpg", "jpeg", "png", "webp", "gif", "svg", "bmp"};
     if (video.contains(ext)) return QStringLiteral("video");
-    if (sound.contains(ext)) return QStringLiteral("sound");
-    if (picture.contains(ext)) return QStringLiteral("picture");
+    if (sound.contains(ext)) return QStringLiteral("audio");
+    if (picture.contains(ext)) return QStringLiteral("image");
     if (remote::isArchive(e.name)) return QStringLiteral("archive");
     return QStringLiteral("file");
 }

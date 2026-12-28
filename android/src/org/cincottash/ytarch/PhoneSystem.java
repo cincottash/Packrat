@@ -110,8 +110,15 @@ public class PhoneSystem {
         return a.getResources().getConfiguration().fontScale;
     }
 
+    private static Boolean barsLight;       // the last wish; null: none yet
+
+    static void barsAgain(Activity a) {
+        if (barsLight != null) lightBars(a, barsLight);
+    }
+
     public static void lightBars(final Activity a, final boolean light) {
         a.runOnUiThread(() -> {
+            barsLight = light;
             if (Build.VERSION.SDK_INT < 30) {
                 View v = a.getWindow().getDecorView();
                 int icons = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;

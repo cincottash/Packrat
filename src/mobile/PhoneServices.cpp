@@ -4,6 +4,9 @@
 #include <QGuiApplication>
 #include <QRegularExpression>
 
+#include <algorithm>
+#include <utility>
+
 namespace care = core::care;
 
 PhoneServices::PhoneServices(PhoneStore& store, PhoneServer& server, std::function<void(const Question&, Answer)> ask, QObject* parent)
@@ -43,7 +46,17 @@ void PhoneServices::refresh()
         if (round != m_round) return;
         m_loading = false;
         m_looked = true;
-        m_list = care::parseServices(QString::fromUtf8(out));
+        QList<care::Service> now = care::parseServices(QString::fromUtf8(out));
+        if (std::exchange(m_keepOrder, false)) {
+            // After Stop or Start the service stays where it was, under the finger; new ones go to the end.
+            auto was = [this](const care::Service& s) {
+                for (int i = 0; i < m_list.size(); ++i)
+                    if (m_list.at(i).name == s.name && m_list.at(i).docker == s.docker) return i;
+                return int(m_list.size());
+            };
+            std::stable_sort(now.begin(), now.end(), [&was](const care::Service& a, const care::Service& b) { return was(a) < was(b); });
+        }
+        m_list = now;
         emit changed();
     });
 }
@@ -85,6 +98,7 @@ void PhoneServices::actNow(const care::Service& s, care::Action a)
         emit said(!error.isEmpty() ? error
                   : a == care::Action::Start ? QStringLiteral("%1 was started.").arg(s.title())
                   : a == care::Action::Stop ? QStringLiteral("%1 was stopped.").arg(s.title()) : QStringLiteral("%1 was restarted.").arg(s.title()));
+        m_keepOrder = true;
         refresh();
         m_server.refreshStatus();
     });

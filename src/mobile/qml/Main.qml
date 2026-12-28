@@ -42,11 +42,11 @@ ApplicationWindow {
     }
     // The phone's Back button: the topmost thing answers it.
     function back() {
-        if (sheet.opened) return sheet.close()
-        if (question.opened) return question.give(-1)
+        if (sheet.visible) return sheet.close()
+        if (question.visible) return question.stepBack()
         if (App.locked) return App.leave()
         if (stack.busy) return
-        if (stack.currentItem.closePopup && stack.currentItem.closePopup()) return
+        if (stack.currentItem.closePopup()) return
         if (!stack.currentItem.handleBack()) goBack()
     }
     function openSheet(title, info, actions, after) {
@@ -112,8 +112,12 @@ ApplicationWindow {
         function onQuestionChanged() { Qt.callLater(win.showQuestion) }
         function onLockedChanged() {
             if (App.locked) {
+                // Dialogs are drawn over the lock: none stays open. The server's question is asked again afterwards.
                 Qt.inputMethod.hide()
                 sheet.close()
+                stack.currentItem.closePopup()
+                question.dismiss()
+                question.asked = 0
             } else {
                 Qt.callLater(win.showQuestion)
             }

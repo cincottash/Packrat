@@ -83,7 +83,8 @@ void PhoneServer::use(const QString& name)
 
 void PhoneServer::reconnect()
 {
-    if (m_state == State::On || m_state == State::Connecting) attempt(QString(), false, 0);
+    // Failed too: another way is chosen because this one didn't answer.
+    if (m_state == State::On || m_state == State::Connecting || m_state == State::Failed) attempt(QString(), false, 0);
 }
 
 void PhoneServer::disconnectNow()

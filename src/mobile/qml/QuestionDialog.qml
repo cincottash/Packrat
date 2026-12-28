@@ -17,7 +17,8 @@ Popup {
     modal: true
     focus: true
     padding: 0
-    closePolicy: Popup.CloseOnEscape
+    closePolicy: Popup.NoAutoClose           // Back: Main.qml and AppPage.qml call stepBack()
+    function stepBack() { give(-1) }
     width: parent ? Math.min(parent.width - App.safeLeft - App.safeRight - 32, 460) : 360
     height: Math.min(implicitHeight, room)
     implicitHeight: tight ? words.implicitHeight + 28 : words.implicitHeight + buttonGrid.implicitHeight + 60

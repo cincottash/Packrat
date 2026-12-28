@@ -39,12 +39,14 @@ AbstractButton {
                 font.pixelSize: Theme.body
                 font.weight: Font.DemiBold
                 horizontalAlignment: Text.AlignHCenter
+                wrapMode: Text.Wrap             // two lines before anything is cut
+                maximumLineCount: 2
                 elide: Text.ElideRight
             }
         }
     }
     background: Rectangle {
-        radius: height / 2
+        radius: Math.min(height / 2, 26)
         color: b.pressed ? Qt.tint(b.fill, Qt.alpha(b.ink, 0.18)) : b.fill
         border.width: b.primary || b.danger ? 0 : 1
         border.color: Theme.border

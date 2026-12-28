@@ -22,6 +22,7 @@ AppPage {
         leaving.ask({ title: "Leave Without Saving?", text: "The changes to " + configs.name + " aren't on the server yet.", buttons: ["Save", "Leave Without Saving", "Stay"] })
         return true
     }
+    dialogs: [leaving]
     QuestionDialog {
         id: leaving
         property bool then: false
@@ -167,7 +168,7 @@ AppPage {
             const x = r.x + edit.x, y = r.y + edit.y
             if (y < contentY + 4) contentY = Math.max(0, y - 10)
             else if (y + r.height > contentY + height - 12) contentY = Math.min(contentHeight - height, y + r.height - height + 12)
-            if (x < contentX + 12) contentX = Math.max(0, x - 40)
+            if (x < contentX + 12) contentX = x < width - 24 ? 0 : x - 40     // back to the line's start when it fits
             else if (x > contentX + width - 24) contentX = Math.min(contentWidth - width, x - width + 48)
         }
         onHeightChanged: if (edit.activeFocus) follow()

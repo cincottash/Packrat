@@ -11,6 +11,9 @@ Popup {
     readonly property int safeBottom: App.safeBottom
     parent: Overlay.overlay
     modal: true
+    // On release, not on press: a Back swipe starts with a press at the edge, and would close this and then go a step
+    // back as well. Back itself: Main.qml closes it.
+    closePolicy: Popup.CloseOnReleaseOutside
     dim: true
     padding: 0
     x: parent ? (parent.width - width) / 2 : 0
@@ -62,7 +65,9 @@ Popup {
                 width: parent.width - 40
                 visible: text.length > 0
                 text: sheet.info
-                elide: Text.ElideMiddle
+                wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
             }
         }
         ListView {

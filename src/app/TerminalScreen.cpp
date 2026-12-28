@@ -7,6 +7,16 @@
 namespace {
 constexpr int kScrollbackLines = 5000;
 constexpr int kPad = 4;
+
+// A cell past the end of a line: the theme's colors. An all-zero cell would be black on black.
+VTermScreenCell emptyCell()
+{
+    VTermScreenCell c{};
+    c.width = 1;
+    c.fg.type = VTERM_COLOR_RGB | VTERM_COLOR_DEFAULT_FG;
+    c.bg.type = VTERM_COLOR_RGB | VTERM_COLOR_DEFAULT_BG;
+    return c;
+}
 }
 
 TerminalScreen::TerminalScreen()
@@ -159,11 +169,7 @@ int TerminalScreen::onPopLine(int cols, VTermScreenCell* cells, void* user)
     if (t->m_scrollback.isEmpty()) return 0;
     const QVector<VTermScreenCell> line = t->m_scrollback.takeLast();
     for (int i = 0; i < cols; ++i) {
-        if (i < line.size()) cells[i] = line.at(i);
-        else {
-            cells[i] = VTermScreenCell{};
-            cells[i].width = 1;
-        }
+        cells[i] = i < line.size() ? line.at(i) : emptyCell();
     }
     t->m_scroll = qMin(t->m_scroll, int(t->m_scrollback.size()));
     return 1;
@@ -180,10 +186,7 @@ void TerminalScreen::onOutput(const char* s, size_t len, void* user)
 
 VTermScreenCell TerminalScreen::cellAt(int line, int col) const
 {
-    VTermScreenCell c{};
-    c.width = 1;
-    c.fg.type = VTERM_COLOR_RGB | VTERM_COLOR_DEFAULT_FG;   // past the end of a line that was shorter then
-    c.bg.type = VTERM_COLOR_RGB | VTERM_COLOR_DEFAULT_BG;
+    VTermScreenCell c = emptyCell();
     if (line < 0) {
         const int i = int(m_scrollback.size()) + line;
         if (i >= 0 && i < m_scrollback.size() && col < m_scrollback.at(i).size()) c = m_scrollback.at(i).at(col);

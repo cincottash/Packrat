@@ -54,6 +54,7 @@ void PhoneNetwork::setWay(const QString& w)
     m_store.putServer(p, p.name);
     emit routesChanged();
     m_server.reconnect();
+    measure();
 }
 
 QVariantList PhoneNetwork::routes() const
@@ -63,12 +64,13 @@ QVariantList PhoneNetwork::routes() const
     auto add = [&](const QString& host, bool tailscale) {
         if (host.isEmpty()) return;
         const bool inUse = m_server.isOn() && m_server.throughTailscale() == tailscale;
-        int ms = -2;
+        int ms = -3;     // -3: not asked yet, -2: asked, -1: no answer
         for (const Route& r : m_routes)
             if (r.host == host && r.tailscale == tailscale) ms = r.ms;
         const QString time = ms >= 0 ? QStringLiteral("%1 ms").arg(ms) : QString();
         const QString state = inUse ? (time.isEmpty() ? QStringLiteral("In use") : QStringLiteral("In use, ") + time)
                               : ms == -1 ? QStringLiteral("No answer")
+                              : ms == -2 ? QStringLiteral("Checking...")
                               : ms >= 0 ? QStringLiteral("Answers, ") + time : QStringLiteral("Not checked");
         l << QVariantMap{{QStringLiteral("title"), tailscale ? QStringLiteral("Tailscale") : QStringLiteral("Home")}, {QStringLiteral("host"), host},
                          {QStringLiteral("state"), state}, {QStringLiteral("failed"), !inUse && ms == -1}, {QStringLiteral("tailscale"), tailscale}, {QStringLiteral("inUse"), inUse}};

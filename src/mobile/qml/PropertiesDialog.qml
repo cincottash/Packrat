@@ -9,6 +9,8 @@ Popup {
         facts = p
         if (!opened && !p.rows) open()        // the numbers of a dialog that was closed meanwhile don't bring it back
     }
+    closePolicy: Popup.CloseOnReleaseOutside  // as SheetMenu.qml; Back: AppPage.qml calls stepBack()
+    function stepBack() { close() }
     parent: Overlay.overlay
     modal: true
     padding: 20

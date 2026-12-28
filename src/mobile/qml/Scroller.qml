@@ -9,7 +9,10 @@ Flickable {
     anchors.fill: parent
     contentWidth: width
     contentHeight: column.implicitHeight + 2 * Theme.margin
-    boundsBehavior: Flickable.StopAtBounds
+    // It stops at its ends, but still takes the drag there: otherwise a swipe at the end that starts on a box counts
+    // as a tap on it, and the keyboard comes up.
+    boundsBehavior: Flickable.DragOverBounds
+    boundsMovement: Flickable.StopAtBounds
     clip: true
     ScrollBar.vertical: ScrollBar { policy: scroller.contentHeight > scroller.height ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
 
