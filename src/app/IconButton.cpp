@@ -13,23 +13,9 @@ IconButton::IconButton(const QString& paths, QWidget* parent) : QToolButton(pare
     redraw();
 }
 
-void IconButton::setPaths(const QString& paths)
-{
-    if (paths == m_paths) return;
-    m_paths = paths;
-    redraw();
-}
-
 QString IconButton::panelPaths()
 {
     return QStringLiteral("<rect x='3' y='4.5' width='18' height='15' rx='2.5'/><path d='M9.5 4.5v15'/>");
-}
-
-// As the cards' own padlocks (Cards.cpp).
-QString IconButton::lockPaths(bool shut)
-{
-    return shut ? QStringLiteral("<rect x='5' y='11' width='14' height='9.5' rx='2'/><path d='M8 11V8a4 4 0 018 0v3'/>")
-                : QStringLiteral("<rect x='5' y='11' width='14' height='9.5' rx='2'/><path d='M8 11V8a4 4 0 017.6-1.7'/>");
 }
 
 void IconButton::changeEvent(QEvent* e)

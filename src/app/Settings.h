@@ -19,8 +19,8 @@ struct Settings {
     QStringList rightCards;
     QStringList stagingLeftCards;        // Staging page
     QStringList stagingRightCards;
-    bool lockCards = false;              // read only: the old Lock Cards box; on, every card is locked once at the start
-    QStringList lockedCards;             // the locked cards (their padlock, or Lock All Cards), as page/TITLE
+    bool lockCards = false;              // View > Lock Cards (and the box in the header): no card can be dragged
+    QStringList lockedCards;             // cards locked one by one (their padlock), as page/TITLE
     bool sidebarHidden = false;          // the sidebar folded away (the header's panel button, View > Show Sidebar)
     QStringList panelWidths;             // dragged widths, as key=px: a page's left column (its key), "sidebar"
     QString page = QStringLiteral("youtube");   // the page shown

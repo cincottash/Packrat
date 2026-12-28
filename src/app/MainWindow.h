@@ -15,6 +15,7 @@
 
 class QAction;
 class QActionGroup;
+class QCheckBox;
 class QLabel;
 class QListWidget;
 class QListWidgetItem;
@@ -23,7 +24,6 @@ class QSlider;
 class QStackedWidget;
 class QToolButton;
 class QVariantAnimation;
-class Cards;
 class IconButton;
 class Page;
 class PanelEdge;
@@ -47,8 +47,6 @@ public:
     void setSidebarWidth(int px, bool save);   // kept (save) or only shown while its edge is dragged
     void setSidebarShown(bool shown, bool slide);   // folded away or back (kept); slide: over 180 ms
     PanelEdge* sidebarEdge() const { return m_sidebarEdge; }
-    void lockAll(bool locked);                 // every card on every page
-    bool allCardsLocked() const;
     Shortcuts* shortcuts() const { return m_shortcuts; }
 
     // A command's shortcut, changed as the Settings window's Keyboard Shortcuts page does it: an error to show
@@ -74,8 +72,6 @@ private:
     int sidebarWidth() const;                  // its own width, also while it's folded away
     void setSidebarRoom(int px);
     void updateSidebarButton();                // its tooltip: what it does now, and its keys
-    static Cards* cardsOf(const Page* page);   // null: a page without cards
-    void updateLockAll();
     void addPage(Page* page, QListWidgetItem* item);
     void pageChanged();
     void updateHeader();
@@ -119,8 +115,7 @@ private:
     QAction* m_detailedAct = nullptr;
     QAction* m_topAct = nullptr;
     QAction* m_lockAct = nullptr;
-    QAction* m_unlockAct = nullptr;
-    IconButton* m_lockAllBtn = nullptr;      // in the header: Lock All Cards, or Unlock All Cards when all are locked
+    QCheckBox* m_lockBox = nullptr;          // Lock Cards in plain sight, in the header (the same as m_lockAct)
     QAction* m_sidebarAct = nullptr;
     IconButton* m_sidebarBtn = nullptr;      // in the header, at the left: folds the sidebar away and back
     QWidget* m_sidebarHolder = nullptr;      // the sidebar's place in the window (a SidebarHolder)

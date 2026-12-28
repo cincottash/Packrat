@@ -203,6 +203,25 @@ QString SshSession::defaultKeyFile()
     return {};
 }
 
+QString SshSession::libraryVersion() { return QStringLiteral("libssh2 ") + QString::fromLatin1(libssh2_version(0)); }
+
+bool SshSession::libraryWorks()
+{
+    initOnce();
+    _LIBSSH2_SESSION* s = libssh2_session_init();
+    if (!s) return false;
+    const char** algs = nullptr;
+    const int n = libssh2_session_supported_algs(s, LIBSSH2_METHOD_HOSTKEY, &algs);
+    bool ed25519 = false, rsa = false;
+    for (int i = 0; i < n; ++i) {
+        ed25519 = ed25519 || qstrcmp(algs[i], "ssh-ed25519") == 0;
+        rsa = rsa || qstrcmp(algs[i], "rsa-sha2-512") == 0;   // plain "ssh-rsa" is refused by today's servers
+    }
+    if (algs) libssh2_free(s, algs);
+    libssh2_session_free(s);
+    return ed25519 && rsa;
+}
+
 void SshSession::disconnect()
 {
     if (m_shell) {

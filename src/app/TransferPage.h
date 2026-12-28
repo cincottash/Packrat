@@ -1,5 +1,5 @@
 // The Transfer page (Library > Transfer): send a folder (the Ready folder, by default) to the server's media folder,
-// with rsync through WSL (as when it's run by hand) or with the app's own SFTP, with Preview (a dry run), progress,
+// with rsync (through WSL on Windows; as when it's run by hand) or with the app's own SFTP, with Preview (a dry run), progress,
 // and Stop. Sent files can be taken out of the Ready folder (they're hard links: the downloads stay).
 #pragma once
 

@@ -3,9 +3,10 @@
 // other cards slide aside to make room. Letting go outside the columns puts everything back. A click on a card's title
 // row (without moving) folds it.
 //
-// Locks: a locked card (setCardLocked; the user, 2026-12-20: "I want to be able to lock individual cards on the page.
-// You can fix them in place while keeping some unlocked") can't be picked up, and keeps its place in its column (the
-// same number of cards above it) while the others are moved around it.
+// Locks: Lock Cards (setLocked) keeps every card still, as in Red Dawn and Mandelscape. A card locked on its own
+// (setCardLocked; the user, 2026-12-20: "I want to be able to lock individual cards on the page. You can fix them in
+// place while keeping some unlocked") can't be picked up, and keeps its place in its column (the same number of cards
+// above it) while the others are moved around it.
 //
 // Traps it handles (Red Dawn, lessons-learned 14.1): once the dragged card is hidden it no longer gets the mouse on a
 // real desktop, so a small widget on the window takes the mouse (grabMouse) before the card hides, and lets it go at
@@ -39,9 +40,11 @@ public:
     // A card of that column (its usual one); a click on its title row (without moving) folds or unfolds it.
     void addCard(const QString& column, QFrame* card, const QString& title, QWidget* titleRow);
 
-    void setCardLocked(const QString& title, bool locked);
+    void setLocked(bool locked);                                // Lock Cards: no card can be picked up
+    bool locked() const { return m_locked; }
+    void setCardLocked(const QString& title, bool locked);     // this card alone
     bool cardLocked(const QString& title) const;
-    bool canMove(const QString& title) const;                  // not locked
+    bool canMove(const QString& title) const;                  // neither lock is on
 
     QStringList order(const QString& column) const;            // card titles, top to bottom
     QString columnOf(const QString& title) const;              // the column a card is in now
@@ -111,6 +114,7 @@ private:
     QFrame* m_pressCard = nullptr;
     QPointF m_pressAt;
     QFrame* m_dragging = nullptr;
+    bool m_locked = false;
     QList<Plan> m_plans;                       // one per column, made when the drag starts
     int m_originColumn = -1;
     int m_originSlot = 0;

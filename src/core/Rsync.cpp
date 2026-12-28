@@ -16,11 +16,20 @@ QString wslPath(const QString& windowsPath)
     return QStringLiteral("/mnt/%1%2").arg(m.captured(1).toLower(), rest.isEmpty() ? QString() : QLatin1Char('/') + rest);
 }
 
-QStringList wslArgs(const Options& o)
+QStringList wslArgs(const Options& o) { return QStringList{QStringLiteral("--exec"), QStringLiteral("rsync")} + rsyncArgs(o); }
+
+#ifdef Q_OS_WIN
+QString program() { return QStringLiteral("wsl.exe"); }
+QStringList programArgs(const Options& o) { return wslArgs(o); }
+#else
+QString program() { return QStringLiteral("rsync"); }
+QStringList programArgs(const Options& o) { return rsyncArgs(o); }
+#endif
+
+QStringList rsyncArgs(const Options& o)
 {
-    QStringList a = {QStringLiteral("--exec"), QStringLiteral("rsync"),
-                     // Folders 755 and files 644 on the server: a Windows drive seen from WSL says 777 for everything.
-                     QStringLiteral("-rltp"), QStringLiteral("--chmod=D755,F644"), QStringLiteral("--partial"),
+    // Folders 755 and files 644 on the server: a Windows drive seen from WSL says 777 for everything.
+    QStringList a = {QStringLiteral("-rltp"), QStringLiteral("--chmod=D755,F644"), QStringLiteral("--partial"),
                      QStringLiteral("--protect-args"), QStringLiteral("--no-inc-recursive"), QStringLiteral("--info=progress2,name1")};
     const bool remote = o.destination.contains(QLatin1Char('@')) && o.destination.contains(QLatin1Char(':')) &&
                         !QRegularExpression(QStringLiteral("^[A-Za-z]:[\\\\/]")).match(o.destination).hasMatch();
@@ -62,10 +71,19 @@ QString explain(int exitCode, const QString& last)
 {
     if (last.contains(QLatin1String("Permission denied (publickey"), Qt::CaseInsensitive) ||
         last.contains(QLatin1String("Host key verification failed"), Qt::CaseInsensitive))
+#ifdef Q_OS_WIN
         return QStringLiteral("rsync couldn't sign in to the server. It uses WSL's own SSH: a key in WSL's ~/.ssh that the "
                               "server accepts (ssh-copy-id), as when rsync is run by hand.");
+#else
+        return QStringLiteral("rsync couldn't sign in to the server. It uses ssh: a key in ~/.ssh that the server accepts "
+                              "(ssh-copy-id, or Set Up Key Sign-In on the Server page), as when rsync is run by hand.");
+#endif
     if (last.contains(QLatin1String("command not found"), Qt::CaseInsensitive) || exitCode == 127)
+#ifdef Q_OS_WIN
         return QStringLiteral("rsync isn't installed in WSL (in WSL: sudo apt install rsync), or on the server.");
+#else
+        return QStringLiteral("rsync isn't installed on the server.");
+#endif
     if (last.contains(QLatin1String("No space left"), Qt::CaseInsensitive)) return QStringLiteral("The server's drive is full.");
     switch (exitCode) {
     case 0: return {};
@@ -73,7 +91,11 @@ QString explain(int exitCode, const QString& last)
     case 23: return QStringLiteral("Some files couldn't be sent: %1").arg(last);
     case 24: return QStringLiteral("Some files vanished while sending (they were moved or deleted).");
     case 255: return QStringLiteral("The connection to the server failed: %1").arg(last);
+#ifdef Q_OS_WIN
     case -1: return QStringLiteral("WSL couldn't be started. Is WSL installed (wsl --install)?");
+#else
+    case -1: return QStringLiteral("rsync couldn't be started. Is it installed?");
+#endif
     default: return QStringLiteral("rsync stopped (code %1): %2").arg(exitCode).arg(last);
     }
 }

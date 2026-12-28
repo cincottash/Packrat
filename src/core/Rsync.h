@@ -1,5 +1,5 @@
-// rsync, run through WSL (Windows has no rsync of its own): the command line, Windows paths as WSL sees them, and
-// rsync's progress lines read back.
+// rsync, run through WSL on Windows (which has no rsync of its own) and directly on Linux: the command line, Windows
+// paths as WSL sees them, and rsync's progress lines read back.
 #pragma once
 
 #include <QString>
@@ -14,13 +14,17 @@ struct Options {
     QString source;            // a local folder (Windows path); its contents are sent
     QString destination;       // "user@host:/path" or a local folder (Windows path)
     int port = 22;             // for a server
-    QString identity;          // the key ssh signs in with, as WSL sees it ("~/.ssh/yt-arch_ed25519"); empty: ssh's own
+    QString identity;          // the key ssh signs in with ("~/.ssh/yt-arch_ed25519", as WSL sees it); empty: ssh's own
     bool dryRun = false;       // list what would be sent, send nothing
     bool removeSent = false;   // take sent files out of the source folder
     QStringList leaveOut;      // files not sent, relative to the source ("Show/S01/E01.mkv")
 };
+QStringList rsyncArgs(const Options& o);   // rsync's own arguments
 // The arguments for wsl.exe: "--exec rsync ..." (no shell in between, so names with spaces and quotes are safe).
 QStringList wslArgs(const Options& o);
+// What this system runs: wsl.exe with wslArgs() on Windows, rsync itself with rsyncArgs() elsewhere.
+QString program();
+QStringList programArgs(const Options& o);
 
 struct Progress {
     qint64 bytes = 0;          // sent so far

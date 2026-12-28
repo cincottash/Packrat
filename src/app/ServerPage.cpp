@@ -1435,7 +1435,7 @@ QString ServerPage::statusTone() const
     return m_conn->isOpen() || m_sample ? QStringLiteral("ok") : QStringLiteral("idle");
 }
 
-void ServerPage::setCardsLocked(bool locked) { m_cards->setAllLocked(locked); }
+void ServerPage::setCardsLocked(bool locked) { m_cards->setLocked(locked); }
 void ServerPage::setActivityShown(bool shown) { m_cards->setOpen(kActivity, shown); }
 bool ServerPage::activityShown() const { return m_cards->isOpen(kActivity); }
 void ServerPage::resetView()
