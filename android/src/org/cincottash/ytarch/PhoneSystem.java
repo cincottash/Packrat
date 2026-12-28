@@ -44,9 +44,10 @@ public class PhoneSystem {
     private static native void unlocked(boolean ok);
     private static native void scanned(String code, String error);
     private static native void link(String link);
+    private static native void configuration();
 
     private static final WeakHashMap<Activity, Object> known = new WeakHashMap<>();
-    private static boolean watching = false;
+    private static boolean watching = false;       // from then on the native methods are there
 
     // The activity gets the Back handler and the insets listener. Android makes a new activity while the app keeps
     // running when some settings change (the screen's resolution, for one): every new one gets them too.
@@ -244,6 +245,10 @@ public class PhoneSystem {
 
     static void linkArrived(Intent i) {
         String s = linkOf(i);
-        if (!s.isEmpty()) link(s);
+        if (watching && !s.isEmpty()) link(s);      // before that, the app asks for it itself (startLink)
+    }
+
+    static void configurationChanged() {
+        if (watching) configuration();
     }
 }

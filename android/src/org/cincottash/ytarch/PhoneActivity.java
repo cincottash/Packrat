@@ -3,10 +3,18 @@
 package org.cincottash.ytarch;
 
 import android.content.Intent;
+import android.content.res.Configuration;
 
 import org.qtproject.qt.android.bindings.QtActivity;
 
 public class PhoneActivity extends QtActivity {
+    // The phone's text size (also a quick setting, over the open app), its light or dark look, its resolution.
+    @Override
+    public void onConfigurationChanged(Configuration now) {
+        super.onConfigurationChanged(now);
+        PhoneSystem.configurationChanged();
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);

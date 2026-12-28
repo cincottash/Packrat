@@ -51,4 +51,7 @@ void scanCode(std::function<void(const QString& code, const QString& error)> don
 QString startLink();
 void onLink(std::function<void(const QString&)> link);
 
+// The phone's text size, its light or dark look or its resolution was changed while the app is open.
+void onConfiguration(std::function<void()> changed);
+
 }  // namespace android_system

@@ -1,8 +1,8 @@
 # yt-arch
 
 One window for a home **Jellyfin** library: download YouTube channels, name your other downloads the way Jellyfin
-reads them, send them to the server, and look after the server and its network. Free and open source (GPL-3.0),
-one file to run, nothing to install.
+reads them, send them to the server, and look after the server and its network, from the PC or from an Android phone.
+Free and open source (GPL-3.0); on a PC it's one file to run, nothing to install.
 
 **[⬇ Download for Windows](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch.exe)** ·
 **[⬇ Download for Linux](https://github.com/cincottash/yt-arch/releases/latest/download/yt-arch-x86_64.AppImage)**
@@ -11,7 +11,9 @@ one file to run, nothing to install.
 > [!NOTE]
 > **Work in progress**, and *yt-arch* is a working name. The YouTube part works and has been tested with real
 > downloads; the rest is built and tested on test data, but not yet against a real Jellyfin server. The Linux version
-> is new and hasn't been used on a real Linux desktop yet. [Status](#status) says exactly what works.
+> is new and hasn't been used on a real Linux desktop yet. The Android app is newer still: it isn't among the downloads
+> yet, only in the [automatic builds](https://github.com/cincottash/yt-arch/actions). [Status](#status) says exactly
+> what works.
 
 ![The YouTube page: three channels on the left, the chosen channel's videos on the right with their type, upload dates, lengths, sizes and states, and the channel's own options below the list of channels](.github/screenshot.png)
 
@@ -64,6 +66,11 @@ one file to run, nothing to install.
 </tr>
 </table>
 
+![Four screens of the phone app: Home with the server's state and six large buttons, a docker-compose.yml open in the editor, the services with Restart, Stop and Log, and the Network screen with the home address and Tailscale](.github/readme/phone.png)
+
+**Your server in your pocket.** The Android app opens the server's files, edits its config files, restarts its services
+and has a console, at home and, through Tailscale, anywhere else.
+
 ## What it does
 
 - **YouTube:** paste a channel's link, choose what it includes (videos, Shorts, live streams) and tick the videos
@@ -76,7 +83,9 @@ one file to run, nothing to install.
   uptime, whether Jellyfin runs), a full file manager on the server, and terminal tabs.
 - **Torrents:** the torrents in qBittorrent (through its Web UI), or downloaded by the app's own engine, and a search
   of torrent sites with qBittorrent's search plugins.
-- **Network:** ExpressVPN, Tailscale, DuckDNS and Nginx Proxy Manager in one place.
+- **Network:** ExpressVPN, Tailscale, DuckDNS and Nginx Proxy Manager in one place. A server can have two addresses, at
+  home and in Tailscale; whichever answers is used.
+- **Phone app** (Android 9 or newer): the same servers with their files, config files, services, console and network.
 - **The window:** 44 color themes, cards that fold, move and lock, resizable panels and columns, and keyboard
   shortcuts you can change.
 
@@ -91,7 +100,9 @@ one file to run, nothing to install.
 | **Torrents: qBittorrent** | 🟡 Built, tested against a stand-in | Needs qBittorrent's Web UI switched on; not yet tried with a real qBittorrent. |
 | **Torrent search** | ✅ Works | qBittorrent's search plugins, run here with Python: a real search found results in under a second. Through qBittorrent's own search: tested against a stand-in. |
 | **Torrents: built-in engine** | ✅ Works (without the VPN) | A real torrent from the internet (an open film, 123 MB) downloaded in 43 seconds; two engines on one PC, a restart, pause and resume. The VPN-only mode not yet tried with the VPN on. |
-| **Network** | 🟠 Started | ExpressVPN's status is read for real; connecting, Tailscale, DuckDNS and Nginx Proxy Manager are untested. |
+| **Phone app** | 🟡 Built, not yet on a real phone | Every screen tried on Android's emulator against a test server on this PC: sign-in and key, files, editing and saving config files, services, console; upright and sideways, several resolutions and text sizes. |
+| **Tailscale** | 🟡 Built, tested against a stand-in | Two addresses for a server: the home address first, then Tailscale, and a different machine answering at the home address is noticed. Not yet used over a real Tailscale network. |
+| **Network** | 🟠 Started | ExpressVPN's status is read for real; connecting, DuckDNS and Nginx Proxy Manager are untested. |
 | **Jellyfin library refresh** | 🟠 Untested | Asks Jellyfin to scan after downloads (needs an API key); not yet tried with a real server. |
 | **Linux** | 🟡 Built, hardly tried | The AppImage is built on Ubuntu 22.04, starts there, draws its window, and every part answers its self-check. Not yet used on a real Linux desktop. |
 
@@ -188,6 +199,33 @@ Choose the **Engine**:
 Search tab). With qBittorrent connected its own search runs; otherwise the same plugins run here with Python. Pick a
 category and all plugins or one; double-click a result to download it with the engine in use.
 
+### The phone app
+
+1. Install the APK (from the newest run of the [automatic builds](https://github.com/cincottash/yt-arch/actions), under
+   *Artifacts*, or your own build). Android asks once whether to allow apps from that source.
+2. On the PC, choose **Add to Phone…** on the Server page; in the phone app, **Add a Server** and **Scan the Code From
+   the PC**. Or type the server in by hand.
+3. The phone makes a key of its own, asks for the server's password once to add it there, and doesn't keep the
+   password. The key stays locked on the phone by Android.
+
+- **Files:** open folders, copy, move, rename, duplicate, new folders and files, upload from the phone and save to it,
+  search, Properties. Deleting is off until you allow it in Settings, and then goes to the server's Trash.
+- **Config Files:** finds `docker-compose.yml`, `.env` and similar files, and edits them with a row of the keys the
+  phone's keyboard hides. **Save** keeps the version before it (**Undo the Last Save**) and offers to apply the change.
+- **Services:** Docker containers and system services: Restart, Stop, Start and their logs.
+- **Console:** a terminal with Esc, Tab, Ctrl and arrow keys, and saved commands.
+- **Settings:** themes, text size, and a lock with fingerprint or PIN.
+
+### Away from home: Tailscale
+
+[Tailscale](https://tailscale.com) connects your devices privately, so the server needs no port open to the internet.
+Install it on the server, and on the phone and PC you use, all signed in to the same account.
+
+A server then has two addresses. The home address is tried first; when it doesn't answer, or another machine answers
+there, the Tailscale address is used. On the PC, **Network ▸ Use for Server…** picks the server from your Tailscale
+devices (or type its address in the server's settings, where **Connect Through** can also force one of the two). On the
+phone, the **Network** screen finds the address once the server has Tailscale, and turns Tailscale on and off.
+
 ### The window
 
 - **Cards:** **Hide** / **Show** folds a card. Drag a card by its title (or any empty part) to another place or into
@@ -209,6 +247,7 @@ category and all plugins or one; double-click a result to download it with the e
   download with the VPN on, qBittorrent's Web UI, ExpressVPN connect and disconnect, Tailscale, DuckDNS and Nginx
   Proxy Manager.
 - **Linux:** use on a real Linux desktop.
+- **Phone app:** use on a real phone and over a real Tailscale network, then a place among the downloads.
 
 <details>
 <summary><b>Reference: command line, where things are kept</b></summary>
@@ -235,7 +274,8 @@ category and all plugins or one; double-click a result to download it with the e
 
 Passwords, keys and tokens (servers, qBittorrent, Jellyfin, DuckDNS, Nginx Proxy Manager) are kept in Windows
 Credential Manager under `yt-arch/…`, never in a file. On Linux they're files in the app data folder that only your
-user can read.
+user can read. The phone app keeps its key and saved passwords encrypted by Android's Keystore, and none of it goes into
+Android's backups.
 
 </details>
 
@@ -265,7 +305,20 @@ bash packaging/linux/build-deps.sh ~/deps
 QT_ROOT_DIR=~/Qt/6.12.0/gcc_64 bash packaging/linux/build-appimage.sh ~/deps ~/yt-arch-build
 ```
 
-The packages they need are listed in `.github/workflows/build-apps.yml`, which builds both versions on GitHub.
+The phone app is Qt Quick, built with Qt 6.8.3 for Android, JDK 17 and NDK 26.1.10909125, on Windows (in Git Bash) or
+Linux. The script builds libssh2 and libvterm and fetches OpenSSL for Android:
+
+```
+ANDROID_NDK_ROOT=<ndk> bash packaging/android/build-deps.sh ~/android-deps arm64-v8a
+~/Qt/6.8.3/android_arm64_v8a/bin/qt-cmake -S . -B build-android -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DQT_HOST_PATH=~/Qt/6.8.3/gcc_64 -DANDROID_SDK_ROOT=<sdk> -DANDROID_NDK_ROOT=<ndk> -DANDROID_DEPS_DIR=~/android-deps
+cmake --build build-android --target apk
+```
+
+The APK it makes is unsigned; sign it with your own key (`zipalign`, then `apksigner`).
+
+The packages the Linux and Android builds need are listed in `.github/workflows/build-apps.yml`, which builds all three
+versions on GitHub.
 
 **Code layout**
 
@@ -273,8 +326,10 @@ The packages they need are listed in `.github/workflows/build-apps.yml`, which b
 |---|---|
 | `src/core` | No window code: channels and videos (`Library`), naming (`Naming`), `.nfo` files (`Nfo`), the yt-dlp engine and download queue, release names and IMDb matching (`ReleaseName`, `Imdb`, `Staging`), SSH and SFTP (`Ssh`), rsync (`Rsync`), service answers (`Services`). |
 | `src/app` | The window and its pages, cards (`Cards`, `CardMover`), lists (`ListTable`), menus and shortcuts (`Shortcuts`), settings, themes, the built-in torrent engine (`BuiltinTorrents`), the terminal (`TerminalWidget`). |
-| `resources` | The icon and small pictures the themes use. |
-| `packaging` | The Windows icon and version info (`app.rc.in`), the icon tool, the Linux desktop entry and AppImage scripts. |
+| `src/mobile` | The phone app: its screens (`qml`) and what's behind them. It shares `src/core`, the themes and the terminal with the PC app. |
+| `android` | The phone app's Android side: manifest, icons and the Java parts (key storage, unlocking, files, Tailscale, the code scanner). |
+| `resources` | The icon, small pictures the themes use, and the editor and console font. |
+| `packaging` | The Windows icon and version info (`app.rc.in`), the icon tool, the Linux desktop entry and AppImage scripts, the Android app's libraries. |
 
 </details>
 
@@ -283,7 +338,8 @@ The packages they need are listed in `.github/workflows/build-apps.yml`, which b
 Copyright © 2026 cincottash. Licensed under the [GNU General Public License v3.0](LICENSE).
 
 Built with [Qt](https://www.qt.io) (LGPL-3.0), [libtorrent](https://libtorrent.org), [libssh2](https://libssh2.org),
-[libvterm](https://www.leonerd.org.uk/code/libvterm/) and [OpenSSL](https://www.openssl.org). Downloads from
+[libvterm](https://www.leonerd.org.uk/code/libvterm/) and [OpenSSL](https://www.openssl.org); the phone app's editor and
+console use the font [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License). Downloads from
 YouTube are made by [yt-dlp](https://github.com/yt-dlp/yt-dlp) with [ffmpeg](https://ffmpeg.org) and
 [Deno](https://deno.com), which the app fetches from their own releases. Sponsor segments come from
 [SponsorBlock](https://sponsor.ajay.app).

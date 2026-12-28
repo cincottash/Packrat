@@ -50,6 +50,9 @@ Rectangle {
                 text: screen.title
                 font.pixelSize: Theme.title
                 font.weight: Font.DemiBold
+                fontSizeMode: Text.HorizontalFit      // "docker-compose.yml" whole, beside the editor's three buttons
+                minimumPixelSize: Math.round(Theme.title * 0.72)
+                verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 Accessible.role: Accessible.Heading
             }

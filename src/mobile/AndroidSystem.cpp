@@ -30,6 +30,7 @@ std::function<void()> g_back;
 std::function<void(bool)> g_unlocked;
 std::function<void(const QString&, const QString&)> g_scanned;
 std::function<void(const QString&)> g_link;
+std::function<void()> g_configuration;
 
 QJniObject activity() { return QNativeInterface::QAndroidApplication::context(); }
 
@@ -88,6 +89,13 @@ void jniLink(JNIEnv*, jclass, jstring link)
     });
 }
 
+void jniConfiguration(JNIEnv*, jclass)
+{
+    later([] {
+        if (g_configuration) g_configuration();
+    });
+}
+
 void callWithActivity(const char* method)
 {
     const QJniObject a = activity();
@@ -130,8 +138,9 @@ void setUp()
         {"unlocked", "(Z)V", reinterpret_cast<void*>(jniUnlocked)},
         {"scanned", "(Ljava/lang/String;Ljava/lang/String;)V", reinterpret_cast<void*>(jniScanned)},
         {"link", "(Ljava/lang/String;)V", reinterpret_cast<void*>(jniLink)},
+        {"configuration", "()V", reinterpret_cast<void*>(jniConfiguration)},
     };
-    if (!env.registerNativeMethods(kSystem, methods, 5)) qWarning("PhoneSystem's native methods couldn't be registered");
+    if (!env.registerNativeMethods(kSystem, methods, int(std::size(methods)))) qWarning("PhoneSystem's native methods couldn't be registered");
     callWithActivity("install");
 }
 
@@ -207,6 +216,7 @@ QString startLink()
 }
 
 void onLink(std::function<void(const QString&)> link) { g_link = std::move(link); }
+void onConfiguration(std::function<void()> changed) { g_configuration = std::move(changed); }
 
 #else   // a PC: the screens can be looked at, without the phone's own functions
 
@@ -229,6 +239,7 @@ void openTailscale() {}
 void scanCode(std::function<void(const QString&, const QString&)> done) { done(QString(), QStringLiteral("There's no scanner on a PC.")); }
 QString startLink() { return {}; }
 void onLink(std::function<void(const QString&)>) {}
+void onConfiguration(std::function<void()>) {}
 
 #endif
 

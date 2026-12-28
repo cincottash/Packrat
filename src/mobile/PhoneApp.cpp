@@ -120,6 +120,14 @@ void PhoneApp::windowTurned()
     applyBars();   // Qt gives them their usual colour again when the phone is turned: white on a light theme
 }
 
+void PhoneApp::readTextSize()
+{
+    const double scale = qBound(0.85, android_system::fontScale(), 1.6);
+    if (scale == m_fontScale) return;
+    m_fontScale = scale;
+    emit fontScaleChanged();
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Coming and going
 
@@ -136,6 +144,10 @@ void PhoneApp::begin()
     });
     android_system::onBack([this] { emit backPressed(); });
     android_system::onLink([this](const QString& l) { link(l); });
+    android_system::onConfiguration([this] {
+        readTextSize();
+        windowTurned();
+    });
     const QString l = android_system::startLink();
     if (!l.isEmpty()) link(l);
     m_network.look();
@@ -155,11 +167,7 @@ void PhoneApp::setActive(bool active)
     const qint64 away = m_away ? now - m_away : 0;
     m_away = 0;
     if (!m_begun) return;
-    const double scale = qBound(0.85, android_system::fontScale(), 1.6);
-    if (scale != m_fontScale) {
-        m_fontScale = scale;
-        emit fontScaleChanged();
-    }
+    readTextSize();
     applyBars();
     m_network.look();
     emit settingsChanged();   // the phone's own lock may have been set up meanwhile

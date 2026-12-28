@@ -47,6 +47,8 @@ AppPage {
                     anchors { left: pill.right; leftMargin: 10; right: again.left; rightMargin: 6; verticalCenter: parent.verticalCenter }
                     text: App.server.through
                     font.pixelSize: Theme.sp(14)
+                    fontSizeMode: Text.HorizontalFit
+                    minimumPixelSize: 11
                     elide: Text.ElideRight
                 }
                 IconButton {
@@ -84,6 +86,8 @@ AppPage {
                         horizontalAlignment: Text.AlignRight
                         text: page.status.space || ""
                         font.pixelSize: Theme.sp(14)
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: 11
                         elide: Text.ElideRight
                     }
                 }

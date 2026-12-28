@@ -134,6 +134,7 @@ private:
     void updateKeepOn();
     void setLocked(bool on);
     void applyBars();
+    void readTextSize();
 
     PhoneStore m_store;
     PhoneServer m_server;
