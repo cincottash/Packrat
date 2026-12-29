@@ -50,6 +50,7 @@ struct Container {
     bool alive() const { return running() || state == QLatin1String("paused") || state == QLatin1String("restarting"); }
     bool failed() const;             // it ended with an error of its own (not because somebody stopped it)
     bool needsAttention() const;
+    bool madeByCompose() const { return !stack.isEmpty() && !service.isEmpty() && !files.isEmpty(); }   // so it can be made again
     bool carriesTailscale() const;   // it is the server's Tailscale: stopping it may cut the connection
     QString shortId() const { return id.left(12); }
 };
@@ -115,6 +116,9 @@ struct Host {
     const Network* network(const QString& idOrName) const;
     QList<const Container*> sharingNetworkOf(const Container& c) const;   // they go on only if they're restarted after it
     QList<const Container*> of(const Stack& s) const;
+    // Running containers of other stacks, or made by hand, that reach the network through one of this stack: with that one.
+    // ownToo: and those of the stack itself.
+    QList<QPair<const Container*, const Container*>> followersOf(const Stack& s, bool ownToo = false) const;
     int running() const;
     QString summary() const;         // "4 of 5 containers running"
 };
@@ -155,8 +159,10 @@ void addUpdates(Host& h, const Updates& u);
 
 // ---- Changing ----
 enum class Do { Start, Stop, Restart, Pause, Resume };
-QString containerCommand(const Cli& c, Do what, const QStringList& ids);       // one after the other
-QString removeCommand(const Cli& c, const Container& k);                       // its volumes stay
+// One after the other. Start: the first one; the others, which reach the network through it, are restarted after it.
+QString containerCommand(const Cli& c, Do what, const QStringList& ids);
+QString removeCommand(const Cli& c, const Container& k);                       // its volumes stay; one that runs is stopped first
+QString removeStoppedCommand(const Cli& c, const QString& id);                 // Docker refuses if it runs by now
 QString renameCommand(const Cli& c, const QString& id, const QString& name);
 QString restartPolicyCommand(const Cli& c, const QString& id, const QString& policy);
 QString logCommand(const Cli& c, const QString& id, int lines, bool times);
@@ -165,8 +171,10 @@ QString detailsCommand(const Cli& c, const QString& id);                       /
 QString variablesCommand(const Cli& c, const QString& id);
 
 enum class StackDo { Start, Stop, Restart, Update, TakeDown };
-// service: Update only this one; andAgain: services that share its network, which have to be made again after it.
-QString stackCommand(const Cli& c, const Stack& s, StackDo what, const QString& service = QString(), const QStringList& andAgain = {});
+// service: Update only this one. followers: containers that reach the network through one of these (Host::followersOf).
+// After a start, a restart or an update each of them is restarted, or made again if the one it goes through was.
+using Followers = QList<QPair<const Container*, const Container*>>;
+QString stackCommand(const Cli& c, const Stack& s, StackDo what, const QString& service = QString(), const Followers& followers = {});
 QString stackLogCommand(const Cli& c, const Stack& s, int lines, bool times);
 // Is this text a compose file that Docker understands? Nothing is started or written.
 QString checkCommand(const Cli& c, const QString& folder, const QString& name, const QByteArray& text);
@@ -225,9 +233,9 @@ QByteArray withoutColours(QByteArray log);                   // the colours some
 
 // ---- Questions before something stops or is taken away ----
 // through: the app reaches the server through Tailscale right now
-ts::Ask askStop(const Container& c, bool through);
+ts::Ask askStop(const Container& c, const Host& h, bool through);
 ts::Ask askRestart(const Container& c, const Host& h, bool through);
-ts::Ask askRemove(const Container& c, bool through);
+ts::Ask askRemove(const Container& c, const Host& h, bool through);
 ts::Ask askUpdate(const Container& c, const Host& h, bool through);
 ts::Ask askStop(const Stack& s, const Host& h, bool through);
 ts::Ask askRestart(const Stack& s, const Host& h, bool through);

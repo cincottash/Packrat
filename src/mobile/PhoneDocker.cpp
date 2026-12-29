@@ -499,7 +499,7 @@ void PhoneDocker::run(const Container& c, Do what)
     static const char* const done[] = {"started", "stopped", "restarted", "paused", "going on"};
     auto go = [this, c, what] { m_d.container(c, what, told(QStringLiteral("%1 is %2.").arg(c.name, QLatin1String(done[int(what)])))); };
     const bool through = m_d.throughTailscale();
-    if (what == Do::Stop) sure(askStop(c, through), go);
+    if (what == Do::Stop) sure(askStop(c, m_d.host(), through), go);
     else if (what == Do::Restart) sure(askRestart(c, m_d.host(), through), go);
     else go();
 }
@@ -558,7 +558,7 @@ void PhoneDocker::actContainer(const Container& c, const QString& key)
     } else if (key == QLatin1String("copy")) {
         copy(c.name);
     } else if (key == QLatin1String("remove") && whyNotRemoving().isEmpty()) {
-        sure(askRemove(c, m_d.throughTailscale()), [this, c] { m_d.removeContainer(c, told(QStringLiteral("%1 is removed.").arg(c.name))); }, true);
+        sure(askRemove(c, m_d.host(), m_d.throughTailscale()), [this, c] { m_d.removeContainer(c, told(QStringLiteral("%1 is removed.").arg(c.name))); }, true);
     }
 }
 

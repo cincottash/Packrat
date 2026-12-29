@@ -15,6 +15,9 @@ QString addressProblem(const QString& text);             // a machine's own addr
 QString resolverProblem(const QString& text);            // an address, or DNS over HTTPS ("https://dns.nextdns.io/abc")
 QString domainProblem(const QString& text);
 QString webhookProblem(const QString& url);
+// name: as typed, "jellyfin"; old: the one that is changed, empty for a new one. Saved under a name that exists, it would
+// take that one's place.
+QString serviceNameProblem(const QString& name, const QString& old, const QList<Service>& all);
 QString withoutPrefix(const QStringList& list, const char* prefix);    // tag:server, tag:media -> "server, media"
 
 // ---- Changes to the DNS settings ----

@@ -50,6 +50,7 @@ private:
     Tailnet& m_net;
     std::function<void(const Question&, Answer)> m_ask;
     bool m_opening = false, m_saving = false;
+    QByteArray m_tag;                // of the rules the editor's text was made from
 };
 
 class PhoneTailscale : public QObject {

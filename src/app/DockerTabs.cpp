@@ -438,12 +438,12 @@ void ContainersTab::run(const QStringList& ids, Do what)
             m_d.container(c, what, told(QStringLiteral("%1 is %2.").arg(c.name, QLatin1String(done[int(what)]))));
     };
     if (what != Do::Stop && what != Do::Restart) return go();
-    if (all.size() == 1) return sure(what == Do::Stop ? askStop(all.first(), m_d.throughTailscale()) : askRestart(all.first(), m_d.host(), m_d.throughTailscale()), go);
+    if (all.size() == 1) return sure(what == Do::Stop ? askStop(all.first(), m_d.host(), m_d.throughTailscale()) : askRestart(all.first(), m_d.host(), m_d.throughTailscale()), go);
     QStringList who;
     QString more;
     for (const Container& c : std::as_const(all)) {
         who << c.name;
-        if (m_d.throughTailscale() && c.carriesTailscale()) more = askStop(c, true).text.section(QLatin1String("\n\n"), 1);
+        if (m_d.throughTailscale() && c.carriesTailscale()) more = askStop(c, m_d.host(), true).text.section(QLatin1String("\n\n"), 1);
     }
     const QString verb = what == Do::Stop ? QStringLiteral("Stop") : QStringLiteral("Restart");
     sure({QStringLiteral("%1 %2 Containers?").arg(verb).arg(all.size()), names(who) + (more.isEmpty() ? QString() : QStringLiteral("\n\n") + more), verb}, go);
@@ -539,7 +539,7 @@ QMenu* ContainersTab::menuOf(const Container& c)
     });
     m->addSeparator();
     add(m, QStringLiteral("Remove…"), busy, [this, c] {
-        sure(askRemove(c, m_d.throughTailscale()), [this, c] { m_d.removeContainer(c, told(QStringLiteral("%1 is removed.").arg(c.name))); }, true);
+        sure(askRemove(c, m_d.host(), m_d.throughTailscale()), [this, c] { m_d.removeContainer(c, told(QStringLiteral("%1 is removed.").arg(c.name))); }, true);
     });
     return m;
 }

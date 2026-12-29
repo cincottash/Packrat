@@ -85,11 +85,17 @@ void Tailnet::setKey(const QString& key)
     m_tokenEnds = {};
     m_keyEnds = {};
     m_scopes.clear();
-    m_waiting.clear();
+    const auto waiting = std::exchange(m_waiting, {});
     clear();
     emit keyChanged();
     for (int p = 0; p < PartCount; ++p) emit changed(p);
     if (isPersonal()) readKeyEnd();
+    // What was under way with the old key gets an answer too.
+    for (const auto& w : waiting) w(QString());
+    for (QList<Done>& l : m_after) {
+        const QList<Done> after = std::exchange(l, {});
+        for (const Done& done : after) done(true, QString());
+    }
 }
 
 void Tailnet::tryKey(const QString& key, Done done)
@@ -206,12 +212,24 @@ QString Tailnet::words(int status, const QByteArray& body, const QString& networ
     return QStringLiteral("Tailscale answered with an error (HTTP %1).").arg(status);
 }
 
+namespace {
+Tailnet::Answer otherKey()
+{
+    Tailnet::Answer a;
+    a.error = QStringLiteral("The key was changed in the meantime. Look whether this was still done.");
+    return a;
+}
+}
+
 void Tailnet::call(const QByteArray& verb, const QString& path, const QByteArray& body, Then then, const Headers& headers)
 {
     if (m_sample) return;
     const int round = m_round;
     withToken([this, verb, path, body, then, headers, round](const QString& error) {
-        if (round != m_round) return;
+        if (round != m_round) {
+            if (verb != "GET") then(otherKey());
+            return;
+        }
         if (!error.isEmpty()) {
             Answer a;
             a.error = error;
@@ -232,7 +250,10 @@ void Tailnet::send(const QByteArray& verb, const QString& path, const QByteArray
     QNetworkReply* r = m_net->sendCustomRequest(req, verb, body);
     connect(r, &QNetworkReply::finished, this, [this, r, verb, path, body, then, headers, again, round = m_round] {
         r->deleteLater();
-        if (round != m_round) return;            // another key is in use by now
+        if (round != m_round) {                  // another key is in use by now
+            if (verb != "GET") then(otherKey());
+            return;
+        }
         Answer a;
         a.status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         a.body = r->readAll();
@@ -240,7 +261,11 @@ void Tailnet::send(const QByteArray& verb, const QString& path, const QByteArray
         // The hour's token ended early (the computer slept, the clock was set): one new one.
         if (a.status == 401 && !isPersonal() && !again) {
             m_token.clear();
-            withToken([this, verb, path, body, then, headers](const QString& error) {
+            withToken([this, verb, path, body, then, headers, round](const QString& error) {
+                if (round != m_round) {
+                    if (verb != "GET") then(otherKey());
+                    return;
+                }
                 if (error.isEmpty()) return send(verb, path, body, then, headers, true);
                 Answer no;
                 no.error = error;
@@ -256,8 +281,9 @@ void Tailnet::send(const QByteArray& verb, const QString& path, const QByteArray
 void Tailnet::change(const QByteArray& verb, const QString& path, const QByteArray& body, Part p, Done done)
 {
     call(verb, path, body, [this, p, done](const Answer& a) {
-        if (a.ok()) load(p);
-        done(a.ok(), a.error);
+        if (!a.ok()) return done(false, a.error);
+        m_after[p] << done;
+        if (!load(p)) m_after[p].takeLast()(true, QString());
     });
 }
 
@@ -278,10 +304,10 @@ core::ts::Machine Tailnet::machine(const QString& nameOrId) const
     return {};
 }
 
-void Tailnet::load(Part p)
+bool Tailnet::load(Part p)
 {
-    if (!hasKey() || m_sample) return;
-    if (p == Invites && !isPersonal()) return;               // Tailscale lets only people see invites
+    if (!hasKey() || m_sample || p == PartCount) return false;
+    if (p == Invites && !isPersonal()) return false;         // Tailscale lets only people see invites
     m_loading.insert(p);
     emit changed(p);
     QString path;
@@ -304,9 +330,12 @@ void Tailnet::load(Part p)
     case Keys: path = QStringLiteral("/tailnet/-/keys?all=true"); break;
     case Webhooks: path = QStringLiteral("/tailnet/-/webhooks"); break;
     case Invites: path = QStringLiteral("/tailnet/-/user-invites"); break;
-    case PartCount: return;
+    case PartCount: break;
     }
-    call("GET", path, {}, [this, p](const Answer& a) { take(p, a); }, h);
+    call("GET", path, {}, [this, p, n = ++m_asked[p]](const Answer& a) {
+        if (n == m_asked[p]) take(p, a);                     // an older answer may be from before a change
+    }, h);
+    return true;
 }
 
 void Tailnet::loadAgain()
@@ -347,6 +376,8 @@ void Tailnet::take(Part p, const Answer& a)
         }
     }
     emit changed(p);
+    const QList<Done> after = std::exchange(m_after[p], {});
+    for (const Done& done : after) done(true, QString());
 }
 
 void Tailnet::setLogDays(int days)
@@ -453,12 +484,15 @@ void Tailnet::checkRules(const QString& text, Done done)
     }, {{"Content-Type", "application/hujson"}});
 }
 
-void Tailnet::saveRules(const QString& text, Done done)
+void Tailnet::saveRules(const QString& text, const QByteArray& tag, Done done)
 {
     Headers h{{"Content-Type", "application/hujson"}, {"Accept", "application/hujson"}};
-    if (!m_rulesTag.isEmpty()) h << qMakePair(QByteArray("If-Match"), m_rulesTag);   // not over somebody else's change
+    if (!tag.isEmpty()) h << qMakePair(QByteArray("If-Match"), tag);   // not over somebody else's change
     call("POST", QStringLiteral("/tailnet/-/acl"), text.toUtf8(), [this, done](const Answer& a) {
-        if (a.ok()) take(Rules, a);
+        if (a.ok()) {
+            ++m_asked[Rules];
+            take(Rules, a);
+        }
         done(a.ok(), a.status == 412 ? QStringLiteral("The rules were changed somewhere else since they were loaded here. Load them again, then make your change.") : a.error);
     }, h);
 }

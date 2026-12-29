@@ -310,7 +310,6 @@ void DockerPage::connectNow(bool quiet)
     showAll();
     if (quiet) {
         m_conn->open(p, secrets::load(serverSecretName(p)), knownHostsFile(), false, [this, p](const SshConnection::Opened& o) {
-            m_home = o.home;
             connected(o.ok, o.error, p);
         });
         return;
@@ -402,7 +401,7 @@ void DockerPage::editFile(const Stack& s)
 void DockerPage::newStack()
 {
     const core::SshProfile& p = m_docker->profile();
-    const QString home = !m_home.isEmpty() ? m_home : p.user == QLatin1String("root") ? QStringLiteral("/root") : QStringLiteral("/home/") + p.user;
+    const QString home = !m_conn->home().isEmpty() ? m_conn->home() : p.user == QLatin1String("root") ? QStringLiteral("/root") : QStringLiteral("/home/") + p.user;
     auto* e = new ComposeEditor(*m_docker, home, this);
     connect(e, &ComposeEditor::said, this, &DockerPage::say);
     connect(e, &ComposeEditor::startWanted, m_stacks, &StacksTab::start);

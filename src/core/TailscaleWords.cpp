@@ -6,6 +6,7 @@
 #include <QLocale>
 #include <QRegularExpression>
 #include <QUrl>
+#include <algorithm>
 
 namespace core::ts {
 
@@ -88,6 +89,14 @@ QString domainProblem(const QString& text)
     return ok.match(text).hasMatch() ? QString() : QStringLiteral("Type a domain, such as example.org.");
 }
 
+QString serviceNameProblem(const QString& name, const QString& old, const QList<Service>& all)
+{
+    if (const QString bad = nameProblem(name); !bad.isEmpty()) return bad;
+    const QString full = QStringLiteral("svc:") + name.toLower();
+    if (full == old) return {};
+    const bool there = std::any_of(all.begin(), all.end(), [&full](const Service& s) { return s.name == full; });
+    return there ? QStringLiteral("There's a service with that name already.") : QString();
+}
 QString webhookProblem(const QString& url)
 {
     const QUrl u(url);

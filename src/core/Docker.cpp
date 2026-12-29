@@ -169,6 +169,14 @@ QList<const Container*> Host::sharingNetworkOf(const Container& one) const
         if (c.running() && !c.networkOf.isEmpty() && (c.networkOf == one.id || c.networkOf == one.name)) l << &c;
     return l;
 }
+QList<QPair<const Container*, const Container*>> Host::followersOf(const Stack& s, bool ownToo) const
+{
+    QList<QPair<const Container*, const Container*>> l;
+    for (const Container* c : of(s))
+        for (const Container* with : sharingNetworkOf(*c))
+            if (ownToo || with->stack != s.name) l << qMakePair(with, c);
+    return l;
+}
 int Host::running() const
 {
     return int(std::count_if(containers.begin(), containers.end(), [](const Container& c) { return c.running(); }));
@@ -214,7 +222,10 @@ QString lookCommand(const QStringList& known)
     s += QStringLiteral(
         "for p in \"$HOME\" \"$HOME\"/*/ \"$HOME\"/docker/*/ \"$HOME\"/stacks/*/ /srv/docker /srv/docker/*/ /opt/docker /opt/docker/*/ /opt/stacks/*/ /docker /docker/*/; do "
         "p=${p%/}; for f in compose.yaml compose.yml docker-compose.yml docker-compose.yaml; do "
-        "if [ -f \"$p/$f\" ]; then printf '\\t%s\\t%s\\n' \"$p\" \"$p/$f\"; break; fi; done; done; echo @@end");
+        "if [ -f \"$p/$f\" ]; then "
+        // ... and the one beside it whose settings it adds: named with -f, Compose doesn't look for it itself.
+        "o=; for g in compose.override.yml compose.override.yaml docker-compose.override.yml docker-compose.override.yaml; do if [ -f \"$p/$g\" ]; then o=\"\t$p/$g\"; break; fi; done; "
+        "printf '\\t%s\\t%s%s\\n' \"$p\" \"$p/$f\" \"$o\"; break; fi; done; done; echo @@end");
     return sh(s);
 }
 
@@ -381,8 +392,12 @@ Host parseLook(const QByteArray& output, const QString& user)
     // The files of stacks that don't run (each file once; the ones known by name come first).
     for (const QStringList& f : std::as_const(files)) {
         const QStringList paths = f.mid(2);
-        const bool there = std::any_of(h.stacks.begin(), h.stacks.end(), [&](const Stack& s) { return s.files.contains(paths.first()) || (!f.at(0).isEmpty() && s.name == f.at(0)); });
-        if (there) continue;
+        const auto there = std::find_if(h.stacks.begin(), h.stacks.end(), [&](const Stack& s) { return s.files.contains(paths.first()) || (!f.at(0).isEmpty() && s.name == f.at(0)); });
+        if (there != h.stacks.end()) {
+            // Known from before, and by now there's an override file beside it.
+            if (there->down() && there->files.size() == 1 && there->file() == paths.first()) there->files = paths;
+            continue;
+        }
         Stack s;
         s.nameKnown = !f.at(0).isEmpty();
         s.name = f.at(0);
@@ -527,14 +542,18 @@ QString containerCommand(const Cli& c, Do what, const QStringList& ids)
 {
     static const char* const verbs[] = {"start", "stop", "restart", "pause", "unpause"};
     const QString whole = what == Do::Restart ? job::noStopFromHere() : QString();
+    if (what == Do::Start && ids.size() > 1) return sh(QStringLiteral("%1 start %2 && %1 restart %3").arg(docker(c), shellQuote(ids.first()), quoted(ids.mid(1))));
     return sh(whole + QStringLiteral("%1 %2 %3").arg(docker(c), QLatin1String(verbs[int(what)]), quoted(ids)));
 }
 
 QString removeCommand(const Cli& c, const Container& k)
 {
+    if (!k.alive()) return removeStoppedCommand(c, k.id);
     // Stopped first, so its program can finish what it's writing. Never with its volumes.
     return sh(QStringLiteral("%1 stop %2 >/dev/null 2>&1; %1 rm %2").arg(docker(c), shellQuote(k.id)));
 }
+
+QString removeStoppedCommand(const Cli& c, const QString& id) { return sh(QStringLiteral("%1 rm %2").arg(docker(c), shellQuote(id))); }
 
 QString renameCommand(const Cli& c, const QString& id, const QString& name) { return sh(QStringLiteral("%1 rename %2 %3").arg(docker(c), shellQuote(id), shellQuote(name))); }
 QString restartPolicyCommand(const Cli& c, const QString& id, const QString& policy)
@@ -555,7 +574,34 @@ QString variablesCommand(const Cli& c, const QString& id)
     return sh(QStringLiteral("%1 inspect --type container --format '{{json .Config.Env}}' %2").arg(docker(c), shellQuote(id)));
 }
 
-QString stackCommand(const Cli& c, const Stack& s, StackDo what, const QString& service, const QStringList& andAgain)
+namespace {
+// What Docker and Compose leave undone for a container behind another one's network, looked at once that one runs:
+// - it was started later than the one behind it: that one's network is a dead one, until it's restarted;
+// - it's a new container (made again: another id): then the one behind it has to be made again too. One made by hand can't
+//   be: the question before said so.
+QString lookBehind(const Cli& c, const Followers& followers)
+{
+    if (followers.isEmpty()) return {};
+    QString s = QStringLiteral(
+        "behind() { n=$1; a=$(%1 inspect --type container -f '{{.Id}} {{.State.Running}} {{.State.StartedAt}}' \"$1\" 2>/dev/null) || return 0; "
+        "b=$(%1 inspect --type container -f '{{.State.Running}} {{.HostConfig.NetworkMode}} {{.State.StartedAt}}' \"$2\" 2>/dev/null) || return 0; "
+        "set -- \"$2\" $a $b; [ \"$3$5\" = truetrue ] || return 0; "
+        "case \"$6\" in \"container:$2\"|\"container:$n\") if [ \"$7\" \\< \"$4\" ]; then %1 restart \"$1\" >/dev/null || return 1; fi;; container:*) return 9;; esac; }; ").arg(docker(c));
+    for (const auto& [one, through] : followers) {
+        QString again;
+        if (one->madeByCompose()) {
+            QString files;
+            for (const QString& f : one->files) files += QStringLiteral(" -f ") + shellQuote(f);
+            again = QStringLiteral("( cd %1 2>/dev/null || cd /; %2 -p %3%4 up -d --no-deps --force-recreate %5 ) || bad=1")
+                        .arg(shellQuote(one->folder.isEmpty() ? parentRemote(one->files.first()) : one->folder), compose(c), shellQuote(one->stack), files, shellQuote(one->service));
+        }
+        s += QStringLiteral("behind %1 %2; case $? in 0) ;; 9) %3;; *) bad=1;; esac; ").arg(shellQuote(through->name), shellQuote(one->name), again);
+    }
+    return QStringLiteral(" && { bad=; %1%2[ -z \"$bad\" ]; }").arg(job::noStopFromHere(), s);
+}
+}
+
+QString stackCommand(const Cli& c, const Stack& s, StackDo what, const QString& service, const Followers& followers)
 {
     // With its files, as they are now...
     QString withFiles = compose(c);
@@ -572,18 +618,16 @@ QString stackCommand(const Cli& c, const Stack& s, StackDo what, const QString& 
     const QString one = service.isEmpty() ? QString() : QLatin1Char(' ') + shellQuote(service);
     switch (what) {
     case StackDo::Start:
-        if (s.files.isEmpty() && !s.down()) return sh(QStringLiteral("{ %1 start; } 2>&1").arg(byName));
-        return sh(QStringLiteral("{ %1%2%3 up -d%4; } 2>&1").arg(there, go, withFiles, one));
+        if (s.files.isEmpty() && !s.down()) return sh(QStringLiteral("{ %1 start%2; } 2>&1").arg(byName, lookBehind(c, followers)));
+        return sh(QStringLiteral("{ %1%2%3 up -d%4%5; } 2>&1").arg(there, go, withFiles, one, lookBehind(c, followers)));
     case StackDo::Stop: return sh(QStringLiteral("{ %1 stop; } 2>&1").arg(byName));
-    case StackDo::Restart: return sh(QStringLiteral("{ %1%2 restart; } 2>&1").arg(job::noStopFromHere(), byName));
+    case StackDo::Restart: return sh(QStringLiteral("{ %1%2 restart%3; } 2>&1").arg(job::noStopFromHere(), byName, lookBehind(c, followers)));
     case StackDo::TakeDown: return sh(QStringLiteral("{ %1 down; } 2>&1").arg(byName));
     case StackDo::Update: {
         // Images the file has built here have no newer version to download. Once they're there, the old containers make
         // way for the new ones, and that isn't stopped halfway.
         const QString known = QStringLiteral("b=; %1 pull --help 2>/dev/null | grep -q ignore-buildable && b=--ignore-buildable; ").arg(compose(c));
-        QString s2 = QStringLiteral("%1%2%3%4 pull $b%5 && { %6%4 up -d%5; }").arg(there, go, known, withFiles, one, job::noStopFromHere());
-        if (!andAgain.isEmpty()) s2 += QStringLiteral(" && %1 up -d --no-deps --force-recreate %2").arg(withFiles, quoted(andAgain));
-        return sh(QStringLiteral("{ %1; } 2>&1").arg(s2));
+        return sh(QStringLiteral("{ %1%2%3%4 pull $b%5 && { %6%4 up -d%5; }%7; } 2>&1").arg(there, go, known, withFiles, one, job::noStopFromHere(), lookBehind(c, followers)));
     }
     }
     return {};
@@ -693,6 +737,7 @@ QString errorText(const QString& output, const QString& user)
     if (const auto m = noTag.match(all); m.hasMatch() || has("manifest unknown"))
         return QStringLiteral("There is no such image or version%1.").arg(m.hasMatch() ? QStringLiteral(": ") + m.captured(1) : QString());
     if (has("no such container")) return QStringLiteral("The container isn't there any more.");
+    if (has("container is running") || has("cannot remove a running container")) return QStringLiteral("It runs by now, so it wasn't removed.");
     if (has("could not resolve host") || has("no such host") || has("network is unreachable") || has("i/o timeout"))
         return QStringLiteral("The server couldn't reach the image's registry on the internet.");
     // Docker's own words, without what's around them.
@@ -927,10 +972,62 @@ QString imageProblem(const QString& image)
 // ---------------------------------------------------------------------------------------------------------------
 // Questions
 
-ts::Ask askStop(const Container& c, bool through)
+namespace {
+QString isAre(const QStringList& l) { return l.size() == 1 ? QStringLiteral("is") : QStringLiteral("are"); }
+QString hasHave(const QStringList& l) { return l.size() == 1 ? QStringLiteral("has") : QStringLiteral("have"); }
+Followers followersOf(const Container& c, const Host& h)
+{
+    Followers l;
+    for (const Container* with : h.sharingNetworkOf(c)) l << qMakePair(with, &c);
+    return l;
+}
+QStringList names(const Followers& l)
+{
+    QStringList n;
+    for (const auto& f : l) n << f.first->name;
+    return n;
+}
+QString throughWhat(const Followers& l)
+{
+    QStringList n;
+    for (const auto& f : l)
+        if (!n.contains(f.second->name)) n << f.second->name;
+    return listOf(n);
+}
+// What becomes of the containers that reach the network through one that makes way for a new one, ...
+QString madeAgain(const Followers& l)
+{
+    QStringList can, byHand;
+    for (const auto& f : l) (f.first->madeByCompose() ? can : byHand) << f.first->name;
+    QString t;
+    if (!can.isEmpty()) t += QStringLiteral(" %1 %2 made again after it, because the network goes through %3.").arg(listOf(can), isAre(can), throughWhat(l));
+    if (byHand.size() == 1) t += QStringLiteral("\n\n%1 was made by hand and has no network after this, because it goes through %2: you'd have to make it again yourself.").arg(byHand.first(), throughWhat(l));
+    if (byHand.size() > 1) t += QStringLiteral("\n\n%1 were made by hand and have no network after this, because it goes through %2: you'd have to make them again yourself.").arg(listOf(byHand), throughWhat(l));
+    return t;
+}
+// ... that is off for a while, ...
+QString offMeanwhile(const Followers& l)
+{
+    return l.isEmpty() ? QString() : QStringLiteral(" %1 %2 no network until then, because it goes through %3.").arg(listOf(names(l)), hasHave(names(l)), throughWhat(l));
+}
+// ... or that is gone.
+QString cutOff(const Followers& l)
+{
+    if (l.isEmpty()) return {};
+    const QStringList n = names(l);
+    QString t = n.size() == 1 ? QStringLiteral("\n\n%1 reaches the network through %2 and has none after this, until it's made again") : QStringLiteral("\n\n%1 reach the network through %2 and have none after this, until they're made again");
+    t = t.arg(listOf(n), throughWhat(l));
+    if (std::all_of(l.begin(), l.end(), [](const auto& f) { return f.first->madeByCompose(); }))
+        t += n.size() == 1 ? QStringLiteral(": remove it, then start its stack") : QStringLiteral(": remove them, then start their stacks");
+    return t + QLatin1Char('.');
+}
+}
+
+ts::Ask askStop(const Container& c, const Host& h, bool through)
 {
     QString t = QStringLiteral("It stays off until it's started again.");
     if (c.restart == QLatin1String("always")) t = QStringLiteral("It stays off until it's started again, or until the server restarts.");
+    t += offMeanwhile(followersOf(c, h));
     return {QStringLiteral("Stop %1?").arg(c.name), t + (through && c.carriesTailscale() ? QString(kThrough) : QString()), QStringLiteral("Stop")};
 }
 
@@ -941,45 +1038,46 @@ ts::Ask askRestart(const Container& c, const Host& h, bool through)
     return {QStringLiteral("Restart %1?").arg(c.name), t + (through && c.carriesTailscale() ? QString(kThrough) : QString()), QStringLiteral("Restart")};
 }
 
-ts::Ask askRemove(const Container& c, bool through)
+ts::Ask askRemove(const Container& c, const Host& h, bool through)
 {
     QString t = c.alive() ? QStringLiteral("It's stopped and removed.") : QStringLiteral("It's removed.");
     t += QStringLiteral(" Its volumes, its folders on the server and its image stay; what it wrote anywhere else inside itself is gone.");
     t += c.stack.isEmpty() ? QStringLiteral("\n\nIt was made by hand (docker run). This app can't make it again the same way.")
                            : QStringLiteral("\n\nIt belongs to the stack %1: starting the stack makes it again.").arg(c.stack);
+    t += cutOff(followersOf(c, h));
     return {QStringLiteral("Remove %1?").arg(c.name), t + (through && c.carriesTailscale() ? QString(kThrough) : QString()), QStringLiteral("Remove")};
 }
 
 ts::Ask askUpdate(const Container& c, const Host& h, bool through)
 {
     QString t = QStringLiteral("The newest %1 is downloaded, and the container is made again with it: off for a moment, with the same settings, volumes and folders.").arg(c.image);
-    if (const QStringList with = namesOf(h.sharingNetworkOf(c)); !with.isEmpty()) t += QStringLiteral(" %1 %2 made again after it, because the network goes through it.").arg(listOf(with), with.size() == 1 ? QStringLiteral("is") : QStringLiteral("are"));
-    t += QStringLiteral(" The old image stays until Clean Up.");
+    t += QStringLiteral(" The old image stays until Clean Up.") + madeAgain(followersOf(c, h));
     return {QStringLiteral("Update %1?").arg(c.name), t + (through && c.carriesTailscale() ? QString(kThrough) : QString()), QStringLiteral("Update")};
 }
 
 ts::Ask askStop(const Stack& s, const Host& h, bool through)
 {
-    return {QStringLiteral("Stop %1?").arg(s.name), QStringLiteral("%1 %2 off until the stack is started again.").arg(listOf(namesOf(h.of(s))), s.total == 1 ? QStringLiteral("stays") : QStringLiteral("stay")) + (through && anyCarries(h.of(s)) ? QString(kThrough) : QString()),
+    return {QStringLiteral("Stop %1?").arg(s.name), QStringLiteral("%1 %2 off until the stack is started again.").arg(listOf(namesOf(h.of(s))), s.total == 1 ? QStringLiteral("stays") : QStringLiteral("stay")) + offMeanwhile(h.followersOf(s)) + (through && anyCarries(h.of(s)) ? QString(kThrough) : QString()),
             QStringLiteral("Stop")};
 }
 ts::Ask askRestart(const Stack& s, const Host& h, bool through)
 {
-    return {QStringLiteral("Restart %1?").arg(s.name), QStringLiteral("%1 %2 off for a moment. Changes in the stack's file aren't taken up by this: Start does that.").arg(listOf(namesOf(h.of(s))), s.total == 1 ? QStringLiteral("is") : QStringLiteral("are")) + (through && anyCarries(h.of(s)) ? QString(kThrough) : QString()),
+    const QStringList off = namesOf(h.of(s)) + names(h.followersOf(s));      // those that go through one of them, too
+    return {QStringLiteral("Restart %1?").arg(s.name), QStringLiteral("%1 %2 off for a moment. Changes in the stack's file aren't taken up by this: Start does that.").arg(listOf(off), isAre(off)) + (through && anyCarries(h.of(s)) ? QString(kThrough) : QString()),
             QStringLiteral("Restart")};
 }
 ts::Ask askUpdate(const Stack& s, const Host& h, bool through)
 {
     return {QStringLiteral("Update %1?").arg(s.name),
             QStringLiteral("The newest images of its file are downloaded, and the containers with a newer one are made again: off for a moment, with the same volumes and folders. The old images stay until Clean Up.%1")
-                .arg(s.running < s.total ? QStringLiteral("\n\nContainers of the stack that are stopped now are started too.") : QString()) + (through && anyCarries(h.of(s)) ? QString(kThrough) : QString()),
+                .arg(s.running < s.total ? QStringLiteral("\n\nContainers of the stack that are stopped now are started too.") : QString()) + madeAgain(h.followersOf(s)) + (through && anyCarries(h.of(s)) ? QString(kThrough) : QString()),
             QStringLiteral("Update")};
 }
 ts::Ask askTakeDown(const Stack& s, const Host& h, bool through)
 {
     return {QStringLiteral("Take %1 Down?").arg(s.name),
             QStringLiteral("%1 %2 stopped and removed, with the stack's own network. Volumes, folders, images and the stack's file stay: Start makes everything again.")
-                .arg(listOf(namesOf(h.of(s))), s.total == 1 ? QStringLiteral("is") : QStringLiteral("are")) + (through && anyCarries(h.of(s)) ? QString(kThrough) : QString()),
+                .arg(listOf(namesOf(h.of(s))), s.total == 1 ? QStringLiteral("is") : QStringLiteral("are")) + cutOff(h.followersOf(s)) + (through && anyCarries(h.of(s)) ? QString(kThrough) : QString()),
             QStringLiteral("Take Down")};
 }
 ts::Ask askRemove(const Image& i)

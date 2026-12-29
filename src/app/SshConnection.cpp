@@ -43,6 +43,7 @@ void SshConnection::open(const core::SshProfile& p, const QString& secret, const
         m_open = o.ok;
         m_route = o.route;
         m_fingerprint = o.ok ? o.fingerprint : QString();
+        m_home = o.ok ? o.home : QString();
         if (done) done(o);
     });
 }

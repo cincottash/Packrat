@@ -54,7 +54,7 @@ public:
     const core::TailscaleStatus& here() const { return m_here; }
 
     // Asks for one part of it; changed(part) when it's there or didn't come
-    void load(Part p);
+    bool load(Part p);                                                // false: it can't be asked for
     void loadAgain();                                                 // every part that was asked for before
     bool isLoading(Part p) const { return m_loading.contains(p); }
     bool isLoading() const { return !m_loading.isEmpty(); }
@@ -75,8 +75,9 @@ public:
     void setLogDays(int days);                                        // asks again
     QJsonObject options() const { return m_options; }
     QString rules() const { return m_rules; }
+    QByteArray rulesTag() const { return m_rulesTag; }                // of just these: goes with them when they're saved
 
-    // Changes. Each asks for its part again afterwards.
+    // Changes. Each asks for its part again afterwards, and is done when that is here: what is changed next starts from it.
     void renameMachine(const QString& id, const QString& name, Done done);
     void setKeyNeverExpires(const QString& id, bool never, Done done);
     void endSignIn(const QString& id, Done done);
@@ -99,7 +100,8 @@ public:
     void removeService(const QString& name, Done done);
 
     void checkRules(const QString& text, Done done);
-    void saveRules(const QString& text, Done done);
+    // tag: of the rules the text was made from (rulesTag at that time). If they were changed since, nothing is saved.
+    void saveRules(const QString& text, const QByteArray& tag, Done done);
 
     void setOption(const QString& name, const QJsonValue& value, Done done);
     // text: the new key itself, shown this once
@@ -139,6 +141,8 @@ private:
 
     core::TailscaleStatus m_here;
     QSet<int> m_loading, m_has;
+    int m_asked[PartCount] = {};     // counts the requests for each: only the last one's answer counts
+    QList<Done> m_after[PartCount];  // changes that are done when their part is here again
     QString m_problem[PartCount];
     QDateTime m_readAt;
     QList<core::ts::Machine> m_fromApi, m_machines;

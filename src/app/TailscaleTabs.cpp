@@ -724,14 +724,18 @@ public:
         connect(m_save, &QPushButton::clicked, this, [this] {
             busy(QStringLiteral("Saving…"));
             const QString text = m_edit->toPlainText();
-            m_net.saveRules(text, [this, text](bool ok, const QString& error) {
-                if (ok) m_base = text;
+            m_net.saveRules(text, m_tag, [this, text](bool ok, const QString& error) {
+                if (ok) {
+                    m_base = text;
+                    m_tag = m_net.rulesTag();
+                }
                 result(ok ? QStringLiteral("Saved: the rules count from now on.") : error, ok ? "ok" : "err");
                 if (ok) fill();
             });
         });
         connect(m_undo, &QPushButton::clicked, this, [this] {
             m_base = m_net.rules();
+            m_tag = m_net.rulesTag();
             put(m_base);
             m_result->hide();
             load();
@@ -748,6 +752,7 @@ protected:
         if (!unsaved()) {
             if (m_base.isNull() || now != m_base) put(now);
             m_base = m_edit->toPlainText();
+            m_tag = m_net.rulesTag();
         } else if (now != m_base && !m_busy && now != m_edit->toPlainText()) {
             result(QStringLiteral("The rules were changed somewhere else in the meantime. Undo Changes shows those."), "warn");
         }
@@ -796,6 +801,7 @@ private:
     QLabel* m_result;
     QPushButton *m_save, *m_check, *m_undo;
     QString m_base;                       // the text as it was read, or saved
+    QByteArray m_tag;                     // Tailscale's mark of just that text
     bool m_filling = false, m_busy = false;
 };
 

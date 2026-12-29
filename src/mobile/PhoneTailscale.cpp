@@ -105,6 +105,7 @@ void PhoneRules::ready()
         emit openFailed();
         return;
     }
+    m_tag = m_net.rulesTag();
     emit textReady(m_net.rules());
 }
 
@@ -113,10 +114,11 @@ void PhoneRules::save(const QString& text)
     if (m_saving || !writable()) return;
     m_saving = true;
     emit fileChanged();
-    m_net.saveRules(text, [this, text](bool ok, const QString& error) {
+    m_net.saveRules(text, m_tag, [this, text](bool ok, const QString& error) {
         m_saving = false;
         emit fileChanged();
         if (ok) {
+            m_tag = m_net.rulesTag();
             emit saved(text);
             emit said(QStringLiteral("Saved: the rules count from now on."));
         } else {
@@ -995,8 +997,8 @@ void PhoneTailscale::openServiceForm(const ts::Service& s)
              << textField("ports", QStringLiteral("Ports"), ts::withoutPrefix(s.ports, "tcp:"), QStringLiteral("443, 8096"))
              << textField("tags", QStringLiteral("Tags"), ts::withoutPrefix(s.tags, "tag:"), QStringLiteral("Optional: media"))
              << textField("comment", QStringLiteral("Comment"), s.comment, QStringLiteral("Optional"));
-    f.problem = [](const QVariantMap& v) {
-        QString bad = ts::nameProblem(textOf(v, "name"));
+    f.problem = [this, old = s.name](const QVariantMap& v) {
+        QString bad = ts::serviceNameProblem(textOf(v, "name"), old, m_net.services());
         if (bad.isEmpty()) bad = ts::portProblem(textOf(v, "ports"));
         return bad.isEmpty() ? ts::tagProblem(ts::tagList(textOf(v, "tags"))) : bad;
     };

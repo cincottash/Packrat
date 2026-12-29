@@ -320,8 +320,8 @@ AskDialog* service(Tailnet& net, const core::ts::Service& s, QWidget* parent)
     f->addRow(QStringLiteral("Comment"), comment);
     d->body()->addLayout(f);
     d->say(QStringLiteral("A service has a name and an address of its own, whichever machine runs it. Then, on that machine: tailscale serve --service=svc:<name> <port>"), true);
-    auto check = [=] {
-        QString bad = core::ts::nameProblem(name->text().trimmed());
+    auto check = [=, &net] {
+        QString bad = core::ts::serviceNameProblem(name->text().trimmed(), s.name, net.services());
         if (bad.isEmpty()) bad = core::ts::portProblem(ports->text());
         if (bad.isEmpty()) bad = core::ts::tagProblem(core::ts::tagList(tagged->text()));
         d->setReady(bad.isEmpty(), bad);

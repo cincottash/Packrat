@@ -227,7 +227,13 @@ QString DockerHost::doingNow() const
 
 void DockerHost::ask(const QString& command, Reply reply)
 {
-    if (m_look) m_look(command, [this, round = m_round, reply](const Answer& a) { if (round == m_round) reply(a); });
+    Answer no;
+    no.error = QStringLiteral("The connection was lost.");
+    if (!m_look) {
+        QTimer::singleShot(0, this, [reply, no] { reply(no); });
+        return;
+    }
+    m_look(command, [this, round = m_round, reply, no](const Answer& a) { reply(round == m_round ? a : no); });
 }
 
 void DockerHost::perform(Extra& over, const QString& command, std::function<void(const QByteArray&)> progress, Reply reply)
@@ -372,7 +378,7 @@ void DockerHost::container(const Container& c, Do what, Done done)
 {
     static const char* const words[] = {"Starting", "Stopping", "Restarting", "Pausing", "Resuming"};
     QStringList ids{c.id};
-    if (what == Do::Restart)
+    if (what == Do::Restart || what == Do::Start)
         for (const Container* with : m_host.sharingNetworkOf(c)) ids << with->id;       // without it they'd have no network
     change(c.id, QStringLiteral("%1 %2").arg(QLatin1String(words[int(what)]), c.name), containerCommand(m_host.cli, what, ids), std::move(done));
 }
@@ -384,10 +390,9 @@ void DockerHost::updateContainer(const Container& c, Done done)
         if (done) done(false, whyNotUpdate(c, m_host));
         return;
     }
-    QStringList again;
-    for (const Container* with : m_host.sharingNetworkOf(c))
-        if (with->stack == c.stack && !with->service.isEmpty()) again << with->service;
-    change(c.id, QStringLiteral("Updating %1").arg(c.name), stackCommand(m_host.cli, *s, StackDo::Update, c.service, again), std::move(done));
+    Followers behind;
+    for (const Container* with : m_host.sharingNetworkOf(c)) behind << qMakePair(with, &c);
+    change(c.id, QStringLiteral("Updating %1").arg(c.name), stackCommand(m_host.cli, *s, StackDo::Update, c.service, behind), std::move(done));
 }
 
 void DockerHost::removeContainer(const Container& c, Done done) { change(c.id, QStringLiteral("Removing %1").arg(c.name), removeCommand(m_host.cli, c), std::move(done)); }
@@ -397,7 +402,7 @@ void DockerHost::setRestart(const Container& c, const QString& policy, Done done
 void DockerHost::stack(const Stack& s, StackDo what, Done done)
 {
     static const char* const words[] = {"Starting", "Stopping", "Restarting", "Updating", "Taking down"};
-    change(QStringLiteral("stack:") + s.name, QStringLiteral("%1 %2").arg(QLatin1String(words[int(what)]), s.name), stackCommand(m_host.cli, s, what), std::move(done));
+    change(QStringLiteral("stack:") + s.name, QStringLiteral("%1 %2").arg(QLatin1String(words[int(what)]), s.name), stackCommand(m_host.cli, s, what, QString(), m_host.followersOf(s, true)), std::move(done));
 }
 
 void DockerHost::pull(const QString& image, Done done) { change(QStringLiteral("image:") + image, QStringLiteral("Downloading %1").arg(image), pullCommand(m_host.cli, image), std::move(done)); }
@@ -412,7 +417,7 @@ void DockerHost::clean(const Clean& what, Done done)
     // One command for each, so one that's in use by now doesn't keep the others from going.
     QStringList all;
     for (const QString& id : what.containers)
-        if (const Container* c = m_host.container(id); c && !c->alive()) all << removeCommand(m_host.cli, *c);
+        if (const Container* c = m_host.container(id); c && !c->alive()) all << removeStoppedCommand(m_host.cli, c->id);   // (never stops one that was started meanwhile)
     for (const QString& id : what.images)
         if (const Image* i = m_host.image(id); i && i->usedBy.isEmpty()) all << removeImageCommand(m_host.cli, *i);
     for (const QString& id : what.networks)

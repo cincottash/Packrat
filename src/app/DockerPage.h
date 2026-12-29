@@ -79,7 +79,6 @@ private:
     QMenu* m_menu;
     bool m_connecting = false, m_connectedHere = false, m_sample = false, m_checkedHere = false;
     QString m_error;                          // why it couldn't connect
-    QString m_home;                           // the user's folder on the server
     QLabel *m_dot, *m_state, *m_facts;
     PathCombo* m_servers;
     QPushButton *m_connect, *m_disconnect;

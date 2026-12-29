@@ -45,6 +45,13 @@ folders and volumes stay, so the program keeps its settings.
 - A container made by hand, without a compose file, can't be updated here: only its maker knows how it was made.
 - Docker Hub limits how often it can be asked. "Too many requests" goes away by itself within a few hours.
 
+## Containers behind a VPN container
+
+A download program often goes online through a VPN container such as gluetun (`network_mode: "container:gluetun"`). Docker
+cuts it off when that one is updated or restarted. Packrat brings it back by itself: it restarts the containers behind it,
+or makes them again when the VPN container is a new one, also when they belong to another stack. The question before it
+names them. Only one made by hand can't be made again here, and the question says so.
+
 ## If the connection breaks meanwhile
 
 A change that has begun reaches its end on the server, also when the phone is locked, the Wi-Fi drops or the PC goes to
@@ -56,6 +63,8 @@ is. Once an update has begun to replace a container it isn't stopped any more, b
 **Edit File** opens the compose file. **Check** has Docker look for mistakes without changing anything, and saving does
 that by itself on the PC. The version before stays beside the file, so a save can be undone. Containers whose part changed
 are made again when the stack starts; the others go on.
+
+A `docker-compose.override.yml` beside the file counts too, as it does when you start the stack in a terminal.
 
 **New Stack** makes a folder in `docker` in your home folder, with an example file to change. It never writes over a file
 that's there.
