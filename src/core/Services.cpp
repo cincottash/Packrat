@@ -78,7 +78,13 @@ VpnStatus parseExpressVpnStatus(const QString& text)
         else if (s.state.isEmpty() && !l.contains(QLatin1Char(':'))) s.state = l;
     }
     s.known = !s.state.isEmpty();
-    s.connected = s.state.compare(QLatin1String("Connected"), Qt::CaseInsensitive) == 0;
+    // "Connected", or in newer versions "Connected to Smart (usa-washington-dc)" (never "Connecting", "Not connected").
+    static const QRegularExpression on(QStringLiteral("^connected(?:\\s+to\\s+(.+))?$"), QRegularExpression::CaseInsensitiveOption);
+    if (const auto m = on.match(s.state); m.hasMatch()) {
+        s.connected = true;
+        if (s.location.isEmpty()) s.location = m.captured(1);
+        s.state = QStringLiteral("Connected");
+    }
     return s;
 }
 

@@ -12,7 +12,7 @@ home and, through [Tailscale](network.md#away-from-home-tailscale), anywhere els
 1. On the phone, download **[Packrat-android.apk](https://github.com/cincottash/Packrat/releases/latest/download/Packrat-android.apk)**
    and open it. Android asks once whether to allow apps from that source; on a Samsung phone, **Auto Blocker** (in the
    phone's Settings, under Security and privacy) has to be off while you install it.
-2. On the PC, choose **Add to Phone…** on the Server page; in the phone app, **Add a Server** and **Scan the Code From
+2. On the PC, choose **Add to Phone…** on the Files page; in the phone app, **Add a Server** and **Scan the Code From
    the PC**. Or type the server in by hand.
 3. The phone makes a key of its own, asks for the server's password once to add it there, and doesn't keep the
    password. The key stays locked on the phone by Android.

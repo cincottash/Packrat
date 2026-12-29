@@ -80,7 +80,7 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     // Greyed-out commands say why (hovered); they work again when the menu closes.
     connect(m_menu, &QMenu::aboutToShow, this, [this] {
         const QList<QAction*> a = m_menu->actions();
-        menus::setAvailable(a.at(0), m_openBtn->isEnabled(), QStringLiteral("Add a server on the Server page first."));
+        menus::setAvailable(a.at(0), m_openBtn->isEnabled(), QStringLiteral("Add a server on the Files page first."));
         menus::setAvailable(a.at(1), m_tabs->count() > 0, QStringLiteral("No session is open."));
     });
     serversChanged();
@@ -97,7 +97,7 @@ void ConsolePage::serversChanged()
     m_servers->clear();
     for (const core::SshProfile& p : m_s.servers) m_servers->addItem(QStringLiteral("%1 (%2@%3)").arg(p.name, p.user, p.address()), p.name);
     m_openBtn->setEnabled(!m_s.servers.isEmpty());
-    m_note->setText(m_s.servers.isEmpty() ? QStringLiteral("Add a server on the Server page first.") : QString());
+    m_note->setText(m_s.servers.isEmpty() ? QStringLiteral("Add a server on the Files page first.") : QString());
     const int i = m_servers->findData(m_s.currentServer);
     if (i >= 0) m_servers->setCurrentIndex(i);
 }

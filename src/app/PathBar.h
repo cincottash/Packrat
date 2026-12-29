@@ -17,6 +17,8 @@ public:
     explicit PathBar(QWidget* parent = nullptr);
     void setPath(const QString& path);             // a server path ("/mnt/Media"); "" shows nothing
     QString path() const { return m_path; }
+    // quiet: small, without a box, starting with the server's name (the Files page's quiet look).
+    void setLook(bool quiet, const QString& serverName);
     void edit();                                   // the text box, with the path selected (Ctrl+L)
     bool editing() const;
     QList<QToolButton*> crumbs() const { return m_buttons; }   // tests: the parts shown
@@ -35,9 +37,13 @@ protected:
     void mousePressEvent(QMouseEvent* e) override;
     void resizeEvent(QResizeEvent* e) override;
     bool eventFilter(QObject* watched, QEvent* e) override;
+    void changeEvent(QEvent* e) override;
 
 private:
     void rebuild();
+    void dressRoot(QToolButton* b);
+    bool m_quiet = false;
+    QString m_server;
     void fit();
     QString m_path;
     QStackedLayout* m_stack = nullptr;

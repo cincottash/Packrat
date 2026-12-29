@@ -106,7 +106,7 @@ QToolButton#link { border: none; color: @accent; padding: 2px 0; background: tra
 /* The header's flat button that folds the sidebar: no taller than the header's text, so the header doesn't grow. */
 QToolButton#headerButton { border: none; border-radius: 5px; padding: 2px 6px; background: transparent; color: @text; }
 QToolButton#headerButton:hover, QToolButton#headerButton:pressed { background: @track; }
-/* The Server page's path: a box like a text box, each folder a flat button in it. */
+/* The Files page's path: a box like a text box, each folder a flat button in it. */
 QFrame#pathBar { background: @input; border: 1px solid @border; border-radius: 6px; }
 QToolButton#crumb { border: none; border-radius: 4px; padding: 3px 6px; background: transparent; color: @text; }
 QToolButton#crumb:hover, QToolButton#crumb:pressed { background: @track; }
@@ -159,7 +159,7 @@ QProgressBar::chunk { background: @accent; border-radius: 4px; }
 QListView { background: @input; border: 1px solid @border; border-radius: 6px; outline: none; }
 QListView::item { border-radius: 4px; padding: 3px 4px; }
 /* The chosen row as in the tables (without these the text took the selection's color with no background behind it,
-   which was invisible in light themes: the Server page's list, 2026-12-20). Lists with their own drawing (channels,
+   which was invisible in light themes: the server's list, 2026-12-20). Lists with their own drawing (channels,
    sidebar) paint over this. */
 QListView::item:selected { background: @accent; color: @accent_text; }
 QListView::item:hover:!selected { background: @track; }
@@ -172,7 +172,64 @@ QLabel#banner { background: @warn_bg; color: @warn; border: 1px solid @warn_bord
 QLabel#emptyText { color: @muted; font-size: 11pt; background: transparent; }
 QListWidget#sidebar { background: @card; border: none; border-right: 1px solid @border; border-radius: 0; padding: 8px 0; }
 QFrame#dropSpot { background: transparent; border: none; }
+/* The Files page: its lists have no frame of their own, they are the page. */
+QFrame#fileTop { background: @card; border: none; }
+QFrame#fileUnder, QFrame#fileLine { background: @border; border: none; }
+QSplitter#filesSplit::handle { background: @border; }
+QWidget#fileLeft[quiet="true"] { background: @card; }
+QListWidget#places { background: transparent; border: none; border-radius: 0; }
+QTableView#files, QListView#fileGrid, QListView#fileColumn { background: @bg; border: none; border-radius: 0; }
+QTableView#files { selection-background-color: transparent; selection-color: @text; }
+QTableView#files QHeaderView, QTableView#files QHeaderView::section { background: @bg; border: none; font-weight: 400; }
+QListView#fileColumn { border-right: 1px solid @border; }
+QTabBar#fileTabs::tab { background: transparent; color: @muted; border: none; border-top-left-radius: 9px; border-top-right-radius: 9px;
+    padding: 9px 6px 9px 12px; margin-right: 3px; }
+QTabBar#fileTabs::tab:selected { background: @bg; color: @text; }
+QTabBar#fileTabs::tab:hover:!selected { background: @faint; }
+QToolButton#fileTool, QToolButton#tabClose { border: none; border-radius: 7px; padding: 6px; background: transparent; color: @text; }
+QToolButton#tabClose { padding: 4px; border-radius: 5px; }
+QToolButton#fileTool:hover, QToolButton#fileTool:pressed, QToolButton#tabClose:hover { background: @track; }
+QToolButton#fileTool:checked { background: @soft; }
+QToolButton#fileTool[arrow="true"] { padding-right: 24px; }
+QToolButton#crumb[arrow="true"] { color: @muted; padding: 3px 1px; }
+QToolButton#fileTool:disabled { color: @muted; }
+QToolButton#fileTool[danger="true"] { color: @err; }
+QToolButton#primary { background: @accent; color: @accent_text; border: none; border-radius: 7px; font-weight: 600; padding: 7px 14px; }
+QToolButton#primary:hover { background: @accent_hover; }
+QToolButton#primary:disabled { background: @track; color: @muted; }
+QFrame#viewSwitch { background: transparent; border: 1px solid @border; border-radius: 9px; }
+QFrame#viewSwitch QToolButton#fileTool { padding: 5px; }
+QLineEdit#fileSearch { border-radius: 8px; padding: 7px 8px 7px 4px; }
+QLabel#keyHint { color: @muted; background: @card; border: 1px solid @border; border-radius: 4px; padding: 0 5px; font-size: 8.5pt; }
+QFrame#pathBar { border-radius: 8px; }
+QFrame#pathBar[quiet="true"] { background: transparent; border: none; }
+QFrame#pathBar[quiet="true"] QToolButton#crumb { color: @muted; font-size: 9pt; font-weight: 400; padding: 0 1px; }
+QFrame#pathBar[quiet="true"] QToolButton#crumb:hover { color: @text; background: transparent; }
+QLabel#folderTitle { font-size: 16pt; font-weight: 700; background: transparent; }
+QLabel#detailsName { font-size: 13pt; font-weight: 600; }
+QLabel#chip { background: @track; color: @muted; border-radius: 10px; padding: 2px 10px; font-size: 9pt; }
+QFrame#chosenBar QLabel { background: transparent; }
+QLabel#toast { background: @card; color: @text; border: 1px solid @border; border-radius: 15px; padding: 7px 16px; }
+/* Thin scroll bars without arrows. */
+QWidget#filesPage QScrollBar:vertical { width: 12px; background: transparent; border: none; margin: 0; }
+QWidget#filesPage QScrollBar:horizontal { height: 12px; background: transparent; border: none; margin: 0; }
+QWidget#filesPage QScrollBar::handle { background: @scroll; border-radius: 3px; margin: 3px; }
+QWidget#filesPage QScrollBar::handle:vertical { min-height: 36px; }
+QWidget#filesPage QScrollBar::handle:horizontal { min-width: 36px; }
+QWidget#filesPage QScrollBar::handle:hover, QWidget#filesPage QScrollBar::handle:pressed { background: @muted; }
+QWidget#filesPage QScrollBar::add-line, QWidget#filesPage QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }
+QWidget#filesPage QScrollBar::add-page, QWidget#filesPage QScrollBar::sub-page { background: none; }
+QFrame#fileActivity { background: @card; border: none; border-top: 1px solid @border; }
 )");
+    // The accent and the text, faint, over the background: a chosen button, a tab under the pointer.
+    const auto over = [&t](const char* color, double part) {
+        const QColor a(t.c(QString::fromLatin1(color))), b(t.c(QStringLiteral("bg")));
+        const auto mix = [part](int x, int y) { return int(x * part + y * (1 - part) + 0.5); };
+        return QColor(mix(a.red(), b.red()), mix(a.green(), b.green()), mix(a.blue(), b.blue())).name();
+    };
+    s.replace(QStringLiteral("@soft"), over("accent", 0.28));
+    s.replace(QStringLiteral("@faint"), over("text", 0.07));
+    s.replace(QStringLiteral("@scroll"), over("text", 0.24));
     // Longest keys first, so "@accent" doesn't eat the start of "@accent_text".
     QStringList keys = t.colors.keys();
     std::sort(keys.begin(), keys.end(), [](const QString& a, const QString& b) { return a.size() > b.size(); });

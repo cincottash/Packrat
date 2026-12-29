@@ -48,6 +48,47 @@ QString stoppable(const QString& command)
 
 // ---- Properties ----
 
+QString detailsCommand(const QString& path)
+{
+    return QStringLiteral("stat -L --printf='ABOUT\\t%U\\t%G\\t%A\\n' -- %1 2>/dev/null; if [ -w %1 ]; then echo WRITABLE; fi").arg(q(path));
+}
+
+Details parseDetails(const QString& output)
+{
+    Details d;
+    for (const QString& line : output.split(QLatin1Char('\n'))) {
+        const QStringList f = line.split(QLatin1Char('\t'));
+        if (f.value(0) == QLatin1String("ABOUT") && f.size() >= 4) {
+            d.owner = f.at(1);
+            d.group = f.at(2);
+            d.modeText = f.at(3).trimmed();
+        } else if (line.trimmed() == QLatin1String("WRITABLE")) {
+            d.writable = true;
+        }
+    }
+    return d;
+}
+
+QString folderSizeCommand(const QString& path, int seconds)
+{
+    // timeout ends find with 124; what was added up until then would be too small, so it isn't said.
+    return QStringLiteral("{ timeout %2 find %1 -type f -printf '%s\\n' 2>/dev/null; [ $? -ne 124 ] || echo CUT; } | "
+                          "awk '$1 == \"CUT\" { c = 1; next } { b += $1 } END { if (!c) printf \"SIZE\\t%.0f\\n\", b }'")
+        .arg(q(path))
+        .arg(seconds);
+}
+
+bool parseFolderSize(const QString& output, qint64* bytes)
+{
+    for (const QString& line : output.split(QLatin1Char('\n')))
+        if (line.startsWith(QLatin1String("SIZE\t"))) {
+            bool ok = false;
+            *bytes = line.mid(5).trimmed().toLongLong(&ok);
+            return ok;
+        }
+    return false;
+}
+
 QString propsCommand(const QStringList& paths)
 {
     // One pass of find over a folder: its files' sizes added up (what Explorer calls Size), the space everything
@@ -196,6 +237,14 @@ QString trashListCommand()
         "o=$(sed -n 's/^Path=//p' \"$i\" | head -n 1); d=$(sed -n 's/^DeletionDate=//p' \"$i\" | head -n 1); "
         "if [ -d \"$f\" ] && [ ! -L \"$f\" ]; then k=d; s=$(du -sb -- \"$f\" 2>/dev/null | cut -f1); else k=f; s=$(stat -c %s -- \"$f\" 2>/dev/null); fi; "
         "printf 'TRASH\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$t\" \"$n\" \"$o\" \"$d\" \"$s\" \"$k\"; done; done");
+}
+
+QString trashCountCommand()
+{
+    return QStringLiteral(
+        "u=$(id -u); { echo \"$HOME/.local/share/Trash\"; df -P 2>/dev/null | awk 'NR > 1 { print $6 }' | "
+        "while read -r m; do echo \"$m/.Trash-$u\"; echo \"$m/.Trash/$u\"; done; } | sort -u | while read -r t; do "
+        "[ -d \"$t/info\" ] && find \"$t/info\" -maxdepth 1 -name '*.trashinfo' -printf 'x\\n' 2>/dev/null; done | wc -l");
 }
 
 QList<TrashItem> parseTrashList(const QString& output)

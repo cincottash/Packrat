@@ -53,7 +53,7 @@ public:
 
 signals:
     void serverEdited();
-    void serversWanted();                     // the Server page, to add one
+    void serversWanted();                     // the Files page, to add one
     void openConsole(const core::SshProfile& server, const QString& folder);
     void openInside(const core::SshProfile& server, const QString& container, const QString& command);
 

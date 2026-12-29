@@ -22,7 +22,7 @@ struct SshRoute {
     bool tailscale = false;
 };
 
-// A server as the user set it up (Server page). Passwords and key passphrases live in the credential store.
+// A server as the user set it up (Files page). Passwords and key passphrases live in the credential store.
 struct SshProfile {
     QString name;                       // shown: "Media Server"
     QString host;                       // its address at home

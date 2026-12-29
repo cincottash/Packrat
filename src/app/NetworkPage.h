@@ -40,7 +40,7 @@ public:
     void log(const QString& text, bool detailed = false) override;
 
     void refreshAll();
-    void serversChanged();              // the Server page's list changed
+    void serversChanged();              // the Files page's servers changed
     void showTailscale(const core::TailscaleStatus& s);   // fills the card and the list
     static QString expressVpnTool();
     static void setExpressVpnTool(const QString& path);   // tests: a stand-in instead of the installed one

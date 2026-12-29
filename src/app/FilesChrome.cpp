@@ -1,0 +1,522 @@
+#include "FilesChrome.h"
+
+#include "FileIcons.h"
+#include "FileViews.h"
+#include "core/Format.h"
+
+#include <QAction>
+#include <QEnterEvent>
+#include <QHBoxLayout>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QStyle>
+#include <QTimer>
+
+// ---------------------------------------------------------------------------------------------------------------
+
+ToolIcon::ToolIcon(const QString& name, const QString& tip, QWidget* parent) : QToolButton(parent), m_name(name)
+{
+    setObjectName(QStringLiteral("fileTool"));
+    setToolTip(tip);
+    if (!tip.isEmpty()) setAccessibleName(tip.section(QStringLiteral(" ("), 0, 0));
+    setFocusPolicy(Qt::TabFocus);   // a click on it leaves the keys with the list
+    connect(this, &QObject::objectNameChanged, this, [this] { redraw(); });   // (its style goes by it)
+    redraw();
+}
+
+void ToolIcon::setIconName(const QString& name)
+{
+    if (name == m_name) return;
+    m_name = name;
+    redraw();
+}
+
+void ToolIcon::setSize(int px)
+{
+    m_px = px;
+    redraw();
+}
+
+void ToolIcon::setTextBeside(bool on)
+{
+    if (on == (toolButtonStyle() == Qt::ToolButtonTextBesideIcon)) return;
+    setToolButtonStyle(on ? Qt::ToolButtonTextBesideIcon : Qt::ToolButtonIconOnly);
+    redraw();
+}
+
+void ToolIcon::setMenuArrow(bool on)
+{
+    m_arrow = on;
+    setProperty("arrow", on);   // (its style leaves the room)
+    update();
+}
+
+void ToolIcon::paintEvent(QPaintEvent* e)
+{
+    // A theme change tells the widgets one after another, and the window's own colors can be the last to come.
+    if (m_drawnFor != window()->palette().cacheKey()) redraw();
+    QToolButton::paintEvent(e);
+    if (!m_arrow || toolButtonStyle() == Qt::ToolButtonIconOnly) return;
+    QPainter p(this);
+    icons::paint(&p, QStringLiteral("down"), QRectF(width() - 21, height() / 2.0 - 6.5, 13, 13), window()->palette().color(QPalette::PlaceholderText));
+}
+
+void ToolIcon::setDanger(bool on)
+{
+    m_danger = on;
+    setProperty("danger", on);
+    redraw();
+}
+
+void ToolIcon::changeEvent(QEvent* e)
+{
+    QToolButton::changeEvent(e);
+    if (e->type() == QEvent::PaletteChange || e->type() == QEvent::StyleChange) redraw();
+}
+
+void ToolIcon::checkStateSet()
+{
+    QToolButton::checkStateSet();
+    redraw();
+}
+
+void ToolIcon::nextCheckState()
+{
+    QToolButton::nextCheckState();
+    redraw();
+}
+
+void ToolIcon::redraw()
+{
+    const QPalette pal = window()->palette();
+    m_drawnFor = pal.cacheKey();
+    QColor c = pal.color(QPalette::Text);
+    if (isCheckable() && isChecked()) c = icons::colorOf(core::files::Kind::Folder, pal);
+    if (m_danger) c = pal.color(QPalette::Base).lightnessF() < 0.5 ? QColor(0xff, 0x8a, 0x8a) : QColor(0xc6, 0x28, 0x28);
+    if (objectName() == QLatin1String("primary")) c = pal.color(QPalette::HighlightedText);
+    QColor off = pal.color(QPalette::PlaceholderText);
+    off.setAlphaF(0.55f);
+    // A text beside it has a little room to the icon, which Qt doesn't leave: the picture is that much wider.
+    const int wide = m_px + (toolButtonStyle() == Qt::ToolButtonTextBesideIcon ? 6 : 0);
+    QIcon i;
+    for (const qreal scale : {1.0, 1.25, 1.5, 2.0, 3.0})
+        for (const bool on : {true, false}) {
+            QPixmap pm(QSize(qRound(wide * scale), qRound(m_px * scale)));
+            pm.setDevicePixelRatio(scale);
+            pm.fill(Qt::transparent);
+            QPainter p(&pm);
+            p.drawPixmap(QPointF(0, 0), icons::pixmap(m_name, on ? c : off, m_px, scale));
+            p.end();
+            i.addPixmap(pm, on ? QIcon::Normal : QIcon::Disabled);
+        }
+    setIconSize(QSize(wide, m_px));
+    setIcon(i);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+ElideLabel::ElideLabel(Qt::TextElideMode mode, QWidget* parent) : QLabel(parent), m_mode(mode)
+{
+    setTextFormat(Qt::PlainText);
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+}
+
+QSize ElideLabel::sizeHint() const { return QSize(fontMetrics().horizontalAdvance(text()) + 4, fontMetrics().height() + 4); }
+QSize ElideLabel::minimumSizeHint() const { return QSize(qMin(40, sizeHint().width()), sizeHint().height()); }
+
+void ElideLabel::paintEvent(QPaintEvent*)
+{
+    QPainter p(this);
+    const QString shown = fontMetrics().elidedText(text(), m_mode, contentsRect().width());
+    if (toolTip().isEmpty() != (shown == text())) setToolTip(shown == text() ? QString() : text());
+    p.setPen(palette().color(isEnabled() ? QPalette::Active : QPalette::Disabled, foregroundRole()));
+    p.drawText(contentsRect(), int(alignment()), shown);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+ServerButton::ServerButton(bool card, QWidget* parent) : QAbstractButton(parent), m_card(card)
+{
+    setObjectName(QStringLiteral("serverButton"));
+    setCursor(Qt::PointingHandCursor);
+    setFocusPolicy(Qt::TabFocus);
+    setSizePolicy(card ? QSizePolicy::Expanding : QSizePolicy::Preferred, QSizePolicy::Fixed);
+    setToolTip(QStringLiteral("The server: connect, change or add one, and how it is doing"));
+}
+
+void ServerButton::setServer(const QString& name, const QString& sub, const QString& tone)
+{
+    if (name == m_name && sub == m_sub && tone == m_tone) return;
+    m_name = name;
+    m_sub = sub;
+    m_tone = tone;
+    setAccessibleName(name + QStringLiteral(", ") + sub);
+    updateGeometry();
+    update();
+}
+
+QSize ServerButton::sizeHint() const
+{
+    const QFontMetrics fm(font());
+    if (m_card) return QSize(180, 2 * fm.height() + 18);
+    return QSize(fm.horizontalAdvance(m_name) + (m_sub.isEmpty() ? 0 : fm.horizontalAdvance(m_sub) + 10) + 66, fm.height() + 14);
+}
+
+QSize ServerButton::minimumSizeHint() const { return QSize(m_card ? 120 : 90, sizeHint().height()); }
+
+void ServerButton::enterEvent(QEnterEvent* e)
+{
+    QAbstractButton::enterEvent(e);
+    update();
+}
+
+void ServerButton::leaveEvent(QEvent* e)
+{
+    QAbstractButton::leaveEvent(e);
+    update();
+}
+
+void ServerButton::paintEvent(QPaintEvent*)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QPalette pal = window()->palette();
+    const bool over = underMouse() || isDown();
+    p.setPen(QPen(hasFocus() ? pal.color(QPalette::Highlight) : over ? pal.color(QPalette::PlaceholderText) : pal.color(QPalette::Mid), 1));
+    p.setBrush(m_card ? fileviews::hoverColor(pal) : pal.color(QPalette::Button));
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    const double radius = m_card ? 10 : r.height() / 2;
+    p.drawRoundedRect(r, radius, radius);
+    const bool dark = pal.color(QPalette::Base).lightnessF() < 0.5;
+    const QColor dot = m_tone == QLatin1String("ok") ? (dark ? QColor(0x4a, 0xde, 0x80) : QColor(0x16, 0x8a, 0x44))
+                       : m_tone == QLatin1String("err") ? (dark ? QColor(0xf8, 0x71, 0x71) : QColor(0xc6, 0x28, 0x28))
+                                                        : pal.color(QPalette::PlaceholderText);
+    p.setPen(Qt::NoPen);
+    p.setBrush(dot);
+    p.drawEllipse(QPointF(m_card ? 16 : 17, r.center().y()), 4, 4);
+    icons::paint(&p, QStringLiteral("down"), QRectF(width() - (m_card ? 27 : 29), r.center().y() - 7, 14, 14), pal.color(QPalette::PlaceholderText));
+    const int left = m_card ? 30 : 30, right = width() - 34;
+    QFont bold = font();
+    bold.setWeight(QFont::DemiBold);
+    const QFontMetrics fm(font()), bm(bold);
+    if (m_card) {
+        p.setFont(bold);
+        p.setPen(pal.color(QPalette::Text));
+        p.drawText(QRect(left, height() / 2 - fm.height(), right - left, fm.height()), Qt::AlignVCenter | Qt::AlignLeft, bm.elidedText(m_name, Qt::ElideRight, right - left));
+        p.setFont(font());
+        p.setPen(pal.color(QPalette::PlaceholderText));
+        p.drawText(QRect(left, height() / 2, right - left, fm.height()), Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m_sub, Qt::ElideRight, right - left));
+        return;
+    }
+    p.setPen(pal.color(QPalette::Text));
+    p.setFont(font());
+    const QString name = fm.elidedText(m_name, Qt::ElideRight, right - left);
+    p.drawText(QRect(left, 0, right - left, height()), Qt::AlignVCenter | Qt::AlignLeft, name);
+    const int at = left + fm.horizontalAdvance(name) + 8;
+    if (right - at < 30) return;
+    p.setPen(pal.color(QPalette::PlaceholderText));
+    p.drawText(QRect(at, 0, right - at, height()), Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m_sub, Qt::ElideRight, right - at));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+SearchBox::SearchBox(QWidget* parent) : QLineEdit(parent)
+{
+    setObjectName(QStringLiteral("fileSearch"));
+    m_glass = addAction(QIcon(), QLineEdit::LeadingPosition);
+    setClearButtonEnabled(true);
+    m_keys = new QLabel(this);
+    m_keys->setObjectName(QStringLiteral("keyHint"));
+    m_keys->setAttribute(Qt::WA_TransparentForMouseEvents);
+    connect(this, &QLineEdit::textChanged, this, [this](const QString& t) { m_keys->setVisible(t.isEmpty() && width() > 230); });
+    redraw();
+}
+
+void SearchBox::setKeyHint(const QString& keys)
+{
+    m_keys->setText(keys);
+    m_keys->adjustSize();
+    m_keys->setVisible(!keys.isEmpty() && text().isEmpty() && width() > 230);
+}
+
+void SearchBox::changeEvent(QEvent* e)
+{
+    QLineEdit::changeEvent(e);
+    if (e->type() == QEvent::PaletteChange || e->type() == QEvent::StyleChange) QTimer::singleShot(0, this, [this] { redraw(); });   // (the window's colors come last)
+}
+
+void SearchBox::redraw()
+{
+    if (m_glass) m_glass->setIcon(icons::icon(QStringLiteral("search"), window()->palette().color(QPalette::PlaceholderText), 16));
+}
+
+void SearchBox::resizeEvent(QResizeEvent* e)
+{
+    QLineEdit::resizeEvent(e);
+    m_keys->adjustSize();
+    m_keys->move(width() - m_keys->width() - 9, (height() - m_keys->height()) / 2);
+    m_keys->setVisible(!m_keys->text().isEmpty() && text().isEmpty() && width() > 230);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+DriveBar::DriveBar(QWidget* parent) : QWidget(parent)
+{
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    hide();
+}
+
+void DriveBar::setDrive(const QString& name, qint64 freeBytes, qint64 totalBytes)
+{
+    m_name = name;
+    m_free = freeBytes;
+    m_total = totalBytes;
+    setVisible(freeBytes >= 0 && totalBytes > 0);
+    setToolTip(text());
+    update();
+}
+
+QString DriveBar::text() const
+{
+    if (m_free < 0 || m_total <= 0) return {};
+    return QStringLiteral("%1: %2 free of %3").arg(m_name, core::fmt::size(m_free), core::fmt::size(m_total));
+}
+
+QSize DriveBar::sizeHint() const { return QSize(150, 2 * fontMetrics().height() + 34); }
+
+void DriveBar::paintEvent(QPaintEvent*)
+{
+    if (m_free < 0 || m_total <= 0) return;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QPalette pal = window()->palette();
+    p.setPen(pal.color(QPalette::Mid));
+    p.drawLine(QPointF(0, 0.5), QPointF(width(), 0.5));
+    const QFontMetrics fm(font());
+    const int x = 10, w = width() - 20;
+    int y = 11;
+    const QString left = core::fmt::size(m_free) + QStringLiteral(" free");
+    p.setPen(pal.color(QPalette::PlaceholderText));
+    p.drawText(QRect(x, y, w, fm.height()), Qt::AlignRight | Qt::AlignVCenter, left);
+    p.setPen(pal.color(QPalette::Text));
+    p.drawText(QRect(x, y, w, fm.height()), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(m_name, Qt::ElideRight, w - fm.horizontalAdvance(left) - 8));
+    y += fm.height() + 5;
+    const double used = qBound(0.0, double(m_total - m_free) / m_total, 1.0);
+    p.setPen(Qt::NoPen);
+    p.setBrush(pal.color(QPalette::Mid));
+    p.drawRoundedRect(QRectF(x, y, w, 6), 3, 3);
+    // Nearly full: in the color of a warning.
+    p.setBrush(used > 0.93 ? QColor(0xe5, 0x6b, 0x5c) : icons::colorOf(core::files::Kind::Folder, pal));
+    p.drawRoundedRect(QRectF(x, y, qMax(6.0, w * used), 6), 3, 3);
+    y += 11;
+    p.setPen(pal.color(QPalette::PlaceholderText));
+    QFont small = font();
+    small.setPointSizeF(small.pointSizeF() * 0.9);
+    p.setFont(small);
+    p.drawText(QRect(x, y, w, fm.height()), Qt::AlignLeft | Qt::AlignVCenter,
+               QFontMetrics(small).elidedText(QStringLiteral("%1 of %2 used").arg(core::fmt::size(m_total - m_free), core::fmt::size(m_total)), Qt::ElideRight, w));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+namespace {
+class FolderTabs : public QTabBar {   // each tab between 96 and 190 wide, narrower before any is out of sight
+public:
+    using QTabBar::QTabBar;
+
+protected:
+    QSize tabSizeHint(int i) const override
+    {
+        const QSize s = QTabBar::tabSizeHint(i);
+        return QSize(qBound(96, s.width(), 190), s.height());
+    }
+    QSize minimumTabSizeHint(int i) const override { return QSize(72, QTabBar::tabSizeHint(i).height()); }
+};
+}  // namespace
+
+FileTabs::FileTabs(QWidget* parent) : QWidget(parent)
+{
+    auto* h = new QHBoxLayout(this);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->setSpacing(4);
+    m_bar = new FolderTabs;
+    m_bar->setObjectName(QStringLiteral("fileTabs"));
+    m_bar->setMovable(true);
+    m_bar->setExpanding(false);
+    m_bar->setDrawBase(false);
+    m_bar->setElideMode(Qt::ElideRight);
+    m_bar->setUsesScrollButtons(true);
+    m_bar->setIconSize(QSize(16, 16));
+    m_bar->setFocusPolicy(Qt::NoFocus);
+    m_bar->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
+    m_bar->installEventFilter(this);
+    h->addWidget(m_bar);
+    m_plus = new ToolIcon(QStringLiteral("plus"), QStringLiteral("New Tab (Ctrl+T)"));
+    h->addWidget(m_plus);
+    h->addStretch(1);
+    connect(m_bar, &QTabBar::currentChanged, this, [this](int i) {
+        redrawIcons();
+        emit currentChanged(i);
+    });
+    connect(m_bar, &QTabBar::tabMoved, this, [this](int from, int to) {
+        m_icons.move(from, to);
+        emit moved(from, to);
+    });
+    connect(m_plus, &QToolButton::clicked, this, &FileTabs::newWanted);
+}
+
+int FileTabs::add(const QString& text, const QString& tip)
+{
+    m_icons << QStringLiteral("folder");
+    const int i = m_bar->addTab(text);
+    m_bar->setTabToolTip(i, tip);
+    auto* close = new ToolIcon(QStringLiteral("close"), QStringLiteral("Close This Tab (Ctrl+W)"));
+    close->setObjectName(QStringLiteral("tabClose"));
+    close->setSize(13);
+    close->setFocusPolicy(Qt::NoFocus);
+    connect(close, &QToolButton::clicked, this, [this, close] {
+        for (int t = 0; t < m_bar->count(); ++t)
+            if (m_bar->tabButton(t, QTabBar::RightSide) == close) {
+                emit closeWanted(t);
+                return;
+            }
+    });
+    m_bar->setTabButton(i, QTabBar::RightSide, close);
+    redrawIcons();
+    fitCloseButtons();
+    return i;
+}
+
+void FileTabs::setText(int i, const QString& text, const QString& tip, const QString& icon)
+{
+    if (i < 0 || i >= m_bar->count()) return;
+    QString shown = text;
+    m_bar->setTabText(i, shown.replace(QLatin1Char('&'), QStringLiteral("&&")));   // a name's & is no shortcut
+    m_bar->setTabToolTip(i, tip);
+    m_icons[i] = icon;
+    redrawIcons();
+}
+
+void FileTabs::remove(int i)
+{
+    if (i < 0 || i >= m_bar->count()) return;
+    m_icons.removeAt(i);
+    m_bar->removeTab(i);
+    redrawIcons();
+    fitCloseButtons();
+}
+
+// The only tab can't be closed: it has no ×.
+void FileTabs::fitCloseButtons()
+{
+    for (int i = 0; i < m_bar->count(); ++i)
+        if (QWidget* b = m_bar->tabButton(i, QTabBar::RightSide)) b->setVisible(m_bar->count() > 1);
+}
+
+void FileTabs::redrawIcons()
+{
+    const QColor on = icons::colorOf(core::files::Kind::Folder, window()->palette()), off = window()->palette().color(QPalette::PlaceholderText);
+    for (int i = 0; i < m_bar->count(); ++i) m_bar->setTabIcon(i, icons::icon(m_icons.value(i), i == m_bar->currentIndex() ? on : off, 16));
+}
+
+void FileTabs::changeEvent(QEvent* e)
+{
+    QWidget::changeEvent(e);
+    if (e->type() == QEvent::PaletteChange || e->type() == QEvent::StyleChange) QTimer::singleShot(0, this, [this] { redrawIcons(); });
+}
+
+void FileTabs::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    // A tab that came, or got its name, while the page was hidden: the bar lays its tabs out only now, and the row
+    // still has its old width.
+    QTimer::singleShot(0, this, [this] {
+        m_bar->updateGeometry();
+        layout()->invalidate();
+        layout()->activate();
+    });
+}
+
+bool FileTabs::eventFilter(QObject* o, QEvent* e)
+{
+    if (o == m_bar && e->type() == QEvent::MouseButtonRelease) {
+        const auto* me = static_cast<QMouseEvent*>(e);
+        if (me->button() == Qt::MiddleButton) {
+            const int i = m_bar->tabAt(me->position().toPoint());
+            if (i >= 0 && m_bar->count() > 1) emit closeWanted(i);
+            return true;
+        }
+    }
+    return QWidget::eventFilter(o, e);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+ChosenBar::ChosenBar(QWidget* over) : QFrame(over), m_over(over)
+{
+    setObjectName(QStringLiteral("chosenBar"));
+    m_row = new QHBoxLayout(this);
+    m_row->setContentsMargins(20, 8, 10, 8);
+    m_row->setSpacing(4);
+    m_text = new QLabel;
+    m_text->setObjectName(QStringLiteral("value"));
+    m_row->addWidget(m_text);
+    m_row->addSpacing(8);
+    over->installEventFilter(this);
+    hide();
+}
+
+ToolIcon* ChosenBar::add(const QString& icon, const QString& text, std::function<void()> run)
+{
+    auto* b = new ToolIcon(icon);
+    b->setText(text);
+    b->setTextBeside(true);
+    b->setProperty("label", text);
+    connect(b, &QToolButton::clicked, this, [run] { run(); });
+    m_row->addWidget(b);
+    m_buttons << b;
+    return b;
+}
+
+void ChosenBar::finish(std::function<void()> none)
+{
+    m_row->addSpacing(4);
+    auto* b = new ToolIcon(QStringLiteral("close"), QStringLiteral("Choose Nothing (Esc)"));
+    connect(b, &QToolButton::clicked, this, [none] { none(); });
+    m_row->addWidget(b);
+}
+
+void ChosenBar::place()
+{
+    for (ToolIcon* b : std::as_const(m_buttons)) b->setTextBeside(true);
+    m_row->activate();
+    if (sizeHint().width() > m_over->width() - 24)
+        for (ToolIcon* b : std::as_const(m_buttons)) {
+            b->setTextBeside(false);
+            b->setToolTip(b->property("label").toString());
+        }
+    m_row->activate();
+    const QSize s = sizeHint();
+    setGeometry(qMax(4, (m_over->width() - s.width()) / 2), m_over->height() - s.height() - 16 - m_lift, qMin(s.width(), m_over->width() - 8), s.height());
+    raise();
+}
+
+void ChosenBar::paintEvent(QPaintEvent*)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QPalette pal = window()->palette();
+    // A shade more than a card, so that it stands out from what it floats over.
+    const QColor card = pal.color(QPalette::Button), text = pal.color(QPalette::Text);
+    const auto mix = [](int a, int b) { return (a * 93 + b * 7) / 100; };
+    p.setPen(QPen(pal.color(QPalette::Mid), 1));
+    p.setBrush(QColor(mix(card.red(), text.red()), mix(card.green(), text.green()), mix(card.blue(), text.blue())));
+    const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
+    p.drawRoundedRect(r, r.height() / 2, r.height() / 2);
+}
+
+bool ChosenBar::eventFilter(QObject* o, QEvent* e)
+{
+    if (o == m_over && e->type() == QEvent::Resize && isVisibleTo(m_over)) place();
+    return QFrame::eventFilter(o, e);
+}

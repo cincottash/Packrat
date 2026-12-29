@@ -76,6 +76,40 @@ QString timeLeft(qint64 seconds)
     return QStringLiteral("~%1 d %2 h").arg(h / 24).arg(h % 24);
 }
 
+QString when(const QDateTime& t, const QDateTime& nowIn)
+{
+    if (!t.isValid()) return {};
+    const QLocale l = QLocale::system();
+    const QDate day = t.toLocalTime().date(), today = (nowIn.isValid() ? nowIn : QDateTime::currentDateTime()).toLocalTime().date();
+    const qint64 ago = day.daysTo(today);
+    if (ago == 0) return QStringLiteral("Today ") + l.toString(t.toLocalTime().time(), QLocale::ShortFormat);
+    if (ago == 1) return QStringLiteral("Yesterday");
+    const QString format = l.dateFormat(QLocale::ShortFormat);
+    const bool dayFirst = format.indexOf(QLatin1Char('d')) < format.indexOf(QLatin1Char('M')) && !format.startsWith(QLatin1Char('y'));
+    // The words in English, as everything else in the app.
+    const QLocale en(QLocale::English, QLocale::UnitedStates);
+    const QString s = en.toString(day, dayFirst ? QStringLiteral("d MMM") : QStringLiteral("MMM d"));
+    // Within the last months the year goes without saying (a date in the future has it).
+    if (ago > 0 && ago < 300) return s;
+    return dayFirst ? s + en.toString(day, QStringLiteral(" yyyy")) : s + en.toString(day, QStringLiteral(", yyyy"));
+}
+
+QString moment(const QDateTime& t, const QDateTime& nowIn)
+{
+    if (!t.isValid()) return {};
+    const QLocale l = QLocale::system(), en(QLocale::English, QLocale::UnitedStates);
+    const QDateTime local = t.toLocalTime();
+    const qint64 ago = local.date().daysTo((nowIn.isValid() ? nowIn : QDateTime::currentDateTime()).toLocalTime().date());
+    const QString format = l.dateFormat(QLocale::ShortFormat), time = l.toString(local.time(), QLocale::ShortFormat);
+    if (ago == 0) return QStringLiteral("Today, ") + time;
+    if (ago == 1) return QStringLiteral("Yesterday, ") + time;
+    const bool dayFirst = format.indexOf(QLatin1Char('d')) < format.indexOf(QLatin1Char('M')) && !format.startsWith(QLatin1Char('y'));
+    const bool year = !(ago > 0 && ago < 300);
+    const QString day = en.toString(local.date(), dayFirst ? (year ? QStringLiteral("d MMMM yyyy") : QStringLiteral("d MMMM"))
+                                                           : (year ? QStringLiteral("MMMM d, yyyy") : QStringLiteral("MMMM d")));
+    return day + QStringLiteral(", ") + time;
+}
+
 QString count(qint64 n) { return QLocale::system().toString(n); }
 
 QString countOf(qint64 n, const QString& one, const QString& many)

@@ -224,7 +224,7 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
         const QString no = m_docker->host().version.isEmpty() ? QStringLiteral("Connect to Docker first.") : QString();
         for (const int i : {0, 1, 2, 4, 5}) menus::setAvailable(a.at(i), no.isEmpty(), no);
         if (no.isEmpty() && !m_stacks->newButton()->isEnabled()) menus::setAvailable(a.at(4), false, m_stacks->newButton()->toolTip());
-        menus::setAvailable(a.at(7), server() && !m_connectedHere && !m_connecting, !server() ? QStringLiteral("Add a server on the Server page first.") : QStringLiteral("Already connected."));
+        menus::setAvailable(a.at(7), server() && !m_connectedHere && !m_connecting, !server() ? QStringLiteral("Add a server on the Files page first.") : QStringLiteral("Already connected."));
         menus::setAvailable(a.at(8), m_connectedHere, QStringLiteral("Not connected."));
     });
     menus::releaseOnHide(m_menu);
@@ -466,8 +466,8 @@ void DockerPage::showAll()
         QString text, button;
         const bool asking = m_connecting || (m_connectedHere && problem.isEmpty());
         if (!p) {
-            text = QStringLiteral("Your server's containers, here: start, stop and update them, read their logs, change their files.\n\nAdd the server on the Server page first.");
-            button = QStringLiteral("Open the Server Page");
+            text = QStringLiteral("Your server's containers, here: start, stop and update them, read their logs, change their files.\n\nAdd the server on the Files page first.");
+            button = QStringLiteral("Open the Files Page");
         } else if (asking) {
             text = m_connecting ? QStringLiteral("Connecting to %1…").arg(p->name) : QStringLiteral("Asking Docker on %1…").arg(p->name);
         } else if (m_connectedHere) {
@@ -477,7 +477,7 @@ void DockerPage::showAll()
             text = m_error;
             button = QStringLiteral("Try Again");
         } else {
-            text = QStringLiteral("The containers on %1, here: start, stop and update them, read their logs, change their files.\n\nIt works over the SSH connection the Server page uses, so nothing has to be opened or installed on the server.").arg(p->name);
+            text = QStringLiteral("The containers on %1, here: start, stop and update them, read their logs, change their files.\n\nIt works over the SSH connection the Files page uses, so nothing has to be opened or installed on the server.").arg(p->name);
             button = QStringLiteral("Connect to %1").arg(p->name);
         }
         m_noticeText->setText(text);

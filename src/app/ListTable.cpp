@@ -548,6 +548,7 @@ void ListTable::setHover(int row)
 void ListTable::paintEvent(QPaintEvent* e)
 {
     QTableView::paintEvent(e);
+    if (m_ownRows) return;
     const int right = qMax(0, columnsRight());
     QWidget* vp = viewport();
     if (!model() || right >= vp->width() || model()->rowCount() == 0) return;

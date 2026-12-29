@@ -84,14 +84,25 @@ struct Settings {
     bool stagingSubtitles = true;        // subtitles go along
     QByteArray stagingTableState;
 
-    // Servers (Server page; passwords and passphrases in the credential store)
+    // Servers (Files page; passwords and passphrases in the credential store)
     QList<core::SshProfile> servers;
     QString currentServer;               // by name
-    QString serverPath;                  // the folder last open on the Server page
+    QString serverPath;                  // the folder last open on the Files page
     QByteArray serverTableState;
     bool serverShowHidden = false;       // files and folders whose name starts with "." (Ctrl+H)
-    bool serverPreview = false;          // the preview pane (Alt+P); off at first, as in File Explorer and Dolphin
-    QByteArray serverSplit;              // Places | list | preview widths
+    bool serverPreview = true;           // the details pane (Alt+P) ...
+    bool filesQuietDetails = false;      // ... and in the quiet look
+    bool filesCommandRow = true;         // tabs and a row of commands; off: the quiet look
+    QString filesView;                   // the view chosen last: details, list, small ... gallery; empty: none yet
+    QString filesIconView = QStringLiteral("large");       // the size the Icons button goes to
+    QString filesListView = QStringLiteral("details");     // and the List button: details, list
+    QStringList filesFolderViews;        // "path<tab>view": the views chosen in single folders, the latest first
+    QStringList filesTabs;               // the folders open in tabs, of the server below
+    int filesTab = 0;
+    QString filesTabsServer;
+    bool filesActivity = false;          // the page's log (View > Activity)
+    QByteArray filesSplit;               // Places | the rest
+    QByteArray filesInnerSplit;          // the folder | its details
 
     // Transfer (its own page)
     QString transferFrom;                // empty: the Ready folder
@@ -100,10 +111,10 @@ struct Settings {
     QString transferTo;                  // the folder on the server, or a local / mounted folder
     QString transferMethod = QStringLiteral("rsync");    // rsync (through WSL), sftp
     bool transferRemoveAfter = false;    // take the sent files out of the Ready folder
-    QStringList transferLeftCards, transferRightCards, serverLeftCards, serverRightCards;
+    QStringList transferLeftCards, transferRightCards;
 
     // Docker (its own page)
-    QString dockerServer;                // by name; empty: the Server page's
+    QString dockerServer;                // by name; empty: the Files page's
     bool dockerConnects = false;         // the page connects by itself when it's opened (after the first time)
     // Stacks seen on each server, so that one taken down stays in the list: "server<tab>name<tab>folder<tab>files"
     QStringList dockerStacks;

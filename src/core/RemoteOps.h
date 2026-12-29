@@ -35,6 +35,17 @@ struct Props {
 QString propsCommand(const QStringList& paths);
 QList<Props> parseProps(const QString& output);
 
+// ---- The details pane ----
+struct Details {
+    QString owner, group, modeText;                               // "jellyfin", "media", "-rw-r--r--"
+    bool writable = false;                                        // by the user signed in
+};
+QString detailsCommand(const QString& path);
+Details parseDetails(const QString& output);
+// The size of everything in a folder, in one pass that gives up after `seconds` (nothing is printed then).
+QString folderSizeCommand(const QString& path, int seconds);
+bool parseFolderSize(const QString& output, qint64* bytes);
+
 // ---- Copy, move, duplicate ----
 // Each item to its full new path (from, to), only where nothing is there at that moment: a file that came since the
 // folder was listed is never written over. `over`: the new paths the user chose Replace for; a folder onto a folder of
@@ -59,6 +70,7 @@ struct TrashItem {
     bool isDir = false;
 };
 QString trashListCommand();
+QString trashCountCommand();                                      // prints how many there are (quick: no sizes)
 QList<TrashItem> parseTrashList(const QString& output);
 // Back where it was (not over a file that's there now: the restore then fails and says so).
 QString restoreCommand(const QList<TrashItem>& items);

@@ -29,6 +29,7 @@ void SshConnection::open(const core::SshProfile& p, const QString& secret, const
                          std::function<void(Opened)> done)
 {
     m_profile = p;
+    m_secret = secret;
     run<Opened>([p, secret, knownHosts, acceptNewKey](core::SshSession& s) {
         Opened o;
         o.ok = s.connect(p, secret, knownHosts, acceptNewKey, &o.error, &o.hostKey, &o.fingerprint);
@@ -46,6 +47,14 @@ void SshConnection::open(const core::SshProfile& p, const QString& secret, const
         m_home = o.ok ? o.home : QString();
         if (done) done(o);
     });
+}
+
+void SshConnection::openLike(const SshConnection& other, std::function<void(Opened)> done)
+{
+    core::SshProfile p = other.m_profile;
+    if (other.m_route.tailscale) p.host.clear();   // the address in use there, no second look for it
+    else if (!other.m_route.host.isEmpty()) p.tailscaleHost.clear();
+    open(p, other.m_secret, knownHostsFile(), false, std::move(done));
 }
 
 void SshConnection::close()

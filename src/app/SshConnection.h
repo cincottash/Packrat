@@ -47,6 +47,9 @@ public:
     };
     void open(const core::SshProfile& p, const QString& secret, const QString& knownHosts, bool acceptNewKey,
               std::function<void(Opened)> done);
+    // The same server once more, signed in the same way (its key is known by then): a second line beside the first one,
+    // for work that mustn't hold the first up.
+    void openLike(const SshConnection& other, std::function<void(Opened)> done);
     void close();
     // Cuts the network connection now, from the window's thread: work that waits on a server that no longer answers
     // fails at once, and what follows it too, until open() is called again.
@@ -73,6 +76,7 @@ private:
     core::SshProfile m_profile;
     core::SshRoute m_route;
     QString m_fingerprint, m_home;
+    QString m_secret;               // of the last open(), in memory only: for openLike()
     bool m_open = false;
     int m_pending = 0;
 };

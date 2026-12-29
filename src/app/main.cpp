@@ -39,7 +39,7 @@
 
 namespace {
 
-// The pages that work with servers, made and connected to each other: the Server page's list feeds Transfer and
+// The pages that work with servers, made and connected to each other: the Files page's servers feed Transfer and
 // Console, and its Open Console Here opens a Console tab.
 QList<Page*> serverPages(Settings& s, MainWindow** window, StagingPage* staging)
 {
@@ -157,6 +157,8 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
     }
     if (cli.isSet(QStringLiteral("left-width"))) s.setPanelWidth(s.page, cli.value(QStringLiteral("left-width")).toInt());
     if (cli.isSet(QStringLiteral("sidebar-width"))) s.setPanelWidth(QStringLiteral("sidebar"), cli.value(QStringLiteral("sidebar-width")).toInt());
+    if (cli.isSet(QStringLiteral("files-view"))) s.filesView = cli.value(QStringLiteral("files-view"));
+    s.filesCommandRow = !cli.isSet(QStringLiteral("files-quiet"));
     core::SampleEngine engine;
     engine.bytesPerSecond = 60.0 * 1024 * 1024;
     auto* youtube = new YouTubePage(s, &engine, nullptr);
@@ -331,7 +333,9 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("left-width"), QStringLiteral("With --screenshot: the left column's width (px) on the page shown."), QStringLiteral("px")});
     cli.addOption({QStringLiteral("sidebar-width"), QStringLiteral("With --screenshot: the sidebar's width (px)."), QStringLiteral("px")});
     cli.addOption({QStringLiteral("download"), QStringLiteral("With --screenshot: a download running.")});
-    cli.addOption({QStringLiteral("server-sample"), QStringLiteral("With --screenshot: the Server page's file manager with made-up folders.")});
+    cli.addOption({QStringLiteral("files-view"), QStringLiteral("With --server-sample: details, list, small, medium, large, extralarge, columns or gallery."), QStringLiteral("view")});
+    cli.addOption({QStringLiteral("files-quiet"), QStringLiteral("With --server-sample: the look without tabs and commands.")});
+    cli.addOption({QStringLiteral("server-sample"), QStringLiteral("With --screenshot: the Files page with made-up folders.")});
     cli.addOption({QStringLiteral("search-sample"), QStringLiteral("With --screenshot: the Torrents page's search with made-up results.")});
     cli.addOption({QStringLiteral("docker-tab"), QStringLiteral("With --screenshot: the Docker page's tab (0: Containers ... 4: Networks)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("tailscale-tab"), QStringLiteral("With --screenshot: the Tailscale page's tab (0: Machines ... 6: Settings)."), QStringLiteral("number")});

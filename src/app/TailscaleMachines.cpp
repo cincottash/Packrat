@@ -341,7 +341,7 @@ QMenu* MachinesTab::machineMenu(const Machine& m, QWidget* parent)
         a->setCheckable(true);
         a->setChecked(s.tailscaleHost == m.ip);
     }
-    menus::setAvailable(use->menuAction(), !m_s.servers.isEmpty() && !m.self, m.self ? QStringLiteral("It's this computer.") : QStringLiteral("Add a server on the Server page first."),
+    menus::setAvailable(use->menuAction(), !m_s.servers.isEmpty() && !m.self, m.self ? QStringLiteral("It's this computer.") : QStringLiteral("Add a server on the Files page first."),
                         QStringLiteral("Says that this machine is one of your servers. Its Tailscale address is then used whenever the home address doesn't answer."));
     menu->addSeparator();
     const QString away = m.self ? QStringLiteral("It's this computer.") : !tool.isEmpty() ? tool : QString();

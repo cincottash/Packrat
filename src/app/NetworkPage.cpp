@@ -223,7 +223,7 @@ QWidget* NetworkPage::buildLeft()
     b->addWidget(m_tsServer);
     m_tsUse = new QPushButton(QStringLiteral("Use for Server…"));
     m_tsUse->setToolTip(QStringLiteral("Says which of your Tailscale devices is the server. Its Tailscale address is then used whenever the "
-                                       "home address doesn't answer: by the Server page, the Console, Transfer and the phone app."));
+                                       "home address doesn't answer: by the Files page, the Console, Transfer and the phone app."));
     auto* r3b = new QHBoxLayout;
     r3b->addWidget(m_tsUse);
     r3b->addStretch();

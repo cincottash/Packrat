@@ -76,7 +76,7 @@ QString explain(int exitCode, const QString& last)
                               "server accepts (ssh-copy-id), as when rsync is run by hand.");
 #else
         return QStringLiteral("rsync couldn't sign in to the server. It uses ssh: a key in ~/.ssh that the server accepts "
-                              "(ssh-copy-id, or Set Up Key Sign-In on the Server page), as when rsync is run by hand.");
+                              "(ssh-copy-id, or Set Up Key Sign-In on the Files page), as when rsync is run by hand.");
 #endif
     if (last.contains(QLatin1String("command not found"), Qt::CaseInsensitive) || exitCode == 127)
 #ifdef Q_OS_WIN

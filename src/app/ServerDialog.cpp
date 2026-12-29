@@ -92,7 +92,7 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     m_secretLabel = new QLabel;
     m_media = new QLineEdit(p.mediaFolder);
     m_media->setPlaceholderText(QStringLiteral("/srv/media"));
-    m_media->setToolTip(QStringLiteral("The folder Jellyfin's libraries are in. The Server page opens there, and Transfer "
+    m_media->setToolTip(QStringLiteral("The folder Jellyfin's libraries are in. The Files page opens there, and Transfer "
                                        "sends there."));
     form->addRow(QStringLiteral("Name"), m_name);
     form->addRow(QStringLiteral("Address"), m_host);
