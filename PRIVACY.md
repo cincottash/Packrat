@@ -1,0 +1,74 @@
+# Packrat privacy policy
+
+*Last updated: December 28, 2026.*
+
+Packrat looks after your own media server from an Android phone, and brings media home to it from a Windows or Linux
+computer. It is made by cincottash. This page says what happens to your information when you use it. In short: **the
+phone app talks to the server you add, and to nobody else unless you use one of the features named below. Packrat has no
+accounts, no ads, no analytics and no tracking, and its developer receives none of your data.**
+
+## What the phone app keeps on your phone
+
+- The servers you add (name, addresses, port, user name, media folder), the commands you save, and your settings.
+- The app's own SSH key, and, if you enter them, your DuckDNS token and your Nginx Proxy Manager email and password.
+  These are encrypted with a key that Android's Keystore holds and never gives out.
+- Your server's password is **not** kept. It is used once, to add the phone's key to the server.
+
+All of it is in the app's private storage, which other apps can't read, and it is left out of Android's backup. Removing
+a server in the app deletes its entry. Uninstalling the app, or Clear Storage in Android's settings for it, deletes
+everything. To end the phone's access to a server, also remove its line from `~/.ssh/authorized_keys` there.
+
+## What the phone app sends, and to whom
+
+- **Your server.** Everything you do in Files, Config Files, Services, Console and Network goes over an encrypted SSH
+  connection from your phone straight to the server you added. There is no Packrat server in between.
+- **DuckDNS (optional).** When you tap Update, your DuckDNS name, your token and your home's internet address go to
+  duckdns.org over HTTPS. To learn that address, your server (not your phone) asks api.ipify.org. DuckDNS and ipify
+  handle the request under their own terms.
+- **Nginx Proxy Manager (optional).** Your email and password for it go to the address you typed, which is normally in
+  your own home network. If that address starts with `http://`, this connection isn't encrypted by Packrat; through
+  Tailscale it is encrypted by Tailscale.
+- **Scanning the code from the PC (optional).** The scanner is a part of Google Play services. The picture stays on your
+  phone and Packrat gets only the code's text. Google collects diagnostic data about the scanner's use (information
+  about the device and the app, identifiers of the installation, performance figures) as it describes for
+  [ML Kit](https://developers.google.com/ml-kit/android-data-disclosure), under
+  [Google's privacy policy](https://policies.google.com/privacy). Typing the server in by hand avoids it.
+- **Links and other apps.** Tailscale's button opens the Tailscale app or its page in the store, and Privacy Policy opens
+  this page in your browser. Those have their own policies.
+
+Packrat doesn't sell or share your information with anyone.
+
+## The phone app's permissions
+
+- **Internet and network state:** to reach your server.
+- **Fingerprint or PIN:** only for the app's lock, when you turn it on. Android does the check; Packrat gets a yes or a
+  no, never your fingerprint or PIN.
+- **Files:** you choose what to upload and where to save with Android's own file picker; Packrat sees only that.
+- It doesn't ask for the camera, your location, contacts or notifications.
+
+## The apps for Windows and Linux
+
+They work the same way: settings, lists and logs stay in the app's folder on your computer. Passwords and tokens are kept
+in Windows Credential Manager, or on Linux in a file that only your user can read. They contact these services when you
+use the feature:
+
+- **YouTube**, for the channels and videos you fetch (through yt-dlp), and **SponsorBlock**, if you have sponsor segments
+  marked or cut.
+- **GitHub**, to download yt-dlp, FFmpeg and Deno, and **IMDb**, to download its public list of titles for naming.
+- The **torrent search sites** you search, and other people in a torrent, who can see your internet address (or your
+  VPN's).
+- **Your own** server, Jellyfin, qBittorrent, DuckDNS and Nginx Proxy Manager, with what you entered for them; and
+  api.ipify.org, to learn your internet address.
+
+Each of them sees your internet address, as with any visit to a website. None of this goes to Packrat's developer.
+
+## Children
+
+Packrat is a tool for people who run a server. It isn't directed at children, and its developer collects no personal
+information from anyone.
+
+## Changes and contact
+
+If this policy changes, the new version is on this page with a new date. Since the developer holds none of your data,
+there is nothing to ask to have deleted. Questions or concerns: open an issue at
+[github.com/cincottash/Packrat/issues](https://github.com/cincottash/Packrat/issues).
