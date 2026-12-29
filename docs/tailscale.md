@@ -6,6 +6,8 @@
 to the internet. Packrat shows that network and changes it: what Tailscale's website can do for your machines, users,
 names and rules, the **Tailscale** page can do too, on the PC and on the phone.
 
+![The Tailscale page: five machines with their address, version and state, and the chosen one's details with Open in Console, Test the Connection, Rename and Remove](../.github/readme/tailscale.png)
+
 ## Setting it up, once
 
 1. **On the server**, in a terminal:

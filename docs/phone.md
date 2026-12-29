@@ -2,7 +2,7 @@
 
 [← Guide](README.md)
 
-![Four screens of the phone app: Home with the server's state and six large buttons, a docker-compose.yml open in the editor, the services with Restart, Stop and Log, and the Network screen with the home address and Tailscale](../.github/readme/phone.png)
+![Four screens of the phone app: Home with the server's state and eight large buttons, a docker-compose.yml open in the editor, the Docker containers with their state and load, and the Network screen with the home address and Tailscale](../.github/readme/phone.png)
 
 The Android app (Android 9 or newer) opens the same servers: their files, config files, services, console and network, at
 home and, through [Tailscale](network.md#away-from-home-tailscale), anywhere else.

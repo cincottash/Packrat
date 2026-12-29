@@ -6,6 +6,8 @@
 of its own. The **Docker** page shows them all and looks after them, on the PC and on the phone. Nothing has to be
 installed or opened on the server for it: Packrat asks the server's own `docker` program over SSH.
 
+![The Docker page: eight containers with their state, processor and memory use, ports and stack, and the chosen one's details with Open Web Page, Stop, Restart, Log, Console Inside and Update](../.github/readme/docker.png)
+
 ## Connecting
 
 1. The server has to be in Packrat already: [Server](server.md).
