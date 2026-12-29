@@ -61,12 +61,26 @@ QString guideState(const QString& name, bool open, const Settings& s, ServerPage
     if (name == QLatin1String("server-address") && p && !p->tailscaleHost.isEmpty()) return QStringLiteral("**%1** is also reached at %2.").arg(p->name, p->tailscaleHost);
     const core::TailscaleStatus& here = tailscale->net().here();
     if (!here.ok || here.state != QLatin1String("Running")) return {};
-    for (const core::ts::Machine& m : tailscale->net().machines()) {
-        const bool isServer = p && (m.isAt(p->tailscaleHost) || m.isAt(p->host) || (!m.self && m.os == QLatin1String("linux")));
+    // The server among the machines: the one at its address. Without one, the only other Linux machine is taken for it
+    // (it says its name), but nothing is said about its key then.
+    const QList<core::ts::Machine> machines = tailscale->net().machines();
+    QString serverIp;
+    bool sure = false;
+    int linuxes = 0;
+    for (const core::ts::Machine& m : machines) {
+        if (p && (m.isAt(p->tailscaleHost) || m.isAt(p->host))) {
+            serverIp = m.ip;
+            sure = true;
+            break;
+        }
+        if (p && !m.self && m.os == QLatin1String("linux")) serverIp = ++linuxes == 1 ? m.ip : QString();
+    }
+    for (const core::ts::Machine& m : machines) {
+        const bool isServer = !serverIp.isEmpty() && m.ip == serverIp;
         if (name == QLatin1String("here") && m.self) return QStringLiteral("This computer is **%1**, %2.").arg(m.name, m.ip);
         if (name == QLatin1String("server-in") && isServer) return QStringLiteral("The server is **%1**, %2.").arg(m.name, m.ip);
         if (name == QLatin1String("phone-in") && (m.os == QLatin1String("android") || m.os == QLatin1String("iOS"))) return QStringLiteral("The phone is **%1**, %2.").arg(m.name, m.ip);
-        if (name == QLatin1String("never-expires") && isServer && m.keyKnown && m.keyNeverExpires) return QStringLiteral("**%1** stays signed in for good.").arg(m.name);
+        if (name == QLatin1String("never-expires") && isServer && sure && m.keyKnown && m.keyNeverExpires) return QStringLiteral("**%1** stays signed in for good.").arg(m.name);
     }
     return {};
 }

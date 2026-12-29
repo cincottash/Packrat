@@ -347,7 +347,7 @@ QWidget* ServerPage::buildTop()
     connect(m_backBtn, &QToolButton::clicked, this, &ServerPage::back);
     connect(m_forwardBtn, &QToolButton::clicked, this, &ServerPage::forward);
     connect(m_upBtn, &QToolButton::clicked, this, &ServerPage::up);
-    connect(m_refreshBtn, &QToolButton::clicked, this, [this] { if (m_view == View::Trash) openTrash(); else openFolder(m_path); });
+    connect(m_refreshBtn, &QToolButton::clicked, this, [this] { showAgain(); });
     connect(m_pathBar, &PathBar::openPath, this, [this](const QString& p) { openFolder(p); });
     connect(m_pathBar, &PathBar::childrenWanted, this, [this](const QString& folder) {
         if (!m_conn->isOpen() || m_transferring) return;
@@ -488,13 +488,7 @@ QWidget* ServerPage::buildLeft()
             QStringList paths;
             for (const QString& line : QString::fromUtf8(d->data(RemoteMime::internalFormat())).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
                 if (line.size() > 2) paths << line.mid(2);   // "D\t<path>" or "F\t<path>"
-            runJob({QStringLiteral("Moving %1 to the Trash").arg(core::fmt::countOf(paths.size(), QStringLiteral("item"), QStringLiteral("items"))),
-                    core::remote::trashCommand(paths)},
-                   [this, paths](int code, const QString&, const QString&) {
-                       if (code == 0) m_undo << UndoStep{UndoStep::Trash, {}, paths, QStringLiteral("Move to the Trash")};
-                       countTrash();
-                       openFolder(m_path);
-                   });
+            trashPaths(paths);
             return;
         }
         QString folder = place;
@@ -506,7 +500,7 @@ QWidget* ServerPage::buildLeft()
         for (const QString& f : folders) pinFolder(f, true);
         log(QStringLiteral("Pinned: %1.").arg(folders.join(QStringLiteral(", "))));
     };
-    connect(m_places, &QListWidget::itemClicked, this, &ServerPage::openPlace);
+    connect(m_places, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) { openPlace(it->data(PlacesList::PlaceRole).toString()); });
     connect(m_places, &QWidget::customContextMenuRequested, this, &ServerPage::placesMenu);
     v->addWidget(m_places, 1);
     m_drive = new DriveBar;
@@ -715,17 +709,18 @@ void ServerPage::buildHooks()
         return e && e->isDir;
     };
     t.makeDrag = [this]() -> QMimeData* {
-        if (m_view == View::Trash) return nullptr;
-        const QList<RemoteEntry> sel = selectedEntries();
-        if (sel.isEmpty()) return nullptr;
+        QSet<QString> dirs;
+        const QStringList paths = chosenPaths(&dirs);
+        if (paths.isEmpty()) return nullptr;
         auto* d = new RemoteMime;
         QStringList lines;   // "D\t<path>" for a folder, "F\t<path>" for a file (ServerFiles.cpp reads them)
-        for (const RemoteEntry& e : sel) lines << (e.isDir ? QStringLiteral("D\t") : QStringLiteral("F\t")) + pathOf(e);
+        for (const QString& p : paths) lines << (dirs.contains(p) ? QStringLiteral("D\t") : QStringLiteral("F\t")) + p;
         d->setData(RemoteMime::internalFormat(), lines.join(QLatin1Char('\n')).toUtf8());
         QPointer<ServerPage> self(this);
-        d->download = [self, sel]() -> QStringList { return self ? self->downloadForDrag(sel) : QStringList(); };
+        d->download = [self, paths, dirs]() -> QStringList { return self ? self->downloadForDrag(paths, dirs) : QStringList(); };
         return d;
     };
+    t.takesDrops = [this] { return m_view != View::Trash; };   // (what's dropped would go into the folder from before)
     t.onDrop = [this](const QMimeData* d, Qt::DropAction a, int folderRow) {
         QString folder = m_path;
         if (folderRow >= 0) {
@@ -1099,9 +1094,9 @@ void ServerPage::showTab(int i)
     m_tabs[m_tab].history = m_history;
     m_tab = i;
     m_history = m_tabs.at(i).history;
+    // The folder shown stays the one its commands work in until the other tab's rows are there.
     if (m_tabs.at(i).trash) {
-        m_path = m_tabs.at(i).path;
-        openTrash();
+        openTrash(m_tabs.at(i).path);
     } else {
         openFolder(m_tabs.at(i).path, Nav::Same);
     }
@@ -1126,8 +1121,7 @@ void ServerPage::closeTab(int i)
     m_tabChanging = false;
     m_history = m_tabs.at(m_tab).history;
     if (m_tabs.at(m_tab).trash) {
-        m_path = m_tabs.at(m_tab).path;
-        openTrash();
+        openTrash(m_tabs.at(m_tab).path);
     } else {
         openFolder(m_tabs.at(m_tab).path, Nav::Same);
     }
@@ -1266,7 +1260,7 @@ void ServerPage::buildMenu()
     listAct(m_menu, QStringLiteral("&Paste"), [this] { paste(); }, QKeySequence::Paste);
     listAct(m_menu, QStringLiteral("D&uplicate"), [this] { duplicateSelection(); }, QKeySequence(Qt::CTRL | Qt::Key_D));
     listAct(m_menu, QStringLiteral("&Rename…"), [this] { renameSelection(); }, QKeySequence(Qt::Key_F2));
-    listAct(m_menu, QStringLiteral("Move to &Trash"), [this] { trashSelection(); }, QKeySequence(Qt::Key_Delete));
+    listAct(m_menu, QStringLiteral("Move to &Trash"), [this] { if (m_view == View::Trash) deleteSelectedForever(); else trashSelection(); }, QKeySequence(Qt::Key_Delete));
     listAct(m_menu, QStringLiteral("Delete &Permanently…"), [this] { deleteSelectedForever(); }, QKeySequence(Qt::SHIFT | Qt::Key_Delete));
     listAct(m_menu, QStringLiteral("Propert&ies"), [this] { showProperties(); }, QKeySequence(Qt::ALT | Qt::Key_Return));
     listAct(m_menu, QStringLiteral("Copy Pat&h"), [this] {
@@ -1345,7 +1339,7 @@ void ServerPage::buildMenu()
     connect(m_hiddenAct, &QAction::toggled, this, &ServerPage::setShowHidden);
     view->addSeparator();
     pageAct(view, QStringLiteral("&Search"), [this] { focusSearch(); }, QKeySequence(Qt::CTRL | Qt::Key_K));
-    pageAct(view, QStringLiteral("&Refresh"), [this] { if (m_view == View::Trash) openTrash(); else openFolder(m_path); }, QKeySequence(Qt::Key_F5));
+    pageAct(view, QStringLiteral("&Refresh"), [this] { showAgain(); }, QKeySequence(Qt::Key_F5));
     m_menu->addSeparator();
     pageAct(m_menu, QStringLiteral("Open &Console Here"), [this] {
         if (const core::SshProfile* p = currentProfile()) emit openConsole(*p, m_path);
@@ -1621,8 +1615,13 @@ void ServerPage::connectCurrent()
         log(QStringLiteral("Connected to %1%2.").arg(p.name, wayText()));
         m_home = m_conn->home();
         m_thumbs->start(m_conn);
-        // The tabs from before, or one with the folder last open.
-        QString start = !m_s.serverPath.isEmpty() ? m_s.serverPath : p.mediaFolder;
+        // Undo is for the server the work was done on.
+        const QString who = QStringLiteral("%1@%2:%3").arg(p.user, p.host).arg(p.port);
+        if (who != m_undoFor) m_undo.clear();
+        m_undoFor = who;
+        // The tabs from before, or one with the folder last open (on this server, not on another one).
+        const bool sameServer = m_s.filesTabsServer.isEmpty() || m_s.filesTabsServer == p.name;
+        QString start = sameServer && !m_s.serverPath.isEmpty() ? m_s.serverPath : p.mediaFolder;
         if (start.isEmpty()) start = QStringLiteral(".");
         resetTabs();
         if (m_s.filesTabsServer == p.name && m_s.filesTabs.size() > 1) {
@@ -1660,7 +1659,9 @@ void ServerPage::disconnect()
     ++m_listSeq;   // a listing still on its way isn't shown any more
     ++m_previewSeq;
     *m_previewNow = m_previewSeq;
-    m_history.clear();   // the history belongs to this connection
+    m_history.clear();   // the history belongs to this connection, and so does the folder
+    m_path.clear();
+    m_selectAfter.clear();
     m_view = View::Folder;
     m_trashItems.clear();
     m_trashCount = -1;
@@ -1783,7 +1784,7 @@ void ServerPage::openFolder(const QString& path, Nav nav)
         if (!l.ok) {
             log(QStringLiteral("Can't open %1: %2").arg(path, l.error));
             setEmptyText(QStringLiteral("Can't open this folder."), m_model->rowCount() == 0);
-            if (nav == Nav::Same && m_path.isEmpty() && m_tabs.size() == 1) {   // the folder from last time is gone: the home folder
+            if (nav == Nav::Same && m_path.isEmpty()) {   // the folder from last time is gone: the home folder
                 m_s.serverPath.clear();
                 if (path != m_home && !m_home.isEmpty()) openFolder(m_home, Nav::Same);
             }
@@ -1855,6 +1856,12 @@ void ServerPage::openFolder(const QString& path, Nav nav)
         if (selectedEntries().isEmpty()) m_preview->showMessage(QStringLiteral("Choose a file to see it here."));
         emit listed();
     });
+}
+
+void ServerPage::showAgain()
+{
+    if (m_view == View::Trash) openTrash();
+    else openFolder(m_path);
 }
 
 void ServerPage::listColumn(const QString& folder)
@@ -1946,6 +1953,21 @@ bool ServerPage::eventFilter(QObject* watched, QEvent* e)
             }
         }
     }
+    // A middle click on a folder (or a place) opens it in a new tab.
+    if ((e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonRelease || e->type() == QEvent::MouseButtonDblClick) && isVisible() &&
+        static_cast<QMouseEvent*>(e)->button() == Qt::MiddleButton) {
+        auto* w = qobject_cast<QWidget*>(watched);
+        auto* view = w ? qobject_cast<QAbstractItemView*>(w->parentWidget()) : nullptr;
+        if (view && view->viewport() == w && !qobject_cast<QHeaderView*>(view) && (view == m_places || m_views->isAncestorOf(view))) {
+            const QString folder = folderAt(view, static_cast<QMouseEvent*>(e)->position().toPoint());
+            if (e->type() != QEvent::MouseButtonRelease) m_middle = folder;
+            else if (const QString was = std::exchange(m_middle, {}); !folder.isEmpty() && folder == was) {
+                if (m_transferring) log(kBusy);
+                else newTab(folder);
+            }
+            return true;
+        }
+    }
     // Ctrl and the wheel over the folder: the next size of its icons, as in File Explorer. (A touchpad or a fine wheel
     // sends many small parts of a step.)
     if (e->type() == QEvent::Wheel && isVisible() && (static_cast<QWheelEvent*>(e)->modifiers() & Qt::ControlModifier)) {
@@ -1984,6 +2006,35 @@ QList<RemoteEntry> ServerPage::selectedEntries() const
 }
 
 QString ServerPage::pathOf(const RemoteEntry& e) const { return core::joinRemote(m_path, e.name); }
+
+QStringList ServerPage::chosenPaths(QSet<QString>* folders) const
+{
+    QStringList out;
+    if (m_view == View::Trash) return out;   // (its rows are places in the Trash: selectedTrash)
+    for (const RemoteEntry& e : selectedEntries()) {
+        out << pathOf(e);
+        if (folders && e.isDir) *folders << out.last();
+    }
+    return out;
+}
+
+QString ServerPage::folderAt(QAbstractItemView* view, const QPoint& pos) const
+{
+    const QModelIndex i = view->indexAt(pos);
+    if (!i.isValid() || !(i.flags() & Qt::ItemIsEnabled)) return {};
+    if (view == m_places) {
+        const QString d = i.data(PlacesList::PlaceRole).toString();
+        if (d == QLatin1String("home:")) return m_home;
+        if (d == QLatin1String("media:")) return currentProfile() ? currentProfile()->mediaFolder : QString();
+        return d.startsWith(QLatin1Char('/')) ? d : QString();
+    }
+    const auto* sort = dynamic_cast<const RemoteSort*>(i.model());   // (Columns has lists of its own)
+    if (!sort || m_view == View::Trash) return {};
+    const int row = sort->mapToSource(i).row();
+    if (sort->files()->isParent(row)) return core::parentRemote(m_path);
+    const RemoteEntry* e = sort->files()->at(row);
+    return e && e->isDir ? sort->files()->pathAt(row) : QString();
+}
 
 // The right-click menu: the commands used most as a row of icons on top, the others below them.
 void ServerPage::itemMenu(const QPoint& at, bool onItem)

@@ -603,16 +603,14 @@ int RemoteTable::actionAt(const QPoint& pos) const
 void RemoteTable::mousePressEvent(QMouseEvent* e)
 {
     const QPoint pos = e->position().toPoint();
-    m_armed = m_onAction = false;
+    m_armed = false;
+    m_action.clear();
     if (e->button() == Qt::LeftButton && e->modifiers() == Qt::NoModifier) {
         if (const int a = actionAt(pos); a >= 0) {   // a button of the row: that item alone, unless it's one of the chosen
-            m_onAction = true;
-            const QString what = rowActions().value(a);
+            m_action = rowActions().value(a);
             const QModelIndex i = model()->index(hoverRow(), RemoteModel::Name);
             if (!selectionModel()->isRowSelected(i.row(), {})) selectionModel()->select(i, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
             selectionModel()->setCurrentIndex(i, QItemSelectionModel::NoUpdate);
-            // (After the press: the command may open a dialog.)
-            QTimer::singleShot(0, this, [this, what] { if (onRowAction) onRowAction(what); });
             e->accept();
             return;
         }
@@ -629,7 +627,10 @@ void RemoteTable::mousePressEvent(QMouseEvent* e)
 
 void RemoteTable::mouseMoveEvent(QMouseEvent* e)
 {
-    if (m_onAction) return;
+    if (!m_action.isEmpty()) {
+        if (e->buttons() & Qt::LeftButton) return;
+        m_action.clear();   // let go somewhere else
+    }
     if (!m_armed || !(e->buttons() & Qt::LeftButton)) {
         ListTable::mouseMoveEvent(e);
         if (hoverRow() >= 0 && rowActions && !selecting()) viewport()->update(visualRect(model()->index(hoverRow(), RemoteModel::Name)));   // the button under the pointer
@@ -649,8 +650,11 @@ void RemoteTable::mouseMoveEvent(QMouseEvent* e)
 void RemoteTable::mouseReleaseEvent(QMouseEvent* e)
 {
     m_armed = false;
-    if (m_onAction) {
-        m_onAction = false;
+    if (!m_action.isEmpty()) {
+        const QString what = std::exchange(m_action, {});
+        const int a = e->button() == Qt::LeftButton ? actionAt(e->position().toPoint()) : -1;
+        // (After the release: the command may open a dialog.)
+        if (a >= 0 && rowActions().value(a) == what) QTimer::singleShot(0, this, [this, what] { if (onRowAction) onRowAction(what); });
         return;
     }
     ListTable::mouseReleaseEvent(e);
@@ -664,7 +668,7 @@ void RemoteTable::mouseDoubleClickEvent(QMouseEvent* e)
 
 void RemoteTable::dragEnterEvent(QDragEnterEvent* e)
 {
-    if (!onDrop || !RemoteMime::droppable(e->mimeData())) {
+    if (!canDrop(e->mimeData())) {
         e->ignore();
         return;
     }
@@ -673,7 +677,7 @@ void RemoteTable::dragEnterEvent(QDragEnterEvent* e)
 
 void RemoteTable::dragMoveEvent(QDragMoveEvent* e)
 {
-    if (!onDrop || !RemoteMime::droppable(e->mimeData())) {
+    if (!canDrop(e->mimeData())) {
         e->ignore();
         return;
     }
@@ -699,7 +703,7 @@ void RemoteTable::dropEvent(QDropEvent* e)
     const int folder = folderRowAt(e->position().toPoint());
     m_dropRow = -1;
     viewport()->update();
-    if (!onDrop || !RemoteMime::droppable(e->mimeData())) {
+    if (!canDrop(e->mimeData())) {
         e->ignore();
         return;
     }
@@ -771,6 +775,9 @@ RemoteGrid::RemoteGrid(const FileHooks* hooks, Thumbs* thumbs, QWidget* parent) 
     viewport()->setMouseTracking(true);
     if (m_thumbs)
         connect(m_thumbs, &Thumbs::arrived, this, [this](const QString&) { if (isVisible()) viewport()->update(); });
+    m_fit.setSingleShot(true);
+    m_fit.setInterval(0);
+    connect(&m_fit, &QTimer::timeout, this, [this] { if (m_shape == Shape::List) fitGrid(); });
     setShape(Shape::Icons);
 }
 
@@ -876,6 +883,18 @@ void RemoteGrid::fitGrid()
     }
     if (g != gridSize()) setGridSize(g);
     else scheduleDelayedItemsLayout();
+}
+
+void RemoteGrid::reset()
+{
+    QListView::reset();
+    if (m_shape == Shape::List) fitGrid();
+}
+
+void RemoteGrid::rowsInserted(const QModelIndex& parent, int start, int end)
+{
+    QListView::rowsInserted(parent, start, end);
+    if (m_shape == Shape::List) m_fit.start();
 }
 
 void RemoteGrid::resizeEvent(QResizeEvent* e)
@@ -995,7 +1014,7 @@ void RemoteGrid::leaveEvent(QEvent* e)
 
 void RemoteGrid::dragEnterEvent(QDragEnterEvent* e)
 {
-    if (!m_hooks || !m_hooks->onDrop || !RemoteMime::droppable(e->mimeData())) {
+    if (!m_hooks || !m_hooks->canDrop(e->mimeData())) {
         e->ignore();
         return;
     }
@@ -1004,7 +1023,7 @@ void RemoteGrid::dragEnterEvent(QDragEnterEvent* e)
 
 void RemoteGrid::dragMoveEvent(QDragMoveEvent* e)
 {
-    if (!m_hooks || !m_hooks->onDrop || !RemoteMime::droppable(e->mimeData())) {
+    if (!m_hooks || !m_hooks->canDrop(e->mimeData())) {
         e->ignore();
         return;
     }
@@ -1030,7 +1049,7 @@ void RemoteGrid::dropEvent(QDropEvent* e)
     const int folder = folderRowAt(e->position().toPoint());
     m_dropRow = -1;
     viewport()->update();
-    if (!m_hooks || !m_hooks->onDrop || !RemoteMime::droppable(e->mimeData())) {
+    if (!m_hooks || !m_hooks->canDrop(e->mimeData())) {
         e->ignore();
         return;
     }

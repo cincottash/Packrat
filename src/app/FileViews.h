@@ -121,6 +121,8 @@ struct FileHooks {
     std::function<QMimeData*()> makeDrag;                     // the selection as a drag (nullptr: nothing to drag)
     // A drop: folderRow is the source-model row of the folder dropped on (-1: the list itself, the folder shown).
     std::function<void(const QMimeData*, Qt::DropAction, int folderRow)> onDrop;
+    std::function<bool()> takesDrops;                         // false: nothing can be dropped here now
+    bool canDrop(const QMimeData* d) const { return onDrop && RemoteMime::droppable(d) && (!takesDrops || takesDrops()); }
     std::function<bool(int sourceRow)> isFolderRow;
     // The buttons of the row under the pointer ("download", "rename", "trash"), and a click on one (the row is chosen).
     std::function<QStringList()> rowActions;
@@ -162,7 +164,7 @@ private:
     int actionAt(const QPoint& viewportPos) const;            // the button of the hovered row under the point, else -1
     Thumbs* m_thumbs = nullptr;
     bool m_armed = false;                                     // pressed on an item: moving starts a drag
-    bool m_onAction = false;                                  // pressed on a button of the row
+    QString m_action;                                         // the button of the row that's pressed
     QPoint m_pressPos;
     int m_dropRow = -1;                                       // proxy row highlighted under a drag
 };
@@ -205,6 +207,8 @@ protected:
     void resizeEvent(QResizeEvent* e) override;
     void wheelEvent(QWheelEvent* e) override;
     void updateGeometries() override;
+    void reset() override;                                    // another folder's names: List's columns get their width
+    void rowsInserted(const QModelIndex& parent, int start, int end) override;
     QItemSelectionModel::SelectionFlags selectionCommand(const QModelIndex& index, const QEvent* event) const override;
 
 private:
@@ -222,6 +226,7 @@ private:
     bool m_armed = false;
     QPoint m_pressPos;
     QPersistentModelIndex m_hover;
+    QTimer m_fit;                                             // List: fits its columns, once for many rows
     int m_dropRow = -1;
     QString m_chosen;
 };

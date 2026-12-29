@@ -13,6 +13,7 @@
 #include "Thumbs.h"
 #include "core/FileKinds.h"
 #include "core/Format.h"
+#include "core/Naming.h"
 
 #include <QApplication>
 #include <QDateTime>
@@ -289,6 +290,7 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
         QStringList taken = names;
         QList<QPair<QString, QString>> pairs;
         QSet<QString> replacing;   // targets that were there already (Replace): never undone, see below
+        QSet<QString> given;       // the names handed out here
         int clashes = 0;
         for (const QString& s : sources)
             if (core::parentRemote(s) != destFolder && names.contains(baseName(s))) ++clashes;
@@ -299,21 +301,17 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
             const QString name = baseName(s);
             const bool sameFolder = core::parentRemote(s) == destFolder;
             if (sameFolder && move) continue;   // already there
-            QString to = core::joinRemote(destFolder, name);
-            if (sameFolder) {   // a copy into its own folder: "Name (Copy)"
-                const QString n = remote::freeName(name, taken, dirs.contains(s), true);
-                taken << n;
-                to = core::joinRemote(destFolder, n);
-            } else if (names.contains(name)) {
-                if (answer == Conflict::Skip) continue;
-                if (answer == Conflict::KeepBoth) {
-                    const QString n = remote::freeName(name, taken, dirs.contains(s), false);
-                    taken << n;
-                    to = core::joinRemote(destFolder, n);
-                } else {
-                    replacing << to;
-                }
-            }
+            const bool there = !sameFolder && names.contains(name);
+            if (there && answer == Conflict::Skip) continue;
+            // Several of the same name (from a search): only the first one gets it, the others stand beside it.
+            const bool again = given.contains(name);
+            QString n = name;
+            if (sameFolder) n = remote::freeName(name, taken, dirs.contains(s), true);   // a copy into its own folder: "Name (Copy)"
+            else if (again || (there && answer == Conflict::KeepBoth)) n = remote::freeName(name, taken, dirs.contains(s), false);
+            const QString to = core::joinRemote(destFolder, n);
+            if (there && n == name) replacing << to;
+            taken << n;
+            given << n;
             pairs << qMakePair(s, to);
         }
         if (pairs.isEmpty()) {
@@ -343,7 +341,7 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
                       for (const auto& pr : pairs)
                           if (!failed.contains(pr.first)) now << pr.second;
                       q->m_selectAfter = namesIn(q->m_path, now);
-                      q->openFolder(q->m_path);
+                      q->showAgain();
                   });
     });
 }
@@ -375,17 +373,19 @@ void ServerPage::dropOnFolder(const QMimeData* data, Qt::DropAction action, cons
 void ServerPage::uploadFiles()
 {
     if (!m_conn->isOpen() || m_view != View::Folder) return;
-    const QStringList files = QFileDialog::getOpenFileNames(this, QStringLiteral("Upload Files to %1").arg(m_path), QDir::homePath(),
+    const QString to = m_path;   // (as it is now: the page goes on while the dialog is open)
+    const QStringList files = QFileDialog::getOpenFileNames(this, QStringLiteral("Upload Files to %1").arg(to), QDir::homePath(),
                                                             QString(), nullptr, filedialogs::options());
-    if (!files.isEmpty()) uploadLocal(files, m_path);
+    if (!files.isEmpty()) uploadLocal(files, to);
 }
 
 void ServerPage::uploadFolder()
 {
     if (!m_conn->isOpen() || m_view != View::Folder) return;
-    const QString folder = QFileDialog::getExistingDirectory(this, QStringLiteral("Upload a Folder to %1").arg(m_path), QDir::homePath(),
+    const QString to = m_path;
+    const QString folder = QFileDialog::getExistingDirectory(this, QStringLiteral("Upload a Folder to %1").arg(to), QDir::homePath(),
                                                              filedialogs::options(QFileDialog::ShowDirsOnly));
-    if (!folder.isEmpty()) uploadLocal({folder}, m_path);
+    if (!folder.isEmpty()) uploadLocal({folder}, to);
 }
 
 void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destFolder)
@@ -411,17 +411,18 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
         qint64 total = 0;
         QStringList taken = names;
         bool replaced = false;
+        QSet<QString> given;  // the names handed out here
         QSet<QString> over;   // the files that may be replaced; for the others something may have come meanwhile
         for (const QString& l : localPaths) {
             const QFileInfo fi(l);
             QString name = fi.fileName();
             bool replacing = false;
-            if (names.contains(name)) {
-                if (answer == Conflict::Skip) continue;
-                if (answer == Conflict::KeepBoth) name = remote::freeName(name, taken, fi.isDir(), false);
-                else replaced = replacing = true;
-            }
+            const bool there = names.contains(name);
+            if (there && answer == Conflict::Skip) continue;
+            if (given.contains(name) || (there && answer == Conflict::KeepBoth)) name = remote::freeName(name, taken, fi.isDir(), false);
+            else if (there) replaced = replacing = true;
             taken << name;
+            given << name;
             const QString target = core::joinRemote(destFolder, name);
             tops << target;
             if (fi.isDir()) {
@@ -460,7 +461,7 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
                 if (*stop) break;
                 QString err;
                 const qint64 size = QFileInfo(local).size();
-                const QString part = to + QStringLiteral(".yta-part");
+                const QString part = core::SshSession::uploadPart(local, to);
                 const bool ok = s.upload(local, part, [&](qint64 d, qint64) {
                     tell(before + d, total);
                     return !*stop;
@@ -488,7 +489,7 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
             for (const QString& e : errors) q->log(QStringLiteral("  ") + e);
             if (errors.isEmpty() && !replaced) q->m_undo << UndoStep{UndoStep::Created, {}, tops, QStringLiteral("Upload of %1").arg(items(tops.size()))};
             q->m_selectAfter = namesIn(q->m_path, tops);
-            q->openFolder(q->m_path);
+            q->showAgain();
             emit q->jobDone(errors.isEmpty());
         });
     });
@@ -496,29 +497,22 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
 
 void ServerPage::downloadSelected()
 {
-    const QList<RemoteEntry> sel = selectedEntries();
-    if (sel.isEmpty() || !m_conn->isOpen()) {
+    QSet<QString> dirs;
+    const QStringList paths = chosenPaths(&dirs);
+    if (paths.isEmpty() || !m_conn->isOpen()) {
         log(QStringLiteral("Choose files or folders to download first."));
         return;
     }
     const QString to = QFileDialog::getExistingDirectory(this, QStringLiteral("Download To"), QDir::homePath(),
                                                          filedialogs::options(QFileDialog::ShowDirsOnly));
     if (to.isEmpty()) return;
-    downloadTo(sel, to, [](const QStringList&, const QStringList&) {});
+    downloadTo(paths, dirs, to, [](const QStringList&, const QStringList&) {});
 }
 
-void ServerPage::downloadTo(const QList<RemoteEntry>& sel, const QString& localFolder,
+void ServerPage::downloadTo(const QStringList& remotes, const QSet<QString>& dirs, const QString& localFolder,
                             std::function<void(const QStringList&, const QStringList&)> done, bool quiet)
 {
-    QStringList remotes;
-    QSet<QString> dirs;
-    for (const RemoteEntry& e : sel) {
-        const QString p = m_view == View::Trash ? QString() : pathOf(e);
-        if (p.isEmpty()) continue;
-        remotes << p;
-        if (e.isDir) dirs << p;
-    }
-    if (remotes.isEmpty()) {
+    if (remotes.isEmpty() || !m_conn->isOpen()) {
         done({}, {QStringLiteral("Nothing to download.")});
         return;
     }
@@ -538,10 +532,22 @@ void ServerPage::downloadTo(const QList<RemoteEntry>& sel, const QString& localF
         QList<qint64> sizes;
         qint64 total = 0;
         QDir().mkpath(localFolder);
+        // Each its own name here: never one that's there, nor one that another item gets (from different folders, or
+        // two names Windows takes for the same: Notes.txt and notes.txt).
+        QSet<QString> given;
+        const auto placeFor = [&given](const QString& folder, const QString& serverName, bool isDir) {
+            const QString name = core::naming::localName(serverName);
+            QString at = QDir(folder).filePath(name);
+            QStringList tried;
+            while (given.contains(at.toLower()) || QFileInfo::exists(at)) {
+                tried << remote::freeName(name, tried, isDir, false);
+                at = QDir(folder).filePath(tried.last());
+            }
+            given << at.toLower();
+            return at;
+        };
         for (const QString& rp : remotes) {
-            QString name = baseName(rp);
-            QString local = QDir(localFolder).filePath(name);
-            for (int i = 2; QFileInfo::exists(local); ++i) local = QDir(localFolder).filePath(remote::freeName(name, {}, dirs.contains(rp), false).replace(QStringLiteral("(2)"), QStringLiteral("(%1)").arg(i)));
+            const QString local = placeFor(localFolder, baseName(rp), dirs.contains(rp));
             r.tops << local;
             if (!dirs.contains(rp)) {
                 RemoteEntry info;
@@ -552,18 +558,26 @@ void ServerPage::downloadTo(const QList<RemoteEntry>& sel, const QString& localF
                 total += size;
                 continue;
             }
-            QByteArray out;
+            QByteArray out, said;
             int code = 0;
             QString err;
-            s.exec(QStringLiteral("cd -- %1 && find . -mindepth 1 -printf '%y\\t%s\\t%P\\n'").arg(core::shellQuote(rp)), &out, nullptr, &code, &err);
+            if (!s.exec(QStringLiteral("cd -- %1 && find . -mindepth 1 -printf '%y\\t%s\\t%P\\0'").arg(core::shellQuote(rp)), &out, &said, &code, &err) || code != 0)
+                r.errors << QStringLiteral("%1 couldn't be read whole: %2").arg(baseName(rp), !err.isEmpty() ? err : QString::fromUtf8(said).trimmed().section(QLatin1Char('\n'), -1));
             QDir().mkpath(local);
-            for (const QString& line : QString::fromUtf8(out).split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
-                const QStringList f = line.split(QLatin1Char('\t'));
+            QHash<QString, QString> placed{{QString(), local}};   // the server's folder: the one here (find names a folder before what's in it)
+            for (const QByteArray& line : out.split('\0')) {
+                const QStringList f = QString::fromUtf8(line).split(QLatin1Char('\t'));
                 if (f.size() < 3) continue;
                 const QString rel = f.mid(2).join(QLatin1Char('\t'));
-                const QString localPath = QDir(local).filePath(rel);
-                if (f.at(0) == QLatin1String("d")) QDir().mkpath(localPath);
-                else if (f.at(0) == QLatin1String("f")) {
+                const qsizetype slash = rel.lastIndexOf(QLatin1Char('/'));
+                const bool isDir = f.at(0) == QLatin1String("d");
+                const QString in = placed.value(rel.left(qMax<qsizetype>(0, slash)));
+                if (in.isEmpty() || (!isDir && f.at(0) != QLatin1String("f"))) continue;
+                const QString localPath = placeFor(in, rel.mid(slash + 1), isDir);
+                if (isDir) {
+                    QDir().mkpath(localPath);
+                    placed.insert(rel, localPath);
+                } else {
                     files << qMakePair(core::joinRemote(rp, rel), localPath);
                     sizes << f.at(1).toLongLong();
                     total += f.at(1).toLongLong();
@@ -597,7 +611,7 @@ void ServerPage::downloadTo(const QList<RemoteEntry>& sel, const QString& localF
     });
 }
 
-QStringList ServerPage::downloadForDrag(const QList<RemoteEntry>& sel)
+QStringList ServerPage::downloadForDrag(const QStringList& paths, const QSet<QString>& folders)
 {
     // Windows waits for the drop while the files come down (into a folder of their own, which Explorer then moves
     // them out of). The window still repaints meanwhile; clicks and keys wait.
@@ -606,7 +620,7 @@ QStringList ServerPage::downloadForDrag(const QList<RemoteEntry>& sel)
     QStringList result;
     bool finished = false;
     QEventLoop loop;
-    downloadTo(sel, dir, [&](const QStringList& tops, const QStringList& errors) {
+    downloadTo(paths, folders, dir, [&](const QStringList& tops, const QStringList& errors) {
         if (errors.isEmpty()) result = tops;
         finished = true;
         loop.quit();
@@ -620,11 +634,12 @@ QStringList ServerPage::downloadForDrag(const QList<RemoteEntry>& sel)
 
 void ServerPage::trashSelection()
 {
-    if (m_view == View::Trash) return;
-    const QList<RemoteEntry> sel = selectedEntries();
-    if (sel.isEmpty() || !m_conn->isOpen()) return;
-    QStringList paths;
-    for (const RemoteEntry& e : sel) paths << pathOf(e);
+    trashPaths(chosenPaths());
+}
+
+void ServerPage::trashPaths(const QStringList& paths)
+{
+    if (paths.isEmpty() || !m_conn->isOpen()) return;
     runJob({QStringLiteral("Moving %1 to the Trash").arg(items(paths.size())), remote::trashCommand(paths)},
            [this, paths](int, const QString& out, const QString&) {
                const QStringList failed = failedLines(out);
@@ -635,7 +650,7 @@ void ServerPage::trashSelection()
                    m_undo << UndoStep{UndoStep::Trash, {}, moved, QStringLiteral("Move to the Trash of %1").arg(items(moved.size()))};
                    log(QStringLiteral("Moved %1 to the Trash (Undo, Ctrl+Z, puts them back; so does Restore in Places > Trash).").arg(items(moved.size())));
                }
-               openFolder(m_path);
+               showAgain();
                countTrash();
            });
 }
@@ -644,8 +659,17 @@ void ServerPage::deleteSelectedForever()
 {
     const QList<RemoteEntry> sel = selectedEntries();
     if (sel.isEmpty() || !m_conn->isOpen()) return;
+    // What goes, now: the page goes on while the question is open, and may show another folder at its end.
+    const bool inTrash = m_view == View::Trash;
+    const QList<remote::TrashItem> trashed = selectedTrash();
+    const QStringList paths = chosenPaths();
+    QSet<QString> dirs;
     int folders = 0;
-    for (const RemoteEntry& e : sel) folders += e.isDir && !e.isLink;
+    for (const RemoteEntry& e : sel) {
+        if (!e.isDir || e.isLink) continue;
+        ++folders;
+        if (!inTrash) dirs << pathOf(e);
+    }
     QMessageBox box(QMessageBox::Warning, QStringLiteral("Delete Permanently"),
                     sel.size() == 1 ? QStringLiteral("Delete %1 for good?").arg(baseName(sel.first().name))
                                     : QStringLiteral("Delete these %1 for good?").arg(items(sel.size())),
@@ -657,17 +681,10 @@ void ServerPage::deleteSelectedForever()
     box.setDefaultButton(qobject_cast<QPushButton*>(box.buttons().last()));
     box.exec();
     if (box.clickedButton() != yes) return;
-    if (m_view == View::Trash) {
-        const QList<remote::TrashItem> t = selectedTrash();
-        runJob({QStringLiteral("Deleting %1 from the Trash").arg(items(t.size())), remote::deleteFromTrashCommand(t)},
+    if (inTrash) {
+        runJob({QStringLiteral("Deleting %1 from the Trash").arg(items(trashed.size())), remote::deleteFromTrashCommand(trashed)},
                [this](int, const QString&, const QString&) { openTrash(); });
         return;
-    }
-    QStringList paths;
-    QSet<QString> dirs;
-    for (const RemoteEntry& e : sel) {
-        paths << pathOf(e);
-        if (e.isDir && !e.isLink) dirs << pathOf(e);
     }
     m_conn->run<QStringList>([paths, dirs](core::SshSession& s) {
         QStringList errors;
@@ -680,20 +697,23 @@ void ServerPage::deleteSelectedForever()
     }, [this, paths](const QStringList& errors) {
         log(QStringLiteral("Deleted %1 for good.").arg(items(paths.size() - errors.size())));
         for (const QString& e : errors) log(QStringLiteral("Couldn't delete %1").arg(e));
-        openFolder(m_path);
+        showAgain();
     });
 }
 
-void ServerPage::openTrash()
+void ServerPage::openTrash(const QString& from)
 {
     if (!m_conn->isOpen()) return;
+    const int seq = ++m_listSeq;   // a folder still being read isn't shown any more
     m_conn->run<QString>([](core::SshSession& s) {
         QByteArray out;
         int code = 0;
         QString err;
         s.exec(remote::trashListCommand(), &out, nullptr, &code, &err);
         return QString::fromUtf8(out);
-    }, [this](const QString& out) { showTrash(remote::parseTrashList(out)); });
+    }, [this, seq, from](const QString& out) {
+        if (seq == m_listSeq) showTrash(remote::parseTrashList(out), from);
+    });
 }
 
 // How many items are in the Trash, for Places: over the second connection, since it looks at every one of them.
@@ -717,11 +737,12 @@ void ServerPage::countTrash()
     });
 }
 
-void ServerPage::showTrash(const QList<remote::TrashItem>& list)
+void ServerPage::showTrash(const QList<remote::TrashItem>& list, const QString& from)
 {
     if (!m_conn->isOpen()) return;
-    ++m_listSeq;   // a folder still being read isn't shown over it
+    ++m_listSeq;
     m_view = View::Trash;
+    if (!from.isEmpty()) m_path = from;
     m_trashItems = list;
     m_trashCount = int(list.size());
     if (m_fileView == FileView::Columns) setFileView(FileView::Details, false);   // (the Trash has no folders above it)
@@ -798,16 +819,17 @@ void ServerPage::emptyTrashFromPlaces()
 
 void ServerPage::emptyTrash()
 {
-    if (m_trashItems.isEmpty()) return;
+    const QList<remote::TrashItem> all = m_trashItems;   // those the question names, no other
+    if (all.isEmpty()) return;
     QMessageBox box(QMessageBox::Warning, QStringLiteral("Empty Trash"),
-                    QStringLiteral("Delete the %1 in the Trash for good?").arg(items(m_trashItems.size())), QMessageBox::NoButton, this);
+                    QStringLiteral("Delete the %1 in the Trash for good?").arg(items(all.size())), QMessageBox::NoButton, this);
     box.setInformativeText(QStringLiteral("This can't be undone."));
     QPushButton* yes = box.addButton(QStringLiteral("Empty Trash"), QMessageBox::DestructiveRole);
     box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
     box.setDefaultButton(qobject_cast<QPushButton*>(box.buttons().last()));
     box.exec();
     if (box.clickedButton() != yes) return;
-    runJob({QStringLiteral("Emptying the Trash"), remote::deleteFromTrashCommand(m_trashItems)}, [this](int, const QString&, const QString&) { openTrash(); });
+    runJob({QStringLiteral("Emptying the Trash"), remote::deleteFromTrashCommand(all)}, [this](int, const QString&, const QString&) { openTrash(); });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -821,8 +843,7 @@ void ServerPage::undo()
     const UndoStep step = m_undo.takeLast();
     auto refresh = [this, step](int code, const QString&, const QString&) {
         log(code == 0 ? QStringLiteral("Undone: %1.").arg(step.text) : QStringLiteral("Undo of %1 didn't fully work (see above).").arg(step.text));
-        if (m_view == View::Trash) openTrash();
-        else openFolder(m_path);
+        showAgain();
     };
     switch (step.kind) {
     case UndoStep::Rename:
@@ -886,15 +907,19 @@ void ServerPage::renameSelection()
         pairs << qMakePair(from, core::joinRemote(core::parentRemote(from), name));
     } else {
         QStringList names, others;
+        const QStringList froms = chosenPaths();
         for (const RemoteEntry& e : sel) names << baseName(e.name);
         for (const RemoteEntry& e : m_model->entries())
             if (!names.contains(baseName(e.name))) others << baseName(e.name);
         BulkRenameDialog d(names, others, this);
         if (d.exec() != QDialog::Accepted) return;
-        const QList<QPair<QString, QString>> r = d.renames();
-        for (const RemoteEntry& e : sel)
-            for (const auto& [o, n] : r)
-                if (baseName(e.name) == o) pairs << qMakePair(pathOf(e), core::joinRemote(core::parentRemote(pathOf(e)), n));
+        QList<QPair<QString, QString>> r = d.renames();
+        for (const QString& from : froms)   // (a search can hold several of the same name: each takes its own new one)
+            for (qsizetype i = 0; i < r.size(); ++i)
+                if (baseName(from) == r.at(i).first) {
+                    pairs << qMakePair(from, core::joinRemote(core::parentRemote(from), r.takeAt(i).second));
+                    break;
+                }
     }
     if (pairs.isEmpty()) return;
     // A new name that's another chosen item's old one (a swap, a shift of numbers): through temporary names first.
@@ -920,7 +945,7 @@ void ServerPage::renameSelection()
         QStringList now;
         for (const auto& pr : pairs) now << (code == 0 ? pr.second : pr.first);
         m_selectAfter = namesIn(m_path, now);
-        openFolder(m_path);
+        showAgain();
     });
 }
 
@@ -932,14 +957,15 @@ void ServerPage::newFolder()
     const QString suggested = names.contains(QStringLiteral("New Folder")) ? remote::freeName(QStringLiteral("New Folder"), names, true, false)
                                                                            : QStringLiteral("New Folder");
     bool ok = false;
-    const QString name = QInputDialog::getText(this, QStringLiteral("New Folder"), QStringLiteral("Name of the new folder in %1:").arg(m_path),
+    const QString in = m_path;   // (as it is now: the page goes on while the dialog is open)
+    const QString name = QInputDialog::getText(this, QStringLiteral("New Folder"), QStringLiteral("Name of the new folder in %1:").arg(in),
                                                QLineEdit::Normal, suggested, &ok).trimmed();
     if (!ok || name.isEmpty()) return;
     if (name.contains(QLatin1Char('/')) || names.contains(name)) {
         log(names.contains(name) ? QStringLiteral("%1 is already there.").arg(name) : QStringLiteral("A name can't contain /."));
         return;
     }
-    const QString path = core::joinRemote(m_path, name);
+    const QString path = core::joinRemote(in, name);
     m_conn->run<QString>([path](core::SshSession& s) {
         QString e;
         s.makeFolder(path, &e);
@@ -948,7 +974,7 @@ void ServerPage::newFolder()
         log(e.isEmpty() ? QStringLiteral("Made %1.").arg(path) : QStringLiteral("Couldn't make %1: %2").arg(path, e));
         if (e.isEmpty()) m_undo << UndoStep{UndoStep::Created, {}, {path}, QStringLiteral("New Folder")};
         m_selectAfter = namesIn(m_path, {path});
-        openFolder(m_path);
+        showAgain();
         emit jobDone(e.isEmpty());
     });
 }
@@ -960,15 +986,16 @@ void ServerPage::newTextFile()
     for (const RemoteEntry& e : m_model->entries()) names << e.name;
     const QString base = QStringLiteral("New Text File.txt");
     bool ok = false;
-    const QString name = QInputDialog::getText(this, QStringLiteral("New Text File"), QStringLiteral("Name of the new file in %1:").arg(m_path),
+    const QString in = m_path;
+    const QString name = QInputDialog::getText(this, QStringLiteral("New Text File"), QStringLiteral("Name of the new file in %1:").arg(in),
                                                QLineEdit::Normal, names.contains(base) ? remote::freeName(base, names, false, false) : base, &ok).trimmed();
     if (!ok || name.isEmpty() || name.contains(QLatin1Char('/'))) return;
-    const QString path = core::joinRemote(m_path, name);
+    const QString path = core::joinRemote(in, name);
     // set -C: never over a file that's there.
     runJob({QStringLiteral("Making %1").arg(name), QStringLiteral("set -C; : > %1").arg(core::shellQuote(path))}, [this, path](int code, const QString&, const QString&) {
         if (code == 0) m_undo << UndoStep{UndoStep::Created, {}, {path}, QStringLiteral("New Text File")};
         m_selectAfter = namesIn(m_path, {path});
-        openFolder(m_path);
+        showAgain();
     });
 }
 
@@ -978,7 +1005,8 @@ void ServerPage::showProperties()
     QList<RemoteEntry> sel = selectedEntries();
     QStringList paths;
     QString location = m_path;
-    if (m_view == View::Trash) {
+    const bool inTrash = m_view == View::Trash;
+    if (inTrash) {
         for (const remote::TrashItem& t : selectedTrash()) paths << t.trashDir + QStringLiteral("/files/") + t.name;
         location = QStringLiteral("Trash");
     } else if (sel.isEmpty()) {   // the folder shown itself
@@ -1004,7 +1032,7 @@ void ServerPage::showProperties()
     }, [dlg](const QString& out) {
         if (dlg) dlg->setProps(remote::parseProps(out));
     });
-    if (d.exec() != QDialog::Accepted || m_view == View::Trash) return;
+    if (d.exec() != QDialog::Accepted || inTrash) return;
     const bool mode = d.modeChanged(), owner = d.ownerChanged();
     const int m = d.mode();
     const bool rec = d.recursive();
@@ -1015,14 +1043,14 @@ void ServerPage::showProperties()
                [this](int code, const QString&, const QString& err) {
                    if (code != 0 && err.contains(QLatin1String("not permitted")))
                        log(QStringLiteral("Changing the owner needs root on the server: run sudo chown in the Console."));
-                   openFolder(m_path);
+                   showAgain();
                });
     };
     if (mode)
         runJob({QStringLiteral("Changing the permissions of %1").arg(items(paths.size())), remote::chmodCommand(paths, m, rec)},
                [this, chown](int, const QString&, const QString&) {
                    chown();
-                   openFolder(m_path);
+                   showAgain();
                });
     else chown();
 }
@@ -1053,7 +1081,7 @@ void ServerPage::compressSelection(remote::ArchiveKind kind)
                    log(QStringLiteral("Made %1.").arg(path));
                    m_selectAfter = namesIn(m_path, {path});
                }
-               openFolder(m_path);
+               showAgain();
            });
 }
 
@@ -1086,7 +1114,7 @@ void ServerPage::extractSelection(bool intoOwnFolder)
                if (code == 0 && !made.isEmpty()) m_undo << UndoStep{UndoStep::Created, {}, made, QStringLiteral("Extract")};
                if (code == 0) log(QStringLiteral("Extracted (files already there were left as they were)."));
                m_selectAfter = namesIn(m_path, made);
-               openFolder(m_path);
+               showAgain();
            });
 }
 
@@ -1469,6 +1497,7 @@ void ServerPage::fillPlaces()
 {
     const QSignalBlocker b(m_places);
     const int scrolled = m_places->verticalScrollBar()->value();
+    m_places->forgetTarget();
     m_places->clear();
     const core::SshProfile* p = currentProfile();
     const bool open = m_conn->isOpen() || m_sample;
@@ -1535,10 +1564,9 @@ void ServerPage::markPlace()
         }
 }
 
-void ServerPage::openPlace(QListWidgetItem* it)
+void ServerPage::openPlace(const QString& d)
 {
-    if (!it || !m_conn->isOpen() || m_transferring) return;
-    const QString d = it->data(PlacesList::PlaceRole).toString();
+    if (!m_conn->isOpen() || m_transferring) return;
     if (d == QLatin1String("home:")) openFolder(m_home);
     else if (d == QLatin1String("media:")) {
         if (const core::SshProfile* p = currentProfile(); p && !p->mediaFolder.isEmpty()) openFolder(p->mediaFolder);
@@ -1554,7 +1582,7 @@ void ServerPage::placesMenu(const QPoint& pos)
     core::SshProfile* p = editableProfile();
     if (!p || d.isEmpty() || !(it->flags() & Qt::ItemIsEnabled)) return;
     QMenu m(this);
-    m.addAction(QStringLiteral("Open"), this, [this, it] { openPlace(it); });
+    m.addAction(QStringLiteral("Open"), this, [this, d] { openPlace(d); });   // (never the row: the list may be filled again meanwhile)
     const QString folder = d == QLatin1String("home:") ? m_home : d == QLatin1String("media:") ? p->mediaFolder : d;
     if (folder.startsWith(QLatin1Char('/'))) m.addAction(QStringLiteral("Open in New Tab"), this, [this, folder] { newTab(folder); });
     if (d == QLatin1String("trash:")) m.addAction(QStringLiteral("Empty Trash…"), this, &ServerPage::emptyTrashFromPlaces);

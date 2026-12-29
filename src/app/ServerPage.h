@@ -54,6 +54,7 @@ class PlacesList : public QListWidget {
 public:
     enum Role { PlaceRole = Qt::UserRole, IconRole, CountRole, HeadingRole };
     explicit PlacesList(QWidget* parent = nullptr);
+    void forgetTarget() { m_target = nullptr; }               // before the rows go (clear() deletes them)
     std::function<void(const QMimeData*, Qt::DropAction, const QString& place)> onDrop;
     // Folders dropped on the free space or a heading: pinned (as in Dolphin's Places).
     std::function<void(const QStringList& folders)> onPin;
@@ -128,7 +129,7 @@ public:
     void duplicateSelection();                                // Ctrl+D
     void trashSelection();                                    // Delete
     void deleteSelectedForever();                             // Shift+Delete (asks first)
-    void openTrash();
+    void openTrash(const QString& from = {});                 // from: the folder Back goes to ("": the one shown now)
     void restoreSelection();                                  // in the Trash
     void emptyTrash();                                        // asks first
     void undo();                                              // Ctrl+Z
@@ -233,23 +234,27 @@ private:
     QString pathOf(const core::RemoteEntry& e) const;         // the entry's full path (search results hold a relative one)
     void transferItems(const QStringList& sources, const QString& destFolder, bool move);
     void uploadLocal(const QStringList& localPaths, const QString& destFolder);
-    void downloadTo(const QList<core::RemoteEntry>& items, const QString& localFolder,
+    void downloadTo(const QStringList& paths, const QSet<QString>& folders, const QString& localFolder,
                     std::function<void(const QStringList& localPaths, const QStringList& errors)> done, bool quiet = false);
-    QStringList downloadForDrag(const QList<core::RemoteEntry>& items);   // blocking: the drop on Windows waits for it
+    QStringList downloadForDrag(const QStringList& paths, const QSet<QString>& folders);   // blocking: the drop on Windows waits for it
     void dropOnFolder(const QMimeData* data, Qt::DropAction action, const QString& folder);
     Conflict askConflict(int count, const QString& folder, bool canMerge);
     void listNames(const QString& folder, std::function<void(bool ok, const QStringList& names)> done);
     void listColumn(const QString& folder);                   // a folder beside the one shown (Columns)
     void fillPlaces();
     void markPlace();                                         // the place shown is highlighted
-    void openPlace(QListWidgetItem* it);
+    void openPlace(const QString& place);                     // a PlaceRole
     void placesMenu(const QPoint& pos);
     void rememberRecent(const QString& path);
     void updateStatusLine();
     void schedulePreview();
     void loadPreview();
     void lookAtChosen();                                      // Gallery's picture, Columns' next column
-    void showTrash(const QList<core::remote::TrashItem>& items);
+    void showTrash(const QList<core::remote::TrashItem>& items, const QString& from);
+    void trashPaths(const QStringList& paths);
+    void showAgain();                                         // what's shown now, looked up anew (after a job, F5)
+    QStringList chosenPaths(QSet<QString>* folders = nullptr) const;   // full paths; read them before a dialog opens
+    QString folderAt(QAbstractItemView* view, const QPoint& viewportPos) const;   // of a folder's row or a place ("": none)
     void countTrash();
     void emptyTrashFromPlaces();
     QList<core::remote::TrashItem> selectedTrash() const;
@@ -276,6 +281,7 @@ private:
     int m_ping = -1;                                          // milliseconds for a question and its answer
     bool m_paneAsked = false;                                 // the details pane in a window too narrow for it by itself
     int m_wheel = 0;                                          // Ctrl+wheel: parts of a step
+    QString m_middle;                                         // the folder the middle button is down on
 
     QList<Tab> m_tabs;
     int m_tab = 0;
@@ -294,6 +300,7 @@ private:
         QString text;                                         // "Move of 3 items"
     };
     QList<UndoStep> m_undo;
+    QString m_undoFor;                                        // the server the steps belong to
     Conflict m_testConflict = Conflict::Ask;
     bool m_sample = false;                                    // showSampleForScreenshot: shown as connected
     QTimer m_previewTimer;
