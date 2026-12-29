@@ -67,6 +67,19 @@ AppPage {
                 onToggledTo: (on) => App.keepOn = on
             }
         }
+        Card {
+            width: parent.width
+            heading: "About"
+            padding: 0
+            ListRow {
+                width: parent.width
+                text: "Privacy Policy"
+                info: "Opens in the browser"
+                line: false
+                onClicked: Qt.openUrlExternally("https://github.com/cincottash/Packrat/blob/main/PRIVACY.md")
+                Icon { width: 40; height: 24; name: "next"; color: Theme.muted }
+            }
+        }
         Muted {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter

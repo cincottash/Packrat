@@ -29,3 +29,5 @@ A newer version installs over the one you have; its servers and settings stay.
 - **Console:** a terminal with Esc, Tab, Ctrl and arrow keys, and saved commands.
 - **Network:** which way the server is reached, Tailscale on the phone and on the server, DuckDNS and Nginx Proxy Manager.
 - **Settings:** themes, text size, and a lock with fingerprint or PIN.
+
+What it keeps and what it sends: **[Privacy policy](../PRIVACY.md)**.

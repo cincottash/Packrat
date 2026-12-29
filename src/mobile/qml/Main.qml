@@ -10,6 +10,13 @@ ApplicationWindow {
     title: Qt.application.name
     color: Theme.bg
 
+    // A window keeps clear of the phone's bars by itself (since Qt 6.9). The screens here do that already, the keyboard
+    // included: together it would be twice the room.
+    topPadding: 0
+    bottomPadding: 0
+    leftPadding: 0
+    rightPadding: 0
+
     font.pixelSize: Theme.body
     palette.window: Theme.bg
     palette.windowText: Theme.text

@@ -1,6 +1,7 @@
 # The phone app: a Qt Quick interface over the PC app's own server code (SSH, config files, services, the terminal).
 # Android builds it; -DPHONE_PREVIEW=ON builds it for a PC, to look at its screens (main.cpp, --screenshot).
-find_package(Qt6 6.5 REQUIRED COMPONENTS Quick QuickControls2 Network Svg)
+# Qt 6.10 or newer: its Android libraries work with memory pages of 16 KB, and it follows the phone's own changes of scale.
+find_package(Qt6 6.10 REQUIRED COMPONENTS Quick QuickControls2 Network Svg)
 
 qt_add_executable(phone
     main.cpp
@@ -72,10 +73,6 @@ if(ANDROID)
     if(NOT EXISTS "${DEPS}/lib/libssh2.a")
         message(FATAL_ERROR "Build the libraries first (packaging/android/build-deps.sh), then pass -DANDROID_DEPS_DIR=<its folder>")
     endif()
-    if(Qt6_VERSION VERSION_GREATER_EQUAL 6.9)
-        find_package(Qt6 REQUIRED COMPONENTS GuiPrivate)
-    endif()
-    target_link_libraries(phone PRIVATE Qt6::GuiPrivate)   # AndroidSystem.cpp's followScale
     target_include_directories(phone PRIVATE "${DEPS}/include")
     target_link_libraries(phone PRIVATE vterm "${DEPS}/lib/libssh2.a" "${DEPS}/lib/libcrypto_3.so" log)
 

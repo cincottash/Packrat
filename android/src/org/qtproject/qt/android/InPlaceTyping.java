@@ -1,5 +1,5 @@
 // Held sideways, Android covers a whole app with its own typing box, unless the app's text view says it doesn't want
-// that. Qt's doesn't say so (6.8), and in a console one would type blind. This puts a view in its place that does. It is
+// that. Qt's doesn't say so (6.8, 6.10), and in a console one would type blind. This puts a view in its place that does. It is
 // in Qt's package because Qt's class is only visible there.
 package org.qtproject.qt.android;
 

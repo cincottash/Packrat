@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.KeyEvent;
 
+import org.qtproject.qt.android.ScreenScale;
 import org.qtproject.qt.android.bindings.QtActivity;
 
 public class PhoneActivity extends QtActivity {
@@ -42,6 +43,7 @@ public class PhoneActivity extends QtActivity {
     @Override
     public void onConfigurationChanged(Configuration now) {
         super.onConfigurationChanged(now);
+        ScreenScale.readAgain(this);
         PhoneSystem.configurationChanged();
     }
 
