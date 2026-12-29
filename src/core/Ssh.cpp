@@ -1038,10 +1038,31 @@ bool SshSession::writeNew(const QString& remote, const QByteArray& data, QString
     return ok;
 }
 
-bool SshSession::download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error)
+bool SshSession::read(const QString& remote, qint64 from, const std::function<bool(const char*, qint64)>& to, QString* error)
 {
     LIBSSH2_SFTP* s = sftp(error);
     if (!s) return false;
+    const QByteArray r = remote.toUtf8();
+    LIBSSH2_SFTP_HANDLE* h = libssh2_sftp_open(s, r.constData(), LIBSSH2_FXF_READ, 0);
+    if (!h) {
+        if (error) *error = sftpError(s, m_session);
+        return false;
+    }
+    if (from > 0) libssh2_sftp_seek64(h, libssh2_uint64_t(from));
+    char buf[256 * 1024];
+    ssize_t n;
+    bool ok = true;
+    while (ok && (n = libssh2_sftp_read(h, buf, sizeof buf)) > 0) ok = to(buf, n);
+    if (ok && n < 0) {
+        if (error) *error = sftpError(s, m_session);
+        ok = false;
+    }
+    libssh2_sftp_close(h);
+    return ok;
+}
+
+bool SshSession::download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error)
+{
     RemoteEntry info;
     if (!stat(remote, &info, error)) return false;
     QFile out(local + QStringLiteral(".part"));
@@ -1050,35 +1071,19 @@ bool SshSession::download(const QString& remote, const QString& local, const std
         if (error) *error = out.errorString();
         return false;
     }
-    const QByteArray r = remote.toUtf8();
-    LIBSSH2_SFTP_HANDLE* h = libssh2_sftp_open(s, r.constData(), LIBSSH2_FXF_READ, 0);
-    if (!h) {
-        if (error) *error = sftpError(s, m_session);
-        return false;
-    }
-    if (have > 0) libssh2_sftp_seek64(h, libssh2_uint64_t(have));
     qint64 done = have;
-    char buf[256 * 1024];
-    bool ok = true;
-    ssize_t n;
-    while ((n = libssh2_sftp_read(h, buf, sizeof buf)) > 0) {
-        if (out.write(buf, n) != n) {
+    const bool ok = read(remote, have, [&](const char* bytes, qint64 n) {
+        if (out.write(bytes, n) != n) {
             if (error) *error = out.errorString();
-            ok = false;
-            break;
+            return false;
         }
         done += n;
         if (progress && !progress(done, info.size)) {
             if (error) *error = QStringLiteral("Stopped.");
-            ok = false;
-            break;
+            return false;
         }
-    }
-    if (n < 0) {
-        if (error) *error = sftpError(s, m_session);
-        ok = false;
-    }
-    libssh2_sftp_close(h);
+        return true;
+    }, error);
     out.close();
     if (!ok) return false;
     QFile::remove(local);

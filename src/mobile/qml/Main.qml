@@ -33,6 +33,9 @@ ApplicationWindow {
     // Before Android 15 the system makes the window smaller for the keyboard: its height isn't known there.
     readonly property bool keyboardUp: App.keyboard > 0 || Qt.inputMethod.visible
 
+    // Something lies over the open screen.
+    readonly property bool covered: sheet.visible || question.visible || App.locked
+
     // ---- Going from screen to screen ----
     function go(page, properties) {
         Qt.inputMethod.hide()

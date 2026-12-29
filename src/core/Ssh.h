@@ -97,6 +97,8 @@ public:
     // progress(done, total) returns false to stop. A partial upload is resumed when the remote file is smaller.
     bool upload(const QString& local, const QString& remote, const std::function<bool(qint64, qint64)>& progress, QString* error);
     bool download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error);
+    // A file from `from` on, piece by piece: to(bytes, how many) returns false to stop (it says why itself).
+    bool read(const QString& remote, qint64 from, const std::function<bool(const char*, qint64)>& to, QString* error);
     // The first maxBytes of a file, into memory (the preview pane's pictures and text).
     bool readStart(const QString& remote, qint64 maxBytes, QByteArray* data, QString* error);
     // A new small file with these bytes, only the owner may read or write it (the config editor's; see ConfigFiles.h).

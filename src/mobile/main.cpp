@@ -7,6 +7,7 @@
 #include "AndroidSystem.h"
 #include "IconImages.h"
 #include "PhoneApp.h"
+#include "ThumbImages.h"
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -80,7 +81,7 @@ int pictures(const QCommandLineParser& cli, PhoneApp& app, QQuickWindow* window)
         QMetaObject::invokeMethod(window, "showScreen", Q_RETURN_ARG(QVariant, found), Q_ARG(QVariant, screen));
         if (!found.toBool()) std::fprintf(stderr, "no screen %s\n", qPrintable(screen));
         wait(250);
-        waitFor([&app] { return !app.server()->busy() && !app.files()->loading(); }, 15000);
+        waitFor([&app] { return !app.server()->busy() && app.files()->settled(); }, 15000);
         wait(350);
         const QImage img = window->grabWindow();
         QString name = screen;
@@ -149,6 +150,7 @@ int main(int argc, char** argv)
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &gui, [] { QCoreApplication::exit(4); }, Qt::QueuedConnection);
     engine.addImageProvider(QStringLiteral("icons"), new IconImages);   // the engine's from here on
+    engine.addImageProvider(QStringLiteral("thumbs"), new ThumbImages(app.files()->thumbs()));
     engine.loadFromModule("Packrat", "Main");
     if (engine.rootObjects().isEmpty()) return fail(QStringLiteral("The interface couldn't be loaded."));
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());

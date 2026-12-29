@@ -17,8 +17,11 @@ qt_add_executable(phone
     PhoneServices.cpp
     PhoneStore.cpp
     PhoneTailscale.cpp
+    SavedFiles.cpp
     ScrollShot.cpp
     TerminalItem.cpp
+    ThumbImages.cpp
+    TwoFingers.cpp
     ../app/DockerHost.cpp
     ../app/DockerSample.cpp
     ../app/ShellSession.cpp
@@ -27,8 +30,10 @@ qt_add_executable(phone
     ../app/TailnetSample.cpp
     ../app/TerminalScreen.cpp
     ../app/ThemeData.cpp
+    ../app/Thumbs.cpp
     ../core/ConfigFiles.cpp
     ../core/Docker.cpp
+    ../core/FileKinds.cpp
     ../core/Format.cpp
     ../core/RemoteOps.cpp
     ../core/ServerCare.cpp
@@ -45,7 +50,7 @@ set(SCREENS
     Main Theme Icon IconButton Words Muted PillButton Toggle Field Card ListRow AppPage Scroller SheetMenu KeyRow QuestionDialog
     PropertiesDialog Toast LockPage HomePage FilesPage ConfigsPage EditorPage ConsolePage NetworkPage ServicesPage LogPage
     ServersPage ServerForm SettingsPage ThemesPage Choice Tag TailscalePage TailscaleMachine TailscaleForm TailscaleKey
-    FactRow ThingCard TabChips AskingBar DockerPage DockerContainer DockerStack DockerVariables DockerClean DockerWatch)
+    FactRow ThingCard TabChips AskingBar Thumb Tick FileRow FileTile BarButton DockerPage DockerContainer DockerStack DockerVariables DockerClean DockerWatch)
 set(SCREEN_FILES "")
 foreach(name IN LISTS SCREENS)
     # In the module's own folder (not its qml/): only there do the files see App and Theme without importing them.
@@ -71,6 +76,7 @@ qt_add_qml_module(phone
         PhoneTailscale.h
         ScrollShot.h
         TerminalItem.h
+        TwoFingers.h
 )
 target_include_directories(phone PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(phone PRIVATE APP_NAME="${APP_NAME}" APP_ORG="${APP_ORG}" APP_VERSION="${APP_VERSION}")

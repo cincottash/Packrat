@@ -36,8 +36,12 @@ public:
     void give(const QString& path, const QImage& img);        // the README pictures and tests: this one, no server
 
     static constexpr int kLargest = 1000;
+    // On a phone: less memory, and less room for the kept pictures (above that much the oldest go, down to two thirds).
+    void setLimits(int memoryMB, int keptMB);
+    bool on() const { return m_first; }
+    bool ready(const QString& path) const;                    // picture() has something to show for it now
     int fetched() const { return m_fetched; }                 // tests: pictures read from the server
-    bool idle() const { return m_wanted.isEmpty() && m_running == 0; }   // tests
+    bool idle() const { return m_wanted.isEmpty() && m_running == 0 && m_looking == 0; }   // tests, --screenshot
     static void trimCache(const QString& folder, qint64 above, qint64 to);   // the oldest go first
 
 signals:
@@ -51,6 +55,7 @@ private:
     static int sizeFor(int height);
     QString cacheFile(const core::files::Poster& p) const;
     void next();
+    void forget(const QString& path);                         // in memory: it's another picture now
     void done(const QString& path, int size, const QImage& img, bool fromServer);
 
     QString m_cache;
@@ -62,5 +67,6 @@ private:
     QCache<QString, QPixmap> m_ready;                         // "size|path"
     QList<Want> m_wanted;                                     // the last one is the most wanted
     QSet<QString> m_failed, m_asked;                          // "size|path": no picture in it; on its way
-    int m_running = 0, m_reading = 0, m_fetched = 0, m_round = 0;
+    int m_running = 0, m_reading = 0, m_looking = 0, m_fetched = 0, m_round = 0;
+    qint64 m_kept = 220LL * 1024 * 1024;
 };

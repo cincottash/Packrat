@@ -16,8 +16,8 @@
 namespace {
 
 constexpr qint64 kLargestFile = 25 * 1024 * 1024;   // a bigger picture isn't fetched for a small one
-constexpr qint64 kKeepAbove = 220LL * 1024 * 1024, kKeepTo = 150LL * 1024 * 1024;
 constexpr int kAtOnce = 3;                          // pictures read from this PC's disk side by side
+constexpr int kSizes[] = {96, 420, 700, Thumbs::kLargest};   // the heights they are kept in, in memory
 
 // Decoded no larger than needed: a JPEG's decoder skips most of the work for a small copy of a big picture.
 QImage decode(QIODevice* from, int height)
@@ -53,7 +53,31 @@ Thumbs::Thumbs(const QString& cacheFolder, QObject* parent) : QObject(parent), m
 
 Thumbs::~Thumbs() { stop(); }
 
-int Thumbs::sizeFor(int height) { return height <= 96 ? 96 : height <= 420 ? 420 : kLargest; }
+int Thumbs::sizeFor(int height)
+{
+    for (int s : kSizes)
+        if (height <= s) return s;
+    return kLargest;
+}
+
+void Thumbs::setLimits(int memoryMB, int keptMB)
+{
+    m_ready.setMaxCost(memoryMB * 1024);
+    m_kept = qint64(keptMB) * 1024 * 1024;
+}
+
+bool Thumbs::ready(const QString& path) const
+{
+    return m_given.contains(path) || std::ranges::any_of(kSizes, [&](int s) { return m_ready.contains(key(path, s)); });
+}
+
+void Thumbs::forget(const QString& path)
+{
+    for (int s : kSizes) {
+        m_ready.remove(key(path, s));
+        m_failed.remove(key(path, s));
+    }
+}
 
 SshConnection* Thumbs::line() const
 {
@@ -71,7 +95,7 @@ void Thumbs::start(SshConnection* first)
     m_second->openLike(*first, [self](const SshConnection::Opened&) {
         if (self) self->next();   // (over the first line if this one didn't open)
     });
-    if (!m_cache.isEmpty()) QThreadPool::globalInstance()->start([folder = m_cache] { trimCache(folder, kKeepAbove, kKeepTo); });
+    if (!m_cache.isEmpty()) QThreadPool::globalInstance()->start([folder = m_cache, most = m_kept] { trimCache(folder, most, most / 3 * 2); });
 }
 
 void Thumbs::stop()
@@ -88,13 +112,13 @@ void Thumbs::stop()
     m_asked.clear();
     m_failed.clear();
     m_ready.clear();
-    m_running = m_reading = 0;
+    m_running = m_reading = m_looking = 0;
 }
 
 void Thumbs::give(const QString& path, const QImage& img)
 {
     m_given.insert(path, img);
-    for (int s : {96, 420, kLargest}) m_ready.remove(key(path, s));
+    forget(path);
     emit arrived(path);
 }
 
@@ -106,10 +130,7 @@ void Thumbs::look(const QString& folder, const QList<core::RemoteEntry>& entries
     for (auto it = own.cbegin(); it != own.cend(); ++it) {
         // A picture that was changed on the server: the one in memory is an old one.
         if (const auto was = m_posters.constFind(it.key()); was != m_posters.cend() && (was->modified != it->modified || was->size != it->size || was->path != it->path))
-            for (int s : {96, 420, kLargest}) {
-                m_ready.remove(key(it.key(), s));
-                m_failed.remove(key(it.key(), s));
-            }
+            forget(it.key());
         m_posters.insert(it.key(), it.value());
     }
     const bool folders = std::any_of(entries.cbegin(), entries.cend(), [](const core::RemoteEntry& e) { return e.isDir; });
@@ -117,6 +138,7 @@ void Thumbs::look(const QString& folder, const QList<core::RemoteEntry>& entries
     if (!folders || !c) return;
     const int round = m_round;
     QPointer<Thumbs> self(this);
+    ++m_looking;
     c->run<QString>([folder](core::SshSession& s) {
         QByteArray out;
         int code = 0;
@@ -125,14 +147,12 @@ void Thumbs::look(const QString& folder, const QList<core::RemoteEntry>& entries
         return QString::fromUtf8(out);
     }, [self, folder, round](const QString& out) {
         if (!self || round != self->m_round) return;
+        --self->m_looking;
         const QHash<QString, core::files::Poster> found = core::files::parsePosters(folder, out);
         for (auto it = found.cbegin(); it != found.cend(); ++it) {
             const auto was = self->m_posters.constFind(it.key());
             if (was != self->m_posters.cend() && was->modified == it->modified && was->size == it->size && was->path == it->path) continue;
-            for (int s : {96, 420, kLargest}) {
-                self->m_ready.remove(key(it.key(), s));
-                self->m_failed.remove(key(it.key(), s));
-            }
+            self->forget(it.key());
             self->m_posters.insert(it.key(), it.value());
             emit self->arrived(it.key());
         }
@@ -158,7 +178,7 @@ QPixmap Thumbs::picture(const QString& path, int height)
         QMetaObject::invokeMethod(this, &Thumbs::next, Qt::QueuedConnection);
     }
     // Another size of it is better than none while this one is on its way.
-    for (int s : {420, kLargest, 96})
+    for (int s : {700, 420, kLargest, 96})
         if (const QPixmap* pm = m_ready.object(key(path, s))) return *pm;
     return {};
 }

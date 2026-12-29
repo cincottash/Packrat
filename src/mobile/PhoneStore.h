@@ -23,6 +23,7 @@ class PhoneStore : public QObject {
     Q_OBJECT
 public:
     explicit PhoneStore(const QString& folder, QObject* parent = nullptr);
+    QString folder() const { return m_folder; }
 
     // ---- Servers ----
     const QList<core::SshProfile>& servers() const { return m_servers; }

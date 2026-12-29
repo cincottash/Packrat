@@ -1,4 +1,5 @@
-// The server's folders. Tapping opens; holding a row selects it, and then more can be tapped.
+// The server's folders, as a list or as pictures (two fingers go from one to the other, as does the button in the search
+// box). Tapping opens; holding something chooses it, and then more can be tapped.
 import QtQuick
 import QtQuick.Controls.Basic
 import QtQuick.Dialogs
@@ -7,15 +8,17 @@ AppPage {
     id: page
     readonly property PhoneFiles files: App.files
     readonly property bool choosing: files.selected > 0 && !oneOff
-    property bool oneOff: false               // the row whose menu is open is the "selection"
-    property bool finding: false
+    property bool oneOff: false               // what the open menu is about is the "selection"
+    readonly property bool finding: findBox.text.length > 0 || findBox.activeFocus
     needsServer: true
-    title: choosing ? files.selected + " Selected" : files.title
-    subtitle: choosing ? "" : files.folder
-    elidePath: true
-    backIcon: choosing ? "close" : "home"
-    backText: choosing ? "Select Nothing" : "Home"
-    covered: bottomBars.height + (newButton.visible ? newButton.height + Theme.margin : 0)
+    title: choosing ? files.selected + " Chosen" : files.title
+    subtitle: choosing ? files.selectedInfo : files.placeText
+    titleDoes: !choosing && files.above.length > 0 ? files.title + ", the folders above" : ""
+    onTitleClicked: showAbove()
+    barLine: false
+    backIcon: choosing ? "close" : "back"
+    backText: choosing ? "Choose Nothing" : "Back"
+    covered: bottomBars.height + (newButton.visible ? newButton.height + Theme.margin : 0) + (bottomBars.height > 0 ? 12 : 0)
 
     onShown: if (App.server.on && !files.folder) files.start()
     Connections {
@@ -29,86 +32,67 @@ AppPage {
     }
 
     function backClicked() {
-        if (choosing) files.clearSelection()
-        else win.goHome()
+        if (!handleBack()) win.goHome()
     }
     function handleBack() {
         if (choosing) { files.clearSelection(); return true }
-        if (files.searching) { files.endSearch(); return true }
+        if (files.searching) { files.endSearch(); findBox.focus = false; return true }
         if (finding) { closeFind(); return true }
         return App.server.on && files.back()
     }
     function closeFind() {
-        finding = false
+        const all = files.searching
         findBox.text = ""
-        files.filter = ""
+        findBox.focus = false
+        if (all) files.endSearch()
+        else files.filter = ""
         Qt.inputMethod.hide()
+    }
+    // Larger pictures or smaller ones, and at the end the list; what's at the top stays there.
+    function step(by) {
+        const at = view.item.first()
+        if (files.stepView(by)) Qt.callLater(() => { if (view.item) view.item.show(at) })
     }
 
     actions: [
         IconButton {
-            visible: !page.choosing
-            iconName: "search"
-            text: "Search"
-            iconColor: page.finding ? Theme.link : Theme.text
-            onClicked: {
-                if (page.finding) return page.closeFind()
-                page.finding = true
-                findBox.forceActiveFocus()
-                Qt.inputMethod.show()
-            }
-        },
-        IconButton {
-            visible: !page.choosing
-            iconName: "bookmark"
-            text: "Places"
-            filled: page.files.pinned
-            onClicked: page.showPlaces()
-        },
-        IconButton {
             visible: page.choosing
-            iconName: "copy"
-            text: "Copy"
-            onClicked: { page.files.copy(false); page.files.clearSelection() }
-        },
-        IconButton {
-            visible: page.choosing
-            iconName: "cut"
-            text: "Cut"
-            onClicked: { page.files.copy(true); page.files.clearSelection() }
+            iconName: "select"
+            text: "Select All"
+            onClicked: page.files.selectAll()
         },
         IconButton {
             iconName: "more"
             text: "More"
-            onClicked: page.choosing ? page.showMany() : page.showView()
+            onClicked: page.choosing ? page.showMany() : page.showFolder()
         }
     ]
 
-    function showPlaces() {
-        const list = files.places.map(p => ({ text: p.name, info: p.path, icon: p.kind === "pin" ? "bookmark" : p.kind, checked: p.path === files.folder, run: () => files.open(p.path) }))
-        if (files.folder)
-            list.push({ text: files.pinned ? "Unpin This Folder" : "Pin This Folder", icon: files.pinned ? "close" : "plus", run: () => files.togglePin() })
-        win.openSheet("Places", "", list)
+    // ---- Menus ----
+    function showAbove() {
+        win.openSheet("Folders Above", files.folder, files.above.map(a => ({ text: a.name, icon: a.path === "/" ? "drive" : "folder", run: () => files.open(a.path) })))
     }
-    function showView() {
-        const by = (key, text) => ({ text: "Sort by " + text, icon: "sort", checked: files.sortBy === key, run: () => files.sortBy = key })
+    function showFolder() {
         win.openSheet(files.title, files.folder, [
             { text: "Refresh", icon: "refresh", run: () => files.refresh() },
             { text: "Select All", icon: "select", off: files.count === 0, run: () => files.selectAll() },
+            { text: files.pinned ? "Unpin This Folder" : "Pin This Folder", icon: files.pinned ? "close" : "bookmark", run: () => files.togglePin() },
             { text: "Console in This Folder", icon: "console", run: () => { App.console.startAt(files.folder); win.go("ConsolePage") } },
             { text: "Show Hidden Files", icon: "eye", checked: files.hiddenFiles, run: () => files.hiddenFiles = !files.hiddenFiles },
-            by("name", "Name"), by("date", "Date"), by("size", "Size")
+            { text: "Home Screen", icon: "home", run: () => win.goHome() }
         ])
+    }
+    function showSort() {
+        const by = (key, text) => ({ text: text, icon: "sort", checked: files.sortBy === key, run: () => files.sortBy = key })
+        win.openSheet("Sort By", "", [by("name", "Name"), by("date", "Newest First"), by("size", "Largest First")])
     }
     function remove() { return App.allowDelete ? { text: "Move to the Server's Trash", icon: "trash", danger: true, run: () => files.trash() } : null }
     function showMany() {
-        win.openSheet(files.selected + (files.selected === 1 ? " Item Selected" : " Items Selected"), "", [
-            { text: "Select All", icon: "select", run: () => files.selectAll() },
+        win.openSheet(files.selected + (files.selected === 1 ? " Item Chosen" : " Items Chosen"), files.selectedInfo, [
             { text: "Duplicate", icon: "plus", run: () => { files.duplicate(); files.clearSelection() } },
-            files.selected === 1 ? { text: "Rename", icon: "edit", run: () => files.rename() } : null,
             { text: "Properties", icon: "info", run: () => files.properties() },
             { text: "Copy the Path", icon: "text", run: () => files.copyPath() },
-            remove()
+            { text: "Choose Nothing", icon: "close", run: () => files.clearSelection() }
         ])
     }
     function showOne(row, name, info, path, isDir, editable) {
@@ -117,11 +101,12 @@ AppPage {
         win.openSheet(name, info, [
             isDir ? { text: "Open", icon: "folder", run: () => files.open(path) } : null,
             editable ? { text: "Edit", icon: "edit", run: () => page.edit(path) } : null,
+            { text: "Download to This Phone", icon: "download", run: () => files.download() },
+            isDir ? null : { text: "Save Somewhere Else", icon: "phone", run: () => { saveDialog.selectedFile = "file:///" + encodeURIComponent(name); saveDialog.open() } },
             { text: "Copy", icon: "copy", run: () => files.copy(false) },
-            { text: "Cut", icon: "cut", run: () => files.copy(true) },
+            { text: "Move", icon: "cut", run: () => files.copy(true) },
             { text: "Rename", icon: "edit", run: () => files.rename() },
             { text: "Duplicate", icon: "plus", run: () => files.duplicate() },
-            isDir ? null : { text: "Save to This Phone", icon: "phone", run: () => { saveDialog.selectedFile = "file:///" + encodeURIComponent(name); saveDialog.open() } },
             { text: "Copy the Path", icon: "text", run: () => files.copyPath() },
             { text: "Properties", icon: "info", run: () => files.properties() },
             remove()
@@ -142,13 +127,27 @@ AppPage {
             { text: "New File", icon: "file", run: () => files.newFile() }
         ])
     }
+    function tapped(row, name, info, path, isDir, editable) {
+        if (choosing) files.toggleSelected(row)
+        else if (isDir) files.open(path)
+        else if (editable) edit(path)
+        else showOne(row, name, info, path, isDir, editable)
+    }
+    function held(row) {
+        oneOff = false
+        findBox.focus = false
+        files.toggleSelected(row)
+    }
     function preview(what) {
         if (what === "sheet") showOne(0, "docker", "Today", files.folder + "/docker", true, false)
-        else if (what === "places") showPlaces()
+        else if (what === "above") showAbove()
         else if (what === "new") showNew()
-        else if (what === "view") showView()
-        else if (what === "find") finding = true
-        else if (what === "selected") { files.toggleSelected(0); files.toggleSelected(2) }
+        else if (what === "view") showFolder()
+        else if (what === "sort") showSort()
+        else if (what === "find") findBox.text = "a"
+        else if (what === "list") files.grid = false
+        else if (what === "grid") files.grid = true
+        else if (what === "selected") { files.toggleSelected(1); files.toggleSelected(3) }
         else if (what === "clip") { files.selectOnly(0); files.copy(false); files.clearSelection() }
         else if (what === "properties") { files.selectOnly(0); files.properties() }
         else if (what.startsWith("/")) files.open(what)
@@ -171,107 +170,285 @@ AppPage {
     Connections {
         target: page.files
         function onPropertiesReady(p) { if (page.StackView.status === StackView.Active) properties.show(p) }
+        function onFilterChanged() { if (findBox.text !== page.files.filter) findBox.text = page.files.filter }
     }
 
-    // ---- Search ----
-    Item {
-        id: findBar
+    // ---- Search, and the folders to go to ----
+    Column {
+        id: top
         width: parent.width
-        height: page.finding ? Math.max(56, findBox.implicitHeight + 12) : 0
-        visible: height > 0
-        TextField {
-            id: findBox
-            anchors { left: parent.left; right: below.left; leftMargin: Theme.margin; rightMargin: 8; verticalCenter: parent.verticalCenter }
-            implicitHeight: Math.max(44, contentHeight + 20)
-            leftPadding: 14
-            font.pixelSize: Theme.medium
-            color: Theme.text
-            placeholderText: "Name in this folder"
-            placeholderTextColor: Theme.muted
-            inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-            EnterKey.type:Qt.EnterKeySearch
-            Accessible.name: "Name to look for"
-            onTextChanged: page.files.filter = text
-            onAccepted: below.clicked()
-            background: Rectangle { radius: Theme.radius; color: Theme.input; border.color: findBox.activeFocus ? Theme.accent : Theme.border }
+        visible: !page.choosing && !page.tight
+        height: visible ? implicitHeight : 0
+        bottomPadding: 4
+        Rectangle {
+            x: Theme.margin
+            width: parent.width - 2 * Theme.margin
+            height: Math.max(46, findBox.contentHeight + 22)
+            radius: height / 2
+            color: Theme.card
+            border.width: findBox.activeFocus ? 2 : 0
+            border.color: Theme.accent
+            Icon {
+                id: glass
+                anchors { left: parent.left; leftMargin: 15; verticalCenter: parent.verticalCenter }
+                width: 20
+                height: 20
+                name: "search"
+                color: Theme.muted
+            }
+            TextField {
+                id: findBox
+                anchors { left: glass.right; leftMargin: 4; right: boxButtons.left; top: parent.top; bottom: parent.bottom }
+                leftPadding: 8
+                rightPadding: 4
+                verticalAlignment: TextInput.AlignVCenter
+                font.pixelSize: Theme.body
+                color: Theme.text
+                placeholderText: "Search in " + page.files.title
+                placeholderTextColor: Theme.muted
+                inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
+                EnterKey.type: Qt.EnterKeySearch
+                Accessible.name: "Name to look for"
+                onTextChanged: page.files.filter = text
+                onAccepted: page.lookBelow()
+                background: Item {}
+            }
+            Row {
+                id: boxButtons
+                anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter }
+                IconButton {
+                    visible: findBox.text.length > 0
+                    implicitWidth: 42
+                    iconSize: 20
+                    iconName: "close"
+                    iconColor: Theme.muted
+                    text: "Clear the Search"
+                    onClicked: page.closeFind()
+                }
+                IconButton {
+                    visible: !findBox.text.length
+                    implicitWidth: 40
+                    iconSize: 20
+                    iconName: "sort"
+                    text: "Sort"
+                    onClicked: page.showSort()
+                }
+                IconButton {
+                    visible: !findBox.text.length
+                    implicitWidth: 40
+                    iconSize: 20
+                    iconName: page.files.grid ? "list" : "grid"
+                    text: page.files.grid ? "Show as a List" : "Show as Pictures"
+                    onClicked: page.files.grid = !page.files.grid
+                }
+            }
         }
-        PillButton {
+        AbstractButton {
             id: below
-            anchors { right: parent.right; rightMargin: Theme.margin; verticalCenter: parent.verticalCenter }
-            text: "Search Below"
-            enabled: findBox.text.trim().length > 0 && !page.files.searching
-            onClicked: { Qt.inputMethod.hide(); page.files.searchBelow() }
+            visible: findBox.text.trim().length > 0 && !page.files.searching
+            width: parent.width
+            height: visible ? Math.max(Theme.touch, belowText.implicitHeight + 18) : 0
+            text: "Look in the Folders Below"
+            onClicked: page.lookBelow()
+            contentItem: Item {
+                Icon { id: belowIcon; x: Theme.margin + 15; anchors.verticalCenter: parent.verticalCenter; width: 20; height: 20; name: "folder"; color: Theme.link }
+                Words { id: belowText; anchors { left: belowIcon.right; leftMargin: 12; right: parent.right; rightMargin: Theme.margin; verticalCenter: parent.verticalCenter } text: below.text; color: Theme.link; elide: Text.ElideRight }
+            }
+        }
+        ListView {
+            id: chips
+            // Held sideways the files need the room more; typing, there's nothing to go to.
+            visible: !page.finding && !page.files.searching && page.height > 460
+            width: parent.width
+            height: visible ? Math.max(Theme.touch + 4, Theme.sp(15) + 34) : 0
+            orientation: ListView.Horizontal
+            boundsBehavior: Flickable.StopAtBounds
+            leftMargin: Theme.margin
+            rightMargin: Theme.margin
+            spacing: 8
+            model: (page.files.canGoUp ? [{ up: true, name: "", kind: "up", path: "" }] : []).concat(page.files.places)
+            delegate: AbstractButton {
+                id: chip
+                required property var modelData
+                readonly property bool on: modelData.path === page.files.folder
+                height: chips.height
+                width: chipRow.width + (modelData.up ? 24 : 30)
+                text: modelData.up ? "The Folder Above" : modelData.name
+                Accessible.selected: on
+                onClicked: modelData.up ? page.files.up() : page.files.open(modelData.path)
+                contentItem: Item {
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: parent.width
+                        height: parent.height - 12
+                        radius: height / 2
+                        color: chip.on ? Qt.tint(Theme.card, Qt.alpha(Theme.accent, 0.3)) : chip.pressed ? Qt.tint(Theme.card, Qt.alpha(Theme.text, 0.1)) : Theme.card
+                        Row {
+                            id: chipRow
+                            anchors.centerIn: parent
+                            spacing: 7
+                            Icon { anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; name: chip.modelData.kind; color: chip.on ? Theme.link : Theme.text }
+                            Words { visible: !chip.modelData.up; text: chip.modelData.name; color: chip.on ? Theme.link : Theme.text; font.weight: Font.Medium; font.pixelSize: Theme.sp(14) }
+                        }
+                    }
+                }
+            }
         }
     }
+    function lookBelow() {
+        if (!findBox.text.trim().length || files.searching) return
+        findBox.focus = false
+        Qt.inputMethod.hide()
+        files.searchBelow()
+    }
 
-    ListView {
-        id: list
-        anchors { left: parent.left; right: parent.right; top: findBar.bottom; bottom: bottomBars.top }
-        clip: true
-        model: page.files
-        boundsBehavior: Flickable.StopAtBounds
-        reuseItems: true
-        ScrollBar.vertical: ScrollBar {}
-        header: ListRow {
-            width: list.width
-            visible: page.files.canGoUp && !page.files.searching
-            height: visible ? implicitHeight : 0
-            text: ".."
-            info: "The folder above"
-            iconName: "folder"
-            iconFilled: true
-            iconColor: Theme.accent
-            onClicked: page.files.up()
+    // ---- The files ----
+    Loader {
+        id: view
+        anchors { left: parent.left; right: parent.right; top: top.bottom; bottom: parent.bottom }
+        sourceComponent: page.files.grid ? pictures : rows
+    }
+    // Two fingers apart: larger. A mouse at the phone: Ctrl and its wheel, as on the PC.
+    TwoFingers {
+        anchors.fill: view
+        enabled: !!page.win && !page.win.covered && !properties.visible && page.StackView.status === StackView.Active
+        onApart: page.step(1)
+        onTogether: page.step(-1)
+        WheelHandler {
+            acceptedModifiers: Qt.ControlModifier
+            onWheel: e => page.step(e.angleDelta.y > 0 ? 1 : -1)
         }
-        footer: Item { width: 1; height: 88 }            // the last row isn't under the button
-        delegate: ListRow {
-            id: item
-            required property int index
-            required property string name
-            required property bool isDir
-            required property string path
-            required property bool editable
-            required property string kind
-            required property var model
-            width: list.width
-            text: name
-            info: model.info
-            elideMiddle: true
-            selected: model.selected && !page.oneOff
-            iconName: isDir ? "folder" : kind
-            iconFilled: isDir
-            iconColor: isDir ? Theme.accent : Theme.muted
-            onClicked: {
-                if (page.choosing) page.files.toggleSelected(index)
-                else if (isDir) page.files.open(path)
-                else if (editable) page.edit(path)
-                else page.showOne(index, name, model.info, path, isDir, editable)
-            }
-            onPressAndHold: { page.oneOff = false; page.files.toggleSelected(index) }
-            IconButton {
-                visible: !page.choosing
-                iconName: "more"
-                iconColor: Theme.muted
-                text: "More for " + item.name
-                onClicked: page.showOne(item.index, item.name, item.model.info, item.path, item.isDir, item.editable)
+    }
+    Component {
+        id: rows
+        ListView {
+            id: list
+            function first() { return Math.max(0, indexAt(20, contentY + 20)) }
+            function show(row) { positionViewAtIndex(row, ListView.Beginning) }
+            clip: true
+            model: page.files
+            boundsBehavior: Flickable.StopAtBounds
+            reuseItems: true
+            topMargin: 4
+            bottomMargin: page.covered + 16
+            ScrollBar.vertical: ScrollBar {}
+            delegate: FileRow {
+                id: item
+                required property int index
+                required property string name
+                required property bool isDir
+                required property string path
+                required property bool editable
+                required property var model
+                width: list.width
+                text: name
+                info: model.info
+                kind: model.kind
+                picture: model.picture
+                ready: model.ready
+                tall: page.files.tall
+                choosing: page.choosing
+                selected: model.selected && !page.oneOff
+                onClicked: page.tapped(index, name, model.info, path, isDir, editable)
+                onPressAndHold: page.held(index)
+                onMore: page.showOne(index, name, model.info, path, isDir, editable)
             }
         }
-        Connections {
-            target: page.files
-            function onFolderChanged() { list.positionViewAtBeginning() }
+    }
+    Component {
+        id: pictures
+        GridView {
+            id: grid
+            // As many as fit at this size: more on a tablet, or on a phone held sideways.
+            readonly property int across: Math.max(page.files.columns, Math.round(page.files.columns * width / 412))
+            readonly property int gap: across > 3 && width < 600 ? 10 : 14
+            function first() { return Math.max(0, indexAt(20, contentY + 20)) }
+            function show(row) { positionViewAtIndex(row, GridView.Beginning) }
+            clip: true
+            model: page.files
+            boundsBehavior: Flickable.StopAtBounds
+            leftMargin: Theme.margin
+            topMargin: 8
+            bottomMargin: page.covered + 16
+            cellWidth: Math.floor((width - 2 * Theme.margin + gap) / across)
+            cellHeight: Math.round((cellWidth - gap) * (page.files.tall ? 1.42 : 0.8)) + Theme.sp(13) + 24
+            ScrollBar.vertical: ScrollBar {}
+            delegate: Item {
+                id: cell
+                required property int index
+                required property string name
+                required property bool isDir
+                required property string path
+                required property bool editable
+                required property var model
+                width: grid.cellWidth
+                height: grid.cellHeight
+                FileTile {
+                    width: grid.cellWidth - grid.gap
+                    height: grid.cellHeight - 6
+                    text: cell.name
+                    title: cell.model.title
+                    info: cell.model.info
+                    kind: cell.model.kind
+                    picture: cell.model.picture
+                    ready: cell.model.ready
+                    tall: page.files.tall
+                    choosing: page.choosing
+                    selected: cell.model.selected && !page.oneOff
+                    onClicked: page.tapped(cell.index, cell.name, cell.model.info, cell.path, cell.isDir, cell.editable)
+                    onPressAndHold: page.held(cell.index)
+                }
+            }
+        }
+    }
+    // A folder that was opened starts at its top; going up or back, at the folder it was in. A look for news leaves the
+    // list where it is.
+    Connections {
+        id: place
+        target: page.files
+        property string folder
+        property string filter
+        property real y: 0
+        function onModelAboutToBeReset() { if (view.item) y = view.item.contentY - view.item.originY }
+        function onModelReset() {
+            const f = page.files
+            if (!view.item || f.folder !== folder || f.searching || f.filter !== filter) { filter = f.filter; return }
+            Qt.callLater(stay, y)             // after the list itself has gone to its start
+        }
+        function stay(y) {
+            const list = view.item
+            if (!list) return
+            list.forceLayout()
+            list.contentY = Math.max(list.originY - list.topMargin, Math.min(list.originY + y, list.originY + list.contentHeight + list.bottomMargin - list.height))
+        }
+        function onFolderChanged() {
+            const f = page.files
+            if (!view.item || (f.folder === folder && !f.searching)) return
+            folder = f.searching ? "" : f.folder
+            const row = f.rowOf(f.cameFrom)
+            if (row > 0 && !f.searching) view.item.positionViewAtIndex(row, ListView.Center)
+            else view.item.positionViewAtBeginning()
         }
     }
     BusyIndicator {
-        anchors.centerIn: list
+        anchors.centerIn: view
         running: page.files.loading && page.files.count === 0
         visible: running
         palette.dark: Theme.accent
     }
     Column {
-        anchors.centerIn: list
+        anchors.centerIn: view
         width: parent.width - 64
         spacing: 12
         visible: !page.files.loading && page.files.count === 0
+        Icon {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: view.height > 260
+            width: 52
+            height: 52
+            name: page.files.error ? "info" : page.finding || page.files.searching ? "search" : "folder"
+            color: Qt.alpha(Theme.muted, 0.7)
+        }
         Words {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
@@ -288,29 +465,39 @@ AppPage {
         }
     }
 
-    PillButton {
+    // ---- Over the files, at the bottom ----
+    AbstractButton {
         id: newButton
         visible: !page.choosing && !page.files.searching && page.files.folder.length > 0 && !page.win?.keyboardUp && !App.scrollShot.running
         anchors { right: parent.right; rightMargin: Theme.margin; bottom: bottomBars.top; bottomMargin: Theme.margin }
-        implicitHeight: Math.max(56, Theme.sp(16) + 38)
-        primary: true
-        iconName: "plus"
+        width: 58
+        height: 58
+        focusPolicy: Qt.NoFocus
         text: "New or Upload"
         onClicked: page.showNew()
+        background: Rectangle { radius: 18; color: newButton.pressed ? Qt.tint(Theme.accent, Qt.alpha(Theme.accentText, 0.18)) : Theme.accent }
+        contentItem: Item { Icon { anchors.centerIn: parent; width: 26; height: 26; name: "plus"; color: Theme.accentText } }
     }
 
     Column {
         id: bottomBars
-        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-        Rectangle {
+        readonly property bool any: chosenBar.visible || clipBar.visible || workBar.visible
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 12; bottomMargin: any ? 12 : 0 }
+        visible: !App.scrollShot.running
+        spacing: 8
+        component Bar: Rectangle {
             width: parent.width
-            height: visible ? Math.max(60, clipText.implicitHeight + 20) : 0
-            visible: page.files.clipboard.length > 0 && !page.files.work
-            color: Theme.card
-            Rectangle { width: parent.width; height: 1; color: Theme.border }
+            radius: 24
+            color: Qt.tint(Theme.card, Qt.alpha(Theme.text, 0.05))
+            border.color: Theme.border
+        }
+        Bar {
+            id: clipBar
+            visible: page.files.clipboard.length > 0 && !page.files.work && !page.choosing
+            height: visible ? Math.max(64, clipText.implicitHeight + 22) : 0
             Words {
                 id: clipText
-                anchors { left: parent.left; leftMargin: Theme.margin; right: pasteButton.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                anchors { left: parent.left; leftMargin: 18; right: pasteButton.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
                 text: page.files.clipboard
                 elide: Text.ElideRight
                 maximumLineCount: 2
@@ -333,15 +520,13 @@ AppPage {
                 onClicked: page.files.forgetClipboard()
             }
         }
-        Rectangle {
-            width: parent.width
-            height: visible ? Math.max(64, workText.implicitHeight + 34) : 0
+        Bar {
+            id: workBar
             visible: page.files.work.length > 0
-            color: Theme.card
-            Rectangle { width: parent.width; height: 1; color: Theme.border }
+            height: visible ? Math.max(68, workText.implicitHeight + 38) : 0
             Words {
                 id: workText
-                anchors { left: parent.left; leftMargin: Theme.margin; right: stop.left; rightMargin: 8; top: parent.top; topMargin: 12 }
+                anchors { left: parent.left; leftMargin: 18; right: stop.left; rightMargin: 10; top: parent.top; topMargin: 14 }
                 text: page.files.work
                 elide: Text.ElideMiddle
             }
@@ -356,9 +541,24 @@ AppPage {
             }
             PillButton {
                 id: stop
-                anchors { right: parent.right; rightMargin: Theme.margin; verticalCenter: parent.verticalCenter }
+                anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
                 text: "Stop"
                 onClicked: page.files.stopWork()
+            }
+        }
+        Bar {
+            id: chosenBar
+            visible: page.choosing
+            height: visible ? chosenRow.height + 8 : 0
+            Row {
+                id: chosenRow
+                readonly property real each: width / (App.allowDelete ? 5 : 4)
+                anchors { left: parent.left; right: parent.right; margins: 6; verticalCenter: parent.verticalCenter }
+                BarButton { width: chosenRow.each; iconName: "download"; text: "Download"; onClicked: page.files.download() }
+                BarButton { width: chosenRow.each; iconName: "copy"; text: "Copy"; onClicked: page.files.copy(false) }
+                BarButton { width: chosenRow.each; iconName: "cut"; text: "Move"; onClicked: page.files.copy(true) }
+                BarButton { width: chosenRow.each; iconName: "edit"; text: "Rename"; enabled: page.files.selected === 1; onClicked: page.files.rename() }
+                BarButton { width: chosenRow.each; visible: App.allowDelete; iconName: "trash"; text: "Trash"; ink: Theme.err; onClicked: page.files.trash() }
             }
         }
     }

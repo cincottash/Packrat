@@ -1,15 +1,17 @@
-// The Files screen: one folder of the server as a list, with what can be done in it. Nothing is ever written over: a
-// name that's taken gets a number. Deleting exists only when the user turned it on in Settings, and then moves to the
-// server's Trash.
+// The Files screen: one folder of the server as a list or as pictures, with what can be done in it. Nothing is ever
+// written over: a name that's taken gets a number. Deleting exists only when the user turned it on in Settings, and then
+// moves to the server's Trash.
 #pragma once
 
 #include "PhoneServer.h"
 
+#include "app/Thumbs.h"
 #include "core/FolderHistory.h"
 #include "core/RemoteOps.h"
 
 #include <QAbstractListModel>
 #include <QSet>
+#include <QTimer>
 #include <QUrl>
 
 class PhoneFiles : public QAbstractListModel {
@@ -18,7 +20,10 @@ class PhoneFiles : public QAbstractListModel {
     QML_UNCREATABLE("App.files")
     Q_PROPERTY(QString folder READ folder NOTIFY folderChanged)
     Q_PROPERTY(QString title READ title NOTIFY folderChanged)
+    Q_PROPERTY(QString placeText READ placeText NOTIFY placeTextChanged)  // "Media Server, 1.5 TB free"
     Q_PROPERTY(bool canGoUp READ canGoUp NOTIFY folderChanged)
+    Q_PROPERTY(QVariantList above READ above NOTIFY folderChanged)       // the folders above, the nearest first: name, path
+    Q_PROPERTY(QString cameFrom READ cameFrom NOTIFY folderChanged)      // after going up or back: the folder it was in
     Q_PROPERTY(bool pinned READ pinned NOTIFY placesChanged)
     Q_PROPERTY(QVariantList places READ places NOTIFY placesChanged)
     Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
@@ -28,13 +33,18 @@ class PhoneFiles : public QAbstractListModel {
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
     Q_PROPERTY(bool searching READ searching NOTIFY folderChanged)       // the list shows what a search below found
     Q_PROPERTY(int selected READ selectedCount NOTIFY selectionChanged)
+    Q_PROPERTY(QString selectedInfo READ selectedInfo NOTIFY selectionChanged)   // "13.1 GB"
     Q_PROPERTY(QString clipboard READ clipboard NOTIFY clipboardChanged)
     Q_PROPERTY(QString work READ work NOTIFY workChanged)                // "Copying 3 items..."
     Q_PROPERTY(double progress READ progress NOTIFY workChanged)         // 0 to 1; below 0: unknown
     Q_PROPERTY(bool hiddenFiles READ hiddenFiles WRITE setHiddenFiles NOTIFY viewChanged)
     Q_PROPERTY(QString sortBy READ sortBy WRITE setSortBy NOTIFY viewChanged)
+    Q_PROPERTY(bool grid READ grid WRITE setGrid NOTIFY viewChanged)
+    Q_PROPERTY(int columns READ columns NOTIFY viewChanged)              // of pictures, on a phone held upright
+    Q_PROPERTY(bool tall READ tall NOTIFY tallChanged)                   // a folder of films: pictures in a poster's shape
 public:
-    enum Role { NameRole = Qt::UserRole + 1, InfoRole, IsDirRole, PathRole, SelectedRole, EditableRole, KindRole };
+    enum Role { NameRole = Qt::UserRole + 1, InfoRole, IsDirRole, PathRole, SelectedRole, EditableRole, KindRole,
+                PictureRole, ReadyRole, TitleRole };
 
     PhoneFiles(PhoneStore& store, PhoneServer& server, std::function<void(const Question&, Answer)> ask, QObject* parent = nullptr);
     ~PhoneFiles() override;
@@ -45,6 +55,9 @@ public:
 
     QString folder() const { return m_folder; }
     QString title() const;
+    QString placeText() const;
+    QVariantList above() const;
+    QString cameFrom() const { return m_from; }
     bool canGoUp() const { return !m_folder.isEmpty() && m_folder != QLatin1String("/"); }
     bool pinned() const;
     QVariantList places() const;
@@ -56,6 +69,7 @@ public:
     void setFilter(const QString& f);
     bool searching() const { return !m_searchText.isEmpty(); }
     int selectedCount() const { return int(m_selected.size()); }
+    QString selectedInfo() const;
     QString clipboard() const;
     QString work() const { return m_work; }
     double progress() const { return m_progress; }
@@ -63,6 +77,16 @@ public:
     void setHiddenFiles(bool on);
     QString sortBy() const { return m_store.text(QStringLiteral("sort"), QStringLiteral("name")); }
     void setSortBy(const QString& s);
+    bool grid() const { return m_store.on(QStringLiteral("files_grid"), false); }
+    void setGrid(bool on);
+    int columns() const { return qBound(kFewest, m_store.number(QStringLiteral("files_columns"), 3), kMost); }
+    bool tall() const { return m_tall; }
+    static constexpr int kFewest = 2, kMost = 4;
+
+    // For the pictures' provider (ThumbImages), and the tests.
+    Thumbs& thumbs() { return m_thumbs; }
+    // Everything the screen shows is there (--screenshot).
+    bool settled() const { return !m_loading && m_thumbs.idle(); }
 
     Q_INVOKABLE void start();                                 // the media folder, or the home folder
     Q_INVOKABLE void open(const QString& path);
@@ -72,6 +96,8 @@ public:
     Q_INVOKABLE void searchBelow();                           // the filter's text, in every folder below this one
     Q_INVOKABLE void endSearch();
     Q_INVOKABLE void togglePin();
+    Q_INVOKABLE bool stepView(int steps);                     // above 0: larger, from the list to fewer and larger pictures
+    Q_INVOKABLE int rowOf(const QString& path) const { return m_rows.value(path, -1); }
 
     Q_INVOKABLE void toggleSelected(int row);
     Q_INVOKABLE void selectAll();
@@ -92,11 +118,14 @@ public:
     Q_INVOKABLE void newFolder();
     Q_INVOKABLE void newFile();
     Q_INVOKABLE void upload(const QList<QUrl>& files);
-    Q_INVOKABLE void saveToPhone(const QUrl& to);             // the one file selected
+    Q_INVOKABLE void download();                              // what's selected, folders too, into the phone's Download folder
+    Q_INVOKABLE void saveToPhone(const QUrl& to);             // the one file selected, where the user said
     Q_INVOKABLE void stopWork();
 
 signals:
     void folderChanged();
+    void placeTextChanged();
+    void tallChanged();
     void placesChanged();
     void loadingChanged();
     void countChanged();
@@ -117,17 +146,33 @@ private:
     enum class How { Go, Back, Quiet };
     void load(const QString& path, How how);
     void show();                                              // m_all, filtered and sorted, as the list
+    void startPictures();                                     // a second line to the server, for the pictures
+    void lookForPictures();
+    void pictureArrived(const QString& path);
+    void lookForSpace();
+    void weighChosen();                                       // how much is in the chosen folders
     QList<Item> chosen() const;
     void job(const QString& text, const QString& command, const QString& done);
     void setWork(const QString& text, double progress = -1);
     // A connection of its own for uploads and downloads, so the folders go on answering.
-    void transfer(const QString& text, std::function<QString(core::SshSession&, std::shared_ptr<std::atomic_bool>)> work, const QString& done);
+    // then: what comes after it instead of `done` and a fresh look at the folder.
+    void transfer(const QString& text, std::function<QString(core::SshSession&, std::shared_ptr<std::atomic_bool>)> work, const QString& done,
+                  std::function<void()> then = {});
+    struct Wanted;                                            // the files a download is about
+    void fetch(std::shared_ptr<Wanted> w);
 
     PhoneStore& m_store;
     PhoneServer& m_server;
     std::function<void(const Question&, Answer)> m_ask;
-    QString m_folder, m_error, m_filter, m_searchText;
+    QString m_folder, m_from, m_error, m_filter, m_searchText;
     QList<Item> m_all, m_shown;
+    QHash<QString, int> m_rows;                               // a path's place in m_shown
+    Thumbs m_thumbs;
+    QHash<QString, int> m_stamps;                             // counts an item's pictures: a new one is drawn again
+    bool m_tall = false;
+    qint64 m_free = -1;                                       // bytes where this folder is
+    QHash<QString, qint64> m_weights;                         // folder -> everything in it; -1: asked, or it can't be said
+    QTimer m_weigh;
     QSet<QString> m_selected;                                 // paths
     int m_hiddenCount = 0;
     bool m_loading = false;

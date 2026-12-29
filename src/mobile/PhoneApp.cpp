@@ -1,6 +1,7 @@
 #include "PhoneApp.h"
 
 #include "AndroidSystem.h"
+#include "SavedFiles.h"
 #include "app/Themes.h"
 
 #include <QClipboard>
@@ -41,6 +42,7 @@ PhoneApp::PhoneApp(const QString& folder, QObject* parent)
       m_docker(m_store, m_server, m_console, [this](const Question& q, Answer a) { ask(q, std::move(a)); })
 {
     g_app = this;
+    saved_files::setFolderForPc(folder + QStringLiteral("/Download"));
     m_locked = lock() && canLock();
     m_fontScale = qBound(0.85, android_system::fontScale(), 1.6);
     connect(&m_server, &PhoneServer::said, this, &PhoneApp::said);
