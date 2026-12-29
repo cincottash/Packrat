@@ -50,8 +50,12 @@ Packrat doesn't sell or share your information with anyone.
 - **Internet and network state:** to reach your server.
 - **Fingerprint or PIN:** only for the app's lock, when you turn it on. Android does the check; Packrat gets a yes or a
   no, never your fingerprint or PIN.
-- **Files:** you choose what to upload and where to save with Android's own file picker; Packrat sees only that.
-- It doesn't ask for the camera, your location, contacts or notifications.
+- **Files:** you choose what to upload with Android's own file picker; Packrat sees only that. What you download goes into the
+  phone's Download folder, under Packrat, or where you choose.
+- **Running in the background and notifications (optional):** only when you turn on Stay Connected in the Background. The app then keeps
+  its connection to your server while another app is in front, and Android shows a notification with the server's name
+  and the progress of a transfer. Nothing else runs in the background, and nothing after you tap Disconnect.
+- It doesn't ask for the camera, your location or contacts.
 
 ## The apps for Windows and Linux
 

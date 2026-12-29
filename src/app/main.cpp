@@ -41,7 +41,8 @@
 namespace {
 
 // What the app can see by itself of the guide's steps (its `done` names). Empty: not done, or not known.
-QString guideState(const QString& name, const Settings& s, ServerPage* server, TorrentsPage* torrents, TailscalePage* tailscale, DockerPage* docker)
+// Tailscale and the kept key are looked at only while the guide is open, not at each start of the app.
+QString guideState(const QString& name, bool open, const Settings& s, ServerPage* server, TorrentsPage* torrents, TailscalePage* tailscale, DockerPage* docker)
 {
     const core::SshProfile* p = nullptr;
     for (const core::SshProfile& x : s.servers)
@@ -53,6 +54,7 @@ QString guideState(const QString& name, const Settings& s, ServerPage* server, T
     if (name == QLatin1String("qbittorrent")) return torrents->isConnected() && torrents->engineKey() == name ? QStringLiteral("Packrat is connected to qBittorrent.") : QString();
     if (name == QLatin1String("vpn-only")) return s.torrentVpnOnly ? QStringLiteral("The built-in engine uses only the VPN.") : QString();
     if (name == QLatin1String("docker")) return docker->isConnected() ? QStringLiteral("Packrat is connected to Docker.") : QString();
+    if (!open) return {};
     if (name == QLatin1String("tailscale-key")) return tailscale->keepsKey() ? QStringLiteral("Packrat has a key.") : QString();
     // Tailscale's own steps
     tailscale->lookForGuide();
@@ -116,7 +118,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, StagingPage* staging)
         if (*window) (*window)->showPage(QStringLiteral("console"));
     });
     auto* guide = new GuidePage(s);
-    guide->setState([&s, server, torrents, tailscale, docker](const QString& name) { return guideState(name, s, server, torrents, tailscale, docker); });
+    guide->setState([&s, guide, server, torrents, tailscale, docker](const QString& name) { return guideState(name, guide->isVisible(), s, server, torrents, tailscale, docker); });
     QObject::connect(guide, &GuidePage::pageWanted, guide, [window](const QString& key) {
         if (*window) (*window)->showPage(key);
     });

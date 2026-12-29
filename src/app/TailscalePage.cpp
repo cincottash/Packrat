@@ -239,9 +239,10 @@ void TailscalePage::lookHere()
         return;
     }
     runTool(this, tool, {QStringLiteral("status"), QStringLiteral("--json")}, 15000, [this](int, const QString& out, const QString& err) {
-        showStatus(core::parseTailscaleStatus((out.isEmpty() ? err : out).toUtf8()));
+        if (!m_sample) showStatus(core::parseTailscaleStatus((out.isEmpty() ? err : out).toUtf8()));
     });
     runTool(this, tool, {QStringLiteral("debug"), QStringLiteral("prefs")}, 15000, [this](int, const QString& out, const QString&) {
+        if (m_sample) return;
         m_prefs = QJsonDocument::fromJson(out.toUtf8()).object();
         m_machines->setPrefs(m_prefs);
     });

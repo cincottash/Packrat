@@ -10,7 +10,7 @@ installed or opened on the server for it: Packrat asks the server's own `docker`
 
 ## Connecting
 
-1. The server has to be in Packrat already: [Server](server.md).
+1. The server has to be in Packrat already: [Files and your server](server.md).
 2. Open **Docker**, choose the server and press **Connect**. From then on the page connects by itself when you open it.
    The phone uses the server you're connected to.
 3. If it says that your user name may not use Docker, run this once on the server, and connect again:

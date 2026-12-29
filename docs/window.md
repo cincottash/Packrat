@@ -30,6 +30,8 @@ Right-click a command in any menu to change its shortcut, or see them all in **S
 
 ![The Keyboard Shortcuts page of the Settings window: every command, grouped like the menus, with its keys](../.github/readme/settings-shortcuts.png)
 
+**F1** opens the app's own guide at the page you're on.
+
 ## The View menu
 
 44 color themes (hover over one to preview it), **Window Opacity**, units for sizes and speeds, and

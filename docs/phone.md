@@ -21,8 +21,10 @@ A newer version installs over the one you have; its servers and settings stay.
 
 ## What it does
 
-- **Files:** open folders, copy, move, rename, duplicate, new folders and files, upload from the phone and save to it,
-  search, Properties. Deleting is off until you allow it in Settings, and then goes to the server's Trash.
+- **Files:** a list, or pictures with the posters of your films: spread two fingers to make them larger, pinch to go back.
+  Hold one item to choose several; the bar at the bottom downloads them (whole folders too, into the phone's Download
+  folder), copies, moves or renames them. Upload from the phone, new folders and files, search, Properties. Deleting is off until you
+  allow it in Settings, and then goes to the server's Trash.
 - **Config Files:** finds `docker-compose.yml`, `.env` and similar files, and edits them with a row of the keys the
   phone's keyboard hides. **Save** keeps the version before it (**Undo the Last Save**) and offers to apply the change.
 - **[Docker](docker.md):** containers, stacks, images, volumes and networks: start, stop, update, logs, a console inside,
@@ -32,8 +34,16 @@ A newer version installs over the one you have; its servers and settings stay.
 - **Network:** which way the server is reached, Tailscale on the phone and on the server, DuckDNS and Nginx Proxy Manager.
 - **[Tailscale](tailscale.md):** your machines and who is connected; with a key from Tailscale's website, also what the
   website can do: rename or remove a machine, DNS, users, access rules, keys.
+- **Guide:** the book at the top of the first screen. How things are set up, and what to do when something doesn't work, step by
+  step and without the internet. Steps that are done already have their tick.
 - **Settings:** themes, text size, and a lock with fingerprint or PIN.
 - **Scrolling screenshots:** the phone's own (**Capture more**, or Samsung's **Scroll capture**) take in a whole list, log
   or file, not just what's on the screen.
+
+## In the background
+
+Android cuts an app's connections a few seconds after you leave it. **Stay Connected in the Background** (asked once, and
+in Settings) keeps console sessions, uploads and downloads going. Android shows a notification as long as it does, with
+the progress of a transfer; **Disconnect** in it ends the connection.
 
 What it keeps and what it sends: **[Privacy policy](../PRIVACY.md)**.
