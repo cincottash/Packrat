@@ -31,6 +31,31 @@ AppPage {
         }
         Card {
             width: parent.width
+            visible: App.canStay
+            heading: "Connection"
+            padding: 0
+            Toggle {
+                width: parent.width
+                text: "Stay Connected in the Background"
+                info: "Console sessions, uploads and downloads go on while another app is in front. Android shows a notification as long as it does"
+                on: App.stay
+                onToggledTo: (on) => App.stay = on
+            }
+            Line { visible: noNote.visible }
+            ListRow {
+                id: noNote
+                width: parent.width
+                visible: App.stay && !App.mayNotify
+                height: visible ? implicitHeight : 0
+                line: false
+                text: "Notifications Are Off"
+                info: "It stays connected, but Android can't show it. Tap to allow them"
+                onClicked: App.askToNotify()
+                Icon { width: 40; height: 24; name: "next"; color: Theme.muted }
+            }
+        }
+        Card {
+            width: parent.width
             heading: "Appearance"
             padding: 0
             ListRow {

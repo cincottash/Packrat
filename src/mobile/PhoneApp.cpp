@@ -39,7 +39,8 @@ PhoneApp::PhoneApp(const QString& folder, QObject* parent)
       m_network(m_store, m_server),
       m_tailscale(m_store, m_server, m_network, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
       m_console(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
-      m_docker(m_store, m_server, m_console, [this](const Question& q, Answer a) { ask(q, std::move(a)); })
+      m_docker(m_store, m_server, m_console, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
+      m_stay(m_store, m_server, m_files, m_console, [this](const Question& q, Answer a) { ask(q, std::move(a)); })
 {
     g_app = this;
     saved_files::setFolderForPc(folder + QStringLiteral("/Download"));
@@ -246,8 +247,8 @@ void PhoneApp::setConsoleShown(bool on)
 
 void PhoneApp::updateKeepOn()
 {
-    // Android holds an app's network back when the screen is off: an upload would stand still.
-    android_system::keepScreenOn((m_consoleShown && keepOn()) || !m_files.work().isEmpty());
+    // Android holds an app's network back when the screen is off: an upload would stand still, unless the app stays connected.
+    android_system::keepScreenOn((m_consoleShown && keepOn()) || (!m_files.work().isEmpty() && !stay()));
 }
 
 void PhoneApp::leave() { android_system::leaveApp(); }

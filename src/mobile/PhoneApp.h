@@ -9,6 +9,7 @@
 #include "PhoneNetwork.h"
 #include "PhoneServer.h"
 #include "PhoneServices.h"
+#include "PhoneStay.h"
 #include "PhoneStore.h"
 #include "PhoneTailscale.h"
 #include "ScrollShot.h"
@@ -58,6 +59,9 @@ class PhoneApp : public QObject {
     Q_PROPERTY(int textSize READ textSize WRITE setTextSize NOTIFY settingsChanged)
     Q_PROPERTY(bool keepOn READ keepOn WRITE setKeepOn NOTIFY settingsChanged)
 
+    Q_PROPERTY(bool canStay READ canStay CONSTANT)
+    Q_PROPERTY(bool stay READ stay WRITE setStay NOTIFY settingsChanged)            // connected, while another app is in front
+    Q_PROPERTY(bool mayNotify READ mayNotify NOTIFY settingsChanged)
     Q_PROPERTY(bool locked READ locked NOTIFY lockedChanged)
     Q_PROPERTY(QVariantMap question READ question NOTIFY questionChanged)
 public:
@@ -104,6 +108,12 @@ public:
     void setTextSize(int s);
     bool keepOn() const { return m_store.on(QStringLiteral("keep_on"), true); }
     void setKeepOn(bool on);
+
+    bool canStay() const { return android_system::canStay(); }
+    bool stay() const { return m_stay.on(); }
+    void setStay(bool on) { m_stay.setOn(on); }
+    bool mayNotify() const { return android_system::mayNotify(); }
+    Q_INVOKABLE void askToNotify() { m_stay.askToNotify(); }
 
     bool locked() const { return m_locked; }
     QVariantMap question() const;
@@ -154,6 +164,7 @@ private:
     PhoneTailscale m_tailscale;
     PhoneConsole m_console;
     PhoneDocker m_docker;
+    PhoneStay m_stay;
     ScrollShot m_scrollShot;
 
     QMargins m_bars;

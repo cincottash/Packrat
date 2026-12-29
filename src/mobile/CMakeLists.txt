@@ -15,6 +15,7 @@ qt_add_executable(phone
     PhoneNetwork.cpp
     PhoneServer.cpp
     PhoneServices.cpp
+    PhoneStay.cpp
     PhoneStore.cpp
     PhoneTailscale.cpp
     SavedFiles.cpp

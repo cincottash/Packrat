@@ -63,6 +63,22 @@ struct ScrollPieces {
 };
 void onScrollPieces(ScrollPieces answers);
 
+// Staying connected while another app is in front (StayConnected.java): what there is to keep, and what its notification
+// says. Android then doesn't cut the app's connections. On a PC it can't be done, but for the tests (YTA_STAY).
+struct Stay {
+    bool on = false;
+    QString title, text;
+    int percent = -1;                                  // of a transfer; below 0: none, or not known
+    bool busy = false;                                 // a transfer: the phone stays awake for it
+};
+bool canStay();
+void stay(const Stay& s);
+Stay stayForTests();                                   // the last one, on a PC
+void endStayForTests();
+void onStayEnded(std::function<void()> ended);         // Disconnect was tapped in the notification
+bool mayNotify();
+void askToNotify(bool page);                           // page: it was refused before, so Android's page of the app's notifications
+
 // The phone's text size, its light or dark look or its resolution was changed while the app is open.
 void onConfiguration(std::function<void()> changed);
 

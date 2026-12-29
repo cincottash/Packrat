@@ -58,10 +58,15 @@ public class PhoneSystem {
             watching = true;
             activity.getApplication().registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
                 @Override public void onActivityCreated(Activity a, Bundle b) { prepare(a); }
-                @Override public void onActivityStarted(Activity a) { prepare(a); }
+                @Override public void onActivityStarted(Activity a) {
+                    prepare(a);
+                    if (a instanceof PhoneActivity) StayConnected.back();
+                }
                 @Override public void onActivityResumed(Activity a) { prepare(a); }
                 @Override public void onActivityPaused(Activity a) {}
-                @Override public void onActivityStopped(Activity a) {}
+                @Override public void onActivityStopped(Activity a) {
+                    if (a instanceof PhoneActivity) StayConnected.left(a);   // another app is in front, or the screen is off
+                }
                 @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
                 @Override public void onActivityDestroyed(Activity a) { known.remove(a); }
             });
