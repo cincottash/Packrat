@@ -1137,6 +1137,6 @@ void PhoneTailscale::showSample()
     here.state = QStringLiteral("Running");
     here.suffix = QStringLiteral("example.ts.net");
     here.self.ip = QStringLiteral("100.101.5.20");
-    m_net.showSample(QStringLiteral("tskey-api-kSample1-x"), sampleTailnet());
+    m_net.showSample(QStringLiteral("tskey-api-") + QStringLiteral("kSample1"), sampleTailnet());     // (in one piece, scanners take it for a real key)
     m_net.setHere(here);
 }

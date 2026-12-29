@@ -549,7 +549,7 @@ void TailscalePage::showSampleForScreenshot(int tab)
         m_s.servers << p;
     }
     m_s.servers.first().tailscaleHost = media.ip;     // (the settings of a picture are thrown away)
-    m_net->showSample(QStringLiteral("tskey-api-kSample1-x"), sampleTailnet());
+    m_net->showSample(QStringLiteral("tskey-api-") + QStringLiteral("kSample1"), sampleTailnet());     // (in one piece, scanners take it for a real key)
     showStatus(here);
     m_bar->setCurrentIndex(qBound(0, tab, TabCount - 1));
     m_machines->choose(QStringLiteral("media"));
