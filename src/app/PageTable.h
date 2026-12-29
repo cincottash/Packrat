@@ -17,6 +17,9 @@ namespace pagetable {
 constexpr int kSortRole = Qt::UserRole + 1;   // what a list sorts by (addresses by their numbers, dates by date)
 constexpr int kIdRole = Qt::UserRole + 2;     // the first cell: which thing the row is
 constexpr int kMoreRole = Qt::UserRole + 3;   // what a cell's own delegate draws besides the text
+constexpr int kStateRole = Qt::UserRole + 4;  // the first cell, for the Show box: "online", "attention"
+constexpr int kTextRole = Qt::UserRole + 5;   // ... and all it can be found by
+constexpr int kUnderRole = Qt::UserRole + 6;  // the first cell's second line
 
 inline QLabel* note(const QString& text)
 {
@@ -122,7 +125,7 @@ inline void refill(ListTable* t, QStandardItemModel* m, const QList<QList<QStand
         for (int r = 0; r < rows.size(); ++r)
             for (int c = 0; c < rows.at(r).size(); ++c) {
                 QStandardItem *now = m->item(r, c), *want = rows.at(r).at(c);
-                for (const int role : {int(Qt::DisplayRole), int(Qt::ToolTipRole), kSortRole, kMoreRole})
+                for (const int role : {int(Qt::DisplayRole), int(Qt::ToolTipRole), kSortRole, kMoreRole, kStateRole, kTextRole, kUnderRole})
                     if (now->data(role) != want->data(role)) now->setData(want->data(role), role);
                 delete want;
             }

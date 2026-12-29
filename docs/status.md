@@ -17,6 +17,7 @@ the rest is built and tested on test data, but not yet against a real Jellyfin s
 | **Phone app** | 🟡 Built, not yet on a real phone | Every screen tried on Android's emulator against a test server on this PC: sign-in and key, files, editing and saving config files, services, console; upright and sideways, several resolutions and text sizes. |
 | **Tailscale: reaching the server** | ✅ Works | A real home server reached over Tailscale. Two addresses for a server: the home address first, then Tailscale, and a different machine answering at the home address is noticed. |
 | **Tailscale: the page** | 🟡 Built, being tried | Machines, services, DNS, users, access rules, change log and settings, on the PC and the phone. Every change tested against a stand-in for Tailscale's service, not yet with a real network's key. |
+| **Docker** | 🟡 Built, being tried | Containers, stacks, images, volumes, networks, compose files, updates and Clean Up, on the PC and the phone. Every command tested with a real Docker 29 on a test system on this PC, not yet on the real server. |
 | **Network** | 🟠 Started | ExpressVPN connects and disconnects for real; DuckDNS and Nginx Proxy Manager are untested. |
 | **Jellyfin library refresh** | 🟠 Untested | Asks Jellyfin to scan after downloads (needs an API key); not yet tried with a real server. |
 | **Linux** | 🟡 Built, hardly tried | The AppImage is built on Ubuntu 22.04, starts there, draws its window, and every part answers its self-check. Not yet used on a real Linux desktop. |

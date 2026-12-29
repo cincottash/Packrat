@@ -174,6 +174,7 @@ AppPage {
                     { text: "Config Files", icon: "text", page: "ConfigsPage" },
                     { text: "Console", icon: "console", page: "ConsolePage" },
                     { text: "Network", icon: "network", page: "NetworkPage" },
+                    { text: "Docker", icon: "docker", page: "DockerPage" },
                     { text: "Services", icon: "refresh", page: "ServicesPage" },
                     { text: "Tailscale", icon: "devices", page: "TailscalePage" },
                     { text: "Servers", icon: "servers", page: "ServersPage" }

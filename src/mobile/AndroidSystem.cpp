@@ -24,6 +24,7 @@ namespace {
 
 const char* const kSystem = "org/cincottash/packrat/PhoneSystem";
 const char* const kSecrets = "org/cincottash/packrat/Secrets";
+const char* const kPieces = "org/cincottash/packrat/ScrollPieces";
 
 std::function<void(Insets)> g_insets;
 std::function<void()> g_back;
@@ -31,6 +32,7 @@ std::function<void(bool)> g_unlocked;
 std::function<void(const QString&, const QString&)> g_scanned;
 std::function<void(const QString&)> g_link;
 std::function<void()> g_configuration;
+ScrollPieces g_pieces;
 
 QJniObject activity() { return QNativeInterface::QAndroidApplication::context(); }
 
@@ -96,6 +98,39 @@ void jniConfiguration(JNIEnv*, jclass)
     });
 }
 
+void jniBegin(JNIEnv*, jclass)
+{
+    later([] {
+        if (g_pieces.begin) g_pieces.begin();
+        QJniObject::callStaticMethod<void>(kPieces, "ready", "()V");
+        failed();
+    });
+}
+
+void jniPiece(JNIEnv*, jclass, jint number, jint top, jint bottom)
+{
+    later([=] {
+        const auto give = [number](const QImage& picture, int from, int to) {
+            const QImage p = picture.isNull() ? picture : picture.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+            QJniEnvironment env;
+            // Rows without gaps: four bytes a pixel, always a multiple of four.
+            jobject bytes = p.isNull() ? nullptr : env->NewDirectByteBuffer(const_cast<uchar*>(p.constBits()), jlong(p.sizeInBytes()));
+            QJniObject::callStaticMethod<void>(kPieces, "give", "(ILjava/nio/ByteBuffer;III)V", number, bytes, jint(p.width()), jint(from), jint(to));
+            if (bytes) env->DeleteLocalRef(bytes);
+            failed();
+        };
+        if (g_pieces.piece) g_pieces.piece(top, bottom, give);
+        else give({}, top, top);
+    });
+}
+
+void jniEnd(JNIEnv*, jclass)
+{
+    later([] {
+        if (g_pieces.end) g_pieces.end();
+    });
+}
+
 void callWithActivity(const char* method)
 {
     const QJniObject a = activity();
@@ -141,6 +176,14 @@ void setUp()
         {"configuration", "()V", reinterpret_cast<void*>(jniConfiguration)},
     };
     if (!env.registerNativeMethods(kSystem, methods, int(std::size(methods)))) qWarning("PhoneSystem's native methods couldn't be registered");
+    if (QNativeInterface::QAndroidApplication::sdkVersion() >= 31) {      // before that Android has no such class to extend
+        const JNINativeMethod pieces[] = {
+            {"begin", "()V", reinterpret_cast<void*>(jniBegin)},
+            {"piece", "(III)V", reinterpret_cast<void*>(jniPiece)},
+            {"end", "()V", reinterpret_cast<void*>(jniEnd)},
+        };
+        if (!env.registerNativeMethods(kPieces, pieces, int(std::size(pieces)))) qWarning("ScrollPieces' native methods couldn't be registered");
+    }
     callWithActivity("install");
 }
 
@@ -155,6 +198,17 @@ void setLightSystemBars(bool light) { callWithActivity("lightBars", light); }
 void keepScreenOn(bool on) { callWithActivity("keepScreenOn", on); }
 void leaveApp() { callWithActivity("leave"); }
 void onBack(std::function<void()> back) { g_back = std::move(back); }
+
+void setScrollArea(const QRect& r, int whole, int at)
+{
+    const QJniObject a = activity();
+    if (!a.isValid()) return;
+    QJniObject::callStaticMethod<void>(kSystem, "scrollArea", "(Landroid/app/Activity;IIIIII)V", a.object(), jint(r.x()), jint(r.y()), jint(r.width()),
+                                       jint(r.height()), jint(whole), jint(at));
+    failed();
+}
+
+void onScrollPieces(ScrollPieces answers) { g_pieces = std::move(answers); }
 
 void showToast(const QString& t)
 {
@@ -227,6 +281,8 @@ double fontScale() { return qEnvironmentVariableIsSet("YTA_FONT_SCALE") ? qEnvir
 void setLightSystemBars(bool) {}
 void keepScreenOn(bool) {}
 void showToast(const QString&) {}
+void setScrollArea(const QRect&, int, int) {}
+void onScrollPieces(ScrollPieces) {}
 void onBack(std::function<void()>) {}
 void leaveApp() {}
 QByteArray seal(const QByteArray& plain) { return plain; }

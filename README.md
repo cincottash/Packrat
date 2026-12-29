@@ -91,7 +91,7 @@ checked automatically before each release, but hasn't been used on a real Linux 
 
 **[Getting started](docs/getting-started.md)** · **[YouTube](docs/youtube.md)** ·
 **[Staging and Transfer](docs/staging-and-transfer.md)** · **[Server](docs/server.md)** ·
-**[Torrents](docs/torrents.md)** · **[Phone app](docs/phone.md)** · **[Tailscale](docs/tailscale.md)** ·
+**[Torrents](docs/torrents.md)** · **[Phone app](docs/phone.md)** · **[Tailscale](docs/tailscale.md)** · **[Docker](docs/docker.md)** ·
 **[Network](docs/network.md)** · **[The window](docs/window.md)** ·
 **[Reference](docs/reference.md)** · **[Building from source](docs/development.md)**
 

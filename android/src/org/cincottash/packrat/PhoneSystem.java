@@ -91,6 +91,11 @@ public class PhoneSystem {
             return v.onApplyWindowInsets(in);
         });
         content.requestApplyInsets();
+        ScrollArea.place(a);
+    }
+
+    public static void scrollArea(Activity a, int left, int top, int width, int height, int whole, int at) {
+        ScrollArea.set(a, left, top, width, height, whole, at);
     }
 
     // From Android 15 on, apps are drawn under the status and navigation bars, and the keyboard covers the window

@@ -4,12 +4,14 @@
 
 #include "PhoneConfigs.h"
 #include "PhoneConsole.h"
+#include "PhoneDocker.h"
 #include "PhoneFiles.h"
 #include "PhoneNetwork.h"
 #include "PhoneServer.h"
 #include "PhoneServices.h"
 #include "PhoneStore.h"
 #include "PhoneTailscale.h"
+#include "ScrollShot.h"
 
 #include <QMargins>
 #include <QQueue>
@@ -28,7 +30,9 @@ class PhoneApp : public QObject {
     Q_PROPERTY(PhoneServices* services READ services CONSTANT)
     Q_PROPERTY(PhoneNetwork* network READ network CONSTANT)
     Q_PROPERTY(PhoneTailscale* tailscale READ tailscale CONSTANT)
+    Q_PROPERTY(PhoneDocker* docker READ docker CONSTANT)
     Q_PROPERTY(PhoneConsole* console READ console CONSTANT)
+    Q_PROPERTY(ScrollShot* scrollShot READ scrollShot CONSTANT)
 
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY themeChanged)
@@ -68,6 +72,8 @@ public:
     PhoneServices* services() { return &m_services; }
     PhoneNetwork* network() { return &m_network; }
     PhoneTailscale* tailscale() { return &m_tailscale; }
+    PhoneDocker* docker() { return &m_docker; }
+    ScrollShot* scrollShot() { return &m_scrollShot; }
     PhoneConsole* console() { return &m_console; }
 
     QString version() const;
@@ -147,6 +153,8 @@ private:
     PhoneNetwork m_network;
     PhoneTailscale m_tailscale;
     PhoneConsole m_console;
+    PhoneDocker m_docker;
+    ScrollShot m_scrollShot;
 
     QMargins m_bars;
     int m_keyboard = 0;

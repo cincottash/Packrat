@@ -59,6 +59,13 @@ QLabel* AskDialog::say(const QString& text, bool muted)
     return l;
 }
 
+void AskDialog::showEvent(QShowEvent* e)
+{
+    // As high as its wrapped text needs at this width; Qt's own guess is for a narrower one and leaves gaps.
+    if (layout()->hasHeightForWidth()) resize(width(), layout()->totalHeightForWidth(width()));
+    QDialog::showEvent(e);
+}
+
 void AskDialog::setReady(bool ready, const QString& why)
 {
     m_ready = ready;
@@ -74,7 +81,7 @@ void AskDialog::showBusy(bool on)
     if (!on && m_focus) m_focus->setFocus();
     if (on) {
         m_error->setProperty("tone", QString());
-        m_error->setText(QStringLiteral("Asking Tailscale…"));
+        m_error->setText(m_busyText);
         m_error->show();
     }
     m_error->style()->unpolish(m_error);
@@ -265,9 +272,9 @@ AskDialog* remove(Tailnet& net, const core::ts::Machine& m, const QString& serve
     return sure(core::ts::askRemove(m, server, QStringLiteral("this computer")), [&net, id = m.id](Tailnet::Done done) { net.removeMachine(id, done); }, parent);
 }
 
-AskDialog* sure(const core::ts::Ask& ask, std::function<void(Tailnet::Done)> work, QWidget* parent)
+AskDialog* sure(const core::ts::Ask& ask, std::function<void(Tailnet::Done)> work, QWidget* parent, bool danger)
 {
-    auto* d = new AskDialog(ask.title, ask.yes, parent, true);
+    auto* d = new AskDialog(ask.title, ask.yes, parent, danger);
     d->say(ask.text);
     d->setWork(std::move(work));
     return d;

@@ -13,6 +13,7 @@ New here? Start with [Getting started](getting-started.md).
 | **[Torrents](torrents.md)** | qBittorrent or the built-in engine, VPN only, searching torrent sites |
 | **[The phone app](phone.md)** | Installing it, adding a server, files, config files, services, console |
 | **[Tailscale](tailscale.md)** | Reaching the server from anywhere: setting it up, and looking after your network |
+| **[Docker](docker.md)** | The server's containers and stacks: starting, updating, logs, compose files, cleaning up |
 | **[Network](network.md)** | ExpressVPN, DuckDNS, Nginx Proxy Manager, and the server's two addresses |
 | **[The window](window.md)** | Cards, panels, lists, shortcuts, themes |
 | **[Reference](reference.md)** | Command line, where things are kept, credits |

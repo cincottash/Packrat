@@ -10,13 +10,17 @@ qt_add_executable(phone
     PhoneApp.cpp
     PhoneConfigs.cpp
     PhoneConsole.cpp
+    PhoneDocker.cpp
     PhoneFiles.cpp
     PhoneNetwork.cpp
     PhoneServer.cpp
     PhoneServices.cpp
     PhoneStore.cpp
     PhoneTailscale.cpp
+    ScrollShot.cpp
     TerminalItem.cpp
+    ../app/DockerHost.cpp
+    ../app/DockerSample.cpp
     ../app/ShellSession.cpp
     ../app/SshConnection.cpp
     ../app/Tailnet.cpp
@@ -24,9 +28,11 @@ qt_add_executable(phone
     ../app/TerminalScreen.cpp
     ../app/ThemeData.cpp
     ../core/ConfigFiles.cpp
+    ../core/Docker.cpp
     ../core/Format.cpp
     ../core/RemoteOps.cpp
     ../core/ServerCare.cpp
+    ../core/ServerJob.cpp
     ../core/Services.cpp
     ../core/Ssh.cpp
     ../core/SshKeys.cpp
@@ -38,7 +44,8 @@ set_target_properties(phone PROPERTIES OUTPUT_NAME ${APP_NAME}-phone)
 set(SCREENS
     Main Theme Icon IconButton Words Muted PillButton Toggle Field Card ListRow AppPage Scroller SheetMenu KeyRow QuestionDialog
     PropertiesDialog Toast LockPage HomePage FilesPage ConfigsPage EditorPage ConsolePage NetworkPage ServicesPage LogPage
-    ServersPage ServerForm SettingsPage ThemesPage Choice Tag TailscalePage TailscaleMachine TailscaleForm TailscaleKey)
+    ServersPage ServerForm SettingsPage ThemesPage Choice Tag TailscalePage TailscaleMachine TailscaleForm TailscaleKey
+    FactRow ThingCard TabChips AskingBar DockerPage DockerContainer DockerStack DockerVariables DockerClean DockerWatch)
 set(SCREEN_FILES "")
 foreach(name IN LISTS SCREENS)
     # In the module's own folder (not its qml/): only there do the files see App and Theme without importing them.
@@ -55,12 +62,14 @@ qt_add_qml_module(phone
         PhoneApp.h
         PhoneConfigs.h
         PhoneConsole.h
+        PhoneDocker.h
         PhoneFiles.h
         PhoneNetwork.h
         PhoneServer.h
         PhoneServices.h
         PhoneStore.h
         PhoneTailscale.h
+        ScrollShot.h
         TerminalItem.h
 )
 target_include_directories(phone PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})

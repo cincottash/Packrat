@@ -9,6 +9,7 @@
 #include "Settings.h"
 #include "SettingsDialog.h"
 #include "StagingPage.h"
+#include "DockerPage.h"
 #include "TailscalePage.h"
 #include "Themes.h"
 #include "Tools.h"
@@ -68,7 +69,23 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, StagingPage* staging)
         console->openSession(p, folder);
         if (*window) (*window)->showPage(QStringLiteral("console"));
     });
-    return {torrents, transfer, server, console, network, tailscale};
+    auto* docker = new DockerPage(s);
+    QObject::connect(server, &ServerPage::serversChanged, docker, &DockerPage::serversChanged);
+    QObject::connect(network, &NetworkPage::serverEdited, docker, &DockerPage::serversChanged);
+    QObject::connect(tailscale, &TailscalePage::serverEdited, docker, &DockerPage::serversChanged);
+    QObject::connect(docker, &DockerPage::serverEdited, server, &ServerPage::serversEdited);
+    QObject::connect(docker, &DockerPage::serversWanted, server, [window] {
+        if (*window) (*window)->showPage(QStringLiteral("server"));
+    });
+    QObject::connect(docker, &DockerPage::openConsole, console, [console, window](const core::SshProfile& p, const QString& folder) {
+        console->openSession(p, folder);
+        if (*window) (*window)->showPage(QStringLiteral("console"));
+    });
+    QObject::connect(docker, &DockerPage::openInside, console, [console, window](const core::SshProfile& p, const QString& container, const QString& command) {
+        console->openCommand(p, container, command);
+        if (*window) (*window)->showPage(QStringLiteral("console"));
+    });
+    return {torrents, transfer, server, console, network, tailscale, docker};
 }
 
 // The made-up channels are saved to the library folder of the settings, or to the system's Videos folder.
@@ -169,9 +186,11 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
         }
     }
     w.resize(width, height);
-    // The Tailscale page never shows the real network in a picture, and asks nobody for one.
-    for (Page* p : more)
+    // The Tailscale and the Docker page never show the real network or server in a picture, and ask nobody for one.
+    for (Page* p : more) {
         if (auto* tp = qobject_cast<TailscalePage*>(p)) tp->showSampleForScreenshot(cli.value(QStringLiteral("tailscale-tab")).toInt());
+        if (auto* dp = qobject_cast<DockerPage*>(p)) dp->showSampleForScreenshot(cli.value(QStringLiteral("docker-tab")).toInt());
+    }
     w.show();
     if (cli.isSet(QStringLiteral("download"))) youtube->startDownload();
     int rc = 1;
@@ -314,6 +333,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("download"), QStringLiteral("With --screenshot: a download running.")});
     cli.addOption({QStringLiteral("server-sample"), QStringLiteral("With --screenshot: the Server page's file manager with made-up folders.")});
     cli.addOption({QStringLiteral("search-sample"), QStringLiteral("With --screenshot: the Torrents page's search with made-up results.")});
+    cli.addOption({QStringLiteral("docker-tab"), QStringLiteral("With --screenshot: the Docker page's tab (0: Containers ... 4: Networks)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("tailscale-tab"), QStringLiteral("With --screenshot: the Tailscale page's tab (0: Machines ... 6: Settings)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("settings-page"), QStringLiteral("With --screenshot: the Settings window at this page."), QStringLiteral("n")});
     cli.addOption({QStringLiteral("sample"), QStringLiteral("Open made-up sample channels whose downloads are only simulated (nothing is saved).")});

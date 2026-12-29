@@ -24,7 +24,7 @@ AppPage {
     function preview(what, more) {
         if (what === "search") { searching = true; ts.search = "media"; return }
         tab = what
-        tabs.positionViewAtIndex(tabs.all.findIndex(t => t.key === what), ListView.Contain)
+        tabs.show(what)
         if (more === "end" && list.item.contentHeight > list.item.height) list.item.contentY = list.item.contentHeight - list.item.height
         if (more === "add") ts.act("add", "", what === "services" ? "service" : what === "users" ? "invite" : what === "dns" ? "nameserver" : "webhook")
         if (more === "key") ts.act("add", "", "authKey")
@@ -47,46 +47,17 @@ AppPage {
         }
     ]
 
-    ListView {
+    TabChips {
         id: tabs
-        readonly property var all: [
+        all: [
             { key: "machines", text: "Machines" }, { key: "services", text: "Services" }, { key: "dns", text: "DNS" }, { key: "users", text: "Users" },
             { key: "rules", text: "Access Rules" }, { key: "log", text: "Log" }, { key: "settings", text: "Settings" }
         ]
+        current: page.tab
         width: parent.width
         height: page.tight ? 0 : Math.max(56, Theme.body + 40)
         visible: !page.tight
-        orientation: ListView.Horizontal
-        boundsBehavior: Flickable.StopAtBounds
-        leftMargin: Theme.margin
-        rightMargin: Theme.margin
-        spacing: 8
-        model: all
-        delegate: AbstractButton {
-            id: chip
-            required property var modelData
-            readonly property bool on: page.tab === modelData.key
-            height: tabs.height
-            width: chipText.implicitWidth + 32
-            text: modelData.text
-            Accessible.role: Accessible.PageTab
-            Accessible.name: modelData.text
-            Accessible.selected: on
-            onClicked: { page.closeSearch(); page.tab = modelData.key; tabs.positionViewAtIndex(index, ListView.Contain) }
-            required property int index
-            contentItem: Item {
-                Rectangle {
-                    anchors.centerIn: parent
-                    width: parent.width
-                    height: Math.min(parent.height - 14, chipText.implicitHeight + 18)
-                    radius: height / 2
-                    color: chip.on ? Theme.accent : chip.pressed ? Qt.tint(Theme.card, Qt.alpha(Theme.text, 0.1)) : Theme.card
-                    border.width: chip.on ? 0 : 1
-                    border.color: Theme.border
-                    Words { id: chipText; anchors.centerIn: parent; text: chip.modelData.text; color: chip.on ? Theme.accentText : Theme.text; font.weight: Font.DemiBold; font.pixelSize: Theme.sp(14) }
-                }
-            }
-        }
+        onChosen: (key) => { page.closeSearch(); page.tab = key }
     }
     Item {
         id: searchRow
@@ -111,19 +82,7 @@ AppPage {
         anchors { left: parent.left; right: parent.right; top: searchRow.bottom; bottom: parent.bottom }
         sourceComponent: ({ machines: machinesTab, services: servicesTab, dns: dnsTab, users: usersTab, rules: rulesTab, log: logTab, settings: settingsTab })[page.tab]
     }
-    Rectangle {      // something is being asked for
-        id: asking
-        anchors { left: parent.left; right: parent.right; top: searchRow.bottom }
-        height: 2
-        color: Theme.accent
-        visible: page.ts.busy || page.ts.loading
-        SequentialAnimation on opacity {
-            running: asking.visible
-            loops: Animation.Infinite
-            NumberAnimation { from: 1; to: 0.25; duration: 600 }
-            NumberAnimation { from: 0.25; to: 1; duration: 600 }
-        }
-    }
+    AskingBar { anchors { left: parent.left; right: parent.right; top: searchRow.bottom } on: page.ts.busy || page.ts.loading }
 
     // What stands in a tab instead of its list: it needs a key, is being asked for, or didn't come.
     component Notice: Card {
@@ -250,36 +209,15 @@ AppPage {
             Notice { of: "machines" }
             Repeater {
                 model: page.ts.machines
-                AbstractButton {
-                    id: one
+                ThingCard {
                     required property var modelData
-                    width: parent ? parent.width : 0
-                    implicitHeight: inside.implicitHeight + 26
+                    text: modelData.name
+                    tone: modelData.online ? "ok" : "idle"
+                    chips: modelData.chips
+                    more: [modelData.ip, modelData.system, modelData.status].filter(t => t).join(", ")
                     Accessible.name: modelData.name + ", " + modelData.status + ", " + modelData.ip
                     onClicked: { page.ts.openMachine(modelData.id); page.win.go("TailscaleMachine") }
                     onPressAndHold: page.win.openTailscaleSheet(modelData.name, modelData.ip, "machine", modelData.id)
-                    background: Rectangle {
-                        radius: Theme.radius
-                        color: one.pressed ? Qt.tint(Theme.card, Qt.alpha(Theme.text, 0.1)) : Theme.card
-                        border.color: Theme.border
-                    }
-                    contentItem: Item {
-                        Rectangle { id: dot; x: Theme.margin; y: 13 + (machineName.implicitHeight - height) / 2; width: 10; height: 10; radius: 5; color: one.modelData.online ? Theme.ok : Qt.alpha(Theme.muted, 0.6) }
-                        Column {
-                            id: inside
-                            anchors { left: dot.right; leftMargin: 12; right: arrow.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
-                            spacing: 6
-                            Words { id: machineName; width: parent.width; text: one.modelData.name; font.pixelSize: Theme.medium; font.weight: Font.DemiBold; elide: Text.ElideRight }
-                            Flow {
-                                width: parent.width
-                                spacing: 6
-                                visible: one.modelData.chips.length > 0
-                                Repeater { model: one.modelData.chips; Tag { required property var modelData; text: modelData.text; tone: modelData.tone } }
-                            }
-                            Muted { width: parent.width; text: [one.modelData.ip, one.modelData.system, one.modelData.status].filter(t => t).join(", "); wrapMode: Text.Wrap }
-                        }
-                        Icon { id: arrow; anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } width: 20; height: 20; name: "next"; color: Theme.muted }
-                    }
                 }
             }
         }

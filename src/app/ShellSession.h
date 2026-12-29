@@ -16,8 +16,13 @@ public:
     void write(const QByteArray& data);
     void resizeTerminal(int cols, int rows);
     void stop();
+    // Set before start(): what runs first in it ("docker exec -it jellyfin sh"), instead of going to a folder. The
+    // session ends with it.
+    void setFirstCommand(const QString& command) { m_command = command; }
     // Nobody looks at it now (a phone app in the background): it looks for output four times a second only.
     void setResting(bool on) { m_resting = on; }
+    // After closed(): the connection broke. Otherwise the shell itself ended (exit).
+    bool wasCut() const { return m_cut; }
 
 signals:
     void output(const QByteArray& data);
@@ -32,12 +37,12 @@ private:
     void work(core::SshSession& s);
 
     core::SshProfile m_profile;
-    QString m_secret, m_folder;
+    QString m_secret, m_folder, m_command;
     bool m_accept;
     QMutex m_mutex;
     core::SshSession* m_session = nullptr;   // while run() has one (guarded by m_mutex)
     QByteArray m_pending;
     int m_cols = 80, m_rows = 24;
     bool m_resize = false;
-    std::atomic_bool m_stop{false}, m_resting{false};
+    std::atomic_bool m_stop{false}, m_resting{false}, m_cut{false};
 };

@@ -86,6 +86,7 @@ AppPage {
             { text: "Copy Everything", icon: "copy", run: () => { edit.selectAll(); edit.copy(); edit.deselect(); page.win.say(onServer ? "The whole file was copied." : "The rules were copied.") } },
             onServer ? null : { text: "Check", info: "Tailscale looks for mistakes; nothing changes", icon: "select", off: !configs.writable || configs.saving, run: () => configs.check(edit.text) },
             onServer ? null : { text: "How Rules Are Written", icon: "info", run: () => Qt.openUrlExternally("https://tailscale.com/kb/1337/policy-syntax") },
+            !onServer || !App.docker.knows(configs.path) ? null : { text: "Check", info: "Docker looks for mistakes; nothing changes", icon: "select", off: configs.saving, run: () => App.docker.check(configs.path, edit.text) },
             !onServer ? null : { text: configs.pinnedFile ? "Unpin From Config Files" : "Pin to Config Files", icon: "bookmark", run: () => configs.togglePin(configs.path) },
             !onServer ? null : { text: "Undo the Last Save", info: "Brings the version before it back", icon: "undo", off: !configs.canUndoSave || configs.saving, run: () => configs.undoSave() }
         ])
@@ -159,6 +160,7 @@ AppPage {
     }
     Flickable {
         id: scroll
+        property Item beside: gutter                 // in a scrolling screenshot: the line numbers too
         anchors { left: gutter.right; right: parent.right; top: findBar.bottom; bottom: keys.top }
         contentWidth: Math.max(width, edit.implicitWidth + 40)
         contentHeight: Math.max(height, edit.implicitHeight + 40)

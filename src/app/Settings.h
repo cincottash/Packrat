@@ -44,11 +44,12 @@ struct Settings {
     QString selectedChannel;
     // Lists: the pages' tables (widths, order and sort; tableState and the pages' own below are the rest), the
     // lists whose wide column keeps the width it was dragged to (youtube, staging, torrents, server, transfer,
-    // network_devices, network_hosts, tailscale_...; the others fill the list's spare width), and the Show drop-downs.
+    // network_devices, network_hosts, tailscale_..., docker_...; the others fill the list's spare width), and the Show drop-downs.
     QByteArray transferTableState;
     QByteArray networkDevicesTableState;
     QByteArray networkHostsTableState;
     QByteArray tailscaleMachinesTableState, tailscaleServicesTableState, tailscaleUsersTableState, tailscaleLogTableState, tailscaleKeysTableState;
+    QByteArray dockerContainersTableState, dockerStacksTableState, dockerImagesTableState, dockerVolumesTableState, dockerNetworksTableState;
     QStringList tablesKeepWidths;
     QString stagingShow = QStringLiteral("all");     // all, needs, ready, done
     QString torrentsShow = QStringLiteral("all");    // all, downloading, done, paused
@@ -100,6 +101,12 @@ struct Settings {
     QString transferMethod = QStringLiteral("rsync");    // rsync (through WSL), sftp
     bool transferRemoveAfter = false;    // take the sent files out of the Ready folder
     QStringList transferLeftCards, transferRightCards, serverLeftCards, serverRightCards;
+
+    // Docker (its own page)
+    QString dockerServer;                // by name; empty: the Server page's
+    bool dockerConnects = false;         // the page connects by itself when it's opened (after the first time)
+    // Stacks seen on each server, so that one taken down stays in the list: "server<tab>name<tab>folder<tab>files"
+    QStringList dockerStacks;
 
     // Torrents: qBittorrent's Web UI (its password in the credential store) or the built-in engine (libtorrent)
     QString torrentEngine = QStringLiteral("qbittorrent");   // qbittorrent, builtin

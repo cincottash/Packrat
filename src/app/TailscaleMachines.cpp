@@ -3,10 +3,9 @@
 #include "FileDialogs.h"
 #include "MenuHelp.h"
 #include "NetworkPage.h"
-#include "PageTable.h"
+#include "RowList.h"
 #include "RunTool.h"
 #include "TailscaleDialogs.h"
-#include "Themes.h"
 #include "WrapRow.h"
 #include "core/Format.h"
 
@@ -21,7 +20,6 @@
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QMenu>
-#include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
@@ -34,45 +32,7 @@ using core::ts::Machine;
 namespace {
 
 enum Column { Name, Address, Version, Status, More, ColumnCount };
-constexpr int kStateRole = Qt::UserRole + 4;      // the first cell, for the filter: "online", "attention"
-constexpr int kTextRole = Qt::UserRole + 5;       // ... and all it can be found by
 constexpr int kDetailsFrom = 960;                 // narrower than this the details are in a window of their own
-
-class Filter : public QSortFilterProxyModel {
-public:
-    using QSortFilterProxyModel::QSortFilterProxyModel;
-
-    void look(const QString& text, const QString& show)
-    {
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-        beginFilterChange();
-#endif
-        m_text = text;
-        m_show = show;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
-        endFilterChange(QSortFilterProxyModel::Direction::Rows);
-#else
-        invalidateFilter();
-#endif
-    }
-
-protected:
-    bool filterAcceptsRow(int row, const QModelIndex& parent) const override
-    {
-        const QModelIndex i = sourceModel()->index(row, 0, parent);
-        const QStringList state = i.data(kStateRole).toStringList();
-        if (m_show == QLatin1String("online") && !state.contains(QLatin1String("online"))) return false;
-        if (m_show == QLatin1String("offline") && state.contains(QLatin1String("online"))) return false;
-        if (m_show == QLatin1String("attention") && !state.contains(QLatin1String("attention"))) return false;
-        const QString all = i.data(kTextRole).toString();
-        for (const QString& word : m_text.split(QLatin1Char(' '), Qt::SkipEmptyParts))
-            if (!all.contains(word, Qt::CaseInsensitive)) return false;
-        return true;
-    }
-
-private:
-    QString m_text, m_show = QStringLiteral("all");
-};
 
 // "1.106.6" after "1.94.2"
 QString versionKey(const QString& v)
@@ -81,124 +41,6 @@ QString versionKey(const QString& v)
     for (const QString& n : v.split(QLatin1Char('.'))) key += n.rightJustified(6, QLatin1Char('0')) + QLatin1Char('.');
     return key;
 }
-
-// Two lines in a row: the name with its labels, the version over the system, the status with its dot, and the three dots
-// that open the machine's menu.
-class MachineDelegate : public HoverDelegate {
-public:
-    MachineDelegate(ListTable* t, const Settings& s) : HoverDelegate(t), m_s(s) {}
-
-    QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override
-    {
-        QSize z = HoverDelegate::sizeHint(o, i);
-        const QFontMetrics fm(o.font), small(smaller(o.font));
-        if (i.column() == Version) z.setWidth(qMax(fm.horizontalAdvance(i.data().toString()), small.horizontalAdvance(i.data(kMoreRole).toString())) + 24);
-        if (i.column() == Status) z.setWidth(fm.horizontalAdvance(i.data().toString()) + 40);
-        if (i.column() == More) z.setWidth(44);
-        return z;
-    }
-
-protected:
-    void paintCell(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override
-    {
-        QStyleOptionViewItem opt(o);
-        initStyleOption(&opt, i);
-        const QString text = i.data().toString();
-        opt.text.clear();
-        o.widget->style()->drawControl(QStyle::CE_ItemViewItem, &opt, p, o.widget);
-        const themes::Theme& t = themes::forChoice(m_s.theme);
-        const bool chosen = o.state & QStyle::State_Selected;
-        const QColor ink = o.palette.color(chosen ? QPalette::HighlightedText : QPalette::Text);
-        const QColor faint = chosen ? ink : QColor(t.c(QStringLiteral("muted")));
-        const QRect r = o.rect.adjusted(10, 0, -8, 0);
-        p->save();
-        p->setRenderHint(QPainter::Antialiasing);
-        p->setPen(ink);
-        switch (i.column()) {
-        case Name: {
-            QFont bold(o.font);
-            bold.setWeight(QFont::DemiBold);
-            p->setFont(bold);
-            const QFontMetrics fm(bold);
-            const int width = qMin(fm.horizontalAdvance(text) + 2, r.width());
-            p->drawText(r, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(text, Qt::ElideRight, r.width()));
-            const QFont small = smaller(o.font);
-            p->setFont(small);
-            const QFontMetrics sm(small);
-            int x = r.left() + width + 8;
-            for (const QString& one : i.data(kMoreRole).toStringList()) {      // "tone|text"
-                const QString tone = one.section(QLatin1Char('|'), 0, 0), label = one.section(QLatin1Char('|'), 1);
-                const int w = sm.horizontalAdvance(label) + 16;
-                if (x + w > r.right()) {                                       // no room for it: the tooltip has them all
-                    p->setPen(faint);
-                    if (x + 12 < r.right()) p->drawText(QRect(x, r.top(), r.right() - x, r.height()), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("…"));
-                    break;
-                }
-                const bool info = tone == QLatin1String("info");
-                QColor bg(info ? t.c(QStringLiteral("accent")) : tone == QLatin1String("idle") ? t.c(QStringLiteral("track")) : t.c(tone + QStringLiteral("_bg")));
-                const QColor fg(info ? t.c(QStringLiteral("accent_text")) : tone == QLatin1String("idle") ? t.c(QStringLiteral("muted")) : t.c(tone));
-                const QRect box(x, r.center().y() - sm.height() / 2 - 1, w, sm.height() + 4);
-                p->setPen(Qt::NoPen);
-                p->setBrush(bg);
-                p->drawRoundedRect(box, box.height() / 2.0, box.height() / 2.0);
-                p->setPen(fg);
-                p->drawText(box, Qt::AlignCenter, label);
-                x += w + 6;
-            }
-            break;
-        }
-        case Version: {
-            const QFontMetrics fm(o.font);
-            const QFont small = smaller(o.font);
-            const QFontMetrics sm(small);
-            const QString system = i.data(kMoreRole).toString();
-            if (text.isEmpty() || system.isEmpty()) {
-                p->drawText(r, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(text.isEmpty() ? system : text, Qt::ElideRight, r.width()));
-                break;
-            }
-            const int top = r.top() + (r.height() - fm.height() - sm.height()) / 2;
-            p->drawText(QRect(r.left(), top, r.width(), fm.height()), Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(text, Qt::ElideRight, r.width()));
-            p->setFont(small);
-            p->setPen(faint);
-            p->drawText(QRect(r.left(), top + fm.height(), r.width(), sm.height()), Qt::AlignVCenter | Qt::AlignLeft, sm.elidedText(system, Qt::ElideRight, r.width()));
-            break;
-        }
-        case Status: {
-            // (On the selected row's strong color the green alone is hard to see.)
-            p->setPen(chosen ? QPen(ink, 1.4) : QPen(Qt::NoPen));
-            p->setBrush(i.data(kMoreRole).toBool() ? QColor(t.c(QStringLiteral("ok"))) : chosen ? QColor(Qt::transparent) : faint);
-            p->drawEllipse(QPointF(r.left() + 4, r.center().y() + 0.5), 4, 4);
-            p->setPen(ink);
-            p->drawText(r.adjusted(16, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, o.fontMetrics.elidedText(text, Qt::ElideRight, r.width() - 16));
-            break;
-        }
-        case More: {
-            const QPointF c = QRectF(o.rect).center();
-            if (i.row() == m_table->hoverRow()) {
-                p->setPen(Qt::NoPen);
-                p->setBrush(QColor(t.c(QStringLiteral("track"))));
-                p->drawRoundedRect(QRectF(c.x() - 15, c.y() - 11, 30, 22), 6, 6);
-                p->setBrush(QColor(t.c(QStringLiteral("text"))));
-            } else {
-                p->setPen(Qt::NoPen);
-                p->setBrush(ink);
-            }
-            for (int d = -1; d <= 1; ++d) p->drawEllipse(QPointF(c.x() + d * 6, c.y()), 1.7, 1.7);
-            break;
-        }
-        default: p->drawText(r, Qt::AlignVCenter | Qt::AlignLeft, o.fontMetrics.elidedText(text, Qt::ElideRight, r.width()));
-        }
-        p->restore();
-    }
-
-private:
-    static QFont smaller(QFont f)
-    {
-        f.setPointSizeF(f.pointSizeF() > 0 ? f.pointSizeF() * 0.88 : 9);
-        return f;
-    }
-    const Settings& m_s;
-};
 
 }  // namespace
 
@@ -221,7 +63,7 @@ MachinesTab::MachinesTab(Tailnet& net, Settings& s, QWidget* parent) : TailTab(n
     m_show = new QComboBox;
     m_show->addItem(QStringLiteral("All Machines"), QStringLiteral("all"));
     m_show->addItem(QStringLiteral("Connected"), QStringLiteral("online"));
-    m_show->addItem(QStringLiteral("Not Connected"), QStringLiteral("offline"));
+    m_show->addItem(QStringLiteral("Not Connected"), QStringLiteral("!online"));
     m_show->addItem(QStringLiteral("Needs Attention"), QStringLiteral("attention"));
     m_show->setItemData(3, QStringLiteral("A sign-in that ended or ends soon, an update, an approval or routes that wait for you."), Qt::ToolTipRole);
     top->addWidget(m_search, 1000);
@@ -229,10 +71,10 @@ MachinesTab::MachinesTab(Tailnet& net, Settings& s, QWidget* parent) : TailTab(n
     top->addStretch(1);
     left->addLayout(top);
 
-    auto* filter = new Filter(this);
+    auto* filter = new RowFilter(this);
     m_table = table(this, {QStringLiteral("Machine"), QStringLiteral("Address"), QStringLiteral("Version"), QStringLiteral("Status"), QString()}, &m_model, filter);
-    m_table->setItemDelegate(new MachineDelegate(m_table, s));
-    m_table->verticalHeader()->setDefaultSectionSize(48);
+    m_table->setItemDelegate(new RowDelegate(m_table, s, {RowDelegate::Name, RowDelegate::Text, RowDelegate::TwoLines, RowDelegate::State, RowDelegate::Menu}));
+    m_table->verticalHeader()->setDefaultSectionSize(RowDelegate::kRowHeight);
     m_table->setColumns({QStringLiteral("tailscale_machines"), {380, 140, 150, 150, 48}, Name, 240, 44, Name, Qt::AscendingOrder, {0, 0, 90, 0, 44}},
                         &s.tailscaleMachinesTableState, &s.tablesKeepWidths);
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -393,14 +235,9 @@ void MachinesTab::fill()
         // Connected first, then the most recently seen.
         const QString seen = m.lastSeen.isValid() ? QStringLiteral("%1").arg(9999999999LL - m.lastSeen.toSecsSinceEpoch(), 10, 10, QLatin1Char('0')) : QStringLiteral("9999999999");
         QStandardItem* status = cell(m.statusText(), (m.online ? QStringLiteral("0") : QStringLiteral("1")) + seen);
-        status->setData(m.online, kMoreRole);
+        status->setData(m.online ? QStringLiteral("ok") : QStringLiteral("idle"), kMoreRole);
         rows << QList<QStandardItem*>{name, cell(m.ip, addressKey(m.ip)), version, status, cell(QString(), 0)};
     }
-    // The filter's own facts aren't in the cells refill() compares: they go in first.
-    for (int r = 0; r < qMin<int>(rows.size(), m_model->rowCount()); ++r)
-        if (m_model->item(r, 0)->data(kIdRole) == rows.at(r).at(0)->data(kIdRole))
-            for (const int role : {kStateRole, kTextRole})
-                if (m_model->item(r, 0)->data(role) != rows.at(r).at(0)->data(role)) m_model->item(r, 0)->setData(rows.at(r).at(0)->data(role), role);
     refill(m_table, m_model, rows);
     const bool none = m_table->model()->rowCount() == 0;
     QString why = QStringLiteral("No Machines Found");

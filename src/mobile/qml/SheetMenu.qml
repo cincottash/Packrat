@@ -6,7 +6,7 @@ Popup {
     id: sheet
     property string heading
     property string info
-    property var actions: []                  // [{text, icon, info, danger, checked, off, run}]
+    property var actions: []                  // [{text, icon, info, wraps, danger, checked, off, run}]
     property var after: null                  // run when it closed, whatever was chosen
     readonly property int safeBottom: App.safeBottom
     parent: Overlay.overlay
@@ -91,6 +91,7 @@ Popup {
                 enabled: !modelData.off
                 opacity: enabled ? 1 : 0.4
                 text: modelData.text
+                readonly property bool wraps: !!modelData.off || !!modelData.wraps      // words, not a path or a command
                 readonly property color ink: modelData.danger ? Theme.err : Theme.text
                 background: Rectangle { color: item.pressed ? Qt.alpha(Theme.text, 0.08) : "transparent" }
                 contentItem: Item {
@@ -107,7 +108,7 @@ Popup {
                         id: words
                         anchors { left: mark.right; leftMargin: 18; right: tick.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
                         Words { width: parent.width; text: item.text; color: item.ink; wrapMode: Text.Wrap }
-                        Muted { width: parent.width; text: item.modelData.info || ""; visible: text.length > 0; elide: item.modelData.off ? Text.ElideRight : Text.ElideMiddle; wrapMode: item.modelData.off ? Text.Wrap : Text.NoWrap }
+                        Muted { width: parent.width; text: item.modelData.info || ""; visible: text.length > 0; elide: item.wraps ? Text.ElideRight : Text.ElideMiddle; wrapMode: item.wraps ? Text.Wrap : Text.NoWrap }
                     }
                     Icon {
                         id: tick

@@ -123,20 +123,28 @@ void ConsolePage::log(const QString& text, bool) { m_note->setText(text); }
 
 void ConsolePage::openSession(const core::SshProfile& p, const QString& folder)
 {
+    openTab(p, p.name + (folder.isEmpty() ? QString() : QStringLiteral(": ") + folder), {folder, QString()});
+}
+
+void ConsolePage::openCommand(const core::SshProfile& p, const QString& title, const QString& command) { openTab(p, title, {QString(), command}); }
+
+void ConsolePage::openTab(const core::SshProfile& p, const QString& title, const First& first)
+{
     auto* term = new TerminalWidget;
-    const int i = m_tabs->addTab(term, p.name + (folder.isEmpty() ? QString() : QStringLiteral(": ") + folder));
+    const int i = m_tabs->addTab(term, title);
     m_tabs->setCurrentIndex(i);
     m_empty->hide();
     applyLook();
     term->feed(QStringLiteral("Connecting to %1 (%2@%3)…\r\n").arg(p.name, p.user, p.address()).toUtf8());
-    start(term, p, secrets::load(serverSecretName(p)), false, folder, 0);
+    start(term, p, secrets::load(serverSecretName(p)), false, first, 0);
     emit badgeChanged();
     emit statusChanged();
 }
 
-void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const QString& secret, bool accept, const QString& folder, int round)
+void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const QString& secret, bool accept, const First& first, int round)
 {
-    auto* session = new ShellSession(p, secret, accept, folder, term);
+    auto* session = new ShellSession(p, secret, accept, first.folder, term);
+    session->setFirstCommand(first.command);
     session->resizeTerminal(term->columns(), term->rows());
     QPointer<TerminalWidget> t(term);
     connect(term, &TerminalWidget::send, session, &ShellSession::write, Qt::DirectConnection);
@@ -153,7 +161,7 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
     connect(session, &ShellSession::closed, this, [t] {
         if (t) t->feed(QByteArrayLiteral("\r\n[The session has ended. Close the tab, or open a new one.]\r\n"));
     });
-    connect(session, &ShellSession::failed, this, [this, t, p, secret, folder, round](const QString& error, int hostKey, const QString& fp) {
+    connect(session, &ShellSession::failed, this, [this, t, p, secret, first, round](const QString& error, int hostKey, const QString& fp) {
         if (!t) return;
         if (hostKey == int(core::SshSession::HostKey::Unknown) && round < 3) {
             QMessageBox box(QMessageBox::Question, QStringLiteral("Trust This Server?"), QStringLiteral("First connection to %1 (%2).").arg(p.name, p.address()),
@@ -164,7 +172,7 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
             box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
             box.exec();
             if (box.clickedButton() == yes) {
-                start(t, p, secret, true, folder, round + 1);
+                start(t, p, secret, true, first, round + 1);
                 return;
             }
         } else if (round < 3 && ((p.auth == QLatin1String("password") && error.contains(QLatin1String("password"))) ||
@@ -176,7 +184,7 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
                 if (QMessageBox::question(this, QStringLiteral("Keep It?"), QStringLiteral("Keep the %1 in %2 for next time?").arg(what.toLower(), secrets::where()))
                     == QMessageBox::Yes)
                     secrets::save(serverSecretName(p), typed);
-                start(t, p, typed, true, folder, round + 1);
+                start(t, p, typed, true, first, round + 1);
                 return;
             }
         }

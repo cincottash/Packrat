@@ -21,8 +21,10 @@ everything. To end the phone's access to a server, also remove its line from `~/
 
 ## What the phone app sends, and to whom
 
-- **Your server.** Everything you do in Files, Config Files, Services, Console and Network goes over an encrypted SSH
-  connection from your phone straight to the server you added. There is no Packrat server in between.
+- **Your server.** Everything you do in Files, Config Files, Docker, Services, Console and Network goes over an encrypted
+  SSH connection from your phone straight to the server you added. There is no Packrat server in between.
+- **Where your Docker images come from.** When you check for updates or download an image, your server (not your phone)
+  asks Docker Hub or the registry the image is from.
 - **Tailscale (optional).** Without a key, the list of your machines comes from your server. If you enter a key from
   Tailscale's website, the app asks api.tailscale.com over HTTPS for your network's machines, users, names, rules, log and
   settings while you look at them, and sends it the changes you make. What it answers is shown and not kept. Tailscale
@@ -64,6 +66,7 @@ use the feature:
   VPN's).
 - **Tailscale** (api.tailscale.com), if you enter a key from its website: your network's machines, users, names, rules,
   log and settings, and the changes you make.
+- **Docker Hub** and other registries, asked by your server, when you check its Docker images for updates or download one.
 - **Your own** server, Jellyfin, qBittorrent, DuckDNS and Nginx Proxy Manager, with what you entered for them; and
   api.ipify.org, to learn your internet address.
 

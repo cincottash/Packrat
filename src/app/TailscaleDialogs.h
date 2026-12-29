@@ -20,11 +20,15 @@ public:
     QVBoxLayout* body() const { return m_body; }
     QLabel* say(const QString& text, bool muted = false);
     void setWork(std::function<void(Tailnet::Done)> work) { m_work = std::move(work); }
+    void setBusyText(const QString& text) { m_busyText = text; }     // while the work goes on
     void setReady(bool ready, const QString& why = QString());        // may OK be pressed; why not, as its tooltip
     QPushButton* okButton() const { return m_ok; }
 
 public slots:
     void accept() override;
+
+protected:
+    void showEvent(QShowEvent* e) override;
 
 signals:
     void worked(const QString& text);                                 // what the work brought (a link, a new key)
@@ -36,6 +40,7 @@ private:
     QPushButton *m_ok, *m_cancel;
     QPointer<QWidget> m_focus;
     std::function<void(Tailnet::Done)> m_work;
+    QString m_busyText = QStringLiteral("Asking Tailscale…");
     bool m_ready = true, m_busy = false;
 };
 
@@ -54,7 +59,8 @@ AskDialog* service(Tailnet& net, const core::ts::Service& s, QWidget* parent);  
 AskDialog* invite(Tailnet& net, QWidget* parent);
 AskDialog* authKey(Tailnet& net, QWidget* parent);
 AskDialog* webhook(Tailnet& net, QWidget* parent);
-AskDialog* sure(const core::ts::Ask& ask, std::function<void(Tailnet::Done)> work, QWidget* parent);
+// danger: something is taken away (see AskDialog).
+AskDialog* sure(const core::ts::Ask& ask, std::function<void(Tailnet::Done)> work, QWidget* parent, bool danger = true);
 // One line to type (a nameserver, a domain); problem: what's wrong with it, or empty.
 AskDialog* line(const QString& title, const QString& label, const QString& placeholder, const QString& okText,
                 std::function<QString(const QString&)> problem, std::function<void(const QString&, Tailnet::Done)> work, QWidget* parent);

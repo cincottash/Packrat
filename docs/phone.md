@@ -25,11 +25,15 @@ A newer version installs over the one you have; its servers and settings stay.
   search, Properties. Deleting is off until you allow it in Settings, and then goes to the server's Trash.
 - **Config Files:** finds `docker-compose.yml`, `.env` and similar files, and edits them with a row of the keys the
   phone's keyboard hides. **Save** keeps the version before it (**Undo the Last Save**) and offers to apply the change.
-- **Services:** Docker containers and system services: Restart, Stop, Start and their logs.
+- **[Docker](docker.md):** containers, stacks, images, volumes and networks: start, stop, update, logs, a console inside,
+  and the compose files.
+- **Services:** Docker containers and system services in one list: Restart, Stop, Start and their logs.
 - **Console:** a terminal with Esc, Tab, Ctrl and arrow keys, and saved commands.
 - **Network:** which way the server is reached, Tailscale on the phone and on the server, DuckDNS and Nginx Proxy Manager.
 - **[Tailscale](tailscale.md):** your machines and who is connected; with a key from Tailscale's website, also what the
   website can do: rename or remove a machine, DNS, users, access rules, keys.
 - **Settings:** themes, text size, and a lock with fingerprint or PIN.
+- **Scrolling screenshots:** the phone's own (**Capture more**, or Samsung's **Scroll capture**) take in a whole list, log
+  or file, not just what's on the screen.
 
 What it keeps and what it sends: **[Privacy policy](../PRIVACY.md)**.

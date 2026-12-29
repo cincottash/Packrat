@@ -55,6 +55,7 @@ int pictures(const QCommandLineParser& cli, PhoneApp& app, QQuickWindow* window)
     window->resize(size.value(0).toInt(), size.value(1).toInt());
     window->show();
     app.tailscale()->showSample();
+    app.docker()->showSample();
     wait(100);
     const QStringList server = cli.value(QStringLiteral("server")).split(QLatin1Char('|'));
     if (server.size() >= 5) {
@@ -154,6 +155,13 @@ int main(int argc, char** argv)
     if (!window) return fail(QStringLiteral("No window."));
 
     if (screenshot) return pictures(cli, app, window);
+
+    // Scrolling screenshots: Android is told where the list of the open screen is, and gets its pictures from there.
+    ScrollShot* shot = app.scrollShot();
+    QObject::connect(shot, &ScrollShot::areaChanged, shot, [shot] { android_system::setScrollArea(shot->area(), shot->whole(), shot->at()); });
+    android_system::onScrollPieces({[shot] { shot->begin(); }, [shot](int top, int bottom, auto done) { shot->piece(top, bottom, std::move(done)); },
+                                    [shot] { shot->end(); }});
+    shot->watch(window);
 
     QObject::connect(&gui, &QGuiApplication::applicationStateChanged, &app, [&app](Qt::ApplicationState s) {
         // Only truly away counts: a dialog of Android's in front of the app makes it "inactive" too.

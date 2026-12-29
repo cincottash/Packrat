@@ -75,46 +75,12 @@ AppPage {
             Repeater {
                 id: facts
                 model: page.m.facts || []
-                AbstractButton {
-                    id: fact
+                FactRow {
                     required property var modelData
                     required property int index
-                    width: parent ? parent.width : 0
-                    implicitHeight: Math.max(44, name.implicitHeight + 18, value.implicitHeight + 18)
-                    enabled: modelData.copies
-                    Accessible.name: modelData.name + ": " + modelData.value
-                    onClicked: page.ts.copy(modelData.value)
-                    background: Rectangle {
-                        color: fact.pressed ? Qt.alpha(Theme.text, 0.07) : "transparent"
-                        Rectangle { visible: fact.index < facts.count - 1; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Theme.border }
-                    }
-                    contentItem: Item {
-                        Muted {
-                            id: name
-                            x: Theme.margin
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: Math.min(implicitWidth, parent.width * 0.42)
-                            text: fact.modelData.name
-                            wrapMode: Text.Wrap
-                        }
-                        Words {
-                            id: value
-                            anchors { left: name.right; leftMargin: 14; right: copyMark.left; rightMargin: fact.modelData.copies ? 8 : 0; verticalCenter: parent.verticalCenter }
-                            horizontalAlignment: Text.AlignRight
-                            text: fact.modelData.value
-                            wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                            color: fact.modelData.tone === "ok" ? Theme.ok : fact.modelData.tone === "warn" ? Theme.warn : Theme.text
-                        }
-                        Icon {
-                            id: copyMark
-                            anchors { right: parent.right; rightMargin: Theme.margin; verticalCenter: parent.verticalCenter }
-                            visible: fact.modelData.copies
-                            width: visible ? 18 : 0
-                            height: 18
-                            name: "copy"
-                            color: Theme.muted
-                        }
-                    }
+                    fact: modelData
+                    line: index < facts.count - 1
+                    onCopied: (text) => page.ts.copy(text)
                 }
             }
         }

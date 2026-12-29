@@ -1,22 +1,23 @@
-// The end of a service's log, the newest line at the bottom.
+// The end of a log, the newest line at the bottom: a service's (App.services) or a container's (App.docker).
 import QtQuick
 import QtQuick.Controls.Basic
 
 AppPage {
     id: page
-    readonly property PhoneServices services: App.services
-    readonly property var lines: services.log.length ? services.log.split("\n") : []
-    title: services.logTitle || "Log"
-    subtitle: services.logLoading ? "Loading..." : lines.length ? "The last " + lines.length + " lines" : ""
+    property var source: App.services
+    readonly property var lines: source.log.length ? source.log.split("\n") : []
+    title: source.logTitle || "Log"
+    subtitle: source.logLoading ? "Loading..." : lines.length ? "The last " + lines.length + " lines" : ""
 
     actions: [
-        IconButton { iconName: "copy"; text: "Copy the Log"; enabled: page.lines.length > 0; onClicked: page.services.copyLog() },
-        IconButton { iconName: "refresh"; text: "Refresh"; enabled: !page.services.logLoading; onClicked: page.services.refreshLog() }
+        IconButton { iconName: "copy"; text: "Copy the Log"; enabled: page.lines.length > 0; onClicked: page.source.copyLog() },
+        IconButton { iconName: "refresh"; text: "Refresh"; enabled: !page.source.logLoading; onClicked: page.source.refreshLog() }
     ]
 
     ListView {
         id: list
         anchors { fill: parent; leftMargin: 12; rightMargin: 12 }
+        property Item beside: parent                 // in a scrolling screenshot: the edges too
         topMargin: 10
         bottomMargin: 10
         clip: true
@@ -37,9 +38,9 @@ AppPage {
         anchors.centerIn: parent
         width: parent.width - 64
         horizontalAlignment: Text.AlignHCenter
-        visible: !page.services.logLoading && page.lines.length === 0
+        visible: !page.source.logLoading && page.lines.length === 0
         color: Theme.muted
         text: "The log is empty."
     }
-    BusyIndicator { anchors.centerIn: parent; running: page.services.logLoading && page.lines.length === 0; visible: running; palette.dark: Theme.accent }
+    BusyIndicator { anchors.centerIn: parent; running: page.source.logLoading && page.lines.length === 0; visible: running; palette.dark: Theme.accent }
 }

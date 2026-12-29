@@ -46,6 +46,8 @@ public:
     Q_INVOKABLE void save(const QString& text);
     Q_INVOKABLE void undoSave();
     Q_INVOKABLE void close();
+    // Asked first when a saved compose file is to be applied: true when that took it over.
+    void setApply(std::function<bool(const QString& path)> f) { m_apply = std::move(f); }
 
 signals:
     void listChanged();
@@ -64,6 +66,7 @@ private:
     PhoneStore& m_store;
     PhoneServer& m_server;
     std::function<void(const Question&, Answer)> m_ask;
+    std::function<bool(const QString&)> m_apply;
     QList<core::config::ConfigFile> m_all;
     bool m_loading = false, m_looked = false;
     core::config::OpenFile m_file;

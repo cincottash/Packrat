@@ -57,6 +57,8 @@ const QHash<QString, QString>& paths()
         {QStringLiteral("scan"), QStringLiteral("M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M8 8h3v3H8zM13 13h3v3h-3zM13 8h3M8 13v3")},
         {QStringLiteral("log"), QStringLiteral("M5 6h14M5 10h14M5 14h9M5 18h11")},
         {QStringLiteral("stop"), QStringLiteral("M7 7h10v10H7z")},
+        {QStringLiteral("docker"), QStringLiteral("M3 13h5.4v5.4H3zM9.3 13h5.4v5.4H9.3zM15.6 13H21v5.4h-5.4zM6.2 6.7h5.4v5.4H6.2zM12.5 6.7h5.4v5.4h-5.4z")},
+        {QStringLiteral("pause"), QStringLiteral("M8 5v14M16 5v14")},
         {QStringLiteral("play"), QStringLiteral("M8 5l11 7-11 7z")},
         {QStringLiteral("open"), QStringLiteral("M14 4h6v6M20 4l-9 9M18 14v6H4V6h6")},
     };

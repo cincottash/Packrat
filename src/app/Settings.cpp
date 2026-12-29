@@ -87,6 +87,14 @@ void fields(Settings& s, F&& f)
     f("tailscale_users_table_state", s.tailscaleUsersTableState);
     f("tailscale_log_table_state", s.tailscaleLogTableState);
     f("tailscale_keys_table_state", s.tailscaleKeysTableState);
+    f("docker_containers_table_state", s.dockerContainersTableState);
+    f("docker_stacks_table_state", s.dockerStacksTableState);
+    f("docker_images_table_state", s.dockerImagesTableState);
+    f("docker_volumes_table_state", s.dockerVolumesTableState);
+    f("docker_networks_table_state", s.dockerNetworksTableState);
+    f("docker_server", s.dockerServer);
+    f("docker_connects", s.dockerConnects);
+    f("docker_stacks", s.dockerStacks);
     f("tables_keep_widths", s.tablesKeepWidths);
     f("staging_show", s.stagingShow);
     f("torrents_show", s.torrentsShow);
@@ -224,7 +232,8 @@ bool Settings::resetLayout()
     for (QByteArray* state : {&tableState, &stagingTableState, &serverTableState, &serverSplit, &torrentsTableState,
                               &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState,
                               &tailscaleMachinesTableState, &tailscaleServicesTableState, &tailscaleUsersTableState, &tailscaleLogTableState,
-                              &tailscaleKeysTableState})
+                              &tailscaleKeysTableState, &dockerContainersTableState, &dockerStacksTableState, &dockerImagesTableState,
+                              &dockerVolumesTableState, &dockerNetworksTableState})
         state->clear();
     return changed;
 }

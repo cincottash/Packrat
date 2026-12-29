@@ -3,8 +3,10 @@
 #pragma once
 
 #include <QByteArray>
+#include <QImage>
 #include <QMargins>
 #include <QObject>
+#include <QRect>
 #include <QString>
 #include <functional>
 
@@ -50,6 +52,16 @@ void scanCode(std::function<void(const QString& code, const QString& error)> don
 // A link the app was started with ("packrat://server?..."), once; and links that come while it runs.
 QString startLink();
 void onLink(std::function<void(const QString&)> link);
+
+// Scrolling screenshots (ScrollShot.h): where the list of the open screen is, how long all of it is and how far it's
+// scrolled, all in the window's own pixels (an empty area: nothing scrolls); and what Android asks of it.
+void setScrollArea(const QRect& area, int whole, int at);
+struct ScrollPieces {
+    std::function<void()> begin;
+    std::function<void(int top, int bottom, std::function<void(const QImage& picture, int top, int bottom)> done)> piece;
+    std::function<void()> end;
+};
+void onScrollPieces(ScrollPieces answers);
 
 // The phone's text size, its light or dark look or its resolution was changed while the app is open.
 void onConfiguration(std::function<void()> changed);
