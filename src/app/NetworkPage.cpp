@@ -131,8 +131,13 @@ bool runElevated(const QString& program, const QStringList& args)
 }
 }  // namespace
 
+static QString g_vpnTool;   // tests: a stand-in
+
+void NetworkPage::setExpressVpnTool(const QString& path) { g_vpnTool = path; }
+
 QString NetworkPage::expressVpnTool()
 {
+    if (!g_vpnTool.isEmpty()) return g_vpnTool;
     for (const QString& p : {QStringLiteral("C:/Program Files/ExpressVPN/expressvpnctl.exe"),
                              QStringLiteral("C:/Program Files (x86)/ExpressVPN/services/expressvpnctl.exe"),
                              QStringLiteral("C:/Program Files/ExpressVPN/services/expressvpnctl.exe")})
@@ -154,6 +159,9 @@ NetworkPage::NetworkPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(400);
     connect(&m_saveTimer, &QTimer::timeout, this, [this] { m_s.save(appdata::settingsFile()); });
+    m_vpnTimer.setSingleShot(true);
+    m_vpnTimer.setInterval(1500);
+    connect(&m_vpnTimer, &QTimer::timeout, this, &NetworkPage::vpnStatus);
     connect(m_cards, &Cards::changed, this, &NetworkPage::saveSettingsSoon);
     connect(m_cards, &Cards::toggled, this, [this](const QString& t, bool open) { if (t == kActivity) emit activityToggled(open); });
 
@@ -186,8 +194,10 @@ NetworkPage::NetworkPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
         const QList<QAction*> a = m_menu->actions();
         const bool tool = !expressVpnTool().isEmpty();
         const QString noTool = QStringLiteral("ExpressVPN's command-line tool wasn't found (it comes with the ExpressVPN app 12.69 or newer).");
-        menus::setAvailable(a.at(2), m_vpnConnect->isEnabled() && tool, !tool ? noTool : QStringLiteral("Already connected."));
-        menus::setAvailable(a.at(3), m_vpnDisconnect->isEnabled() && tool, !tool ? noTool : QStringLiteral("Not connected."));
+        const bool changing = !m_vpnConnect->isEnabled() && !m_vpnDisconnect->isEnabled();
+        const QString wait = QStringLiteral("The VPN is changing right now.");
+        menus::setAvailable(a.at(2), m_vpnConnect->isEnabled() && tool, !tool ? noTool : changing ? wait : QStringLiteral("Already connected."));
+        menus::setAvailable(a.at(3), m_vpnDisconnect->isEnabled() && tool, !tool ? noTool : changing ? wait : QStringLiteral("Not connected."));
         menus::setAvailable(a.at(5), !m_duckDomains->text().trimmed().isEmpty() && !m_duckToken->text().trimmed().isEmpty(),
                             QStringLiteral("Type the domain and the token in the DuckDNS card first."));
     });
@@ -498,8 +508,25 @@ void NetworkPage::vpnStatus()
             m_vpnState->setText(lines.join(QLatin1Char('\n')));
         }
         Q_UNUSED(code);
+        // ExpressVPN's tool returns before the connection stands: looked at again until it does (or is gone).
+        if (m_vpnWant != VpnWant::Nothing) {
+            const bool up = m_vpnWant == VpnWant::On;
+            const bool changing = m_vpn.state.endsWith(QLatin1String("ing"), Qt::CaseInsensitive);   // "Connecting", "Disconnecting"
+            const bool there = m_vpn.known && !changing && m_vpn.connected == up;
+            if (!there && --m_vpnTries > 0) {
+                m_vpnState->setText(up ? QStringLiteral("Connecting…") : QStringLiteral("Disconnecting…"));
+                m_vpnConnect->setEnabled(false);
+                m_vpnDisconnect->setEnabled(false);
+                m_vpnTimer.start();
+                return;
+            }
+            m_vpnWant = VpnWant::Nothing;
+            if (there) log(up ? QStringLiteral("VPN connected.") : QStringLiteral("VPN disconnected."));
+            else log(QStringLiteral("ExpressVPN still says \"%1\": look at its own window, then use Refresh All.").arg(m_vpn.known ? m_vpn.state : QStringLiteral("nothing")));
+        }
         m_vpnConnect->setEnabled(!m_vpn.connected);
-        m_vpnDisconnect->setEnabled(m_vpn.connected);
+        // While it says "Connecting", Disconnect stops it.
+        m_vpnDisconnect->setEnabled(m_vpn.known && m_vpn.state.compare(QLatin1String("Disconnected"), Qt::CaseInsensitive) != 0);
         emit statusChanged();
     });
 }
@@ -514,12 +541,18 @@ void NetworkPage::vpnConnect(bool connectNow)
         if (!loc.isEmpty()) args << loc;
     }
     m_vpnState->setText(connectNow ? QStringLiteral("Connecting…") : QStringLiteral("Disconnecting…"));
+    m_vpnConnect->setEnabled(false);
+    m_vpnDisconnect->setEnabled(false);
+    auto settle = [this, connectNow] {
+        m_vpnWant = connectNow ? VpnWant::On : VpnWant::Off;
+        m_vpnTries = 20;   // half a minute
+        vpnStatus();
+    };
     log(QStringLiteral("expressvpnctl %1").arg(args.join(QLatin1Char(' '))), true);
-    run(tool, args, 60000, [this, tool, args, connectNow](int code, const QString& out, const QString& err) {
+    run(tool, args, 60000, [this, tool, args, settle](int code, const QString& out, const QString& err) {
         const QString text = (out + QLatin1Char('\n') + err).trimmed();
         if (code == 0) {
-            log(connectNow ? QStringLiteral("VPN connected.") : QStringLiteral("VPN disconnected."));
-            vpnStatus();
+            settle();
             return;
         }
         if (text.contains(QLatin1String("GUI client"), Qt::CaseInsensitive) || text.contains(QLatin1String("background"), Qt::CaseInsensitive)) {
@@ -534,10 +567,10 @@ void NetworkPage::vpnConnect(bool connectNow)
                 == QMessageBox::Yes) {
                 if (runElevated(tool, args)) {
                     log(QStringLiteral("Asked ExpressVPN as administrator."));
-                    QTimer::singleShot(4000, this, &NetworkPage::vpnStatus);
-                } else {
-                    log(QStringLiteral("Not run: Windows' question was declined."));
+                    settle();
+                    return;
                 }
+                log(QStringLiteral("Not run: Windows' question was declined."));
             }
             vpnStatus();
             return;

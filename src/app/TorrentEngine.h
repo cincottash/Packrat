@@ -4,6 +4,7 @@
 #pragma once
 
 #include "core/Services.h"
+#include "core/TorrentSearch.h"
 
 #include <QObject>
 #include <QStringList>
@@ -22,8 +23,10 @@ public:
     virtual void pause(const QStringList& hashes, Done done) = 0;
     virtual void resume(const QStringList& hashes, Done done) = 0;
     virtual void remove(const QStringList& hashes, bool deleteFiles, Done done) = 0;
+    // Adding: ok with a text means it was taken but isn't in the list yet, and why.
     virtual void addUrls(const QStringList& urls, const QString& savePath, Done done) = 0;
     virtual void addFile(const QString& torrentFile, const QString& savePath, Done done) = 0;
+    virtual void addSearchResult(const core::search::Result& result, const QString& savePath, Done done) { addUrls({result.link}, savePath, std::move(done)); }
     virtual void defaultSavePath(std::function<void(QString)> done) = 0;
 
 signals:

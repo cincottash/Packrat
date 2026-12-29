@@ -43,6 +43,7 @@ public:
     void serversChanged();              // the Server page's list changed
     void showTailscale(const core::TailscaleStatus& s);   // fills the card and the list
     static QString expressVpnTool();
+    static void setExpressVpnTool(const QString& path);   // tests: a stand-in instead of the installed one
     static QString tailscaleTool();
 
 signals:
@@ -77,6 +78,9 @@ private:
     QMenu* m_menu = nullptr;
     QNetworkAccessManager* m_net = nullptr;
     core::VpnStatus m_vpn;
+    enum class VpnWant { Nothing, On, Off } m_vpnWant = VpnWant::Nothing;   // after Connect or Disconnect: what it is waited for
+    int m_vpnTries = 0;
+    QTimer m_vpnTimer;
     core::TailscaleStatus m_ts;
     bool m_shownOnce = false;
 

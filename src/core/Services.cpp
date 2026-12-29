@@ -88,6 +88,9 @@ static TailscaleDevice device(const QJsonObject& o)
     d.name = o.value(QLatin1String("HostName")).toString();
     d.dnsName = o.value(QLatin1String("DNSName")).toString();
     if (d.dnsName.endsWith(QLatin1Char('.'))) d.dnsName.chop(1);
+    // The name shown on Tailscale's own pages ("jelly"): the first part of its address. HostName is what the machine
+    // calls itself, which stays the old one after a rename there.
+    if (const QString shown = d.dnsName.section(QLatin1Char('.'), 0, 0); !shown.isEmpty()) d.name = shown;
     const QJsonArray ips = o.value(QLatin1String("TailscaleIPs")).toArray();
     for (const QJsonValue& ip : ips)
         if (!ip.toString().contains(QLatin1Char(':'))) { d.ip = ip.toString(); break; }   // the IPv4 one first

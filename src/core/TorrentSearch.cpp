@@ -93,6 +93,7 @@ QList<Result> parseQbtResults(const QByteArray& json, bool* running, int* total)
         x.leech = r.value(QLatin1String("nbLeechers")).toInt(-1);
         x.site = r.value(QLatin1String("siteUrl")).toString();
         x.page = r.value(QLatin1String("descrLink")).toString();
+        x.plugin = r.value(QLatin1String("engineName")).toString();   // from qBittorrent 5 on
         const qint64 when = qint64(r.value(QLatin1String("pubDate")).toDouble(-1));
         x.published = when > 0 ? QDateTime::fromSecsSinceEpoch(when) : QDateTime();
         if (!x.name.isEmpty()) out << x;

@@ -7,6 +7,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 namespace netadapters {
 
 struct Adapter {
@@ -19,6 +21,7 @@ struct Adapter {
 };
 
 QList<Adapter> list();
+void setListForTests(std::function<QList<Adapter>()> list);   // a pretend VPN; an empty function: the PC's own again
 bool looksLikeVpn(const QString& name, const QString& description);
 // The first VPN adapter that is up and has an address; nullptr if none.
 const Adapter* connectedVpn(const QList<Adapter>& all);

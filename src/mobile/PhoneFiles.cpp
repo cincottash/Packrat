@@ -206,7 +206,7 @@ void PhoneFiles::load(const QString& path, How how)
     }, [this, path, how, round](Listed l) {
         if (round != m_round) return;
         m_loading = false;
-        m_error = l.error;
+        m_error = l.error.isEmpty() ? QString() : QStringLiteral("%1 can't be opened: %2").arg(path, l.error);   // which folder
         if (l.error.isEmpty()) {
             if (path != m_folder) {
                 m_history.arrived(m_folder, path, how == How::Back ? core::FolderHistory::Step::Back : core::FolderHistory::Step::Go);

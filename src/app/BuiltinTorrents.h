@@ -64,6 +64,8 @@ private:
     void drain();                               // libtorrent's alerts: saved state, errors
     void checkNetwork();                        // only through the VPN: follow it as it comes and goes
     void applyAll();
+    void listenAgain();
+    void moveToFreePort();
     void saveAll(bool wait);
     QString addBytes(const QByteArray& data, const QString& savePath);
     QString saveFolder(const QString& chosen) const;
@@ -74,6 +76,9 @@ private:
     QNetworkAccessManager* m_net = nullptr;
     QTimer m_saveTimer;                         // saves changed torrents now and then, in case the PC goes off
     QTimer m_netTimer;                          // looks at the VPN every few seconds
+    static constexpr int kListenTries = 10;
+    QTimer m_listenTimer;                       // the VPN's address couldn't be used yet: tried again
+    int m_listenTries = 0;
     bool m_waiting = false;
     QString m_vpnName, m_external;
     QStringList m_bound;

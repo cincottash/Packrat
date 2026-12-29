@@ -1,5 +1,5 @@
 // qBittorrent's Web API (version 2): sign in, list the torrents, pause, resume, remove and add. Works with
-// qBittorrent 4 and 5 (5 renamed pause and resume to stop and start).
+// qBittorrent 4 and 5 (5.0 renamed pause and resume to stop and start; 5.2 answers sign-in and adding differently).
 #pragma once
 
 #include "TorrentEngine.h"
@@ -27,6 +27,7 @@ public:
     void remove(const QStringList& hashes, bool deleteFiles, std::function<void(bool, QString)> done) override;
     void addUrls(const QStringList& urls, const QString& savePath, std::function<void(bool, QString)> done) override;
     void addFile(const QString& torrentFile, const QString& savePath, std::function<void(bool, QString)> done) override;
+    void addSearchResult(const core::search::Result& result, const QString& savePath, std::function<void(bool, QString)> done) override;
     void defaultSavePath(std::function<void(QString)> done) override;
 
     // qBittorrent's own search (its search plugins, Tools > Search in qBittorrent).
@@ -41,10 +42,13 @@ private:
     QNetworkReply* post(const QString& path, const QList<QPair<QString, QString>>& form);
     void finish(QNetworkReply* r, std::function<void(bool, QString, QByteArray)> done, bool retried,
                 std::function<QNetworkReply*()> again);
+    void addLinks(const QStringList& urls, const QString& plugin, const QString& savePath, std::function<void(bool, QString)> done);
+    void added(bool ok, const QString& error, const QByteArray& body, const std::function<void(bool, QString)>& done) const;
     static QString httpError(QNetworkReply* r);
 
     QNetworkAccessManager* m_net;
     QUrl m_base;
     QString m_user, m_password, m_version;
     bool m_signedIn = false;
+    int m_status = 0;   // the HTTP status of the answer a callback is being given
 };
