@@ -23,6 +23,12 @@ PhoneConsole::PhoneConsole(PhoneStore& store, PhoneServer& server, std::function
     m_term.send = [this](const QByteArray& d) {
         if (m_session) m_session->write(d);
     };
+    m_quiet.setSingleShot(true);
+    m_quiet.setInterval(500);
+    connect(&m_quiet, &QTimer::timeout, this, [this] {
+        if (m_state == QLatin1String("open") && !m_later.isEmpty()) m_term.paste(m_later);
+        m_later.clear();
+    });
     connect(&store, &PhoneStore::commandsChanged, this, &PhoneConsole::commandsChanged);
     connect(&store, &PhoneStore::currentChanged, this, &PhoneConsole::end);   // another server: another console
     // The connection was found broken: this one, over the same network, is too.
@@ -91,7 +97,9 @@ void PhoneConsole::begin(const QString& folder, const QString& command)
     s->resizeTerminal(m_term.columns(), m_term.rows());
     setState(QStringLiteral("connecting"));
     connect(s, &ShellSession::output, this, [this, s](const QByteArray& d) {
-        if (s == m_session) m_term.feed(d);
+        if (s != m_session) return;
+        m_term.feed(d);
+        if (!m_later.isEmpty()) m_quiet.start();
     });
     connect(s, &ShellSession::opened, this, [this, s] {
         if (s != m_session) return;
@@ -236,6 +244,16 @@ void PhoneConsole::useCommand(int index)
     }
     m_term.scrollToBottom();
     m_term.paste(l.at(index).command);
+}
+
+void PhoneConsole::typeLater(const QString& command)
+{
+    if (m_state != QLatin1String("open")) {
+        m_later = command;
+        return;
+    }
+    m_term.scrollToBottom();
+    m_term.paste(command);
 }
 
 void PhoneConsole::addCommand()

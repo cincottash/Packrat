@@ -12,6 +12,7 @@ qt_add_executable(phone
     PhoneConsole.cpp
     PhoneDocker.cpp
     PhoneFiles.cpp
+    PhoneGuide.cpp
     PhoneNetwork.cpp
     PhoneServer.cpp
     PhoneServices.cpp
@@ -36,6 +37,7 @@ qt_add_executable(phone
     ../core/Docker.cpp
     ../core/FileKinds.cpp
     ../core/Format.cpp
+    ../core/Guide.cpp
     ../core/RemoteOps.cpp
     ../core/ServerCare.cpp
     ../core/ServerJob.cpp
@@ -51,7 +53,7 @@ set(SCREENS
     Main Theme Icon IconButton Words Muted PillButton Toggle Field Card ListRow AppPage Scroller SheetMenu KeyRow QuestionDialog
     PropertiesDialog Toast LockPage HomePage FilesPage ConfigsPage EditorPage ConsolePage NetworkPage ServicesPage LogPage
     ServersPage ServerForm SettingsPage ThemesPage Choice Tag TailscalePage TailscaleMachine TailscaleForm TailscaleKey
-    FactRow ThingCard TabChips AskingBar Thumb Tick FileRow FileTile BarButton DockerPage DockerContainer DockerStack DockerVariables DockerClean DockerWatch)
+    FactRow ThingCard TabChips AskingBar Thumb Tick FileRow FileTile BarButton DockerPage DockerContainer DockerStack DockerVariables DockerClean DockerWatch GuidePage GuideTopic GuideArticle GuideWords GuideStep GuideBlock)
 set(SCREEN_FILES "")
 foreach(name IN LISTS SCREENS)
     # In the module's own folder (not its qml/): only there do the files see App and Theme without importing them.
@@ -70,6 +72,7 @@ qt_add_qml_module(phone
         PhoneConsole.h
         PhoneDocker.h
         PhoneFiles.h
+        PhoneGuide.h
         PhoneNetwork.h
         PhoneServer.h
         PhoneServices.h
@@ -87,6 +90,9 @@ qt_add_resources(phone phone_resources PREFIX "/" BASE ${CMAKE_SOURCE_DIR}/resou
     ${CMAKE_SOURCE_DIR}/resources/icon.svg
     ${CMAKE_SOURCE_DIR}/resources/fonts/JetBrainsMono-Regular.ttf
     ${CMAKE_SOURCE_DIR}/resources/fonts/JetBrainsMono-Bold.ttf)
+
+file(GLOB GUIDE CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/guide/*)
+qt_add_resources(phone phone_guide PREFIX "/" BASE ${CMAKE_SOURCE_DIR}/resources FILES ${GUIDE})
 
 if(ANDROID)
     # libssh2 and OpenSSL, built by packaging/android/build-deps.sh: <folder>/<abi>/{include,lib}.

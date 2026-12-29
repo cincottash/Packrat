@@ -62,7 +62,7 @@ AppPage {
             wrapMode: Text.Wrap
             visible: !page.old
             text: page.fromCode ? "Filled in from the PC app's code. Check it, type your password on the server, and tap Connect."
-                                : "The PC app shows the code under Server, Add to Phone. Or fill it in here:"
+                                : "The PC app shows the code under Files, Add to Phone. Or fill it in here:"
         }
         Field { id: nameBox; width: parent.width; label: "Name"; placeholder: "Media Server"; enterKey: Qt.EnterKeyNext; onAccepted: host.focusBox() }
         Field { id: host; width: parent.width; label: "Address at Home"; placeholder: "192.168.1.20"; hints: page.plain | Qt.ImhUrlCharactersOnly; enterKey: Qt.EnterKeyNext; onAccepted: tailscale.focusBox() }

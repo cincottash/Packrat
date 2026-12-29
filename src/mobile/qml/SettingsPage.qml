@@ -98,6 +98,13 @@ AppPage {
             padding: 0
             ListRow {
                 width: parent.width
+                text: "Guide"
+                info: "How things are set up, and what to do when something doesn't work"
+                onClicked: page.win.go("GuidePage")
+                Icon { width: 40; height: 24; name: "next"; color: Theme.muted }
+            }
+            ListRow {
+                width: parent.width
                 text: "Privacy Policy"
                 info: "Opens in the browser"
                 line: false

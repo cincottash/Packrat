@@ -257,7 +257,7 @@ QString html(const QString& text, const QString& linkColor, const QString& codeC
     const QStringList pieces = text.split(QLatin1Char('`'));
     QString out;
     for (int i = 0; i < pieces.size(); ++i) {
-        QString t = pieces.at(i).toHtmlEscaped();
+        QString t = pieces.at(i).toHtmlEscaped().replace(QStringLiteral("Wi-Fi"), QStringLiteral("Wi&#8209;Fi"));     // in one line
         if (i % 2) {
             // A short one stays in one piece; a path may go on in the next line.
             if (t.size() < 30) t.replace(QLatin1Char(' '), QStringLiteral("&nbsp;")).replace(QLatin1Char('-'), QStringLiteral("&#8209;"));

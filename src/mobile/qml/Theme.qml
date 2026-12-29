@@ -9,6 +9,7 @@ QtObject {
     readonly property color border: c.border
     readonly property color text: c.text
     readonly property color muted: c.muted
+    readonly property color soft: Qt.tint(text, Qt.alpha(bg, 0.16))         // a long text, beside bold names and headings
     readonly property color accent: c.accent
     readonly property color link: c.accent_hover
     readonly property color accentText: c.accent_text

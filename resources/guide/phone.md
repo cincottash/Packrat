@@ -17,9 +17,11 @@ note: On a Samsung phone, **Auto Blocker** has to be off while you install it: S
 pc: Open **Files**, click the server's name and choose **Add to Phone…**.
 pc: open: server
 phone: On your computer, open **Files**, click the server's name and choose **Add to Phone…**.
+phone: done: server-saved
 ### Scan it
 In the phone app, tap **Add a Server**, then **Scan the Code From the PC**.
 phone: open: add-server
+phone: done: server-saved
 ### Type the password once
 The phone makes a key of its own and adds it to the server. The password isn't kept, and the key never leaves the phone.
 phone: done: connected

@@ -13,8 +13,9 @@ AbstractButton {
     property bool line: true                  // a line under it
     property bool selected: false
     property bool elideMiddle: false          // a long file name keeps its ending
+    property int least: 64                    // its height with one line
     default property alias buttons: side.data
-    implicitHeight: Math.max(64, words.implicitHeight + 20)
+    implicitHeight: Math.max(least, words.implicitHeight + 20)
     Accessible.name: text + (info ? ", " + info : "") + (state_ ? ", " + state_ : "")
     background: Rectangle {
         color: row.selected ? Qt.alpha(Theme.accent, 0.22) : row.pressed ? Qt.alpha(Theme.text, 0.07) : "transparent"

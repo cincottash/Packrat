@@ -1,5 +1,7 @@
 #include "IconImages.h"
 
+#include "core/Guide.h"
+
 #include <QHash>
 #include <QPainter>
 #include <QSvgRenderer>
@@ -55,6 +57,8 @@ const QHash<QString, QString>& paths()
         {QStringLiteral("edit"), QStringLiteral("M5 19l1-4L16.5 4.5l3 3L9 18zM14.5 6.5l3 3")},
         {QStringLiteral("trash"), QStringLiteral("M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13")},
         {QStringLiteral("info"), QStringLiteral("M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 11v5M12 8h.01")},
+        {QStringLiteral("tip"), QStringLiteral("M9 18h6M10.500 21h3M12 3a6 6 0 0 1 3.500 10.900c-.5.4-.7.8-.7 1.300H9.200c0-.5-.2-.9-.7-1.300A6 6 0 0 1 12 3z")},
+        {QStringLiteral("alert"), QStringLiteral("M12 3.500l9.500 16.500H2.500zM12 10v4M12 17h.01")},
         {QStringLiteral("eye"), QStringLiteral("M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0")},
         {QStringLiteral("select"), QStringLiteral("M4 4h16v16H4zM8 12.5l3 3 5.5-6.5")},
         {QStringLiteral("sort"), QStringLiteral("M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4")},
@@ -76,6 +80,17 @@ const QHash<QString, QString>& paths()
 QImage IconImages::requestImage(const QString& id, QSize* size, const QSize& wanted)
 {
     const QStringList parts = id.split(QLatin1Char('/'));
+    if (parts.value(0) == QLatin1String("drawing")) {                 // the guide's, "drawing/anywhere/dark"
+        const QSize s = wanted.isValid() && !wanted.isEmpty() ? wanted : QSize(234, 122);
+        if (size) *size = s;
+        QImage image(s, QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QSvgRenderer drawing(core::guide::drawing(parts.value(1), parts.value(2) == QLatin1String("dark")));
+        QPainter p(&image);
+        p.setRenderHint(QPainter::Antialiasing);
+        drawing.render(&p, QRectF(QPointF(), QSizeF(s)));
+        return image;
+    }
     const QString path = paths().value(parts.value(0));
     const QColor color(QLatin1Char('#') + parts.value(1));
     if (path.isEmpty() || !color.isValid()) qWarning("There's no icon \"%s\"", qPrintable(id));

@@ -40,6 +40,7 @@ PhoneApp::PhoneApp(const QString& folder, QObject* parent)
       m_tailscale(m_store, m_server, m_network, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
       m_console(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
       m_docker(m_store, m_server, m_console, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
+      m_guide(m_store, m_server, m_network, m_tailscale, m_docker),
       m_stay(m_store, m_server, m_files, m_console, [this](const Question& q, Answer a) { ask(q, std::move(a)); })
 {
     g_app = this;
@@ -56,6 +57,7 @@ PhoneApp::PhoneApp(const QString& folder, QObject* parent)
     connect(&m_network, &PhoneNetwork::said, this, &PhoneApp::said);
     connect(&m_tailscale, &PhoneTailscale::said, this, &PhoneApp::said);
     connect(&m_docker, &PhoneDocker::said, this, &PhoneApp::said);
+    connect(&m_guide, &PhoneGuide::said, this, &PhoneApp::said);
     m_configs.setApply([this](const QString& path) { return m_docker.apply(path); });
     connect(&m_console, &PhoneConsole::said, this, &PhoneApp::said);
     connect(&m_store, &PhoneStore::trouble, this, &PhoneApp::said);
@@ -242,6 +244,7 @@ void PhoneApp::setKeepOn(bool on)
 void PhoneApp::setConsoleShown(bool on)
 {
     m_consoleShown = on;
+    if (!on) m_console.forgetLater();
     updateKeepOn();
 }
 

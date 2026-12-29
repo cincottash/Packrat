@@ -8,11 +8,18 @@ AppPage {
     showBack: false
     onShown: if (App.server.on) App.server.refreshStatus()
 
-    actions: IconButton {
-        iconName: "settings"
-        text: "Settings"
-        onClicked: page.win.go("SettingsPage")
-    }
+    actions: [
+        IconButton {
+            iconName: "guide"
+            text: "Guide"
+            onClicked: page.win.go("GuidePage")
+        },
+        IconButton {
+            iconName: "settings"
+            text: "Settings"
+            onClicked: page.win.go("SettingsPage")
+        }
+    ]
 
     readonly property string state_: App.server.state
     readonly property var status: App.server.status
@@ -146,6 +153,11 @@ AppPage {
                     text: App.network.tailscaleBusy ? "Turning On..." : "Turn On Tailscale"
                     onClicked: App.network.turnTailscale(true)
                 }
+                PillButton {
+                    visible: page.state_ === "failed"
+                    text: "What Can I Do?"
+                    onClicked: page.win.go("GuideArticle", { article: "server-wont" })
+                }
             }
         }
 
@@ -160,7 +172,12 @@ AppPage {
                 color: Theme.muted
                 text: "Its files, config files, services and console are then a tap away, at home and, with Tailscale, anywhere else."
             }
-            PillButton { primary: true; text: "Add a Server"; iconName: "plus"; onClicked: page.win.go("ServerForm") }
+            Flow {
+                width: parent.width
+                spacing: 10
+                PillButton { primary: true; text: "Add a Server"; iconName: "plus"; onClicked: page.win.go("ServerForm") }
+                PillButton { text: "Show Me How"; onClicked: page.win.go("GuideArticle", { article: "phone" }) }
+            }
         }
 
         Grid {

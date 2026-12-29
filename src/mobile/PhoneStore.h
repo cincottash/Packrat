@@ -44,6 +44,7 @@ public:
     QString text(const QString& key, const QString& fallback = QString()) const { return m_settings.value(key).toString(fallback); }
     bool on(const QString& key, bool fallback) const { return m_settings.value(key).toBool(fallback); }
     int number(const QString& key, int fallback) const { return m_settings.value(key).toInt(fallback); }
+    QStringList list(const QString& key) const { return m_settings.value(key).toVariant().toStringList(); }
     void set(const QString& key, const QJsonValue& v);
 
     // ---- Secrets ----
