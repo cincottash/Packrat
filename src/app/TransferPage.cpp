@@ -742,7 +742,10 @@ void TransferPage::startSftp()
                 }, Qt::QueuedConnection);
                 QString err;
                 bool ok = s.makeFolder(core::parentRemote(remote), &err);
-                if (ok) ok = s.upload(local, remote, [&](qint64 d, qint64) {
+                core::RemoteEntry there;
+                const bool sent = ok && s.stat(remote, &there, nullptr) && !there.isDir && there.size == size;   // there already
+                const QString part = core::SshSession::uploadPart(local, remote);
+                if (ok && !sent) ok = s.upload(local, part, [&](qint64 d, qint64) {
                     const qint64 done = before + d;
                     const double secs = qMax(0.001, clock.elapsed() / 1000.0);
                     const int pct = total > 0 ? int(done * 100 / total) : 0;
@@ -756,6 +759,7 @@ void TransferPage::startSftp()
                     }, Qt::QueuedConnection);
                     return !*stop;
                 }, &err);
+                if (ok && !sent) ok = s.renameOver(part, remote, &err);   // its real name once it's whole
                 if (ok && remove) QFile::remove(local);
                 before += size;
                 QMetaObject::invokeMethod(qApp, [self, i, ok] {

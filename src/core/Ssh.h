@@ -94,7 +94,12 @@ public:
     bool makeFolder(const QString& path, QString* error);         // and the missing folders above it
     bool removeFile(const QString& path, QString* error);
     bool removeTree(const QString& path, QString* error);         // a folder and everything in it
-    // progress(done, total) returns false to stop. A partial upload is resumed when the remote file is smaller.
+    // Gives `from` the name `to`, in place of a file that's there.
+    bool renameOver(const QString& from, const QString& to, QString* error);
+    // progress(done, total) returns false to stop. A remote file that's smaller is carried on with, so `remote` is
+    // uploadPart()'s name: an unfinished file never has the real one, and only the very same local file is carried on
+    // with. false when the source couldn't be read to its end.
+    static QString uploadPart(const QString& local, const QString& remote);
     bool upload(const QString& local, const QString& remote, const std::function<bool(qint64, qint64)>& progress, QString* error);
     bool download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error);
     // A file from `from` on, piece by piece: to(bytes, how many) returns false to stop (it says why itself).

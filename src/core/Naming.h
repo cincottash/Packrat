@@ -25,6 +25,10 @@ QString namingLabel(const QString& naming);    // "Video Title", "TV Episodes (a
 // length capped. Never empty.
 QString safeName(const QString& name, int maxLength = 120);
 
+// A file's name from a server as this computer can have it: the same, unless Windows doesn't allow it (a ":" would
+// even write into another file).
+QString localName(const QString& name);
+
 // The video's place among the channel's uploads on the same day (1 for the first), by the channel's list order.
 int placeOnDay(const Channel& c, const Video& v);
 
