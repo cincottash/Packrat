@@ -547,6 +547,8 @@ QString DockerPage::badge() const
     return n ? core::fmt::count(n) : QString();
 }
 
+bool DockerPage::isConnected() const { return !m_docker->host().version.isEmpty(); }
+
 QString DockerPage::statusText() const
 {
     const Host& d = m_docker->host();

@@ -21,6 +21,7 @@ void fields(Settings& s, F&& f)
     f("right_cards", s.rightCards);
     f("lock_cards", s.lockCards);
     f("locked_cards", s.lockedCards);
+    f("guide_ticks", s.guideTicks);
     f("sidebar_hidden", s.sidebarHidden);
     f("panel_widths", s.panelWidths);
     f("staging_left_cards", s.stagingLeftCards);

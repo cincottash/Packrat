@@ -31,6 +31,7 @@ public:
     QMenu* toolsMenu() override { return m_menu; }
     QString badge() const override;                                   // how many containers need attention
     QString statusText() const override;
+    bool isConnected() const;
     QString statusTone() const override;
     bool activityShown() const override { return false; }
     void applyLook() override;

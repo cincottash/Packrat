@@ -4,6 +4,7 @@
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "FileIcons.h"
+#include "GuidePage.h"
 #include "IconButton.h"
 #include "MenuHelp.h"
 #include "Page.h"
@@ -175,6 +176,7 @@ const Planned kPages[] = {   // the icon of each has its key's name (FileIcons.c
     {"SOURCES", "youtube", "YouTube"},    {"SOURCES", "torrents", "Torrents"}, {"LIBRARY", "staging", "Staging"},
     {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},      {"SYSTEM", "console", "Console"},
     {"SYSTEM", "network", "Network"},     {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},
+    {"SYSTEM", "guide", "Guide"},
 };
 
 // The app's icon at `px` device pixels. It's drawn twice: up to 24 px without the whiskers and teeth.
@@ -563,7 +565,7 @@ void MainWindow::buildMenus()
         group = QString::fromLatin1(p.group);
         const QString key = QString::fromLatin1(p.key);
         QAction* a = go->addAction(QString::fromLatin1(p.title));
-        a->setShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(n++)));
+        if (n <= 9) a->setShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(n++)));   // the guide has F1 (Help)
         a->setCheckable(true);
         a->setProperty("command", true);   // its shortcut can be changed, though it's one of a group
         goGroup->addAction(a);
@@ -600,6 +602,24 @@ void MainWindow::buildMenus()
     }
 
     QMenu* help = mb->addMenu(QStringLiteral("&Help"));
+    QAction* forThis = help->addAction(QStringLiteral("&Guide for This Page"), this, [this] {
+        for (Page* p : std::as_const(m_pages))
+            if (auto* g = qobject_cast<GuidePage*>(p)) {
+                const QString from = currentPage();
+                if (from == g->key()) return g->showHome();
+                g->showFor(from);
+                showPage(g->key());
+            }
+    });
+    forThis->setShortcut(QKeySequence(Qt::Key_F1));
+    help->addAction(QStringLiteral("&All Topics"), this, [this] {
+        for (Page* p : std::as_const(m_pages))
+            if (auto* g = qobject_cast<GuidePage*>(p)) {
+                g->showHome();
+                showPage(g->key());
+            }
+    });
+    help->addSeparator();
     help->addAction(QStringLiteral("Project &Website"), this, [] {
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/cincottash/Packrat")));
     });

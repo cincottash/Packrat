@@ -211,15 +211,32 @@ QLabel#chip { background: @track; color: @muted; border-radius: 10px; padding: 2
 QFrame#chosenBar QLabel { background: transparent; }
 QLabel#toast { background: @card; color: @text; border: 1px solid @border; border-radius: 15px; padding: 7px 16px; }
 /* Thin scroll bars without arrows. */
-QWidget#filesPage QScrollBar:vertical { width: 12px; background: transparent; border: none; margin: 0; }
-QWidget#filesPage QScrollBar:horizontal { height: 12px; background: transparent; border: none; margin: 0; }
-QWidget#filesPage QScrollBar::handle { background: @scroll; border-radius: 3px; margin: 3px; }
-QWidget#filesPage QScrollBar::handle:vertical { min-height: 36px; }
-QWidget#filesPage QScrollBar::handle:horizontal { min-width: 36px; }
-QWidget#filesPage QScrollBar::handle:hover, QWidget#filesPage QScrollBar::handle:pressed { background: @muted; }
-QWidget#filesPage QScrollBar::add-line, QWidget#filesPage QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }
-QWidget#filesPage QScrollBar::add-page, QWidget#filesPage QScrollBar::sub-page { background: none; }
+QWidget#filesPage QScrollBar:vertical, QWidget#guidePage QScrollBar:vertical { width: 12px; background: transparent; border: none; margin: 0; }
+QWidget#filesPage QScrollBar:horizontal, QWidget#guidePage QScrollBar:horizontal { height: 12px; background: transparent; border: none; margin: 0; }
+QWidget#filesPage QScrollBar::handle, QWidget#guidePage QScrollBar::handle { background: @scroll; border-radius: 3px; margin: 3px; }
+QWidget#filesPage QScrollBar::handle:vertical, QWidget#guidePage QScrollBar::handle:vertical { min-height: 36px; }
+QWidget#filesPage QScrollBar::handle:horizontal, QWidget#guidePage QScrollBar::handle:horizontal { min-width: 36px; }
+QWidget#filesPage QScrollBar::handle:hover, QWidget#filesPage QScrollBar::handle:pressed, QWidget#guidePage QScrollBar::handle:hover, QWidget#guidePage QScrollBar::handle:pressed { background: @muted; }
+QWidget#filesPage QScrollBar::add-line, QWidget#filesPage QScrollBar::sub-line, QWidget#guidePage QScrollBar::add-line, QWidget#guidePage QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }
+QWidget#filesPage QScrollBar::add-page, QWidget#filesPage QScrollBar::sub-page, QWidget#guidePage QScrollBar::add-page, QWidget#guidePage QScrollBar::sub-page { background: none; }
 QFrame#fileActivity { background: @card; border: none; border-top: 1px solid @border; }
+/* The guide */
+QScrollArea#guideScroll, QWidget#guideIn { background: transparent; border: none; }
+QFrame#guideSide { background: transparent; border: none; border-right: 1px solid @border; }
+QLabel#guideTitle { font-size: 21pt; font-weight: 700; background: transparent; }
+QLabel#guideLead { font-size: 12pt; color: @muted; background: transparent; }
+QLabel#guideHeading { font-size: 14pt; font-weight: 600; background: transparent; }
+QLabel#guideStep { font-size: 11.5pt; font-weight: 600; background: transparent; }
+QLabel#guideText { font-size: 10.5pt; background: transparent; }
+QFrame#guideCode { background: @log_bg; border: 1px solid @border; border-radius: 9px; }
+QLabel#guideCommand { font-family: "Cascadia Mono", Consolas, monospace; font-size: 10pt; background: transparent; }
+QLineEdit#guideSearch { background: @input; border: 1px solid @border; border-radius: 16px; padding: 7px 10px 7px 7px; font-size: 10.5pt; }
+QLineEdit#guideSearch:focus { border-color: @accent; }
+QListWidget#guideContents { background: transparent; border: none; }
+QListWidget#guideContents::item { border-radius: 7px; padding: 0 10px; color: @text; }
+QListWidget#guideContents::item:disabled { color: @muted; padding: 0 10px 5px 10px; }
+QListWidget#guideContents::item:hover:!disabled { background: @faint; }
+QListWidget#guideContents::item:selected { background: @soft; color: @text; font-weight: 600; }
 )");
     // The accent and the text, faint, over the background: a chosen button, a tab under the pointer.
     const auto over = [&t](const char* color, double part) {

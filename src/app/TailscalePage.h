@@ -7,6 +7,7 @@
 #include "Settings.h"
 #include "Tailnet.h"
 
+#include <QElapsedTimer>
 #include <QTimer>
 
 class MachinesTab;
@@ -41,6 +42,8 @@ public:
 
     void refreshAll();
     void serversChanged();
+    void lookForGuide();                                              // the guide is open: this computer's state, asked now and then
+    bool keepsKey();                                                  // the user gave it a key (the page may not have been opened yet)
     void showStatus(const core::TailscaleStatus& s);                  // what this computer's Tailscale says
     void showTab(int tab);
     Tailnet& net() { return *m_net; }
@@ -73,6 +76,8 @@ private:
     QMenu* m_menu;
     QJsonObject m_prefs;                                              // `tailscale debug prefs`; empty: not known
     bool m_shownOnce = false;
+    int m_keyKept = -1;                                               // keepsKey(): not looked yet
+    QElapsedTimer m_guideLooked;
     bool m_sample = false;
     QLabel *m_dot, *m_state, *m_me;
     QPushButton *m_up, *m_down, *m_site;

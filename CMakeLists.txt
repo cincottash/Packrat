@@ -128,7 +128,8 @@ if(STATIC_BUILD)
     endif()
 endif()
 
-qt_add_resources(app resources PREFIX "/" BASE resources FILES
+file(GLOB GUIDE CONFIGURE_DEPENDS resources/guide/*)   # the guide's texts (core/Guide.h)
+qt_add_resources(app resources PREFIX "/" BASE resources FILES ${GUIDE}
     resources/check.svg resources/check_dark.svg resources/icon.svg resources/icon_small.svg
     resources/down_light.svg resources/down_dark.svg resources/up_light.svg resources/up_dark.svg)
 

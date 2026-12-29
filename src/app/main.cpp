@@ -1,6 +1,7 @@
 #include "AppData.h"
 #include "BuiltinTorrents.h"
 #include "ConsolePage.h"
+#include "GuidePage.h"
 #include "MainWindow.h"
 #include "NetworkPage.h"
 #include "TorrentsPage.h"
@@ -38,6 +39,35 @@
 #include <cstdio>
 
 namespace {
+
+// What the app can see by itself of the guide's steps (its `done` names). Empty: not done, or not known.
+QString guideState(const QString& name, const Settings& s, ServerPage* server, TorrentsPage* torrents, TailscalePage* tailscale, DockerPage* docker)
+{
+    const core::SshProfile* p = nullptr;
+    for (const core::SshProfile& x : s.servers)
+        if (!p || x.name == s.currentServer) p = &x;
+    if (name == QLatin1String("server-saved")) return p ? QStringLiteral("**%1** is saved.").arg(p->name) : QString();
+    if (name == QLatin1String("server-key")) return p && p->auth == QLatin1String("key") && server->isConnected() ? QStringLiteral("**%1** opens without a password.").arg(p->name) : QString();
+    if (name == QLatin1String("connected")) return p && server->isConnected() ? QStringLiteral("You're connected to **%1**.").arg(p->name) : QString();
+    if (name == QLatin1String("media-folder")) return p && !p->mediaFolder.isEmpty() ? QStringLiteral("It's `%1`.").arg(p->mediaFolder) : QString();
+    if (name == QLatin1String("qbittorrent")) return torrents->isConnected() && torrents->engineKey() == name ? QStringLiteral("Packrat is connected to qBittorrent.") : QString();
+    if (name == QLatin1String("vpn-only")) return s.torrentVpnOnly ? QStringLiteral("The built-in engine uses only the VPN.") : QString();
+    if (name == QLatin1String("docker")) return docker->isConnected() ? QStringLiteral("Packrat is connected to Docker.") : QString();
+    if (name == QLatin1String("tailscale-key")) return tailscale->keepsKey() ? QStringLiteral("Packrat has a key.") : QString();
+    // Tailscale's own steps
+    tailscale->lookForGuide();
+    if (name == QLatin1String("server-address") && p && !p->tailscaleHost.isEmpty()) return QStringLiteral("**%1** is also reached at %2.").arg(p->name, p->tailscaleHost);
+    const core::TailscaleStatus& here = tailscale->net().here();
+    if (!here.ok || here.state != QLatin1String("Running")) return {};
+    for (const core::ts::Machine& m : tailscale->net().machines()) {
+        const bool isServer = p && (m.isAt(p->tailscaleHost) || m.isAt(p->host) || (!m.self && m.os == QLatin1String("linux")));
+        if (name == QLatin1String("here") && m.self) return QStringLiteral("This computer is **%1**, %2.").arg(m.name, m.ip);
+        if (name == QLatin1String("server-in") && isServer) return QStringLiteral("The server is **%1**, %2.").arg(m.name, m.ip);
+        if (name == QLatin1String("phone-in") && (m.os == QLatin1String("android") || m.os == QLatin1String("iOS"))) return QStringLiteral("The phone is **%1**, %2.").arg(m.name, m.ip);
+        if (name == QLatin1String("never-expires") && isServer && m.keyKnown && m.keyNeverExpires) return QStringLiteral("**%1** stays signed in for good.").arg(m.name);
+    }
+    return {};
+}
 
 // The pages that work with servers, made and connected to each other: the Files page's servers feed Transfer and
 // Console, and its Open Console Here opens a Console tab.
@@ -85,7 +115,23 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, StagingPage* staging)
         console->openCommand(p, container, command);
         if (*window) (*window)->showPage(QStringLiteral("console"));
     });
-    return {torrents, transfer, server, console, network, tailscale, docker};
+    auto* guide = new GuidePage(s);
+    guide->setState([&s, server, torrents, tailscale, docker](const QString& name) { return guideState(name, s, server, torrents, tailscale, docker); });
+    QObject::connect(guide, &GuidePage::pageWanted, guide, [window](const QString& key) {
+        if (*window) (*window)->showPage(key);
+    });
+    QObject::connect(guide, &GuidePage::consoleWanted, console, [&s, console, window](const QString& command) {
+        const core::SshProfile* p = nullptr;
+        for (const core::SshProfile& x : s.servers)
+            if (!p || x.name == s.currentServer) p = &x;
+        if (*window) (*window)->showPage(QStringLiteral("console"));     // without a server, the page says to add one
+        if (p) console->openTyped(*p, command);
+    });
+    QObject::connect(server, &ServerPage::guideWanted, guide, [guide, window](const QString& topic) {
+        guide->showArticle(topic);
+        if (*window) (*window)->showPage(QStringLiteral("guide"));
+    });
+    return {torrents, transfer, server, console, network, tailscale, docker, guide};
 }
 
 // The made-up channels are saved to the library folder of the settings, or to the system's Videos folder.
@@ -192,6 +238,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
     for (Page* p : more) {
         if (auto* tp = qobject_cast<TailscalePage*>(p)) tp->showSampleForScreenshot(cli.value(QStringLiteral("tailscale-tab")).toInt());
         if (auto* dp = qobject_cast<DockerPage*>(p)) dp->showSampleForScreenshot(cli.value(QStringLiteral("docker-tab")).toInt());
+        if (auto* gp = qobject_cast<GuidePage*>(p); gp && cli.isSet(QStringLiteral("guide-article"))) gp->showArticle(cli.value(QStringLiteral("guide-article")));
     }
     w.show();
     if (cli.isSet(QStringLiteral("download"))) youtube->startDownload();
@@ -339,6 +386,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("search-sample"), QStringLiteral("With --screenshot: the Torrents page's search with made-up results.")});
     cli.addOption({QStringLiteral("docker-tab"), QStringLiteral("With --screenshot: the Docker page's tab (0: Containers ... 4: Networks)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("tailscale-tab"), QStringLiteral("With --screenshot: the Tailscale page's tab (0: Machines ... 6: Settings)."), QStringLiteral("number")});
+    cli.addOption({QStringLiteral("guide-article"), QStringLiteral("With --screenshot --page guide: the article shown (server, anywhere ...)."), QStringLiteral("id")});
     cli.addOption({QStringLiteral("settings-page"), QStringLiteral("With --screenshot: the Settings window at this page."), QStringLiteral("n")});
     cli.addOption({QStringLiteral("sample"), QStringLiteral("Open made-up sample channels whose downloads are only simulated (nothing is saved).")});
     cli.addOption({QStringLiteral("update-all"), QStringLiteral("Check every channel and download what's chosen, with no window, then quit "

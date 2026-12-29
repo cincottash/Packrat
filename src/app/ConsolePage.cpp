@@ -21,6 +21,7 @@
 #include <QStackedLayout>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
 ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
@@ -123,10 +124,12 @@ void ConsolePage::log(const QString& text, bool) { m_note->setText(text); }
 
 void ConsolePage::openSession(const core::SshProfile& p, const QString& folder)
 {
-    openTab(p, p.name + (folder.isEmpty() ? QString() : QStringLiteral(": ") + folder), {folder, QString()});
+    openTab(p, p.name + (folder.isEmpty() ? QString() : QStringLiteral(": ") + folder), {folder, QString(), QString()});
 }
 
-void ConsolePage::openCommand(const core::SshProfile& p, const QString& title, const QString& command) { openTab(p, title, {QString(), command}); }
+void ConsolePage::openTyped(const core::SshProfile& p, const QString& text) { openTab(p, p.name, {QString(), QString(), text}); }
+
+void ConsolePage::openCommand(const core::SshProfile& p, const QString& title, const QString& command) { openTab(p, title, {QString(), command, QString()}); }
 
 void ConsolePage::openTab(const core::SshProfile& p, const QString& title, const First& first)
 {
@@ -154,6 +157,18 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
         if (i >= 0 && !title.isEmpty()) m_tabs->setTabToolTip(i, title);
     });
     connect(session, &ShellSession::output, term, &TerminalWidget::feed);
+    if (!first.typed.isEmpty()) {
+        // Once the prompt is there: the server's greeting has been quiet for a moment.
+        auto* quiet = new QTimer(session);
+        quiet->setSingleShot(true);
+        quiet->setInterval(500);
+        connect(session, &ShellSession::output, quiet, qOverload<>(&QTimer::start));
+        connect(quiet, &QTimer::timeout, this, [this, session, quiet, text = first.typed] {
+            quiet->deleteLater();
+            session->write(text.toUtf8());
+            log(QStringLiteral("The command is typed in. Press Enter to run it."));
+        });
+    }
     connect(session, &ShellSession::opened, this, [this, t] {
         if (t) t->setFocus();
         log(QString());

@@ -25,6 +25,7 @@ const QHash<QString, QString>& all()
         {QStringLiteral("network"), QStringLiteral("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18")},
         {QStringLiteral("tailscale"), QStringLiteral("M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z")},
         {QStringLiteral("docker"), QStringLiteral("M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.500 8-4.500M12 12v9")},
+        {QStringLiteral("alert"), QStringLiteral("M12 4l9.500 16h-19zM12 10v4.500M12 17.300h.01")},
         {QStringLiteral("guide"), QStringLiteral("M5 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H5zM13 6a2 2 0 0 1 2-2h5v14h-5a2 2 0 0 0-2 2")},
         // Files
         {QStringLiteral("folder"), QStringLiteral("M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")},

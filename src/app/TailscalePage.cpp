@@ -247,6 +247,21 @@ void TailscalePage::lookHere()
     });
 }
 
+void TailscalePage::lookForGuide()
+{
+    if (m_guideLooked.isValid() && m_guideLooked.elapsed() < 15000) return;
+    m_guideLooked.start();
+    lookHere();
+}
+
+bool TailscalePage::keepsKey()
+{
+    if (m_net->hasKey()) return true;
+    if (m_shownOnce || m_sample) return false;
+    if (m_keyKept < 0) m_keyKept = secrets::load(kSecret).isEmpty() ? 0 : 1;
+    return m_keyKept == 1;
+}
+
 void TailscalePage::showStatus(const core::TailscaleStatus& s)
 {
     m_net->setHere(s);       // (says changed(Machines), so the top and the bottom are shown again)

@@ -21,6 +21,7 @@ struct Settings {
     QStringList stagingRightCards;
     bool lockCards = false;              // View > Lock Cards (and the box in the header): no card can be dragged
     QStringList lockedCards;             // cards locked one by one (their padlock), as page/TITLE
+    QStringList guideTicks;              // steps of the guide ticked off by hand, as article/step
     bool sidebarHidden = false;          // the sidebar folded away (the header's panel button, View > Show Sidebar)
     // Dragged widths, as key=px: a page's side column at the left (the page's key) or at the right (key/right, with
     // the page's main card at the left), and "sidebar".

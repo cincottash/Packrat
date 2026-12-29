@@ -575,7 +575,7 @@ QWidget* ServerPage::buildMiddle()
     n->addStretch(3);
     connect(m_connectBtn, &QPushButton::clicked, this, &ServerPage::connectCurrent);
     connect(m_addBtn, &QPushButton::clicked, this, &ServerPage::addServer);
-    connect(m_guideBtn, &QPushButton::clicked, this, [this] { emit guideWanted(QStringLiteral("start-server")); });
+    connect(m_guideBtn, &QPushButton::clicked, this, [this] { emit guideWanted(QStringLiteral("server")); });
     m_pages->addWidget(m_notice);
 
     // The folder, in each of its views
