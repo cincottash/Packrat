@@ -1,0 +1,61 @@
+# The guide's order. "group:" a topic (its icon, what's in it), then its articles, one per line. "problem:" a line under
+# Something's Not Working? (an article, or one part of it after #). "page:" what F1 opens on that page of the PC app.
+# "pc:" or "phone:" before a line: only there. How an article is written: src/core/Guide.h.
+group: Start Here
+server
+anywhere
+phone
+group: YouTube | youtube | Channels, quality, naming
+youtube
+youtube-names
+group: Torrents | torrents | qBittorrent, search, VPN only
+qbittorrent
+torrent-search
+vpn-only
+group: Staging and Transfer | staging | Jellyfin names, sending
+staging
+transfer
+group: Files | folder | Views, copying, Trash, search
+files
+phone-files
+phone: group: Config Files | text | Editing, undoing, applying
+config-files
+group: Network | network | Tailscale, VPN, your domain
+tailscale-key
+tailscale-network
+own-address
+group: Console and Services | console | Commands, Docker
+console
+docker
+pc: group: The Phone App | phone | Everything on the phone
+phone-app
+pc: group: Settings and Shortcuts | settings | Themes, keys, your data
+settings
+phone: group: Settings | settings | Lock, background, themes
+phone-settings
+group: Solve a Problem
+qbittorrent-wont
+server-wont
+password-blank
+jellyfin-wont
+video-fails
+phone-wont
+
+problem: qbittorrent-wont | qBittorrent refuses my password
+problem: server-wont | The server doesn't answer
+problem: password-blank | Nothing shows when I type my password
+problem: jellyfin-wont | Jellyfin doesn't show a new film
+problem: video-fails | A video is skipped or fails
+problem: phone-wont | The phone app doesn't connect
+phone: problem: phone-wont#The code can't be scanned | The code can't be scanned
+phone: problem: phone-wont#Fingerprint doesn't work | Fingerprint doesn't work
+
+page: youtube | youtube
+page: torrents | qbittorrent
+page: staging | staging
+page: transfer | transfer
+page: server | files
+page: console | console
+page: network | own-address
+page: tailscale | anywhere
+page: docker | docker

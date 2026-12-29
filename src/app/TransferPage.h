@@ -50,7 +50,7 @@ public:
     void log(const QString& text, bool detailed = false) override;
 
     QString source() const;                 // the folder sent
-    void serversChanged();                  // the Server page's list changed
+    void serversChanged();                  // the Files page's servers changed
     void listFiles();
     void start(bool dryRun, bool ask = true);
     void stop();

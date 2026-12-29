@@ -3,8 +3,10 @@
 #pragma once
 
 #include <QByteArray>
+#include <QImage>
 #include <QMargins>
 #include <QObject>
+#include <QRect>
 #include <QString>
 #include <functional>
 
@@ -50,6 +52,32 @@ void scanCode(std::function<void(const QString& code, const QString& error)> don
 // A link the app was started with ("packrat://server?..."), once; and links that come while it runs.
 QString startLink();
 void onLink(std::function<void(const QString&)> link);
+
+// Scrolling screenshots (ScrollShot.h): where the list of the open screen is, how long all of it is and how far it's
+// scrolled, all in the window's own pixels (an empty area: nothing scrolls); and what Android asks of it.
+void setScrollArea(const QRect& area, int whole, int at);
+struct ScrollPieces {
+    std::function<void()> begin;
+    std::function<void(int top, int bottom, std::function<void(const QImage& picture, int top, int bottom)> done)> piece;
+    std::function<void()> end;
+};
+void onScrollPieces(ScrollPieces answers);
+
+// Staying connected while another app is in front (StayConnected.java): what there is to keep, and what its notification
+// says. Android then doesn't cut the app's connections. On a PC it can't be done, but for the tests (YTA_STAY).
+struct Stay {
+    bool on = false;
+    QString title, text;
+    int percent = -1;                                  // of a transfer; below 0: none, or not known
+    bool busy = false;                                 // a transfer: the phone stays awake for it
+};
+bool canStay();
+void stay(const Stay& s);
+Stay stayForTests();                                   // the last one, on a PC
+void endStayForTests();
+void onStayEnded(std::function<void()> ended);         // Disconnect was tapped in the notification
+bool mayNotify();
+void askToNotify(bool page);                           // page: it was refused before, so Android's page of the app's notifications
 
 // The phone's text size, its light or dark look or its resolution was changed while the app is open.
 void onConfiguration(std::function<void()> changed);

@@ -9,6 +9,7 @@ QtObject {
     readonly property color border: c.border
     readonly property color text: c.text
     readonly property color muted: c.muted
+    readonly property color soft: Qt.tint(text, Qt.alpha(bg, 0.16))         // a long text, beside bold names and headings
     readonly property color accent: c.accent
     readonly property color link: c.accent_hover
     readonly property color accentText: c.accent_text
@@ -20,6 +21,20 @@ QtObject {
     readonly property color warnBg: c.warn_bg
     readonly property color err: c.err
     readonly property color errBg: c.err_bg
+
+    // A file's color by its kind (kindOf in PhoneFiles.cpp), the same as in the PC app.
+    function kindColor(kind) {
+        const dark = App.dark
+        switch (kind) {
+        case "folder": return link
+        case "video": return dark ? "#B99AFF" : "#6D45C9"
+        case "image": return dark ? "#5FD6A8" : "#117A52"
+        case "audio": return dark ? "#FF9CC2" : "#B82D68"
+        case "archive":
+        case "disc": return dark ? "#F0C06A" : "#8F5D00"
+        }
+        return muted
+    }
 
     function sp(px) { return Math.round(px * App.fontScale) }
     readonly property int small: sp(13)

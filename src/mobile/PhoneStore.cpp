@@ -104,8 +104,16 @@ core::SshProfile PhoneStore::server(const QString& name) const
     return i >= 0 ? m_servers.at(i) : core::SshProfile();
 }
 
+// The same computer: one of its addresses stayed. (Its name, its folders or the way there may be new.)
+static bool sameServer(const core::SshProfile& a, const core::SshProfile& b)
+{
+    return a.user == b.user && a.port == b.port && ((!a.host.isEmpty() && a.host == b.host) || (!a.tailscaleHost.isEmpty() && a.tailscaleHost == b.tailscaleHost));
+}
+
 QString PhoneStore::putServer(core::SshProfile p, const QString& old)
 {
+    const QString currentWas = m_current;
+    const core::SshProfile was = server(m_current);
     p.name = p.name.trimmed();
     if (p.name.isEmpty()) p.name = p.host.isEmpty() ? p.tailscaleHost : p.host;
     const QString wanted = p.name;
@@ -124,7 +132,8 @@ QString PhoneStore::putServer(core::SshProfile p, const QString& old)
     if (m_current.isEmpty()) m_current = p.name;
     save();
     emit serversChanged();
-    emit currentChanged();
+    // What belongs to the server in use (its folder, a console, a transfer) goes only when it's another one now.
+    if (currentWas.isEmpty() || !sameServer(was, server(m_current))) emit currentChanged();
     return p.name;
 }
 
@@ -134,10 +143,11 @@ void PhoneStore::removeServer(const QString& name)
     if (i < 0) return;
     m_servers.removeAt(i);
     m_configs.remove(name);
-    if (m_current == name) m_current = m_servers.isEmpty() ? QString() : m_servers.first().name;
+    const bool used = m_current == name;
+    if (used) m_current = m_servers.isEmpty() ? QString() : m_servers.first().name;
     save();
     emit serversChanged();
-    emit currentChanged();
+    if (used) emit currentChanged();
 }
 
 void PhoneStore::setCurrent(const QString& name)

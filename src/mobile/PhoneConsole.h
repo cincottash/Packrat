@@ -6,6 +6,7 @@
 #include "app/ShellSession.h"
 #include "app/TerminalScreen.h"
 
+#include <QTimer>
 #include <QPointer>
 #include <QVariantList>
 
@@ -39,8 +40,11 @@ public:
     Q_INVOKABLE void copySelection();
     Q_INVOKABLE void copyAll();
     Q_INVOKABLE void useCommand(int index);                             // typed in, for the user to press Enter
+    Q_INVOKABLE void typeLater(const QString& command);                 // typed in once a session is there; the console is about to be opened
+    void forgetLater() { m_later.clear(); }                             // the console was left before that
     Q_INVOKABLE void addCommand();
     Q_INVOKABLE void removeCommand(int index);
+    void startInside(const QString& command);                           // a container's shell: in the session there, or one of its own
     void setResting(bool on);
 
 signals:
@@ -52,7 +56,11 @@ signals:
     void said(const QString& text);
 
 private:
+    void runLine(const QString& line);
+    void begin(const QString& folder, const QString& command);
     void setState(const QString& s);
+    void hangUp();                                                      // Disconnect: the text stays, the session doesn't
+    void beginAgain();                                                  // the connection broke: a new session, once
 
     PhoneStore& m_store;
     PhoneServer& m_server;
@@ -61,4 +69,9 @@ private:
     QPointer<ShellSession> m_session;
     QString m_state = QStringLiteral("closed");
     bool m_ctrl = false, m_resting = false, m_hadSelection = false;
+    bool m_cut = false;                                                 // broken off, and the new session hasn't begun yet
+    qint64 m_openSince = 0, m_backAt = 0;
+    QString m_command;                                                  // what the session began with
+    QString m_later;                                                    // waits for the prompt
+    QTimer m_quiet;                                                     // the server's greeting has ended
 };

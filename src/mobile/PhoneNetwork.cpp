@@ -23,7 +23,7 @@ PhoneNetwork::PhoneNetwork(PhoneStore& store, PhoneServer& server, QObject* pare
     connect(&m_watch, &QTimer::timeout, this, &PhoneNetwork::lookHere);
     connect(&server, &PhoneServer::changed, this, &PhoneNetwork::routesChanged);
     connect(&server, &PhoneServer::connected, this, &PhoneNetwork::lookAtServer);
-    connect(&store, &PhoneStore::currentChanged, this, [this] {
+    const auto again = [this] {
         ++m_round;
         m_routes.clear();
         if (m_about != m_store.current()) {   // another server, not a change to this one
@@ -34,7 +34,9 @@ PhoneNetwork::PhoneNetwork(PhoneStore& store, PhoneServer& server, QObject* pare
         }
         emit routesChanged();
         emit tailscaleChanged();
-    });
+    };
+    connect(&store, &PhoneStore::currentChanged, this, again);
+    connect(&store, &PhoneStore::serversChanged, this, again);   // its addresses
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -120,6 +122,13 @@ QString PhoneNetwork::phoneTailscaleAddress(bool* otherVpn)
 {
     // Tailscale gives each device an address in 100.64.0.0/10 on its tunnel. Mobile networks use the same range for
     // their customers, so only a tunnel's address counts.
+#ifndef Q_OS_ANDROID
+    if (qEnvironmentVariableIsSet("YTA_PHONE_ADDRESS")) {                                // the preview on a PC, which may have Tailscale itself
+        if (otherVpn) *otherVpn = false;
+        const QString set = qEnvironmentVariable("YTA_PHONE_ADDRESS");
+        return set == QLatin1String("none") ? QString() : set;
+    }
+#endif
     const auto range = QHostAddress::parseSubnet(QStringLiteral("100.64.0.0/10"));
     QString found;
     bool other = false;
@@ -208,10 +217,11 @@ void PhoneNetwork::lookAtServer()
         m_serverIp.clear();
         const QByteArray t = out.trimmed();
         if (t.isEmpty()) return;
+        core::TailscaleStatus seen;
         if (t == "NONE") {
             m_serverText = QStringLiteral("Tailscale isn't on the server yet. Type there: curl -fsSL https://tailscale.com/install.sh | sh, then sudo tailscale up");
         } else {
-            const core::TailscaleStatus s = core::parseTailscaleStatus(t.mid(qMax(qsizetype(0), t.indexOf('{'))));
+            const core::TailscaleStatus s = seen = core::parseTailscaleStatus(t.mid(qMax(qsizetype(0), t.indexOf('{'))));
             if (s.ok && s.state == QLatin1String("Running")) {
                 m_serverName = s.self.dnsName;
                 m_serverIp = s.self.ip;
@@ -224,6 +234,7 @@ void PhoneNetwork::lookAtServer()
             }
         }
         emit tailscaleChanged();
+        if (seen.ok) emit serverStatus(seen);
     });
 }
 

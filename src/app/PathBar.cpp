@@ -1,5 +1,6 @@
 #include "PathBar.h"
 
+#include "FileIcons.h"
 #include "core/Ssh.h"
 
 #include <QDragEnterEvent>
@@ -10,6 +11,7 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QStackedLayout>
+#include <QTimer>
 #include <QToolButton>
 
 #include <algorithm>
@@ -70,6 +72,33 @@ void PathBar::setPath(const QString& path)
     rebuild();
 }
 
+void PathBar::setLook(bool quiet, const QString& serverName)
+{
+    if (quiet == m_quiet && serverName == m_server) return;
+    m_quiet = quiet;
+    m_server = serverName;
+    m_row->setContentsMargins(quiet ? 0 : 4, 1, 4, 1);
+    if (!m_buttons.isEmpty()) dressRoot(m_buttons.first());
+    fit();
+}
+
+// The top folder: a small picture of a server, or (quiet) the server's name.
+void PathBar::dressRoot(QToolButton* b)
+{
+    const bool text = m_quiet && !m_server.isEmpty();
+    b->setText(text ? m_server : QStringLiteral("/"));
+    b->setToolButtonStyle(text ? Qt::ToolButtonTextOnly : Qt::ToolButtonIconOnly);
+    b->setIconSize(QSize(16, 16));
+    if (!text) b->setIcon(icons::icon(QStringLiteral("drive"), palette().color(QPalette::PlaceholderText), 16));
+}
+
+void PathBar::changeEvent(QEvent* e)
+{
+    QFrame::changeEvent(e);
+    if (e->type() == QEvent::PaletteChange && !m_buttons.isEmpty())
+        QTimer::singleShot(0, this, [this] { if (!m_buttons.isEmpty()) dressRoot(m_buttons.first()); });
+}
+
 void PathBar::rebuild()
 {
     // Taken out of the bar first (setParent): until deleteLater ran, tests and the layout would still find them.
@@ -100,7 +129,8 @@ void PathBar::rebuild()
         auto* b = new QToolButton;
         b->setObjectName(QStringLiteral("crumb"));
         b->setText(f == QLatin1String("/") ? QStringLiteral("/") : f.section(QLatin1Char('/'), -1));
-        b->setToolTip(f);
+        b->setToolTip(f == QLatin1String("/") ? QStringLiteral("The whole server (/)") : f);
+        if (f == QLatin1String("/")) dressRoot(b);
         b->setProperty(kFolderProp, f);
         b->setAcceptDrops(true);
         b->installEventFilter(this);
@@ -112,6 +142,7 @@ void PathBar::rebuild()
         auto* arrow = new QToolButton;
         arrow->setObjectName(QStringLiteral("crumb"));
         arrow->setText(QStringLiteral("›"));
+        arrow->setProperty("arrow", true);
         arrow->setToolTip(QStringLiteral("The folders in %1").arg(f));
         arrow->setProperty(kFolderProp, f);
         connect(arrow, &QToolButton::clicked, this, [this, f] { emit childrenWanted(f); });
@@ -153,7 +184,7 @@ void PathBar::fit()
     if (!m_buttons.isEmpty()) {   // the folder shown is always there: a name too long for the bar is shortened
         QToolButton* last = m_buttons.last();
         const QString f = last->property(kFolderProp).toString();
-        const QString name = f == QLatin1String("/") ? f : f.section(QLatin1Char('/'), -1);
+        const QString name = f == QLatin1String("/") ? last->text() : f.section(QLatin1Char('/'), -1);
         last->setText(name);
         last->ensurePolished();
         if (const int over = last->sizeHint().width() + m_arrows.last()->sizeHint().width() - room; over > 0 && room > 0)

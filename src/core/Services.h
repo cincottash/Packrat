@@ -38,9 +38,18 @@ struct TailscaleDevice {
     QString name, dnsName, ip, os;
     bool online = false;
     QDateTime lastSeen;
+    QString id, ip6, user;      // user: who signed it in
+    QStringList tags;
+    QDateTime created, keyExpires;
+    QString direct, relay;      // the way there from here: a direct address, or a relay's name
+    bool exitNode = false;      // it may be the way to the internet for the others ...
+    bool exitNodeUsed = false;  // ... and is this computer's now
 };
 struct TailscaleStatus {
     bool ok = false;
+    QString version;            // "1.106.6"
+    QString network;            // whose tailnet it is, "sam@example.com"
+    QString suffix;             // its names' end, "tail1234.ts.net"
     QString state;              // "Running", "Stopped", "NeedsLogin"...
     TailscaleDevice self;
     QList<TailscaleDevice> peers;

@@ -92,7 +92,13 @@ AppPage {
             boundsBehavior: Flickable.StopAtBounds
             interactive: !selecting && !term.wholeScreen
             clip: true
-            onContentYChanged: if (moving) term.scrollTo(Math.round(term.scrollable - contentY / term.lineHeight))
+            // A finger's place becomes the nearest line; a screenshot piece must never begin below where it was asked to.
+            onContentYChanged: {
+                const back = term.scrollable - contentY / term.lineHeight
+                if (moving) term.scrollTo(Math.round(back))
+                else if (App.scrollShot.running) term.scrollTo(Math.ceil(back - 0.01))
+            }
+            property Item beside: parent                     // in a scrolling screenshot: the edges too
             onMovementEnded: follow()
             function follow() { if (!moving) contentY = (term.scrollable - term.scrolled) * term.lineHeight }
             onContentHeightChanged: follow()

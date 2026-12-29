@@ -9,6 +9,9 @@ Rectangle {
     property string title
     property string subtitle
     property bool elidePath: false            // the subtitle is a path: its end matters most
+    property string titleDoes                 // what a tap on the title does, for a screen reader; empty: nothing
+    signal titleClicked()
+    property bool barLine: true               // a line under the bar
     property string backIcon: "back"
     property string backText: "Back"
     property bool showBack: true
@@ -75,12 +78,22 @@ Rectangle {
                 elide: screen.elidePath ? Text.ElideLeft : Text.ElideRight
             }
         }
+        AbstractButton {
+            anchors { left: words.left; right: words.right; leftMargin: -4; verticalCenter: parent.verticalCenter }
+            height: parent.height
+            enabled: screen.titleDoes.length > 0
+            visible: enabled
+            text: screen.titleDoes
+            onClicked: screen.titleClicked()
+            background: Rectangle { radius: 14; color: parent.pressed ? Qt.alpha(Theme.text, 0.08) : "transparent" }
+        }
         Row {
             id: actionRow
             anchors { right: parent.right; rightMargin: screen.edgeGap; verticalCenter: parent.verticalCenter }
         }
         Rectangle {
             anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+            visible: screen.barLine
             height: 1
             color: Theme.border
         }

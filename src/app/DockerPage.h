@@ -1,0 +1,101 @@
+// The Docker page (System > Docker): the containers, Compose stacks, images, volumes and networks of one of the user's
+// servers. It works over SSH with the server's own `docker` program, so nothing has to be opened or installed there.
+#pragma once
+
+#include "DockerHost.h"
+#include "Page.h"
+#include "Settings.h"
+
+#include <QTimer>
+
+class ContainersTab;
+class DockerTab;
+class PathCombo;
+class QFrame;
+class QLabel;
+class QPushButton;
+class QStackedWidget;
+class QTabBar;
+class StacksTab;
+
+class DockerPage : public Page {
+    Q_OBJECT
+public:
+    enum Tab { Containers, Stacks, Images, Volumes, Networks, TabCount };
+
+    explicit DockerPage(Settings& s, QWidget* parent = nullptr);
+    ~DockerPage() override;
+
+    QString key() const override { return QStringLiteral("docker"); }
+    QString title() const override { return QStringLiteral("Docker"); }
+    QMenu* toolsMenu() override { return m_menu; }
+    QString badge() const override;                                   // how many containers need attention
+    QString statusText() const override;
+    bool isConnected() const;
+    QString statusTone() const override;
+    bool activityShown() const override { return false; }
+    void applyLook() override;
+    void resetView() override;
+    void saveState() override;
+    void focusSearch() override;
+    void unitsChanged() override;
+    bool canClose() override;
+    void log(const QString& text, bool detailed = false) override;    // the line at the bottom
+
+    void serversChanged();
+    void connectNow(bool quiet = false);      // quiet: with what's saved, asking nothing (the page opened again)
+    void disconnectNow();
+    void refreshAll();
+    void cleanUp();
+    void showTab(int tab);
+    DockerHost& docker() { return *m_docker; }
+    DockerTab* tab(int i) const { return m_tabs.value(i); }
+    void showSampleForScreenshot(int tab);    // a made-up server
+
+signals:
+    void serverEdited();
+    void serversWanted();                     // the Files page, to add one
+    void openConsole(const core::SshProfile& server, const QString& folder);
+    void openInside(const core::SshProfile& server, const QString& container, const QString& command);
+
+protected:
+    void showEvent(QShowEvent* e) override;
+    void hideEvent(QHideEvent* e) override;
+
+private:
+    const core::SshProfile* server() const;   // the chosen one
+    void connected(bool ok, const QString& error, const core::SshProfile& p);
+    void editFile(const core::docker::Stack& s);
+    void newStack();
+    void showAll();                           // the top, the notice or the tabs, the bottom
+    void showBottom();
+    void say(const QString& text, bool problem);
+    void saveSettingsSoon();
+    QStringList knownStacks(const QString& server) const;
+    void keepStacks();
+
+    Settings& m_s;
+    SshConnection* m_conn;
+    DockerHost* m_docker;
+    QMenu* m_menu;
+    bool m_connecting = false, m_connectedHere = false, m_sample = false, m_checkedHere = false;
+    QString m_error;                          // why it couldn't connect
+    QLabel *m_dot, *m_state, *m_facts;
+    PathCombo* m_servers;
+    QPushButton *m_connect, *m_disconnect;
+    QFrame* m_banner;
+    QLabel* m_bannerText;
+    QWidget *m_notice, *m_work;
+    QLabel* m_noticeText;
+    QPushButton *m_noticeButton, *m_noticeConsole;
+    QTabBar* m_bar;
+    QStackedWidget* m_stack;
+    QList<DockerTab*> m_tabs;
+    ContainersTab* m_containers;
+    StacksTab* m_stacks;
+    QLabel* m_bottom;
+    QPushButton *m_stop, *m_clean, *m_check, *m_refresh;
+    QString m_said;                           // shown in the bottom line for a while
+    bool m_saidProblem = false;
+    QTimer m_saidTimer, m_again, m_loadTimer, m_lost, m_saveTimer;
+};

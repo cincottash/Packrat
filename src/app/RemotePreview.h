@@ -1,37 +1,69 @@
-// The Server page's preview pane (Alt+P), as File Explorer's details pane: the selected item's picture or text, its
-// name and details. What it shows is fetched by the page; this only lays it out.
+// The Files page's details pane (Alt+P): the chosen item's picture, its name, what it is, the commands used most, its
+// facts, and what is in it (a folder's first files, a text file's start). What it shows is fetched by the page; this
+// only lays it out.
 #pragma once
 
-#include <QImage>
+#include "core/Ssh.h"
+
+#include <QPair>
+#include <QPixmap>
 #include <QWidget>
 
+class InsideList;
 class QLabel;
 class QPlainTextEdit;
+class QPushButton;
 class QScrollArea;
+class ToolIcon;
 
 class RemotePreview : public QWidget {
     Q_OBJECT
 public:
+    using Facts = QList<QPair<QString, QString>>;                  // "Size", "7.8 GB"
     explicit RemotePreview(QWidget* parent = nullptr);
     void showMessage(const QString& text);                         // nothing chosen, several chosen, ...
-    void showItem(const QIcon& icon, const QString& name, const QStringList& details);
-    void setImage(const QImage& img);                              // a picture file
+    void showItem(const core::RemoteEntry& e, const QString& name, const QStringList& chips, const Facts& facts);
+    void setImage(const QPixmap& img);                             // its picture
     void setText(const QString& text);                             // the start of a text file
-    void addDetails(const QStringList& lines);                     // more found later (a video's length, ...)
-    QString shownName() const;                                     // tests
-    bool showsImage() const;
+    void addChip(const QString& text);
+    void addFacts(const Facts& facts, int at = -1);                // more found later (a video's length, ...); at: before that one
+    void setInside(const QList<core::RemoteEntry>& first, int more);   // a folder's first items, and how many more there are
+    void setCommands(bool on);                                     // Open, Download, ...: there and working (not in the Trash)
+    QString shownName() const { return m_nameText; }               // tests
+    QString fact(const QString& label) const;                      // tests
+    QStringList insideNames() const;                               // tests
+    bool showsImage() const { return !m_image.isNull(); }
     bool showsText() const;
+
+signals:
+    void openWanted();
+    void downloadWanted();
+    void moreWanted(const QPoint& globalPos);
+    void insideOpened(const QString& name);                        // a double click on a folder's item in "Inside"
 
 protected:
     bool eventFilter(QObject* o, QEvent* e) override;
+    void changeEvent(QEvent* e) override;
 
 private:
-    void scaleImage();
-    QScrollArea* m_area;   // all of it: in a low window it scrolls, so no line of the details is cut off
+    void placePicture();
+    void writeFacts();
+    QScrollArea* m_area;   // all of it: in a low window it scrolls, so nothing is cut off
     QLabel* m_picture;
     QLabel* m_name;
-    QLabel* m_details;
+    QWidget* m_chipRow;
+    QList<QLabel*> m_chips;
+    QWidget* m_commands;
+    QPushButton* m_open;
+    QPushButton* m_download;
+    ToolIcon* m_more;
+    QLabel* m_facts;
+    QLabel* m_message;
+    QLabel* m_insideTitle;
+    InsideList* m_inside;
     QPlainTextEdit* m_text;
-    QImage m_image;
-    QStringList m_lines;
+    QPixmap m_image;
+    core::RemoteEntry m_entry;
+    QString m_nameText;
+    Facts m_factList;
 };

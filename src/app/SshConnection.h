@@ -47,6 +47,9 @@ public:
     };
     void open(const core::SshProfile& p, const QString& secret, const QString& knownHosts, bool acceptNewKey,
               std::function<void(Opened)> done);
+    // The same server once more, signed in the same way (its key is known by then): a second line beside the first one,
+    // for work that mustn't hold the first up.
+    void openLike(const SshConnection& other, std::function<void(Opened)> done);
     void close();
     // Cuts the network connection now, from the window's thread: work that waits on a server that no longer answers
     // fails at once, and what follows it too, until open() is called again.
@@ -56,6 +59,7 @@ public:
     const core::SshProfile& profile() const { return m_profile; }
     const core::SshRoute& route() const { return m_route; }     // the address in use, or used last
     QString fingerprint() const { return m_fingerprint; }       // of the server's key, once connected
+    QString home() const { return m_home; }                     // the user's folder there, once connected
     // A flag long work (uploads, downloads) checks to stop early.
     std::shared_ptr<std::atomic_bool> stopFlag() const { return m_stop; }
     void stop() { *m_stop = true; }
@@ -71,7 +75,8 @@ private:
     std::shared_ptr<std::atomic_bool> m_stop = std::make_shared<std::atomic_bool>(false);
     core::SshProfile m_profile;
     core::SshRoute m_route;
-    QString m_fingerprint;
+    QString m_fingerprint, m_home;
+    QString m_secret;               // of the last open(), in memory only: for openLike()
     bool m_open = false;
     int m_pending = 0;
 };

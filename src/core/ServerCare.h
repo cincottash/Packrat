@@ -47,6 +47,7 @@ QString composeApplyCommand(const QString& path);
 // The server's own place in Tailscale's network: prints `tailscale status --json`, or NONE when it has no Tailscale
 // (core::parseTailscaleStatus reads it). And the internet address of the network it's in, for DuckDNS.
 QString tailscaleCommand();
+QString tailscalePingCommand(const QString& address);      // asks a machine of the network; core::ts::pingText reads the answer
 QString publicAddressCommand();
 
 // Add to Phone: a server's settings as a link in a QR code. No password and no key in it; the fingerprint of the

@@ -29,7 +29,7 @@
 
 1. **Fetch.** Paste a YouTube channel's link, tick the videos and press **Start Download**. Or let a torrent finish.
 2. **Name.** Videos are named as they arrive. **Staging** does the same for downloaded films and shows.
-3. **Send.** **Transfer** takes it all to your server, and the **Server** page looks after it there.
+3. **Send.** **Transfer** takes it all to your server, and the **Files** page looks after it there.
 
 ## One voyage home
 
@@ -90,9 +90,10 @@ checked automatically before each release, but hasn't been used on a real Linux 
 ## Guide
 
 **[Getting started](docs/getting-started.md)** · **[YouTube](docs/youtube.md)** ·
-**[Staging and Transfer](docs/staging-and-transfer.md)** · **[Server](docs/server.md)** ·
-**[Torrents](docs/torrents.md)** · **[Phone app](docs/phone.md)** · **[Network](docs/network.md)** ·
-**[The window](docs/window.md)** · **[Reference](docs/reference.md)** · **[Building from source](docs/development.md)**
+**[Staging and Transfer](docs/staging-and-transfer.md)** · **[Files](docs/server.md)** ·
+**[Torrents](docs/torrents.md)** · **[Phone app](docs/phone.md)** · **[Tailscale](docs/tailscale.md)** · **[Docker](docs/docker.md)** ·
+**[Network](docs/network.md)** · **[The window](docs/window.md)** ·
+**[Reference](docs/reference.md)** · **[Building from source](docs/development.md)**
 
 Found a bug or have an idea? [Open an issue](https://github.com/cincottash/Packrat/issues).
 

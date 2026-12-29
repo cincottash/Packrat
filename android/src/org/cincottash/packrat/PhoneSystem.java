@@ -58,10 +58,15 @@ public class PhoneSystem {
             watching = true;
             activity.getApplication().registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
                 @Override public void onActivityCreated(Activity a, Bundle b) { prepare(a); }
-                @Override public void onActivityStarted(Activity a) { prepare(a); }
+                @Override public void onActivityStarted(Activity a) {
+                    prepare(a);
+                    if (a instanceof PhoneActivity) StayConnected.back();
+                }
                 @Override public void onActivityResumed(Activity a) { prepare(a); }
                 @Override public void onActivityPaused(Activity a) {}
-                @Override public void onActivityStopped(Activity a) {}
+                @Override public void onActivityStopped(Activity a) {
+                    if (a instanceof PhoneActivity) StayConnected.left(a);   // another app is in front, or the screen is off
+                }
                 @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
                 @Override public void onActivityDestroyed(Activity a) { known.remove(a); }
             });
@@ -91,6 +96,11 @@ public class PhoneSystem {
             return v.onApplyWindowInsets(in);
         });
         content.requestApplyInsets();
+        ScrollArea.place(a);
+    }
+
+    public static void scrollArea(Activity a, int left, int top, int width, int height, int whole, int at) {
+        ScrollArea.set(a, left, top, width, height, whole, at);
     }
 
     // From Android 15 on, apps are drawn under the status and navigation bars, and the keyboard covers the window

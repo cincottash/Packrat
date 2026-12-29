@@ -24,6 +24,8 @@ void QbtClient::setServer(const QString& url, const QString& user, const QString
     m_user = user;
     m_password = password;
     m_signedIn = false;
+    // Without the old session: qBittorrent accepts any password from a client that is signed in already.
+    m_net->setCookieJar(new QNetworkCookieJar(m_net));
 }
 
 static QNetworkRequest request(const QUrl& base, const QString& path)
@@ -58,9 +60,14 @@ QString QbtClient::httpError(QNetworkReply* r)
     if (r->error() == QNetworkReply::ConnectionRefusedError || r->error() == QNetworkReply::HostNotFoundError)
         return QStringLiteral("qBittorrent's Web UI doesn't answer at this address. In qBittorrent: Tools, Options, Web UI, "
                               "tick Web User Interface.");
-    if (status == 403) return QStringLiteral("qBittorrent refused the request (signed out, or too many failed sign-ins).");
-    if (status >= 400) return QStringLiteral("qBittorrent answered HTTP %1.").arg(status);
-    return r->errorString();
+    if (status < 400) return r->errorString();
+    // qBittorrent gives its reason as plain text, or only the status' own name ("Conflict"); a page is someone else's.
+    const QString text = QString::fromUtf8(r->readAll()).trimmed();
+    const QString name = r->attribute(QNetworkRequest::HttpReasonPhraseAttribute).toString();
+    if (!text.isEmpty() && text.size() <= 300 && !text.startsWith(QLatin1Char('<')) && text.compare(name, Qt::CaseInsensitive) != 0)
+        return QStringLiteral("%1 (HTTP %2)").arg(text).arg(status);
+    if (status == 401 || status == 403) return QStringLiteral("qBittorrent refused the request (HTTP %1).").arg(status);
+    return QStringLiteral("qBittorrent answered HTTP %1.").arg(status);
 }
 
 void QbtClient::finish(QNetworkReply* r, std::function<void(bool, QString, QByteArray)> done, bool retried,
@@ -79,6 +86,7 @@ void QbtClient::finish(QNetworkReply* r, std::function<void(bool, QString, QByte
             });
             return;
         }
+        m_status = status;
         if (r->error() != QNetworkReply::NoError) {
             done(false, httpError(r), {});
             return;
@@ -90,21 +98,40 @@ void QbtClient::finish(QNetworkReply* r, std::function<void(bool, QString, QByte
 void QbtClient::signIn(std::function<void(bool, QString)> done)
 {
     QNetworkReply* r = post(QStringLiteral("/api/v2/auth/login"), {{QStringLiteral("username"), m_user}, {QStringLiteral("password"), m_password}});
-    finish(r, [this, done](bool ok, const QString& error, const QByteArray& body) {
-        if (!ok) {
-            done(false, error);
-            return;
-        }
-        if (!body.trimmed().startsWith("Ok")) {
+    connect(r, &QNetworkReply::finished, this, [this, r, done] {
+        r->deleteLater();
+        const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        const QByteArray body = r->error() == QNetworkReply::NoError ? r->readAll().trimmed() : QByteArray();
+        // qBittorrent up to 5.1 answers 200 with "Ok." or "Fails."; from 5.2 on it is 204 without a text, or 401.
+        if (status == 401 || (status == 200 && body.startsWith("Fails"))) {
             done(false, QStringLiteral("qBittorrent refused the user name or password."));
             return;
         }
-        m_signedIn = true;
-        finish(get(QStringLiteral("/api/v2/app/version")), [this, done](bool, const QString&, const QByteArray& v) {
+        if (status == 403) {
+            done(false, QStringLiteral("qBittorrent blocked this computer for a while after too many failed sign-ins (an hour, unless "
+                                       "you changed it). Starting qBittorrent again lifts the block."));
+            return;
+        }
+        const bool redirected = status >= 300 && status < 400;
+        if (r->error() != QNetworkReply::NoError && status != 404 && status != 405) {
+            done(false, httpError(r));
+            return;
+        }
+        if (redirected || r->error() != QNetworkReply::NoError || (status == 200 && !body.isEmpty() && !body.startsWith("Ok"))) {
+            done(false, QStringLiteral("Another program answers at this address, not qBittorrent's Web UI. Check the port in qBittorrent: "
+                                       "Tools, Options, Web UI."));
+            return;
+        }
+        finish(get(QStringLiteral("/api/v2/app/version")), [this, done](bool ok, const QString& error, const QByteArray& v) {
+            if (!ok) {
+                done(false, error);
+                return;
+            }
             m_version = QString::fromUtf8(v).trimmed();
+            m_signedIn = true;
             done(true, QString());
         }, true, {});
-    }, true, {});
+    });
 }
 
 void QbtClient::torrents(std::function<void(bool, QList<core::QbtTorrent>, QString)> done)
@@ -141,17 +168,45 @@ void QbtClient::remove(const QStringList& hashes, bool deleteFiles, std::functio
     finish(again(), [done](bool ok, const QString& e, const QByteArray&) { done(ok, e); }, false, again);
 }
 
+// What qBittorrent said to a new torrent. Up to 5.1: 200 with "Ok." or "Fails."; from 5.2 on: 200 or 202 with the
+// counts as JSON, 409 when it took none (its reason isn't given: the torrent is there already), 415 for a bad file.
+void QbtClient::added(bool ok, const QString& error, const QByteArray& body, const std::function<void(bool, QString)>& done) const
+{
+    if (ok && body.trimmed().startsWith("Fails")) {
+        done(false, QStringLiteral("qBittorrent didn't take it: not a torrent, or it has it already."));
+    } else if (ok) {
+        const int pending = QJsonDocument::fromJson(body).object().value(QLatin1String("pending_count")).toInt();
+        done(true, pending > 0 ? QStringLiteral("qBittorrent is getting its .torrent file; it shows in the list after that.") : QString());
+    } else if (m_status == 409) {
+        done(false, QStringLiteral("qBittorrent didn't take it: most likely it has this torrent already."));
+    } else if (m_status == 415) {
+        done(false, QStringLiteral("That isn't a valid .torrent file."));
+    } else {
+        done(false, error);
+    }
+}
+
 void QbtClient::addUrls(const QStringList& urls, const QString& savePath, std::function<void(bool, QString)> done)
 {
-    auto again = [this, urls, savePath] {
+    addLinks(urls, QString(), savePath, std::move(done));
+}
+
+void QbtClient::addSearchResult(const core::search::Result& result, const QString& savePath, std::function<void(bool, QString)> done)
+{
+    // Some sites' results link to a page, and only the plugin that found it knows how to get the .torrent file.
+    const bool magnet = result.link.startsWith(QLatin1String("magnet:"), Qt::CaseInsensitive);
+    addLinks({result.link}, magnet ? QString() : result.plugin, savePath, std::move(done));
+}
+
+void QbtClient::addLinks(const QStringList& urls, const QString& plugin, const QString& savePath, std::function<void(bool, QString)> done)
+{
+    auto again = [this, urls, plugin, savePath] {
         QList<QPair<QString, QString>> form{{QStringLiteral("urls"), urls.join(QLatin1Char('\n'))}};
         if (!savePath.isEmpty()) form << QPair<QString, QString>{QStringLiteral("savepath"), savePath};
+        if (!plugin.isEmpty()) form << QPair<QString, QString>{QStringLiteral("downloader"), plugin};   // from 5.2 on; older ones skip it
         return post(QStringLiteral("/api/v2/torrents/add"), form);
     };
-    finish(again(), [done](bool ok, const QString& e, const QByteArray& body) {
-        if (ok && body.trimmed().startsWith("Fails")) done(false, QStringLiteral("qBittorrent didn't take the link (not a torrent, or already added)."));
-        else done(ok, e);
-    }, false, again);
+    finish(again(), [this, done](bool ok, const QString& e, const QByteArray& body) { added(ok, e, body, done); }, false, again);
 }
 
 void QbtClient::addFile(const QString& torrentFile, const QString& savePath, std::function<void(bool, QString)> done)
@@ -175,10 +230,7 @@ void QbtClient::addFile(const QString& torrentFile, const QString& savePath, std
         multi->setParent(r);
         return r;
     };
-    finish(again(), [done](bool ok, const QString& e, const QByteArray& body) {
-        if (ok && body.trimmed().startsWith("Fails")) done(false, QStringLiteral("qBittorrent didn't take the file."));
-        else done(ok, e);
-    }, false, again);
+    finish(again(), [this, done](bool ok, const QString& e, const QByteArray& body) { added(ok, e, body, done); }, false, again);
 }
 
 void QbtClient::defaultSavePath(std::function<void(QString)> done)
@@ -200,10 +252,11 @@ void QbtClient::searchStart(const QString& pattern, const QString& category, con
     const QList<QPair<QString, QString>> form = {{QStringLiteral("pattern"), pattern}, {QStringLiteral("category"), category},
                                                  {QStringLiteral("plugins"), plugins}};
     auto again = [this, form] { return post(QStringLiteral("/api/v2/search/start"), form); };
-    finish(again(), [done](bool ok, const QString& error, const QByteArray& body) {
+    finish(again(), [this, done](bool ok, const QString& error, const QByteArray& body) {
         if (!ok) {
-            // 409: qBittorrent runs as many searches as it allows already.
-            done(false, -1, error.contains(QLatin1String("409")) ? QStringLiteral("qBittorrent is running too many searches: stop one first.") : error);
+            // 409 with a reason: too many searches at once, or no Python for them.
+            done(false, -1, m_status == 409 && error.startsWith(QLatin1String("qBittorrent answered"))
+                                ? QStringLiteral("qBittorrent is running too many searches: stop one first.") : error);
             return;
         }
         const int id = QJsonDocument::fromJson(body).object().value(QLatin1String("id")).toInt(-1);

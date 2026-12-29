@@ -171,6 +171,35 @@ BuiltinTorrents::BuiltinTorrents(QObject* parent) : TorrentEngine(parent), d(std
     connect(&m_saveTimer, &QTimer::timeout, this, [this] { saveAll(false); });
     m_netTimer.setInterval(3000);
     connect(&m_netTimer, &QTimer::timeout, this, &BuiltinTorrents::checkNetwork);
+    m_listenTimer.setInterval(2000);
+    m_listenTimer.setSingleShot(true);
+    connect(&m_listenTimer, &QTimer::timeout, this, &BuiltinTorrents::listenAgain);
+}
+
+// The VPN has just connected and its address couldn't be used yet: libtorrent doesn't try again by itself.
+void BuiltinTorrents::listenAgain()
+{
+    if (!d->ses || m_waiting) return;
+    if (listenPort() > 0) {
+        m_listenTries = 0;
+        return;
+    }
+    if (++m_listenTries == kListenTries - 2) moveToFreePort();   // perhaps it is the port that is refused
+    else d->ses->reopen_network_sockets();
+}
+
+// The chosen port is refused (Windows keeps some ports for WSL and Hyper-V, and those blocks can change after a
+// restart): the engine moves to a free one instead of staying unreachable.
+void BuiltinTorrents::moveToFreePort()
+{
+    const int was = m_opt.port;
+    const int port = freePort(m_opt.loopbackOnly);
+    if (port <= 0) return;
+    m_opt.port = port;
+    applyAll();
+    emit message(was > 0 ? QStringLiteral("Port %1 can't be used on this PC (Windows keeps some ports for WSL and Hyper-V): now on port %2.").arg(was).arg(port)
+                         : QStringLiteral("Now on port %1.").arg(port));
+    emit portChanged(port);
 }
 
 void BuiltinTorrents::applyAll()
@@ -212,6 +241,7 @@ void BuiltinTorrents::checkNetwork()
     m_bound = vpn->addresses;
     m_vpnName = vpn->name == vpn->description ? vpn->name : QStringLiteral("%1, %2").arg(vpn->name, vpn->description);
     m_waiting = false;
+    m_listenTries = 0;
     applyAll();
     if (wasWaiting) d->ses->resume();
     emit message(QStringLiteral("Only through the VPN: %1 (%2).").arg(m_vpnName, m_bound.join(QStringLiteral(", "))));
@@ -344,18 +374,9 @@ void BuiltinTorrents::start(Done done)
     }
     m_saveTimer.start();
     m_netTimer.start();
-    // The chosen port refused (Windows keeps some ports for WSL and Hyper-V, and those blocks can change after a
-    // restart): the engine moves to a free one instead of staying unreachable.
+    m_listenTries = 0;
     QTimer::singleShot(2500, this, [this] {
-        if (!d->ses || m_waiting || listenPort() > 0) return;
-        const int was = m_opt.port;
-        const int port = freePort(m_opt.loopbackOnly);
-        if (port <= 0) return;
-        m_opt.port = port;
-        applyAll();
-        emit message(was > 0 ? QStringLiteral("Port %1 can't be used on this PC (Windows keeps some ports for WSL and Hyper-V): now on port %2.").arg(was).arg(port)
-                             : QStringLiteral("Now on port %1.").arg(port));
-        emit portChanged(port);
+        if (d->ses && !m_waiting && m_bound.isEmpty() && listenPort() <= 0) moveToFreePort();   // on the VPN: listenAgain
     });
     done(true, QString());
     if (picked > 0)
@@ -370,6 +391,7 @@ void BuiltinTorrents::stop()
     if (!d->ses) return;
     m_saveTimer.stop();
     m_netTimer.stop();
+    m_listenTimer.stop();
     d->ses->set_alert_notify([] {});
     saveAll(true);
     try {
@@ -452,6 +474,8 @@ void BuiltinTorrents::drain()
             d->flushing.remove(hash);
             d->onDisk.remove(hash);
             QFile::remove(d->resumeDir + QLatin1Char('/') + hash + QStringLiteral(".resume"));
+        } else if (lt::alert_cast<lt::listen_failed_alert>(a) && !m_bound.isEmpty() && m_listenTries < kListenTries) {
+            if (!m_listenTimer.isActive()) m_listenTimer.start();
         } else if (lt::alert_cast<lt::torrent_error_alert>(a) || lt::alert_cast<lt::file_error_alert>(a)
                    || lt::alert_cast<lt::listen_failed_alert>(a)) {
             emit message(text(a->message()));

@@ -4,15 +4,23 @@
 
 New here? Start with [Getting started](getting-started.md).
 
+The apps have a guide of their own, for setting things up step by step and for what to do when something doesn't work. It works
+without the internet: **Guide** in the PC app's sidebar (or F1, for the page that's open), and the book on the phone app's
+first screen.
+
+![The Guide page of the PC app: the topics at the left, and an article that shows step by step how to reach the server from anywhere, with a green tick at each step that's done](../.github/readme/guide.png)
+
 | Page | What's in it |
 |---|---|
 | **[Getting started](getting-started.md)** | The first start, the window, and the first download in four steps |
 | **[YouTube](youtube.md)** | Channels, what to include, naming, Shorts, deleted videos, new videos by themselves |
 | **[Staging and Transfer](staging-and-transfer.md)** | Jellyfin names for downloaded films and shows, and sending them to the server |
-| **[Server](server.md)** | Saved SSH servers, signing in with a key, the file manager, the console |
+| **[Files and your server](server.md)** | Saved SSH servers, signing in with a key, the file manager, the console |
 | **[Torrents](torrents.md)** | qBittorrent or the built-in engine, VPN only, searching torrent sites |
 | **[The phone app](phone.md)** | Installing it, adding a server, files, config files, services, console |
-| **[Network](network.md)** | Away from home with Tailscale; ExpressVPN, DuckDNS, Nginx Proxy Manager |
+| **[Tailscale](tailscale.md)** | Reaching the server from anywhere: setting it up, and looking after your network |
+| **[Docker](docker.md)** | The server's containers and stacks: starting, updating, logs, compose files, cleaning up |
+| **[Network](network.md)** | ExpressVPN, DuckDNS, Nginx Proxy Manager, and the server's two addresses |
 | **[The window](window.md)** | Cards, panels, lists, shortcuts, themes |
 | **[Reference](reference.md)** | Command line, where things are kept, credits |
 | **[Linux](linux.md)** | Starting the AppImage |

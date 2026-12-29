@@ -30,10 +30,18 @@ public:
 
     void serversChanged();
     void openSession(const core::SshProfile& p, const QString& folder = QString());
+    // A session that runs this and ends with it: a shell inside a container.
+    void openCommand(const core::SshProfile& p, const QString& title, const QString& command);
+    // A session with this typed in after its prompt, for the user to press Enter (the guide's commands).
+    void openTyped(const core::SshProfile& p, const QString& text);
     int sessionCount() const;
 
 private:
-    void start(TerminalWidget* term, const core::SshProfile& p, const QString& secret, bool accept, const QString& folder, int round);
+    struct First {                    // what a session starts with
+        QString folder, command, typed;
+    };
+    void openTab(const core::SshProfile& p, const QString& title, const First& first);
+    void start(TerminalWidget* term, const core::SshProfile& p, const QString& secret, bool accept, const First& first, int round);
     void closeTab(int index);
 
     Settings& m_s;

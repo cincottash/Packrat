@@ -1,10 +1,11 @@
-// One text file from the server. Lines aren't wrapped (their indentation matters); Save keeps the old version beside it.
+// One text file from the server, or Tailscale's access rules. Lines aren't wrapped (their indentation matters); Save keeps the old version beside it.
 import QtQuick
 import QtQuick.Controls.Basic
 
 AppPage {
     id: page
-    readonly property PhoneConfigs configs: App.configs
+    property var configs: App.configs         // or App.tailscale.rulesFile, which has the same words
+    readonly property bool onServer: configs === App.configs
     property string savedText                 // what the server has
     property bool dirty: false
     property bool finding: false
@@ -19,7 +20,7 @@ AppPage {
         if (finding) { finding = false; return true }
         if (!dirty) { configs.close(); return false }
         Qt.inputMethod.hide()
-        leaving.ask({ title: "Leave Without Saving?", text: "The changes to " + configs.name + " aren't on the server yet.", buttons: ["Save", "Leave Without Saving", "Stay"] })
+        leaving.ask({ title: "Leave Without Saving?", text: onServer ? "The changes to " + configs.name + " aren't on the server yet." : "The changes don't count yet.", buttons: ["Save", "Leave Without Saving", "Stay"] })
         return true
     }
     dialogs: [leaving]
@@ -82,9 +83,12 @@ AppPage {
         win.openSheet(configs.name, configs.path, [
             { text: "Find", icon: "search", run: () => { page.finding = true; findBox.forceActiveFocus(); Qt.inputMethod.show() } },
             { text: "Redo", icon: "refresh", off: !edit.canRedo, run: () => edit.step(false) },
-            { text: "Copy Everything", icon: "copy", run: () => { edit.selectAll(); edit.copy(); edit.deselect(); page.win.say("The whole file was copied.") } },
-            { text: configs.pinnedFile ? "Unpin From Config Files" : "Pin to Config Files", icon: "bookmark", run: () => configs.togglePin(configs.path) },
-            { text: "Undo the Last Save", info: "Brings the version before it back", icon: "undo", off: !configs.canUndoSave || configs.saving, run: () => configs.undoSave() }
+            { text: "Copy Everything", icon: "copy", run: () => { edit.selectAll(); edit.copy(); edit.deselect(); page.win.say(onServer ? "The whole file was copied." : "The rules were copied.") } },
+            onServer ? null : { text: "Check", info: "Tailscale looks for mistakes; nothing changes", icon: "select", off: !configs.writable || configs.saving, run: () => configs.check(edit.text) },
+            onServer ? null : { text: "How Rules Are Written", icon: "info", run: () => Qt.openUrlExternally("https://tailscale.com/kb/1337/policy-syntax") },
+            !onServer || !App.docker.knows(configs.path) ? null : { text: "Check", info: "Docker looks for mistakes; nothing changes", icon: "select", off: configs.saving, run: () => App.docker.check(configs.path, edit.text) },
+            !onServer ? null : { text: configs.pinnedFile ? "Unpin From Config Files" : "Pin to Config Files", icon: "bookmark", run: () => configs.togglePin(configs.path) },
+            !onServer ? null : { text: "Undo the Last Save", info: "Brings the version before it back", icon: "undo", off: !configs.canUndoSave || configs.saving, run: () => configs.undoSave() }
         ])
     }
     function preview(what) {
@@ -156,6 +160,7 @@ AppPage {
     }
     Flickable {
         id: scroll
+        property Item beside: gutter                 // in a scrolling screenshot: the line numbers too
         anchors { left: gutter.right; right: parent.right; top: findBar.bottom; bottom: keys.top }
         contentWidth: Math.max(width, edit.implicitWidth + 40)
         contentHeight: Math.max(height, edit.implicitHeight + 40)

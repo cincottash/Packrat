@@ -59,6 +59,9 @@ public:
     void setRightReserve(std::function<int(int viewportWidth)> reserve);
     int rightReserve() const;
 
+    // The rows are painted by the list's own delegate, their colors too: nothing is added beside the last column.
+    void setOwnRows(bool on) { m_ownRows = on; }
+
     bool selecting() const { return m_band != nullptr && m_active; }
     int hoverRow() const { return m_hover; }  // the row under the pointer (-1: none)
     bool pointerOver() const;                 // the pointer is over the list (a re-sort waits)
@@ -103,6 +106,7 @@ private:
     QTimer m_scroll;                     // scrolls while the box is dragged past the top or bottom edge
     int m_hover = -1;
     bool m_pointerInside = false;
+    bool m_ownRows = false;
 
     // Columns
     ListColumns m_cols;

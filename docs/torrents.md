@@ -8,11 +8,21 @@
 
 Choose the **Engine**:
 
-- **qBittorrent Web UI:** in qBittorrent, turn on **Tools ▸ Options ▸ Web UI**, set a user name and password, then
-  press **Connect**.
+- **qBittorrent Web UI:** in qBittorrent, open **Tools ▸ Options ▸ Web UI**, tick **Web User Interface**, set a user
+  name and password, and leave qBittorrent running. In Packrat, type the address (`http://localhost:8080` on the same
+  PC), the user name and the password, and press **Connect**. Works with qBittorrent 4 and 5.
 - **Built-In Engine:** press **Start Engine**. Torrents download while the app runs and carry on where they stopped
   when it starts again. **Connection: Only Through the VPN** keeps them on the VPN's connection, links to `.torrent`
   files included; while the VPN is off nothing is sent.
+
+When qBittorrent doesn't connect, the line under the button says why:
+
+| It says | What to do |
+|---|---|
+| **… refused the user name or password** | Type them again as set in qBittorrent's **Web UI** options. |
+| **… Web UI doesn't answer at this address** | Start qBittorrent, tick **Web User Interface**, and compare the port. |
+| **… blocked this computer for a while** | Too many wrong passwords. Start qBittorrent again, then connect. |
+| **Another program answers at this address** | Give qBittorrent's Web UI another port, and use it in the address. |
 
 **Open in Staging** takes a finished torrent's folder to the [Staging](staging-and-transfer.md#staging) page.
 

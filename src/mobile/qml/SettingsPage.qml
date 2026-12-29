@@ -24,9 +24,34 @@ AppPage {
             Toggle {
                 width: parent.width
                 text: "Allow Deleting From This Phone"
-                info: "Off: Files has no Delete button. On: it asks each time and uses the server's Trash"
+                info: "Off: Files has no Delete button, and Docker removes nothing. On: both ask each time"
                 on: App.allowDelete
                 onToggledTo: (on) => App.allowDelete = on
+            }
+        }
+        Card {
+            width: parent.width
+            visible: App.canStay
+            heading: "Connection"
+            padding: 0
+            Toggle {
+                width: parent.width
+                text: "Stay Connected in the Background"
+                info: "Console sessions, uploads and downloads go on while another app is in front. Android shows a notification as long as it does"
+                on: App.stay
+                onToggledTo: (on) => App.stay = on
+            }
+            Line { visible: noNote.visible }
+            ListRow {
+                id: noNote
+                width: parent.width
+                visible: App.stay && !App.mayNotify
+                height: visible ? implicitHeight : 0
+                line: false
+                text: "Notifications Are Off"
+                info: "It stays connected, but Android can't show it. Tap to allow them"
+                onClicked: App.askToNotify()
+                Icon { width: 40; height: 24; name: "next"; color: Theme.muted }
             }
         }
         Card {
@@ -71,6 +96,13 @@ AppPage {
             width: parent.width
             heading: "About"
             padding: 0
+            ListRow {
+                width: parent.width
+                text: "Guide"
+                info: "How things are set up, and what to do when something doesn't work"
+                onClicked: page.win.go("GuidePage")
+                Icon { width: 40; height: 24; name: "next"; color: Theme.muted }
+            }
             ListRow {
                 width: parent.width
                 text: "Privacy Policy"

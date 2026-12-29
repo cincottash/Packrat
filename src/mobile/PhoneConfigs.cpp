@@ -261,6 +261,7 @@ void PhoneConfigs::offerToApply(const QString& otherwise)
                        {}, {}, {QStringLiteral("Apply Now"), QStringLiteral("Later")}},
               [this, path](int button, const QString&) {
                   if (button != 0) return;
+                  if (m_apply && m_apply(path)) return;
                   emit said(QStringLiteral("Applying..."));
                   m_server.run<QString>([path](core::SshSession& s) {
                       QByteArray out;

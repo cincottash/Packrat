@@ -22,7 +22,7 @@ struct SshRoute {
     bool tailscale = false;
 };
 
-// A server as the user set it up (Server page). Passwords and key passphrases live in the credential store.
+// A server as the user set it up (Files page). Passwords and key passphrases live in the credential store.
 struct SshProfile {
     QString name;                       // shown: "Media Server"
     QString host;                       // its address at home
@@ -94,9 +94,16 @@ public:
     bool makeFolder(const QString& path, QString* error);         // and the missing folders above it
     bool removeFile(const QString& path, QString* error);
     bool removeTree(const QString& path, QString* error);         // a folder and everything in it
-    // progress(done, total) returns false to stop. A partial upload is resumed when the remote file is smaller.
+    // Gives `from` the name `to`, in place of a file that's there.
+    bool renameOver(const QString& from, const QString& to, QString* error);
+    // progress(done, total) returns false to stop. A remote file that's smaller is carried on with, so `remote` is
+    // uploadPart()'s name: an unfinished file never has the real one, and only the very same local file is carried on
+    // with. false when the source couldn't be read to its end.
+    static QString uploadPart(const QString& local, const QString& remote);
     bool upload(const QString& local, const QString& remote, const std::function<bool(qint64, qint64)>& progress, QString* error);
     bool download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error);
+    // A file from `from` on, piece by piece: to(bytes, how many) returns false to stop (it says why itself).
+    bool read(const QString& remote, qint64 from, const std::function<bool(const char*, qint64)>& to, QString* error);
     // The first maxBytes of a file, into memory (the preview pane's pictures and text).
     bool readStart(const QString& remote, qint64 maxBytes, QByteArray* data, QString* error);
     // A new small file with these bytes, only the owner may read or write it (the config editor's; see ConfigFiles.h).

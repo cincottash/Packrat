@@ -13,8 +13,9 @@ AbstractButton {
     property bool line: true                  // a line under it
     property bool selected: false
     property bool elideMiddle: false          // a long file name keeps its ending
+    property int least: 64                    // its height with one line
     default property alias buttons: side.data
-    implicitHeight: Math.max(64, words.implicitHeight + 20)
+    implicitHeight: Math.max(least, words.implicitHeight + 20)
     Accessible.name: text + (info ? ", " + info : "") + (state_ ? ", " + state_ : "")
     background: Rectangle {
         color: row.selected ? Qt.alpha(Theme.accent, 0.22) : row.pressed ? Qt.alpha(Theme.text, 0.07) : "transparent"
@@ -44,7 +45,7 @@ AbstractButton {
                 verticalCenter: parent.verticalCenter
             }
             spacing: 2
-            Words { width: parent.width; text: row.text; elide: row.elideMiddle ? Text.ElideMiddle : Text.ElideRight }
+            Words { width: parent.width; text: row.text; elide: row.elideMiddle ? Text.ElideMiddle : Text.ElideRight; wrapMode: row.elideMiddle ? Text.NoWrap : Text.Wrap; maximumLineCount: row.elideMiddle ? 1 : 2 }
             Muted { width: parent.width; text: row.info; elide: Text.ElideRight; visible: text.length > 0; maximumLineCount: 2; wrapMode: Text.Wrap }
             Muted { width: parent.width; text: row.state_; color: row.stateColor; elide: Text.ElideRight; visible: text.length > 0 }
         }

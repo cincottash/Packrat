@@ -37,6 +37,18 @@ QString safeName(const QString& name, int maxLength)
     return s.isEmpty() ? QStringLiteral("_") : s;
 }
 
+QString localName(const QString& name)
+{
+#ifdef Q_OS_WIN
+    static const QRegularExpression wrong(QStringLiteral("[<>:\"/\\\\|?*\\x00-\\x1f]|[. ]$|^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\\.|$)"), QRegularExpression::CaseInsensitiveOption);
+    if (!wrong.match(name).hasMatch()) return name;
+    const QString safe = safeName(name, 240);
+    return wrong.match(safe).hasMatch() ? QLatin1Char('_') + safe : safe;
+#else
+    return name;
+#endif
+}
+
 int placeOnDay(const Channel& c, const Video& v)
 {
     // The list is newest first, so the first upload of a day is the last one of that day in the list.

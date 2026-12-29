@@ -10,6 +10,13 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <!-- Staying connected to the server in the background (StayConnected.java), when the user turned it on. Android asks for
+         CHANGE_NETWORK_STATE from an app whose service holds a connection to a device over the network. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Android hides other apps: without this the app couldn't tell whether Tailscale is installed. -->
     <queries>
@@ -61,12 +68,19 @@
                 android:name="android.app.arguments"
                 android:value="-- %%INSERT_APP_ARGUMENTS%% --" />
 
-            <!-- The app's events go on when another app is in front: a console session or an upload isn't cut off at once.
-                 Android still freezes or ends the app later as it sees fit. -->
+            <!-- The app's events go on when another app is in front. With the service below Android also leaves its connections
+                 alone; without it (Stay Connected is off) it cuts them after a few seconds. -->
             <meta-data
                 android:name="android.app.background_running"
                 android:value="true" />
         </activity>
+
+        <!-- stopWithTask: the app swiped away in Recents is an app the user has ended. -->
+        <service
+            android:name="org.cincottash.packrat.StayConnected"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice"
+            android:stopWithTask="true" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

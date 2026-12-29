@@ -10,30 +10,50 @@ qt_add_executable(phone
     PhoneApp.cpp
     PhoneConfigs.cpp
     PhoneConsole.cpp
+    PhoneDocker.cpp
     PhoneFiles.cpp
+    PhoneGuide.cpp
     PhoneNetwork.cpp
     PhoneServer.cpp
     PhoneServices.cpp
+    PhoneStay.cpp
     PhoneStore.cpp
+    PhoneTailscale.cpp
+    SavedFiles.cpp
+    ScrollShot.cpp
     TerminalItem.cpp
+    ThumbImages.cpp
+    TwoFingers.cpp
+    ../app/DockerHost.cpp
+    ../app/DockerSample.cpp
     ../app/ShellSession.cpp
     ../app/SshConnection.cpp
+    ../app/Tailnet.cpp
+    ../app/TailnetSample.cpp
     ../app/TerminalScreen.cpp
     ../app/ThemeData.cpp
+    ../app/Thumbs.cpp
     ../core/ConfigFiles.cpp
+    ../core/Docker.cpp
+    ../core/FileKinds.cpp
     ../core/Format.cpp
+    ../core/Guide.cpp
     ../core/RemoteOps.cpp
     ../core/ServerCare.cpp
+    ../core/ServerJob.cpp
     ../core/Services.cpp
     ../core/Ssh.cpp
     ../core/SshKeys.cpp
+    ../core/Tailscale.cpp
+    ../core/TailscaleWords.cpp
 )
 set_target_properties(phone PROPERTIES OUTPUT_NAME ${APP_NAME}-phone)
 
 set(SCREENS
     Main Theme Icon IconButton Words Muted PillButton Toggle Field Card ListRow AppPage Scroller SheetMenu KeyRow QuestionDialog
     PropertiesDialog Toast LockPage HomePage FilesPage ConfigsPage EditorPage ConsolePage NetworkPage ServicesPage LogPage
-    ServersPage ServerForm SettingsPage ThemesPage)
+    ServersPage ServerForm SettingsPage ThemesPage Choice Tag TailscalePage TailscaleMachine TailscaleForm TailscaleKey
+    FactRow ThingCard TabChips AskingBar Thumb Tick FileRow FileTile BarButton DockerPage DockerContainer DockerStack DockerVariables DockerClean DockerWatch GuidePage GuideTopic GuideArticle GuideWords GuideStep GuideBlock)
 set(SCREEN_FILES "")
 foreach(name IN LISTS SCREENS)
     # In the module's own folder (not its qml/): only there do the files see App and Theme without importing them.
@@ -50,12 +70,17 @@ qt_add_qml_module(phone
         PhoneApp.h
         PhoneConfigs.h
         PhoneConsole.h
+        PhoneDocker.h
         PhoneFiles.h
+        PhoneGuide.h
         PhoneNetwork.h
         PhoneServer.h
         PhoneServices.h
         PhoneStore.h
+        PhoneTailscale.h
+        ScrollShot.h
         TerminalItem.h
+        TwoFingers.h
 )
 target_include_directories(phone PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(phone PRIVATE APP_NAME="${APP_NAME}" APP_ORG="${APP_ORG}" APP_VERSION="${APP_VERSION}")
@@ -65,6 +90,9 @@ qt_add_resources(phone phone_resources PREFIX "/" BASE ${CMAKE_SOURCE_DIR}/resou
     ${CMAKE_SOURCE_DIR}/resources/icon.svg
     ${CMAKE_SOURCE_DIR}/resources/fonts/JetBrainsMono-Regular.ttf
     ${CMAKE_SOURCE_DIR}/resources/fonts/JetBrainsMono-Bold.ttf)
+
+file(GLOB GUIDE CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/resources/guide/*)
+qt_add_resources(phone phone_guide PREFIX "/" BASE ${CMAKE_SOURCE_DIR}/resources FILES ${GUIDE})
 
 if(ANDROID)
     # libssh2 and OpenSSL, built by packaging/android/build-deps.sh: <folder>/<abi>/{include,lib}.

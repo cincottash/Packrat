@@ -7,6 +7,7 @@
 #include "AndroidSystem.h"
 #include "IconImages.h"
 #include "PhoneApp.h"
+#include "ThumbImages.h"
 
 #include <QCommandLineParser>
 #include <QDir>
@@ -54,6 +55,8 @@ int pictures(const QCommandLineParser& cli, PhoneApp& app, QQuickWindow* window)
     const QStringList size = cli.value(QStringLiteral("size")).split(QLatin1Char('x'));
     window->resize(size.value(0).toInt(), size.value(1).toInt());
     window->show();
+    app.tailscale()->showSample();
+    app.docker()->showSample();
     wait(100);
     const QStringList server = cli.value(QStringLiteral("server")).split(QLatin1Char('|'));
     if (server.size() >= 5) {
@@ -78,7 +81,7 @@ int pictures(const QCommandLineParser& cli, PhoneApp& app, QQuickWindow* window)
         QMetaObject::invokeMethod(window, "showScreen", Q_RETURN_ARG(QVariant, found), Q_ARG(QVariant, screen));
         if (!found.toBool()) std::fprintf(stderr, "no screen %s\n", qPrintable(screen));
         wait(250);
-        waitFor([&app] { return !app.server()->busy() && !app.files()->loading(); }, 15000);
+        waitFor([&app] { return !app.server()->busy() && app.files()->settled(); }, 15000);
         wait(350);
         const QImage img = window->grabWindow();
         QString name = screen;
@@ -147,12 +150,20 @@ int main(int argc, char** argv)
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &gui, [] { QCoreApplication::exit(4); }, Qt::QueuedConnection);
     engine.addImageProvider(QStringLiteral("icons"), new IconImages);   // the engine's from here on
+    engine.addImageProvider(QStringLiteral("thumbs"), new ThumbImages(app.files()->thumbs()));
     engine.loadFromModule("Packrat", "Main");
     if (engine.rootObjects().isEmpty()) return fail(QStringLiteral("The interface couldn't be loaded."));
     auto* window = qobject_cast<QQuickWindow*>(engine.rootObjects().first());
     if (!window) return fail(QStringLiteral("No window."));
 
     if (screenshot) return pictures(cli, app, window);
+
+    // Scrolling screenshots: Android is told where the list of the open screen is, and gets its pictures from there.
+    ScrollShot* shot = app.scrollShot();
+    QObject::connect(shot, &ScrollShot::areaChanged, shot, [shot] { android_system::setScrollArea(shot->area(), shot->whole(), shot->at()); });
+    android_system::onScrollPieces({[shot] { shot->begin(); }, [shot](int top, int bottom, auto done) { shot->piece(top, bottom, std::move(done)); },
+                                    [shot] { shot->end(); }});
+    shot->watch(window);
 
     QObject::connect(&gui, &QGuiApplication::applicationStateChanged, &app, [&app](Qt::ApplicationState s) {
         // Only truly away counts: a dialog of Android's in front of the app makes it "inactive" too.

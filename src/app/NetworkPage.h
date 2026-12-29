@@ -40,10 +40,12 @@ public:
     void log(const QString& text, bool detailed = false) override;
 
     void refreshAll();
-    void serversChanged();              // the Server page's list changed
+    void serversChanged();              // the Files page's servers changed
     void showTailscale(const core::TailscaleStatus& s);   // fills the card and the list
     static QString expressVpnTool();
+    static void setExpressVpnTool(const QString& path);   // tests: a stand-in instead of the installed one
     static QString tailscaleTool();
+    static void setTailscaleTool(const QString& path);    // tests: likewise; "-": as if it weren't installed
 
 signals:
     void serverEdited();                // a server got its Tailscale address here
@@ -77,6 +79,9 @@ private:
     QMenu* m_menu = nullptr;
     QNetworkAccessManager* m_net = nullptr;
     core::VpnStatus m_vpn;
+    enum class VpnWant { Nothing, On, Off } m_vpnWant = VpnWant::Nothing;   // after Connect or Disconnect: what it is waited for
+    int m_vpnTries = 0;
+    QTimer m_vpnTimer;
     core::TailscaleStatus m_ts;
     bool m_shownOnce = false;
 

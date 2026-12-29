@@ -1,0 +1,27 @@
+title: Work With Your Server's Files
+name: Files on Your Server
+intro: Everything happens on the server itself: copying a film there doesn't send it through this computer.
+minutes: 4
+for: pc
+
+## Get around
+Click a folder in the path at the top, or type one with Ctrl+L. The mouse's side buttons go back and forward. **Places** at the left holds your home folder, the media folder and what you pin there. A middle click opens a folder in a new tab.
+open: server
+## Change the view
+Hold Ctrl and turn the mouse wheel: the pictures grow and shrink, then the list changes from tiles to details, as in Windows. The buttons at the top right do the same. Folders of films show their posters.
+## Find something
+Ctrl+K goes to the search box. The folder is filtered while you type; Enter looks in every folder below.
+## Copy, move, rename
+Use the buttons above the list, the usual keys (Ctrl+C, Ctrl+X, Ctrl+V, F2) or drag items onto a folder. Chosen several? F2 renames them all at once. Ctrl+Z takes the last step back.
+## To and from this computer
+Drag files from Explorer into the list to upload them. Drag items onto Explorer, or click **Download**, to get them.
+## Delete, and get it back
+Delete moves items to the server's **Trash**. Open it at the left and click **Restore** to put them back. Shift+Delete is for good, and asks first.
+## See how big a folder is
+Alt+Enter opens **Properties**: how much a folder holds, how many files, and who may read or change it.
+## Change how the page looks
+**View**, **Tabs and Commands** switches between the full look with tabs and buttons and a quiet one with just your files.
+
+## Next Steps
+- transfer
+- console

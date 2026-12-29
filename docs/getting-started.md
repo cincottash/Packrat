@@ -45,5 +45,8 @@ Everything else about channels: **[YouTube](youtube.md)**.
 | **[Torrents](torrents.md)** | The torrents in qBittorrent, or downloaded by the app's own engine, and a search |
 | **[Staging](staging-and-transfer.md#staging)** | Jellyfin-named copies of downloaded films and shows |
 | **[Transfer](staging-and-transfer.md#transfer)** | Sending them to the server |
-| **[Server](server.md)** and **[Console](server.md#console)** | The server's status, a full file manager on it, and terminal tabs |
+| **[Files](server.md)** and **[Console](server.md#console)** | A full file manager on your server, how the server is, and terminal tabs |
+| **[Docker](docker.md)** | The server's containers and stacks: how they are, updates, logs, compose files |
 | **[Network](network.md)** | ExpressVPN, Tailscale, DuckDNS and Nginx Proxy Manager in one place |
+| **[Tailscale](tailscale.md)** | Your private network: its machines, names, users, rules and settings |
+| **Guide** | How to set things up and what to do when something doesn't work, inside the app: F1 opens the article for the page you're on |

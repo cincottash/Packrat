@@ -1,6 +1,7 @@
 #include "PhoneApp.h"
 
 #include "AndroidSystem.h"
+#include "SavedFiles.h"
 #include "app/Themes.h"
 
 #include <QClipboard>
@@ -36,9 +37,14 @@ PhoneApp::PhoneApp(const QString& folder, QObject* parent)
       m_configs(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
       m_services(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
       m_network(m_store, m_server),
-      m_console(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); })
+      m_tailscale(m_store, m_server, m_network, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
+      m_console(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
+      m_docker(m_store, m_server, m_console, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
+      m_guide(m_store, m_server, m_network, m_tailscale, m_docker),
+      m_stay(m_store, m_server, m_files, m_console, [this](const Question& q, Answer a) { ask(q, std::move(a)); })
 {
     g_app = this;
+    saved_files::setFolderForPc(folder + QStringLiteral("/Download"));
     m_locked = lock() && canLock();
     m_fontScale = qBound(0.85, android_system::fontScale(), 1.6);
     connect(&m_server, &PhoneServer::said, this, &PhoneApp::said);
@@ -49,6 +55,10 @@ PhoneApp::PhoneApp(const QString& folder, QObject* parent)
     });
     connect(&m_services, &PhoneServices::said, this, &PhoneApp::said);
     connect(&m_network, &PhoneNetwork::said, this, &PhoneApp::said);
+    connect(&m_tailscale, &PhoneTailscale::said, this, &PhoneApp::said);
+    connect(&m_docker, &PhoneDocker::said, this, &PhoneApp::said);
+    connect(&m_guide, &PhoneGuide::said, this, &PhoneApp::said);
+    m_configs.setApply([this](const QString& path) { return m_docker.apply(path); });
     connect(&m_console, &PhoneConsole::said, this, &PhoneApp::said);
     connect(&m_store, &PhoneStore::trouble, this, &PhoneApp::said);
     connect(&m_store, &PhoneStore::serversChanged, this, &PhoneApp::serversChanged);
@@ -162,6 +172,7 @@ void PhoneApp::setActive(bool active)
     if (!active) {
         if (!m_away) m_away = now;
         m_server.appActive(false);
+        m_docker.rest();
         return;
     }
     const qint64 away = m_away ? now - m_away : 0;
@@ -214,7 +225,7 @@ void PhoneApp::setAllowDelete(bool on)
     if (on == allowDelete()) return;
     if (!on) return m_store.set(QStringLiteral("allow_delete"), false);
     ask(Question{QStringLiteral("Allow Deleting From This Phone?"),
-                 QStringLiteral("Files then has a Delete button. It asks each time and moves things to the server's Trash; nothing is deleted for good from the phone."),
+                 QStringLiteral("Files then has a Delete button: it moves things to the server's Trash. Docker can remove containers, images, volumes and networks: for those there is no Trash. Both ask each time."),
                  {}, {}, {QStringLiteral("Allow"), QStringLiteral("Cancel")}, true},
         [this](int button, const QString&) {
             if (button == 0) m_store.set(QStringLiteral("allow_delete"), true);
@@ -233,13 +244,14 @@ void PhoneApp::setKeepOn(bool on)
 void PhoneApp::setConsoleShown(bool on)
 {
     m_consoleShown = on;
+    if (!on) m_console.forgetLater();
     updateKeepOn();
 }
 
 void PhoneApp::updateKeepOn()
 {
-    // Android holds an app's network back when the screen is off: an upload would stand still.
-    android_system::keepScreenOn((m_consoleShown && keepOn()) || !m_files.work().isEmpty());
+    // Android holds an app's network back when the screen is off: an upload would stand still, unless the app stays connected.
+    android_system::keepScreenOn((m_consoleShown && keepOn()) || (!m_files.work().isEmpty() && !stay()));
 }
 
 void PhoneApp::leave() { android_system::leaveApp(); }

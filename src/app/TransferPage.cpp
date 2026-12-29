@@ -153,7 +153,7 @@ QWidget* TransferPage::buildLeft()
     (m_s.transferTarget == QLatin1String("folder") ? m_toFolder : m_toServer)->setChecked(true);
     b->addWidget(m_toServer);
     m_serverCombo = new PathCombo(16);
-    m_serverCombo->setToolTip(QStringLiteral("The servers set up on the Server page."));
+    m_serverCombo->setToolTip(QStringLiteral("The servers set up on the Files page."));
     b->addWidget(m_serverCombo);
     b->addWidget(m_toFolder);
     m_to = new QLineEdit(m_s.transferTo);
@@ -210,7 +210,7 @@ QWidget* TransferPage::buildLeft()
         m_s.transferMethod = m_method->currentData().toString();
         m_methodNote->setText(m_s.transferMethod == QLatin1String("rsync")
                                   ? rsyncNote
-                                  : QStringLiteral("The app copies the files itself with the server's sign-in from the Server page. "
+                                  : QStringLiteral("The app copies the files itself with the server's sign-in from the Files page. "
                                                    "Files already there with the same size are skipped."));
         saveSettingsSoon();
         updateButtons();
@@ -436,7 +436,7 @@ void TransferPage::serversChanged()
     const QSignalBlocker b(m_serverCombo);
     m_serverCombo->clear();
     for (const core::SshProfile& p : m_s.servers) m_serverCombo->addItem(QStringLiteral("%1 (%2)").arg(p.name, p.address()), p.name);
-    if (m_s.servers.isEmpty()) m_serverCombo->addItem(QStringLiteral("No Servers: Add One on the Server Page"), QString());
+    if (m_s.servers.isEmpty()) m_serverCombo->addItem(QStringLiteral("No Servers: Add One on the Files Page"), QString());
     const int i = m_serverCombo->findData(m_s.transferServer);
     m_serverCombo->setCurrentIndex(qMax(0, i));
     m_s.transferServer = m_serverCombo->currentData().toString();
@@ -530,7 +530,7 @@ void TransferPage::updateButtons()
     QString why;
     const bool toServer = m_toServer && m_toServer->isChecked();
     if (m_fileModel->rowCount() == 0) why = QStringLiteral("Nothing to send.");
-    else if (toServer && !server()) why = QStringLiteral("Add a server on the Server page first.");
+    else if (toServer && !server()) why = QStringLiteral("Add a server on the Files page first.");
     else if (toServer && m_to->text().trimmed().isEmpty() && (!server() || server()->mediaFolder.isEmpty()))
         why = QStringLiteral("Type the folder on the server to send to.");
     else if (!toServer && m_to->text().trimmed().isEmpty()) why = QStringLiteral("Choose the folder to send to.");
@@ -742,7 +742,10 @@ void TransferPage::startSftp()
                 }, Qt::QueuedConnection);
                 QString err;
                 bool ok = s.makeFolder(core::parentRemote(remote), &err);
-                if (ok) ok = s.upload(local, remote, [&](qint64 d, qint64) {
+                core::RemoteEntry there;
+                const bool sent = ok && s.stat(remote, &there, nullptr) && !there.isDir && there.size == size;   // there already
+                const QString part = core::SshSession::uploadPart(local, remote);
+                if (ok && !sent) ok = s.upload(local, part, [&](qint64 d, qint64) {
                     const qint64 done = before + d;
                     const double secs = qMax(0.001, clock.elapsed() / 1000.0);
                     const int pct = total > 0 ? int(done * 100 / total) : 0;
@@ -756,6 +759,7 @@ void TransferPage::startSftp()
                     }, Qt::QueuedConnection);
                     return !*stop;
                 }, &err);
+                if (ok && !sent) ok = s.renameOver(part, remote, &err);   // its real name once it's whole
                 if (ok && remove) QFile::remove(local);
                 before += size;
                 QMetaObject::invokeMethod(qApp, [self, i, ok] {

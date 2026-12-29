@@ -24,6 +24,8 @@ namespace {
 
 const char* const kSystem = "org/cincottash/packrat/PhoneSystem";
 const char* const kSecrets = "org/cincottash/packrat/Secrets";
+const char* const kPieces = "org/cincottash/packrat/ScrollPieces";
+const char* const kStay = "org/cincottash/packrat/StayConnected";
 
 std::function<void(Insets)> g_insets;
 std::function<void()> g_back;
@@ -31,6 +33,8 @@ std::function<void(bool)> g_unlocked;
 std::function<void(const QString&, const QString&)> g_scanned;
 std::function<void(const QString&)> g_link;
 std::function<void()> g_configuration;
+std::function<void()> g_stayEnded;
+ScrollPieces g_pieces;
 
 QJniObject activity() { return QNativeInterface::QAndroidApplication::context(); }
 
@@ -96,6 +100,46 @@ void jniConfiguration(JNIEnv*, jclass)
     });
 }
 
+void jniBegin(JNIEnv*, jclass)
+{
+    later([] {
+        if (g_pieces.begin) g_pieces.begin();
+        QJniObject::callStaticMethod<void>(kPieces, "ready", "()V");
+        failed();
+    });
+}
+
+void jniPiece(JNIEnv*, jclass, jint number, jint top, jint bottom)
+{
+    later([=] {
+        const auto give = [number](const QImage& picture, int from, int to) {
+            const QImage p = picture.isNull() ? picture : picture.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+            QJniEnvironment env;
+            // Rows without gaps: four bytes a pixel, always a multiple of four.
+            jobject bytes = p.isNull() ? nullptr : env->NewDirectByteBuffer(const_cast<uchar*>(p.constBits()), jlong(p.sizeInBytes()));
+            QJniObject::callStaticMethod<void>(kPieces, "give", "(ILjava/nio/ByteBuffer;III)V", number, bytes, jint(p.width()), jint(from), jint(to));
+            if (bytes) env->DeleteLocalRef(bytes);
+            failed();
+        };
+        if (g_pieces.piece) g_pieces.piece(top, bottom, give);
+        else give({}, top, top);
+    });
+}
+
+void jniEnd(JNIEnv*, jclass)
+{
+    later([] {
+        if (g_pieces.end) g_pieces.end();
+    });
+}
+
+void jniStayEnded(JNIEnv*, jclass)
+{
+    later([] {
+        if (g_stayEnded) g_stayEnded();
+    });
+}
+
 void callWithActivity(const char* method)
 {
     const QJniObject a = activity();
@@ -141,7 +185,47 @@ void setUp()
         {"configuration", "()V", reinterpret_cast<void*>(jniConfiguration)},
     };
     if (!env.registerNativeMethods(kSystem, methods, int(std::size(methods)))) qWarning("PhoneSystem's native methods couldn't be registered");
+    if (QNativeInterface::QAndroidApplication::sdkVersion() >= 31) {      // before that Android has no such class to extend
+        const JNINativeMethod pieces[] = {
+            {"begin", "()V", reinterpret_cast<void*>(jniBegin)},
+            {"piece", "(III)V", reinterpret_cast<void*>(jniPiece)},
+            {"end", "()V", reinterpret_cast<void*>(jniEnd)},
+        };
+        if (!env.registerNativeMethods(kPieces, pieces, int(std::size(pieces)))) qWarning("ScrollPieces' native methods couldn't be registered");
+    }
+    const JNINativeMethod ended[] = {{"ended", "()V", reinterpret_cast<void*>(jniStayEnded)}};
+    if (!env.registerNativeMethods(kStay, ended, 1)) qWarning("StayConnected's native method couldn't be registered");
     callWithActivity("install");
+}
+
+bool canStay() { return true; }
+
+void stay(const Stay& s)
+{
+    const QJniObject a = activity(), title = QJniObject::fromString(s.title), text = QJniObject::fromString(s.text);
+    if (!a.isValid()) return;
+    QJniObject::callStaticMethod<void>(kStay, "set", "(Landroid/content/Context;ZLjava/lang/String;Ljava/lang/String;IZ)V", a.object(), jboolean(s.on),
+                                       title.object<jstring>(), text.object<jstring>(), jint(s.percent), jboolean(s.busy));
+    failed();
+}
+
+Stay stayForTests() { return {}; }
+void endStayForTests() {}
+void onStayEnded(std::function<void()> ended) { g_stayEnded = std::move(ended); }
+
+bool mayNotify()
+{
+    const QJniObject a = activity();
+    const bool yes = a.isValid() && QJniObject::callStaticMethod<jboolean>(kStay, "mayNotify", "(Landroid/content/Context;)Z", a.object());
+    return !failed() && yes;
+}
+
+void askToNotify(bool page)
+{
+    const QJniObject a = activity();
+    if (!a.isValid()) return;
+    QJniObject::callStaticMethod<void>(kStay, "askToNotify", "(Landroid/app/Activity;Z)V", a.object(), jboolean(page));
+    failed();
 }
 
 void watchInsets(std::function<void(Insets)> changed)
@@ -155,6 +239,17 @@ void setLightSystemBars(bool light) { callWithActivity("lightBars", light); }
 void keepScreenOn(bool on) { callWithActivity("keepScreenOn", on); }
 void leaveApp() { callWithActivity("leave"); }
 void onBack(std::function<void()> back) { g_back = std::move(back); }
+
+void setScrollArea(const QRect& r, int whole, int at)
+{
+    const QJniObject a = activity();
+    if (!a.isValid()) return;
+    QJniObject::callStaticMethod<void>(kSystem, "scrollArea", "(Landroid/app/Activity;IIIIII)V", a.object(), jint(r.x()), jint(r.y()), jint(r.width()),
+                                       jint(r.height()), jint(whole), jint(at));
+    failed();
+}
+
+void onScrollPieces(ScrollPieces answers) { g_pieces = std::move(answers); }
 
 void showToast(const QString& t)
 {
@@ -227,6 +322,8 @@ double fontScale() { return qEnvironmentVariableIsSet("YTA_FONT_SCALE") ? qEnvir
 void setLightSystemBars(bool) {}
 void keepScreenOn(bool) {}
 void showToast(const QString&) {}
+void setScrollArea(const QRect&, int, int) {}
+void onScrollPieces(ScrollPieces) {}
 void onBack(std::function<void()>) {}
 void leaveApp() {}
 QByteArray seal(const QByteArray& plain) { return plain; }
@@ -240,6 +337,21 @@ void scanCode(std::function<void(const QString&, const QString&)> done) { done(Q
 QString startLink() { return {}; }
 void onLink(std::function<void(const QString&)>) {}
 void onConfiguration(std::function<void()>) {}
+
+namespace {
+Stay g_stay;
+std::function<void()> g_stayEnded;
+}
+bool canStay() { return qEnvironmentVariableIsSet("YTA_STAY"); }
+void stay(const Stay& s) { g_stay = s; }
+Stay stayForTests() { return g_stay; }
+void endStayForTests()
+{
+    if (g_stayEnded) g_stayEnded();
+}
+void onStayEnded(std::function<void()> ended) { g_stayEnded = std::move(ended); }
+bool mayNotify() { return true; }
+void askToNotify(bool) {}
 
 #endif
 

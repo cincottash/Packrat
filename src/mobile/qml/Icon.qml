@@ -10,11 +10,10 @@ Item {
     implicitHeight: 24
 
     Image {
-        readonly property int pixels: Math.ceil(width * Screen.devicePixelRatio)
         anchors.centerIn: parent
         width: Math.min(icon.width, icon.height)
         height: width
-        sourceSize: Qt.size(pixels, pixels)
-        source: icon.name && pixels > 0 ? "image://icons/" + icon.name + "/" + String(icon.color).substring(1) + (icon.filled ? "/filled" : "") : ""
+        sourceSize: Qt.size(width, height)    // (Qt asks for the screen's own pixels of it)
+        source: icon.name && width > 0 ? "image://icons/" + icon.name + "/" + String(icon.color).substring(1) + (icon.filled ? "/filled" : "") : ""
     }
 }

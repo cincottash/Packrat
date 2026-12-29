@@ -1,7 +1,14 @@
 #include "PhoneConsole.h"
 
 #include <QClipboard>
+#include <QDateTime>
 #include <QGuiApplication>
+#include <QTimer>
+
+namespace {
+constexpr int kAgainMs = 1500;          // the phone's network needs a moment after a pause
+constexpr int kStableMs = 5000;         // a session that broke sooner than this isn't begun again by itself
+}
 
 PhoneConsole::PhoneConsole(PhoneStore& store, PhoneServer& server, std::function<void(const Question&, Answer)> ask, QObject* parent)
     : QObject(parent), m_store(store), m_server(server), m_ask(std::move(ask))
@@ -16,8 +23,15 @@ PhoneConsole::PhoneConsole(PhoneStore& store, PhoneServer& server, std::function
     m_term.send = [this](const QByteArray& d) {
         if (m_session) m_session->write(d);
     };
+    m_quiet.setSingleShot(true);
+    m_quiet.setInterval(500);
+    connect(&m_quiet, &QTimer::timeout, this, [this] {
+        if (m_state == QLatin1String("open") && !m_later.isEmpty()) m_term.paste(m_later);
+        m_later.clear();
+    });
     connect(&store, &PhoneStore::commandsChanged, this, &PhoneConsole::commandsChanged);
     connect(&store, &PhoneStore::currentChanged, this, &PhoneConsole::end);   // another server: another console
+    connect(&server, &PhoneServer::disconnected, this, &PhoneConsole::hangUp);
     // The connection was found broken: this one, over the same network, is too.
     connect(&server, &PhoneServer::changed, this, [this] {
         if (m_server.state() == PhoneServer::State::Connecting && m_state == QLatin1String("open") && m_session) m_session->stop();
@@ -54,33 +68,74 @@ void PhoneConsole::startAt(const QString& folder)
         return;
     }
     if (m_state == QLatin1String("open")) {   // the session there goes to the folder
-        if (!folder.isEmpty()) m_term.paste(QStringLiteral("cd %1\n").arg(core::shellQuote(folder)));
+        if (!folder.isEmpty()) runLine(QStringLiteral("cd %1").arg(core::shellQuote(folder)));
         return;
     }
-    if (m_state == QLatin1String("connecting")) return;
+    if (m_state != QLatin1String("connecting")) begin(folder, QString());
+}
+
+// A line run in the session that's open. Something typed there and not run yet goes first (Ctrl+E, Ctrl+U: to its end,
+// then all of it), else the two would run as one. Enter is a key of its own: in a paste, a shell only shows it.
+void PhoneConsole::runLine(const QString& line)
+{
+    m_term.scrollToBottom();
+    if (m_term.usesWholeScreen()) {
+        emit said(QStringLiteral("A program is open in the console: close it first."));
+        return;
+    }
+    if (m_session) m_session->write(QByteArrayLiteral("\x05\x15"));
+    m_term.paste(line);
+    m_term.key(Qt::Key_Return, {}, {});
+}
+
+void PhoneConsole::startInside(const QString& command)
+{
+    if (!m_server.isOn()) emit said(QStringLiteral("Not connected."));
+    else if (m_state == QLatin1String("open")) runLine(command);
+    else if (m_state != QLatin1String("connecting")) begin(QString(), command);
+}
+
+void PhoneConsole::begin(const QString& folder, const QString& command)
+{
     core::SshProfile p = m_server.signInProfile();
     if (m_server.throughTailscale()) p.host.clear();   // the way that works now
     m_term.feed(m_state == QLatin1String("closed") ? QByteArrayLiteral("\x1b[3J\x1b[2J\x1b[H") : QByteArrayLiteral("\r\n"));
     m_term.feed(QStringLiteral("Connecting to %1...\r\n").arg(p.name).toUtf8());
     m_term.scrollToBottom();
+    m_cut = false;
+    m_openSince = 0;
+    m_command = command;
     auto* s = new ShellSession(p, QString(), false, folder);
+    if (!command.isEmpty()) s->setFirstCommand(command);
     m_session = s;
     s->setResting(m_resting);
     s->resizeTerminal(m_term.columns(), m_term.rows());
     setState(QStringLiteral("connecting"));
     connect(s, &ShellSession::output, this, [this, s](const QByteArray& d) {
-        if (s == m_session) m_term.feed(d);
+        if (s != m_session) return;
+        m_term.feed(d);
+        if (!m_later.isEmpty()) m_quiet.start();
     });
     connect(s, &ShellSession::opened, this, [this, s] {
-        if (s == m_session) setState(QStringLiteral("open"));
+        if (s != m_session) return;
+        m_openSince = QDateTime::currentMSecsSinceEpoch();
+        setState(QStringLiteral("open"));
     });
     auto over = [this, s](const QString& why) {
         if (s != m_session) return;
         m_session.clear();
         m_term.feed(QStringLiteral("\x1b[?1049l\r\n%1\r\n").arg(why).toUtf8());   // out of a full-screen program's screen
-        setState(QStringLiteral("ended"));
+        setState(m_cut ? QStringLiteral("connecting") : QStringLiteral("ended"));
     };
-    connect(s, &ShellSession::closed, this, [over] { over(QStringLiteral("[The session has ended.]")); });
+    connect(s, &ShellSession::closed, this, [this, s, over] {
+        if (!s->wasCut()) return over(QStringLiteral("[The session has ended.]"));
+        // From Android 15 on, the phone cuts an app's connections 5 seconds after another app came in front of it.
+        const qint64 now = QDateTime::currentMSecsSinceEpoch();
+        const bool away = m_resting || (m_backAt && now - m_backAt < 15000);
+        m_cut = m_openSince && now - m_openSince > kStableMs;
+        over(away ? QStringLiteral("[Cut while " APP_NAME " was in the background.]") : QStringLiteral("[The connection was cut.]"));
+        if (m_cut && !m_resting) QTimer::singleShot(kAgainMs, this, &PhoneConsole::beginAgain);
+    });
     connect(s, &ShellSession::failed, this, [over](const QString& error) { over(QStringLiteral("[Couldn't connect: %1]").arg(error)); });
     connect(s, &QThread::finished, s, &QObject::deleteLater);
     s->start();
@@ -94,6 +149,8 @@ void PhoneConsole::end()
         s->disconnect(this);
         s->stop();   // it deletes itself when it has finished
     }
+    m_cut = false;
+    m_later.clear();
     m_term.selectNothing();
     m_term.feed(QByteArrayLiteral("\x1b[?1049l\x1b[3J\x1b[2J\x1b[H"));
     m_term.forgetScrollback();
@@ -101,8 +158,32 @@ void PhoneConsole::end()
     setState(QStringLiteral("closed"));
 }
 
+void PhoneConsole::hangUp()
+{
+    if (m_state != QLatin1String("open") && m_state != QLatin1String("connecting")) return;
+    if (m_session) {
+        ShellSession* s = m_session;
+        m_session.clear();
+        s->disconnect(this);
+        s->stop();
+    }
+    m_cut = false;
+    m_later.clear();
+    m_term.feed(QByteArrayLiteral("\x1b[?1049l\r\n[Disconnected.]\r\n"));
+    setState(QStringLiteral("ended"));
+}
+
+void PhoneConsole::beginAgain()
+{
+    if (m_cut && !m_session && !m_resting) begin(QString(), m_command);
+}
+
 void PhoneConsole::setResting(bool on)
 {
+    if (m_resting && !on) {
+        m_backAt = QDateTime::currentMSecsSinceEpoch();
+        if (m_cut) QTimer::singleShot(kAgainMs, this, &PhoneConsole::beginAgain);
+    }
     m_resting = on;
     if (m_session) m_session->setResting(on);
 }
@@ -194,6 +275,16 @@ void PhoneConsole::useCommand(int index)
     }
     m_term.scrollToBottom();
     m_term.paste(l.at(index).command);
+}
+
+void PhoneConsole::typeLater(const QString& command)
+{
+    if (m_state != QLatin1String("open")) {
+        m_later = command;
+        return;
+    }
+    m_term.scrollToBottom();
+    m_term.paste(command);
 }
 
 void PhoneConsole::addCommand()

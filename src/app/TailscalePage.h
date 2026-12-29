@@ -1,0 +1,98 @@
+// The Tailscale page (System > Tailscale): the user's whole Tailscale network, as Tailscale's website shows it: machines,
+// services, DNS, users, access rules, the change log and the settings. Without a key it shows the machines this computer
+// knows; with one (made on Tailscale's website once) everything, and it can change what the website can.
+#pragma once
+
+#include "Page.h"
+#include "Settings.h"
+#include "Tailnet.h"
+
+#include <QElapsedTimer>
+#include <QTimer>
+
+class MachinesTab;
+class QFrame;
+class QLabel;
+class QPushButton;
+class QStackedWidget;
+class QTabBar;
+class QToolButton;
+class TailTab;
+
+class TailscalePage : public Page {
+    Q_OBJECT
+public:
+    enum Tab { Machines, Services, Dns, Users, Rules, Log, Options, TabCount };
+
+    explicit TailscalePage(Settings& s, QWidget* parent = nullptr);
+    ~TailscalePage() override;
+
+    QString key() const override { return QStringLiteral("tailscale"); }
+    QString title() const override { return QStringLiteral("Tailscale"); }
+    QMenu* toolsMenu() override { return m_menu; }
+    QString statusText() const override;
+    QString statusTone() const override;
+    bool activityShown() const override { return false; }
+    void applyLook() override;
+    void resetView() override;
+    void saveState() override;
+    void focusSearch() override;
+    bool canClose() override;
+    void log(const QString& text, bool detailed = false) override;    // the line at the bottom
+
+    void refreshAll();
+    void serversChanged();
+    void lookForGuide();                                              // the guide is open: this computer's state, asked now and then
+    bool keepsKey();                                                  // the user gave it a key (the page may not have been opened yet)
+    void showStatus(const core::TailscaleStatus& s);                  // what this computer's Tailscale says
+    void showTab(int tab);
+    Tailnet& net() { return *m_net; }
+    MachinesTab* machines() const { return m_machines; }
+    TailTab* tab(int i) const { return m_tabs.value(i); }
+    void connectWithKey();                                            // the dialog for the key
+    void showSampleForScreenshot(int tab);                            // --tailscale-sample: a made-up network
+
+signals:
+    void serverEdited();
+    void openConsole(const core::SshProfile& server, const QString& folder);
+
+protected:
+    void showEvent(QShowEvent* e) override;
+    void hideEvent(QHideEvent* e) override;
+
+private:
+    void lookHere();                                                  // `tailscale status` and this computer's own settings
+    void upDown(bool up);
+    void setPref(const QString& flag, const QString& done);           // `tailscale set <flag>`
+    void fillMine();                                                  // the This Computer menu
+    void showTop();
+    void showBottom();
+    void say(const QString& text, bool problem);
+    void takeKeyAway();
+    void saveSettingsSoon();
+
+    Settings& m_s;
+    Tailnet* m_net;
+    QMenu* m_menu;
+    QJsonObject m_prefs;                                              // `tailscale debug prefs`; empty: not known
+    bool m_shownOnce = false;
+    int m_keyKept = -1;                                               // keepsKey(): not looked yet
+    QElapsedTimer m_guideLooked;
+    bool m_sample = false;
+    QLabel *m_dot, *m_state, *m_me;
+    QPushButton *m_up, *m_down, *m_site;
+    QToolButton* m_mine;
+    QFrame* m_banner;
+    QLabel* m_bannerText;
+    QPushButton* m_bannerButton;
+    QTabBar* m_bar;
+    QStackedWidget* m_stack;
+    QList<TailTab*> m_tabs;
+    MachinesTab* m_machines;
+    QLabel* m_read;
+    QToolButton* m_keyButton;
+    QPushButton* m_refresh;
+    QString m_said;                                                   // shown in the bottom line for a while
+    bool m_saidProblem = false;
+    QTimer m_saidTimer, m_again, m_minute, m_saveTimer;
+};

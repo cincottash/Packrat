@@ -10,20 +10,21 @@ the rest is built and tested on test data, but not yet against a real Jellyfin s
 | **YouTube** | ✅ Works | Real downloads of real channels: listing, quality, MKV, subtitles, thumbnails, `.nfo` files, both namings, titles with characters Windows doesn't allow. |
 | **Staging** | ✅ Works | Release names from a real download folder are recognized; IMDb's whole title list (about 590,000 titles) downloads and is ready in under 20 seconds, and gives movies and episodes their IMDb IDs. |
 | **Transfer** | 🟡 Built, partly tried | rsync through WSL was run for real into a local folder; SFTP against a public test server. Not yet sent to a real Jellyfin server. |
-| **Server and Console** | 🟡 Works, being tried | Key sign-in set up on a real home server; its folders, search, Properties and Trash read there. Changing files (copy, move, Trash, archives, uploads) tested on a test server on this PC, not yet on the real one. |
-| **Torrents: qBittorrent** | 🟡 Built, tested against a stand-in | Needs qBittorrent's Web UI switched on; not yet tried with a real qBittorrent. |
-| **Torrent search** | ✅ Works | qBittorrent's search plugins, run here with Python: a real search found results in under a second. Through qBittorrent's own search: tested against a stand-in. |
-| **Torrents: built-in engine** | ✅ Works (without the VPN) | A real torrent from the internet (an open film, 123 MB) downloaded in 43 seconds; two engines on one PC, a restart, pause and resume. The VPN-only mode not yet tried with the VPN on. |
+| **Files and Console** | 🟡 Works, being tried | Key sign-in set up on a real home server; its folders, search, Properties and Trash read there. Changing files (copy, move, Trash, archives, uploads) tested on a test server on this PC, not yet on the real one. |
+| **Torrents: qBittorrent** | ✅ Works | Tried with a real qBittorrent 5.3.1: signing in, adding files and links, downloading, pause and resume, searching, removing. Needs its Web UI switched on. |
+| **Torrent search** | ✅ Works | qBittorrent's search plugins, run here with Python: a real search found results in under a second. Through a real qBittorrent's own search too, with a test plugin. |
+| **Torrents: built-in engine** | ✅ Works | A real torrent from the internet (an open film, 123 MB) downloaded in 43 seconds; two engines on one PC, a restart, pause and resume. VPN only: a real download through ExpressVPN, which stopped when the VPN was cut and sent nothing beside it. |
 | **Phone app** | 🟡 Built, not yet on a real phone | Every screen tried on Android's emulator against a test server on this PC: sign-in and key, files, editing and saving config files, services, console; upright and sideways, several resolutions and text sizes. |
-| **Tailscale** | 🟡 Built, tested against a stand-in | Two addresses for a server: the home address first, then Tailscale, and a different machine answering at the home address is noticed. Not yet used over a real Tailscale network. |
-| **Network** | 🟠 Started | ExpressVPN's status is read for real; connecting, DuckDNS and Nginx Proxy Manager are untested. |
+| **Tailscale: reaching the server** | ✅ Works | A real home server reached over Tailscale. Two addresses for a server: the home address first, then Tailscale, and a different machine answering at the home address is noticed. |
+| **Tailscale: the page** | 🟡 Built, being tried | Machines, services, DNS, users, access rules, change log and settings, on the PC and the phone. Every change tested against a stand-in for Tailscale's service, not yet with a real network's key. |
+| **Docker** | 🟡 Built, being tried | Containers, stacks, images, volumes, networks, compose files, updates and Clean Up, on the PC and the phone. Every command tested with a real Docker 29 on a test system on this PC, not yet on the real server. |
+| **Network** | 🟠 Started | ExpressVPN connects and disconnects for real; DuckDNS and Nginx Proxy Manager are untested. |
 | **Jellyfin library refresh** | 🟠 Untested | Asks Jellyfin to scan after downloads (needs an API key); not yet tried with a real server. |
 | **Linux** | 🟡 Built, hardly tried | The AppImage is built on Ubuntu 22.04, starts there, draws its window, and every part answers its self-check. Not yet used on a real Linux desktop. |
 
 ## Still to do
 
-- **Real-world tests:** changing files on the real server and sending to it (transfer, library refresh), a torrent
-  download with the VPN on, qBittorrent's Web UI, ExpressVPN connect and disconnect, Tailscale, DuckDNS and Nginx
-  Proxy Manager.
+- **Real-world tests:** changing files on the real server and sending to it (transfer, library refresh), DuckDNS and
+  Nginx Proxy Manager.
 - **Linux:** use on a real Linux desktop.
-- **Phone app:** use on a real phone and over a real Tailscale network.
+- **Phone app:** more use on a real phone.

@@ -1,0 +1,195 @@
+#include "FileIcons.h"
+
+#include <QApplication>
+#include <QHash>
+#include <QPainter>
+#include <QSvgRenderer>
+
+#include <algorithm>
+#include <cmath>
+
+namespace icons {
+
+namespace {
+
+const QHash<QString, QString>& all()
+{
+    static const QHash<QString, QString> h = {
+        // The pages
+        {QStringLiteral("youtube"), QStringLiteral("M7 5l11 7-11 7z")},
+        {QStringLiteral("torrents"), QStringLiteral("M12 4v12M7 11l5 5 5-5M4 20h16")},
+        {QStringLiteral("staging"), QStringLiteral("M4 4h8l8 8-8 8-8-8zM8 8h.01")},
+        {QStringLiteral("transfer"), QStringLiteral("M4 8h14l-4-4M20 16H6l4 4")},
+        {QStringLiteral("server"), QStringLiteral("M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")},
+        {QStringLiteral("console"), QStringLiteral("M4 6l5 5-5 5M12 18h8")},
+        {QStringLiteral("network"), QStringLiteral("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18")},
+        {QStringLiteral("tailscale"), QStringLiteral("M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z")},
+        {QStringLiteral("docker"), QStringLiteral("M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.500 8-4.500M12 12v9")},
+        {QStringLiteral("alert"), QStringLiteral("M12 4l9.500 16h-19zM12 10v4.500M12 17.300h.01")},
+        {QStringLiteral("guide"), QStringLiteral("M5 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H5zM13 6a2 2 0 0 1 2-2h5v14h-5a2 2 0 0 0-2 2")},
+        // Files
+        {QStringLiteral("folder"), QStringLiteral("M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")},
+        {QStringLiteral("video"), QStringLiteral("M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8 4v16M16 4v16M3 12h18M3 8h5M3 16h5M16 8h5M16 16h5")},
+        {QStringLiteral("picture"), QStringLiteral("M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM8.5 11a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM21 15l-5-5L5 20")},
+        {QStringLiteral("text"), QStringLiteral("M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M8.5 13h7M8.5 16.5h5")},
+        {QStringLiteral("file"), QStringLiteral("M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5")},
+        {QStringLiteral("archive"), QStringLiteral("M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M10 5v2M10 9v2M10 13v4")},
+        {QStringLiteral("music"), QStringLiteral("M9 18V6l11-2v12M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z")},
+        {QStringLiteral("subtitles"), QStringLiteral("M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM7 12h5M15 12h2M7 15.500h2M12 15.500h5")},
+        {QStringLiteral("disc"), QStringLiteral("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 14.500a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5z")},
+        // Places
+        {QStringLiteral("home"), QStringLiteral("M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z")},
+        {QStringLiteral("drive"), QStringLiteral("M4 4h16v6H4zM4 14h16v6H4zM7.5 7h.01M7.5 17h.01")},
+        {QStringLiteral("clock"), QStringLiteral("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.500 2")},
+        // Going
+        {QStringLiteral("back"), QStringLiteral("M19 12H5M11 18l-6-6 6-6")},
+        {QStringLiteral("forward"), QStringLiteral("M5 12h14M13 6l6 6-6 6")},
+        {QStringLiteral("up"), QStringLiteral("M12 19V5M6 11l6-6 6 6")},
+        {QStringLiteral("refresh"), QStringLiteral("M20 11a8 8 0 1 0-1.5 5.5M20 5v6h-6")},
+        {QStringLiteral("search"), QStringLiteral("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20.5 20.5L16 16")},
+        {QStringLiteral("right"), QStringLiteral("M9 6l6 6-6 6")},
+        {QStringLiteral("down"), QStringLiteral("M6 9l6 6 6-6")},
+        // Commands
+        {QStringLiteral("plus"), QStringLiteral("M12 5v14M5 12h14")},
+        {QStringLiteral("close"), QStringLiteral("M6 6l12 12M18 6L6 18")},
+        {QStringLiteral("more"), QStringLiteral("M5 12h.01M12 12h.01M19 12h.01")},
+        {QStringLiteral("check"), QStringLiteral("M5 13l5 5 9-11")},
+        {QStringLiteral("upload"), QStringLiteral("M12 16V4M7 9l5-5 5 5M4 20h16")},
+        {QStringLiteral("download"), QStringLiteral("M12 4v12M7 11l5 5 5-5M4 20h16")},
+        {QStringLiteral("cut"), QStringLiteral("M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12")},
+        {QStringLiteral("copy"), QStringLiteral("M10 8h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2zM4 16a2 2 0 0 1-1-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2")},
+        {QStringLiteral("paste"), QStringLiteral("M9 4H7a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M9 3h6v3H9z")},
+        {QStringLiteral("rename"), QStringLiteral("M4 20h4L19 9l-4-4L4 16zM13 7l4 4")},
+        {QStringLiteral("trash"), QStringLiteral("M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5")},
+        {QStringLiteral("restore"), QStringLiteral("M4 9h10a5.500 5.500 0 0 1 0 11H8M8 5L4 9l4 4")},
+        {QStringLiteral("pin"), QStringLiteral("M9 4h6l-1 6 3 3H7l3-3zM12 13v7")},
+        {QStringLiteral("link"), QStringLiteral("M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 6 6l1-1")},
+        {QStringLiteral("info"), QStringLiteral("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01")},
+        // Views
+        {QStringLiteral("sort"), QStringLiteral("M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4")},
+        {QStringLiteral("list"), QStringLiteral("M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01")},
+        {QStringLiteral("grid"), QStringLiteral("M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z")},
+        {QStringLiteral("columns"), QStringLiteral("M4 4h16v16H4zM9.3 4v16M14.7 4v16")},
+        {QStringLiteral("gallery"), QStringLiteral("M4 4h16v10H4zM4 18h3M10.5 18h3M17 18h3")},
+        {QStringLiteral("details"), QStringLiteral("M4 4h16v16H4zM15 4v16")},
+        // The guide
+        {QStringLiteral("phone"), QStringLiteral("M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2")},
+        {QStringLiteral("settings"), QStringLiteral("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1")},
+        {QStringLiteral("tip"), QStringLiteral("M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0c-.5.5-.5 1-.5 1.5v1.5H9v-1.5c0-.5 0-1-.5-1.5z")},
+    };
+    return h;
+}
+
+bool darkBackground(const QPalette& pal) { return pal.color(QPalette::Base).lightnessF() < 0.5; }
+
+}  // namespace
+
+QString paths(const QString& name)
+{
+    const QString d = all().value(name);
+    return d.isEmpty() ? QString() : QStringLiteral("<path d='%1'/>").arg(d);
+}
+
+QStringList names()
+{
+    QStringList l = all().keys();
+    l.sort();
+    return l;
+}
+
+void paint(QPainter* p, const QString& name, const QRectF& box, const QColor& color, bool fill)
+{
+    const QString d = all().value(name);
+    if (d.isEmpty()) return;
+    // A big icon with the same line would look heavy: the line gets thinner with the size, down to 1.3 of 24.
+    const double line = box.width() <= 24 ? 1.8 : qMax(1.3, 1.8 - (box.width() - 24) * 0.01);
+    QString filled;
+    if (fill) filled = QStringLiteral("<path d='%1' fill='%2' fill-opacity='0.25' stroke='none'/>").arg(d, color.name());
+    const QString svg = QStringLiteral("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'>%1<path d='%2' fill='none' stroke='%3' stroke-width='%4' "
+                                       "stroke-linecap='round' stroke-linejoin='round'/></svg>")
+                            .arg(filled, d, color.name(), QString::number(line, 'f', 2));
+    QSvgRenderer r(svg.toUtf8());
+    const double o = p->opacity();
+    if (color.alpha() < 255) p->setOpacity(o * color.alphaF());
+    r.render(p, box);
+    p->setOpacity(o);
+}
+
+QPixmap pixmap(const QString& name, const QColor& color, int px, qreal dpr, bool fill)
+{
+    static QHash<QString, QPixmap> kept;
+    const QString key = QStringLiteral("%1|%2|%3|%4").arg(name, color.name(QColor::HexArgb)).arg(qRound(px * dpr)).arg(int(fill));
+    auto it = kept.constFind(key);
+    if (it != kept.cend()) return *it;
+    if (kept.size() > 600) kept.clear();   // a dozen themes tried out
+    const int real = qMax(1, int(std::ceil(px * dpr)));
+    QPixmap pm(real, real);
+    pm.fill(Qt::transparent);
+    {
+        QPainter p(&pm);
+        paint(&p, name, QRectF(0, 0, real, real), color, fill);
+    }
+    pm.setDevicePixelRatio(real / double(px));
+    kept.insert(key, pm);
+    return pm;
+}
+
+QIcon icon(const QString& name, const QColor& color, int px)
+{
+    QIcon i;
+    for (const qreal scale : {1.0, 1.25, 1.5, 2.0, 3.0}) i.addPixmap(pixmap(name, color, px, scale));
+    return i;
+}
+
+QString nameOf(core::files::Kind kind)
+{
+    using core::files::Kind;
+    switch (kind) {
+    case Kind::Folder: return QStringLiteral("folder");
+    case Kind::Video: return QStringLiteral("video");
+    case Kind::Picture: return QStringLiteral("picture");
+    case Kind::Music: return QStringLiteral("music");
+    case Kind::Subtitles: return QStringLiteral("subtitles");
+    case Kind::Text: return QStringLiteral("text");
+    case Kind::Archive: return QStringLiteral("archive");
+    case Kind::Disc: return QStringLiteral("disc");
+    case Kind::Other: break;
+    }
+    return QStringLiteral("file");
+}
+
+QColor colorOf(core::files::Kind kind, const QPalette& pal)
+{
+    using core::files::Kind;
+    const bool dark = darkBackground(pal);
+    switch (kind) {
+    case Kind::Folder: {
+        // The theme's accent, as the folder's color everywhere else; made readable where it's close to the background.
+        QColor c = pal.color(QPalette::Highlight);
+        for (int i = 0; i < 6 && std::abs(c.lightnessF() - pal.color(QPalette::Base).lightnessF()) < 0.42; ++i) c = dark ? c.lighter(118) : c.darker(112);
+        return c;
+    }
+    case Kind::Video: return dark ? QColor(0xb9, 0x9a, 0xff) : QColor(0x6d, 0x45, 0xc9);
+    case Kind::Picture: return dark ? QColor(0x5f, 0xd6, 0xa8) : QColor(0x11, 0x7a, 0x52);
+    case Kind::Music: return dark ? QColor(0xff, 0x9c, 0xc2) : QColor(0xb8, 0x2d, 0x68);
+    case Kind::Archive:
+    case Kind::Disc: return dark ? QColor(0xf0, 0xc0, 0x6a) : QColor(0x8f, 0x5d, 0x00);
+    case Kind::Subtitles:
+    case Kind::Text:
+    case Kind::Other: break;
+    }
+    QColor c = pal.color(QPalette::Text);
+    c.setAlphaF(0.72f);
+    return c;
+}
+
+QIcon forEntry(const core::RemoteEntry& e, int px)
+{
+    const core::files::Kind k = core::files::kindOf(e);
+    const QPalette pal = QApplication::palette();
+    QIcon i;
+    for (const qreal scale : {1.0, 1.25, 1.5, 2.0, 3.0}) i.addPixmap(pixmap(nameOf(k), colorOf(k, pal), px, scale, k == core::files::Kind::Folder));
+    return i;
+}
+
+}  // namespace icons

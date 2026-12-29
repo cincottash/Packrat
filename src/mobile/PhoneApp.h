@@ -4,11 +4,16 @@
 
 #include "PhoneConfigs.h"
 #include "PhoneConsole.h"
+#include "PhoneDocker.h"
 #include "PhoneFiles.h"
+#include "PhoneGuide.h"
 #include "PhoneNetwork.h"
 #include "PhoneServer.h"
 #include "PhoneServices.h"
+#include "PhoneStay.h"
 #include "PhoneStore.h"
+#include "PhoneTailscale.h"
+#include "ScrollShot.h"
 
 #include <QMargins>
 #include <QQueue>
@@ -26,7 +31,11 @@ class PhoneApp : public QObject {
     Q_PROPERTY(PhoneConfigs* configs READ configs CONSTANT)
     Q_PROPERTY(PhoneServices* services READ services CONSTANT)
     Q_PROPERTY(PhoneNetwork* network READ network CONSTANT)
+    Q_PROPERTY(PhoneTailscale* tailscale READ tailscale CONSTANT)
+    Q_PROPERTY(PhoneDocker* docker READ docker CONSTANT)
     Q_PROPERTY(PhoneConsole* console READ console CONSTANT)
+    Q_PROPERTY(PhoneGuide* guide READ guide CONSTANT)
+    Q_PROPERTY(ScrollShot* scrollShot READ scrollShot CONSTANT)
 
     Q_PROPERTY(QString version READ version CONSTANT)
     Q_PROPERTY(QVariantMap colors READ colors NOTIFY themeChanged)
@@ -52,6 +61,9 @@ class PhoneApp : public QObject {
     Q_PROPERTY(int textSize READ textSize WRITE setTextSize NOTIFY settingsChanged)
     Q_PROPERTY(bool keepOn READ keepOn WRITE setKeepOn NOTIFY settingsChanged)
 
+    Q_PROPERTY(bool canStay READ canStay CONSTANT)
+    Q_PROPERTY(bool stay READ stay WRITE setStay NOTIFY settingsChanged)            // connected, while another app is in front
+    Q_PROPERTY(bool mayNotify READ mayNotify NOTIFY settingsChanged)
     Q_PROPERTY(bool locked READ locked NOTIFY lockedChanged)
     Q_PROPERTY(QVariantMap question READ question NOTIFY questionChanged)
 public:
@@ -65,7 +77,11 @@ public:
     PhoneConfigs* configs() { return &m_configs; }
     PhoneServices* services() { return &m_services; }
     PhoneNetwork* network() { return &m_network; }
+    PhoneTailscale* tailscale() { return &m_tailscale; }
+    PhoneDocker* docker() { return &m_docker; }
+    ScrollShot* scrollShot() { return &m_scrollShot; }
     PhoneConsole* console() { return &m_console; }
+    PhoneGuide* guide() { return &m_guide; }
 
     QString version() const;
     QVariantMap colors() const;
@@ -95,6 +111,12 @@ public:
     void setTextSize(int s);
     bool keepOn() const { return m_store.on(QStringLiteral("keep_on"), true); }
     void setKeepOn(bool on);
+
+    bool canStay() const { return android_system::canStay(); }
+    bool stay() const { return m_stay.on(); }
+    void setStay(bool on) { m_stay.setOn(on); }
+    bool mayNotify() const { return android_system::mayNotify(); }
+    Q_INVOKABLE void askToNotify() { m_stay.askToNotify(); }
 
     bool locked() const { return m_locked; }
     QVariantMap question() const;
@@ -142,7 +164,12 @@ private:
     PhoneConfigs m_configs;
     PhoneServices m_services;
     PhoneNetwork m_network;
+    PhoneTailscale m_tailscale;
     PhoneConsole m_console;
+    PhoneDocker m_docker;
+    PhoneGuide m_guide;
+    PhoneStay m_stay;
+    ScrollShot m_scrollShot;
 
     QMargins m_bars;
     int m_keyboard = 0;

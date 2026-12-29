@@ -15,6 +15,8 @@
 #include <libssh2.h>
 #include <libssh2_sftp.h>
 
+#include <QCryptographicHash>
+#include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -27,6 +29,7 @@
 #include <memory>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace core {
@@ -726,8 +729,20 @@ bool SshSession::exec(const QString& command, QByteArray* out, QByteArray* err, 
         if (error) *error = lastError(m_session);
         return false;
     }
-    const QByteArray cmd = (commandPrefix() + command).toUtf8();
-    if (libssh2_channel_exec(ch, cmd.constData()) != 0) {
+    // libssh2 sends no command longer than about 34 KB (a move of a hundred files): a long one goes through the
+    // command's input, whose end stays open for stoppable() to wait on.
+    QByteArray cmd = (commandPrefix() + command).toUtf8(), script;
+    if (cmd.size() > 30000) {
+        script = std::exchange(cmd, QByteArray());
+        cmd = QStringLiteral("exec sh -c 'eval \"$(head -c %1)\"'").arg(script.size()).toLatin1();
+    }
+    bool sent = libssh2_channel_exec(ch, cmd.constData()) == 0;
+    for (qsizetype at = 0; sent && at < script.size();) {
+        const ssize_t n = libssh2_channel_write(ch, script.constData() + at, size_t(script.size() - at));
+        if (n < 0) sent = false;
+        else at += n;
+    }
+    if (!sent) {
         if (error) *error = lastError(m_session);
         libssh2_channel_free(ch);
         return false;
@@ -845,7 +860,12 @@ bool SshSession::list(const QString& path, QList<RemoteEntry>* entries, QString*
         }
         entries->append(e);
     }
+    const QString why = n < 0 ? sftpError(s, m_session) : QString();
     libssh2_sftp_closedir(h);
+    if (n < 0) {   // the listing broke off: a part of a folder is never taken for all of it
+        if (error) *error = why;
+        return false;
+    }
     return true;
 }
 
@@ -933,6 +953,41 @@ bool SshSession::removeTree(const QString& path, QString* error)
     return true;
 }
 
+// What an unfinished transfer is called: with a mark made of the source's place, size and date, so only the very same
+// file is carried on with later, never another one of that name.
+static QString unfinishedName(const QString& target, const QString& source, qint64 size, const QDateTime& date, const QString& ending)
+{
+    const QByteArray mark = QCryptographicHash::hash(QStringLiteral("%1\n%2\n%3").arg(source).arg(size).arg(date.toSecsSinceEpoch()).toUtf8(),
+                                                     QCryptographicHash::Sha256).toHex().left(8);
+    const qsizetype slash = target.lastIndexOf(QLatin1Char('/'));
+    QString name = target.mid(slash + 1);
+    const QString end = QLatin1Char('.') + QString::fromLatin1(mark) + ending;
+    while (name.size() > 1 && name.toUtf8().size() + end.size() > 250) name.chop(name.at(name.size() - 1).isLowSurrogate() ? 2 : 1);   // a name has 255 bytes at most
+    return target.left(slash + 1) + name + end;
+}
+
+QString SshSession::uploadPart(const QString& local, const QString& remote)
+{
+    const QFileInfo f(local);
+    return unfinishedName(remote, f.absoluteFilePath(), f.size(), f.lastModified(), QStringLiteral(".yta-part"));
+}
+
+bool SshSession::renameOver(const QString& from, const QString& to, QString* error)
+{
+    LIBSSH2_SFTP* s = sftp(error);
+    if (!s) return false;
+    if (!stat(to, nullptr, nullptr)) return rename(from, to, error);
+    const QByteArray f = from.toUtf8(), t = to.toUtf8();
+    if (libssh2_sftp_posix_rename_ex(s, f.constData(), size_t(f.size()), t.constData(), size_t(t.size())) == 0) return true;
+    const int why = libssh2_session_last_errno(m_session);
+    const bool unknown = why == LIBSSH2_FX_OP_UNSUPPORTED || (why == LIBSSH2_ERROR_SFTP_PROTOCOL && libssh2_sftp_last_error(s) == LIBSSH2_FX_OP_UNSUPPORTED);
+    if (!unknown) {
+        if (error) *error = sftpError(s, m_session);
+        return false;
+    }
+    return removeFile(to, error) && rename(from, to, error);   // a server without OpenSSH's own rename
+}
+
 bool SshSession::upload(const QString& local, const QString& remote, const std::function<bool(qint64, qint64)>& progress, QString* error)
 {
     LIBSSH2_SFTP* s = sftp(error);
@@ -983,7 +1038,15 @@ bool SshSession::upload(const QString& local, const QString& remote, const std::
             ok = false;
         }
     }
-    libssh2_sftp_close(h);
+    // A source that stopped early (a stick pulled out, a cloud file that broke off) isn't a whole file.
+    if (ok && (in.error() != QFileDevice::NoError || done < total)) {
+        if (error) *error = in.error() != QFileDevice::NoError ? in.errorString() : QStringLiteral("It couldn't be read to its end.");
+        ok = false;
+    }
+    if (libssh2_sftp_close(h) != 0 && ok) {
+        if (error) *error = sftpError(s, m_session);
+        ok = false;
+    }
     return ok;
 }
 
@@ -1001,7 +1064,12 @@ bool SshSession::readStart(const QString& remote, qint64 maxBytes, QByteArray* d
     char buf[64 * 1024];
     while (data->size() < maxBytes) {
         const ssize_t n = libssh2_sftp_read(h, buf, size_t(qMin<qint64>(sizeof buf, maxBytes - data->size())));
-        if (n <= 0) break;
+        if (n < 0) {   // broke off: a part is never taken for all of it
+            if (error) *error = sftpError(s, m_session);
+            libssh2_sftp_close(h);
+            return false;
+        }
+        if (n == 0) break;
         data->append(buf, qsizetype(n));
     }
     libssh2_sftp_close(h);
@@ -1038,49 +1106,60 @@ bool SshSession::writeNew(const QString& remote, const QByteArray& data, QString
     return ok;
 }
 
-bool SshSession::download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error)
+bool SshSession::read(const QString& remote, qint64 from, const std::function<bool(const char*, qint64)>& to, QString* error)
 {
     LIBSSH2_SFTP* s = sftp(error);
     if (!s) return false;
-    RemoteEntry info;
-    if (!stat(remote, &info, error)) return false;
-    QFile out(local + QStringLiteral(".part"));
-    const qint64 have = out.exists() && out.size() < info.size ? out.size() : 0;
-    if (!out.open(have > 0 ? (QIODevice::WriteOnly | QIODevice::Append) : (QIODevice::WriteOnly | QIODevice::Truncate))) {
-        if (error) *error = out.errorString();
-        return false;
-    }
     const QByteArray r = remote.toUtf8();
     LIBSSH2_SFTP_HANDLE* h = libssh2_sftp_open(s, r.constData(), LIBSSH2_FXF_READ, 0);
     if (!h) {
         if (error) *error = sftpError(s, m_session);
         return false;
     }
-    if (have > 0) libssh2_sftp_seek64(h, libssh2_uint64_t(have));
-    qint64 done = have;
+    if (from > 0) libssh2_sftp_seek64(h, libssh2_uint64_t(from));
     char buf[256 * 1024];
-    bool ok = true;
     ssize_t n;
-    while ((n = libssh2_sftp_read(h, buf, sizeof buf)) > 0) {
-        if (out.write(buf, n) != n) {
-            if (error) *error = out.errorString();
-            ok = false;
-            break;
-        }
-        done += n;
-        if (progress && !progress(done, info.size)) {
-            if (error) *error = QStringLiteral("Stopped.");
-            ok = false;
-            break;
-        }
-    }
-    if (n < 0) {
+    bool ok = true;
+    while (ok && (n = libssh2_sftp_read(h, buf, sizeof buf)) > 0) ok = to(buf, n);
+    if (ok && n < 0) {
         if (error) *error = sftpError(s, m_session);
         ok = false;
     }
     libssh2_sftp_close(h);
+    return ok;
+}
+
+bool SshSession::download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error)
+{
+    RemoteEntry info;
+    if (!stat(remote, &info, error)) return false;
+    QFile out(unfinishedName(QDir::fromNativeSeparators(local), remote, info.size, info.modified, QStringLiteral(".part")));
+    const qint64 have = out.exists() && out.size() < info.size ? out.size() : 0;
+    if (!out.open(have > 0 ? (QIODevice::WriteOnly | QIODevice::Append) : (QIODevice::WriteOnly | QIODevice::Truncate))) {
+        if (error) *error = out.errorString();
+        return false;
+    }
+    qint64 done = have;
+    const bool ok = read(remote, have, [&](const char* bytes, qint64 n) {
+        if (out.write(bytes, n) != n) {
+            if (error) *error = out.errorString();
+            return false;
+        }
+        done += n;
+        if (progress && !progress(done, info.size)) {
+            if (error) *error = QStringLiteral("Stopped.");
+            return false;
+        }
+        return true;
+    }, error);
+    const bool written = out.flush();
+    const QString why = out.errorString();
     out.close();
     if (!ok) return false;
+    if (!written || done < info.size) {   // never the real name for a part of it
+        if (error) *error = written ? QStringLiteral("Only %1 of %2 bytes came.").arg(done).arg(info.size) : why;
+        return false;
+    }
     QFile::remove(local);
     if (!out.rename(local)) {
         if (error) *error = out.errorString();

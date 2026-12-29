@@ -3,6 +3,8 @@
 #include "AppData.h"
 #include "Cards.h"
 #include "FileDialogs.h"
+#include "FileIcons.h"
+#include "GuidePage.h"
 #include "IconButton.h"
 #include "MenuHelp.h"
 #include "Page.h"
@@ -53,7 +55,7 @@
 
 namespace {
 
-enum SidebarRole { KeyRole = Qt::UserRole + 1, GroupRole, BadgeRole, GlyphRole };
+enum SidebarRole { KeyRole = Qt::UserRole + 1, GroupRole, BadgeRole };
 
 constexpr int kSidebarLeast = 150;   // its edge dragged: at least (the page names still fit) ...
 constexpr int kSidebarMost = 360;    // ... and at most
@@ -126,7 +128,7 @@ public:
         p->setPen(text);
         p->setFont(o.font);
         const QFontMetrics fm(o.font);
-        p->drawText(QRect(r.left() + 10, r.top(), 22, r.height()), Qt::AlignVCenter | Qt::AlignHCenter, i.data(GlyphRole).toString());
+        icons::paint(p, i.data(KeyRole).toString(), QRectF(r.left() + 13, r.center().y() - 7.5, 16, 16), text);
         const QString badge = i.data(BadgeRole).toString();
         QFont bf = o.font;
         bf.setBold(true);
@@ -168,18 +170,13 @@ struct Planned {
     const char* group;
     const char* key;
     const char* title;
-    const char* glyph;
 };
 
-const Planned kPages[] = {
-    {"SOURCES", "youtube", "YouTube", "▶"},   {"SOURCES", "torrents", "Torrents", "⇣"},
-    {"LIBRARY", "staging", "Staging", "✎"},   {"LIBRARY", "transfer", "Transfer", "⇄"},
-    {"LIBRARY", "server", "Server", "▤"},     {"SYSTEM", "console", "Console", ">_"},
-#ifdef Q_OS_WIN
-    {"SYSTEM", "network", "Network", "⛨"},
-#else
-    {"SYSTEM", "network", "Network", "◈"},   // the usual Linux fonts don't have the shield
-#endif
+const Planned kPages[] = {   // the icon of each has its key's name (FileIcons.cpp)
+    {"SOURCES", "youtube", "YouTube"},    {"SOURCES", "torrents", "Torrents"}, {"LIBRARY", "staging", "Staging"},
+    {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},      {"SYSTEM", "console", "Console"},
+    {"SYSTEM", "network", "Network"},     {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},
+    {"SYSTEM", "guide", "Guide"},
 };
 
 // The app's icon at `px` device pixels. It's drawn twice: up to 24 px without the whiskers and teeth.
@@ -367,7 +364,6 @@ QWidget* MainWindow::buildSidebar()
         }
         auto* it = new QListWidgetItem(QString::fromLatin1(p.title));
         it->setData(KeyRole, QString::fromLatin1(p.key));
-        it->setData(GlyphRole, QString::fromUtf8(p.glyph));
         it->setFlags(Qt::NoItemFlags);   // enabled once its page exists
         it->setToolTip(QStringLiteral("%1 comes in a later build.").arg(QString::fromLatin1(p.title)));
         m_sidebar->addItem(it);
@@ -569,7 +565,7 @@ void MainWindow::buildMenus()
         group = QString::fromLatin1(p.group);
         const QString key = QString::fromLatin1(p.key);
         QAction* a = go->addAction(QString::fromLatin1(p.title));
-        a->setShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(n++)));
+        if (n <= 9) a->setShortcut(QKeySequence(QStringLiteral("Ctrl+%1").arg(n++)));   // the guide has F1 (Help)
         a->setCheckable(true);
         a->setProperty("command", true);   // its shortcut can be changed, though it's one of a group
         goGroup->addAction(a);
@@ -606,6 +602,24 @@ void MainWindow::buildMenus()
     }
 
     QMenu* help = mb->addMenu(QStringLiteral("&Help"));
+    QAction* forThis = help->addAction(QStringLiteral("&Guide for This Page"), this, [this] {
+        for (Page* p : std::as_const(m_pages))
+            if (auto* g = qobject_cast<GuidePage*>(p)) {
+                const QString from = currentPage();
+                if (from == g->key()) return g->showHome();
+                g->showFor(from);
+                showPage(g->key());
+            }
+    });
+    forThis->setShortcut(QKeySequence(Qt::Key_F1));
+    help->addAction(QStringLiteral("&All Topics"), this, [this] {
+        for (Page* p : std::as_const(m_pages))
+            if (auto* g = qobject_cast<GuidePage*>(p)) {
+                g->showHome();
+                showPage(g->key());
+            }
+    });
+    help->addSeparator();
     help->addAction(QStringLiteral("Project &Website"), this, [] {
         QDesktopServices::openUrl(QUrl(QStringLiteral("https://github.com/cincottash/Packrat")));
     });

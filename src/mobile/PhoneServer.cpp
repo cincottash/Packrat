@@ -17,6 +17,7 @@ PhoneServer::PhoneServer(PhoneStore& store, std::function<void(const Question&, 
         else if (m_state == State::None) setState(State::Off);
         else emit changed();
     });
+    connect(&store, &PhoneStore::serversChanged, this, [this] { if (m_state != State::None) emit changed(); });   // its name, its addresses
 }
 
 QString PhoneServer::stateName() const
@@ -97,6 +98,7 @@ void PhoneServer::disconnectNow()
     m_again = false;
     setState(m_store.current().isEmpty() ? State::None : State::Off);
     emit statusChanged();
+    emit disconnected();
 }
 
 void PhoneServer::attempt(const QString& password, bool accept, int tries)

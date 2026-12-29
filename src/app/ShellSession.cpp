@@ -68,7 +68,8 @@ void ShellSession::work(core::SshSession& s)
         return;
     }
     emit opened();
-    if (!m_folder.isEmpty()) s.writeShell((QStringLiteral("cd %1 && clear\n").arg(core::shellQuote(m_folder))).toUtf8());
+    if (!m_command.isEmpty()) s.writeShell(QStringLiteral("clear; exec %1\n").arg(m_command).toUtf8());
+    else if (!m_folder.isEmpty()) s.writeShell((QStringLiteral("cd %1 && clear\n").arg(core::shellQuote(m_folder))).toUtf8());
     char buf[32768];
     while (!m_stop) {
         const int n = s.readShell(buf, sizeof buf, m_resting ? 250 : 8);
@@ -87,6 +88,7 @@ void ShellSession::work(core::SshSession& s)
         if (!out.isEmpty() && !s.writeShell(out)) break;
         if (resize) s.resizeShell(cols, rows);
     }
+    m_cut = !s.shellClosed();
     s.disconnect();
     emit closed();
 }

@@ -54,6 +54,7 @@ public:
 
     // The profile ready to sign in with (this phone's key in it), for a second connection: the console's, a transfer's.
     core::SshProfile signInProfile() const;
+    SshConnection* connection() { return &m_conn; }                  // to open a second line like it (Thumbs)
 
     // Work on the connection's thread; done() comes back here. A connection that broke during it is opened again.
     template <typename R>
@@ -89,6 +90,7 @@ signals:
     void statusChanged();
     void busyChanged();
     void connected();
+    void disconnected();        // by the user: what uses its own connection ends too
     void said(const QString& text);
 
 private:

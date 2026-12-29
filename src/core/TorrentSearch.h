@@ -16,6 +16,7 @@ struct Result {
     QString link;               // a magnet link or a .torrent URL
     QString site;               // the plugin's site ("https://thepiratebay.org")
     QString page;               // the result's description page on that site
+    QString plugin;             // the plugin that found it ("piratebay"), when it is known
     qint64 bytes = -1;          // -1: unknown
     int seeds = -1, leech = -1;
     QDateTime published;

@@ -46,8 +46,12 @@ static bool usable(const QHostAddress& h)
     return !h.isNull() && !h.isLoopback() && !h.isLinkLocal() && h.scopeId().isEmpty();
 }
 
+static std::function<QList<Adapter>()> g_testList;
+void setListForTests(std::function<QList<Adapter>()> list) { g_testList = std::move(list); }
+
 QList<Adapter> list()
 {
+    if (g_testList) return g_testList();
     QList<Adapter> out;
 #ifdef _WIN32
     ULONG size = 32 * 1024;
@@ -67,6 +71,8 @@ QList<Adapter> list()
         x.description = QString::fromWCharArray(a->Description);
         x.up = a->OperStatus == IfOperStatusUp;
         for (auto* u = a->FirstUnicastAddress; u; u = u->Next) {
+            // A VPN's address is listed a moment before Windows lets a program use it (it still checks for duplicates).
+            if (u->DadState != IpDadStatePreferred && u->DadState != IpDadStateDeprecated) continue;
             const QHostAddress h(u->Address.lpSockaddr);
             if (usable(h)) x.addresses << h.toString();
         }

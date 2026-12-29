@@ -731,8 +731,8 @@ void TorrentsPage::addSearchResult(int row)
         return;
     }
     const QString name = r->name;
-    m_engine->addUrls({r->link}, m_saveTo->currentData().toString(), [this, name](bool ok, const QString& error) {
-        log(ok ? QStringLiteral("Added \"%1\".").arg(name) : QStringLiteral("Couldn't add \"%1\": %2").arg(name, error));
+    m_engine->addSearchResult(*r, m_saveTo->currentData().toString(), [this, name](bool ok, const QString& error) {
+        log(ok ? QStringLiteral("Added \"%1\". %2").arg(name, error).trimmed() : QStringLiteral("Couldn't add \"%1\": %2").arg(name, error));
         refresh();
     });
 }
@@ -1037,7 +1037,7 @@ void TorrentsPage::addLink()
         return;
     }
     m_engine->addUrls({link}, m_saveTo->currentData().toString(), [this](bool ok, const QString& error) {
-        log(ok ? QStringLiteral("Added.") : error);
+        log(ok ? QStringLiteral("Added. %1").arg(error).trimmed() : error);
         if (ok) m_link->clear();
         refresh();
     });

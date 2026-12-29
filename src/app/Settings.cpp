@@ -21,6 +21,7 @@ void fields(Settings& s, F&& f)
     f("right_cards", s.rightCards);
     f("lock_cards", s.lockCards);
     f("locked_cards", s.lockedCards);
+    f("guide_ticks", s.guideTicks);
     f("sidebar_hidden", s.sidebarHidden);
     f("panel_widths", s.panelWidths);
     f("staging_left_cards", s.stagingLeftCards);
@@ -33,10 +34,21 @@ void fields(Settings& s, F&& f)
     f("staging_table_state", s.stagingTableState);
     f("current_server", s.currentServer);
     f("server_path", s.serverPath);
-    f("server_table_state", s.serverTableState);
+    f("files_table_state", s.serverTableState);   // (server_table_state, server_preview and server_split were the old list's)
     f("server_show_hidden", s.serverShowHidden);
-    f("server_preview", s.serverPreview);
-    f("server_split", s.serverSplit);
+    f("files_details", s.serverPreview);
+    f("files_quiet_details", s.filesQuietDetails);
+    f("files_command_row", s.filesCommandRow);
+    f("files_view", s.filesView);
+    f("files_icon_view", s.filesIconView);
+    f("files_list_view", s.filesListView);
+    f("files_folder_views", s.filesFolderViews);
+    f("files_tabs", s.filesTabs);
+    f("files_tab", s.filesTab);
+    f("files_tabs_server", s.filesTabsServer);
+    f("files_activity", s.filesActivity);
+    f("files_split", s.filesSplit);
+    f("files_inner_split", s.filesInnerSplit);
     f("transfer_from", s.transferFrom);
     f("transfer_target", s.transferTarget);
     f("transfer_server", s.transferServer);
@@ -45,8 +57,6 @@ void fields(Settings& s, F&& f)
     f("transfer_remove_after", s.transferRemoveAfter);
     f("transfer_left_cards", s.transferLeftCards);
     f("transfer_right_cards", s.transferRightCards);
-    f("server_left_cards", s.serverLeftCards);
-    f("server_right_cards", s.serverRightCards);
     f("torrent_engine", s.torrentEngine);
     f("torrent_port", s.torrentPort);
     f("torrent_down_kib", s.torrentDownKiB);
@@ -82,6 +92,19 @@ void fields(Settings& s, F&& f)
     f("transfer_table_state", s.transferTableState);
     f("network_devices_table_state", s.networkDevicesTableState);
     f("network_hosts_table_state", s.networkHostsTableState);
+    f("tailscale_machines_table_state", s.tailscaleMachinesTableState);
+    f("tailscale_services_table_state", s.tailscaleServicesTableState);
+    f("tailscale_users_table_state", s.tailscaleUsersTableState);
+    f("tailscale_log_table_state", s.tailscaleLogTableState);
+    f("tailscale_keys_table_state", s.tailscaleKeysTableState);
+    f("docker_containers_table_state", s.dockerContainersTableState);
+    f("docker_stacks_table_state", s.dockerStacksTableState);
+    f("docker_images_table_state", s.dockerImagesTableState);
+    f("docker_volumes_table_state", s.dockerVolumesTableState);
+    f("docker_networks_table_state", s.dockerNetworksTableState);
+    f("docker_server", s.dockerServer);
+    f("docker_connects", s.dockerConnects);
+    f("docker_stacks", s.dockerStacks);
     f("tables_keep_widths", s.tablesKeepWidths);
     f("staging_show", s.stagingShow);
     f("torrents_show", s.torrentsShow);
@@ -190,6 +213,13 @@ void Settings::resetView()
     theme = d.theme;
     foldedCards = d.foldedCards;
     serverPreview = d.serverPreview;
+    filesQuietDetails = d.filesQuietDetails;
+    filesCommandRow = d.filesCommandRow;
+    filesView = d.filesView;
+    filesIconView = d.filesIconView;
+    filesListView = d.filesListView;
+    filesFolderViews.clear();
+    filesActivity = d.filesActivity;
     lockCards = d.lockCards;
     lockedCards = d.lockedCards;
     sidebarHidden = d.sidebarHidden;
@@ -210,14 +240,17 @@ bool Settings::resetLayout()
     bool changed = false;
     // The cards' places, the dragged widths of columns and sidebar, and the lists that keep a dragged width.
     for (QStringList* list : {&leftCards, &rightCards, &stagingLeftCards, &stagingRightCards, &transferLeftCards, &transferRightCards,
-                              &serverLeftCards, &serverRightCards, &torrentsLeftCards, &torrentsRightCards, &networkLeftCards,
+                              &torrentsLeftCards, &torrentsRightCards, &networkLeftCards,
                               &networkRightCards, &panelWidths, &tablesKeepWidths}) {
         changed = changed || !list->isEmpty();
         list->clear();
     }
     // The lists' own states (also kept when nothing was dragged, so they don't count as a change).
-    for (QByteArray* state : {&tableState, &stagingTableState, &serverTableState, &serverSplit, &torrentsTableState,
-                              &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState})
+    for (QByteArray* state : {&tableState, &stagingTableState, &serverTableState, &filesSplit, &filesInnerSplit, &torrentsTableState,
+                              &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState,
+                              &tailscaleMachinesTableState, &tailscaleServicesTableState, &tailscaleUsersTableState, &tailscaleLogTableState,
+                              &tailscaleKeysTableState, &dockerContainersTableState, &dockerStacksTableState, &dockerImagesTableState,
+                              &dockerVolumesTableState, &dockerNetworksTableState})
         state->clear();
     return changed;
 }
@@ -248,7 +281,6 @@ QStringList* Settings::cardOrder(const QString& page, bool left)
     if (page == QLatin1String("staging")) return left ? &stagingLeftCards : &stagingRightCards;
     if (page == QLatin1String("torrents")) return left ? &torrentsLeftCards : &torrentsRightCards;
     if (page == QLatin1String("transfer")) return left ? &transferLeftCards : &transferRightCards;
-    if (page == QLatin1String("server")) return left ? &serverLeftCards : &serverRightCards;
     if (page == QLatin1String("network")) return left ? &networkLeftCards : &networkRightCards;
     return nullptr;
 }

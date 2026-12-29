@@ -1,5 +1,7 @@
 #include "ServerCare.h"
 
+#include "ServerJob.h"
+
 #include <QDate>
 #include <QHash>
 #include <QRegularExpression>
@@ -204,8 +206,8 @@ bool isComposeFile(const QString& path)
 QString composeApplyCommand(const QString& path)
 {
     // Docker's own part first, the older separate program when that isn't there.
-    return QStringLiteral("cd %1 && if docker compose version >/dev/null 2>&1; then docker compose up -d; else docker-compose up -d; fi 2>&1")
-        .arg(shellQuote(parentRemote(path)));
+    return job::toTheEnd(QStringLiteral("cd %1 && if docker compose version >/dev/null 2>&1; then docker compose up -d; else docker-compose up -d; fi 2>&1")
+                             .arg(shellQuote(parentRemote(path))));
 }
 
 QString tailscaleCommand()
@@ -213,6 +215,12 @@ QString tailscaleCommand()
     return QStringLiteral("if command -v tailscale >/dev/null 2>&1; then tailscale status --json 2>&1; "
                           "elif docker exec tailscale tailscale version >/dev/null 2>&1; then docker exec tailscale tailscale status --json 2>&1; "
                           "else echo NONE; fi");
+}
+
+QString tailscalePingCommand(const QString& address)
+{
+    const QString ask = QStringLiteral("tailscale ping --c 5 --timeout 3s %1 2>&1").arg(shellQuote(address));
+    return QStringLiteral("if command -v tailscale >/dev/null 2>&1; then %1; else docker exec tailscale %1; fi").arg(ask);
 }
 
 QString publicAddressCommand()

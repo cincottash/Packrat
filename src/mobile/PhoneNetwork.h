@@ -4,6 +4,8 @@
 
 #include "PhoneServer.h"
 
+#include "core/Services.h"
+
 #include <QNetworkAccessManager>
 #include <QTimer>
 #include <QVariantList>
@@ -49,6 +51,8 @@ public:
     QString tailscaleText() const;
     QString serverTailscale() const { return m_serverText; }
     QString offer() const;
+    QString address() const { return m_address; }             // this phone's in Tailscale's network
+    QString serverIp() const { return m_serverIp; }           // the server's there, as it says itself; empty: not asked, or it has none
 
     QString duckDomain() const { return m_store.text(QStringLiteral("duck_domain")); }
     void setDuckDomain(const QString& d);
@@ -82,6 +86,7 @@ signals:
     void tailscaleChanged();
     void duckChanged();
     void npmChanged();
+    void serverStatus(const core::TailscaleStatus& s);        // what the server's Tailscale says
     void said(const QString& text);
 
 private:
