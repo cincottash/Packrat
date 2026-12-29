@@ -84,6 +84,7 @@ PhoneFiles::PhoneFiles(PhoneStore& store, PhoneServer& server, std::function<voi
         if (!m_server.isOn()) m_thumbs.stop();
         emit placeTextChanged();
     });
+    connect(&server, &PhoneServer::disconnected, this, &PhoneFiles::stopWork);
     m_weigh.setSingleShot(true);
     m_weigh.setInterval(500);
     connect(&m_weigh, &QTimer::timeout, this, &PhoneFiles::weighChosen);

@@ -58,6 +58,7 @@ signals:
 private:
     void begin(const QString& folder, const QString& command);
     void setState(const QString& s);
+    void hangUp();                                                      // Disconnect: the text stays, the session doesn't
     void beginAgain();                                                  // the connection broke: a new session, once
 
     PhoneStore& m_store;

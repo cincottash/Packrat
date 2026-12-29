@@ -90,6 +90,7 @@ signals:
     void statusChanged();
     void busyChanged();
     void connected();
+    void disconnected();        // by the user: what uses its own connection ends too
     void said(const QString& text);
 
 private:

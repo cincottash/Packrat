@@ -25,4 +25,4 @@ The original files are never renamed or moved.
 Transfer sends the Ready folder to a [saved server](server.md) (rsync through WSL, or SFTP) or to a folder such as a
 mounted share. **Preview** shows what would be sent.
 
-Setting up [key sign-in](server.md#signing-in) also gives WSL a copy of the key, for rsync.
+Setting up [key sign-in](server.md#adding-a-server) also gives WSL a copy of the key, for rsync.

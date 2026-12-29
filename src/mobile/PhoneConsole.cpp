@@ -31,6 +31,7 @@ PhoneConsole::PhoneConsole(PhoneStore& store, PhoneServer& server, std::function
     });
     connect(&store, &PhoneStore::commandsChanged, this, &PhoneConsole::commandsChanged);
     connect(&store, &PhoneStore::currentChanged, this, &PhoneConsole::end);   // another server: another console
+    connect(&server, &PhoneServer::disconnected, this, &PhoneConsole::hangUp);
     // The connection was found broken: this one, over the same network, is too.
     connect(&server, &PhoneServer::changed, this, [this] {
         if (m_server.state() == PhoneServer::State::Connecting && m_state == QLatin1String("open") && m_session) m_session->stop();
@@ -140,6 +141,21 @@ void PhoneConsole::end()
     m_term.forgetScrollback();
     setCtrl(false);
     setState(QStringLiteral("closed"));
+}
+
+void PhoneConsole::hangUp()
+{
+    if (m_state != QLatin1String("open") && m_state != QLatin1String("connecting")) return;
+    if (m_session) {
+        ShellSession* s = m_session;
+        m_session.clear();
+        s->disconnect(this);
+        s->stop();
+    }
+    m_cut = false;
+    m_later.clear();
+    m_term.feed(QByteArrayLiteral("\x1b[?1049l\r\n[Disconnected.]\r\n"));
+    setState(QStringLiteral("ended"));
 }
 
 void PhoneConsole::beginAgain()

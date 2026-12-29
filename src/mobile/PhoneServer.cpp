@@ -97,6 +97,7 @@ void PhoneServer::disconnectNow()
     m_again = false;
     setState(m_store.current().isEmpty() ? State::None : State::Off);
     emit statusChanged();
+    emit disconnected();
 }
 
 void PhoneServer::attempt(const QString& password, bool accept, int tries)
