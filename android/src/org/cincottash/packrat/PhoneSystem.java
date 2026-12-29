@@ -82,12 +82,15 @@ public class PhoneSystem {
             callback = cb;
         }
         known.put(a, callback);
-        View decor = a.getWindow().getDecorView();
-        decor.setOnApplyWindowInsetsListener((v, in) -> {
-            report(in);
+        // Not on the window's outermost view: a view has room for one such listener, and there Qt (since 6.10) has its own,
+        // which tells it that the keyboard is open.
+        View content = a.findViewById(android.R.id.content);
+        content.setOnApplyWindowInsetsListener((v, in) -> {
+            WindowInsets whole = v.getRootWindowInsets();
+            report(whole != null ? whole : in);
             return v.onApplyWindowInsets(in);
         });
-        decor.requestApplyInsets();
+        content.requestApplyInsets();
     }
 
     // From Android 15 on, apps are drawn under the status and navigation bars, and the keyboard covers the window
@@ -112,11 +115,6 @@ public class PhoneSystem {
 
     public static float fontScale(Activity a) {
         return a.getResources().getConfiguration().fontScale;
-    }
-
-    // How many of the screen's pixels one of the interface's has.
-    public static float density(Activity a) {
-        return a.getResources().getDisplayMetrics().density;
     }
 
     private static Boolean barsLight;      // the last wish; null: none yet

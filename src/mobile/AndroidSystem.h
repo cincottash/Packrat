@@ -23,7 +23,6 @@ void watchInsets(std::function<void(Insets)> changed);
 void askForInsets();                                   // read again (the phone was turned, the resolution changed)
 
 double fontScale();                                    // the phone's own text size setting; 1: normal
-void followScale();                                    // Qt keeps the scale it started with when the phone's is changed
 void setLightSystemBars(bool light);                   // dark icons in the bars on a light theme
 void keepScreenOn(bool on);
 void showToast(const QString& text);

@@ -33,9 +33,15 @@ Popup {
         after = done || null
         open()
     }
+    // What was tapped is done once this is gone: closing gives the focus back to the page, which would take it from a box
+    // that opened in the meantime, and its keyboard with it.
+    property var chosen: null
     onClosed: {
+        const run = chosen
         const f = after
+        chosen = null
         after = null
+        if (run) run()
         if (f) f()
     }
 
@@ -111,8 +117,7 @@ Popup {
                     }
                 }
                 onClicked: {
-                    const run = item.modelData.run
-                    if (run) run()
+                    sheet.chosen = item.modelData.run || null
                     sheet.close()
                 }
             }

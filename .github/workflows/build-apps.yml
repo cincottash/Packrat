@@ -192,7 +192,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      ANDROID_NDK_VERSION: "26.1.10909125"   # the NDK Qt 6.8 is built with
+      ANDROID_NDK_VERSION: "27.2.12479018"   # the NDK Qt 6.10 is built with
       ANDROID_ABI: arm64-v8a
       # The app's signing certificate (public; the key itself is in the secrets)
       SIGNER_SHA256: 4d7136d60911bb52f2085a714df2c810b36bfd29b5c35f3fb8f848296e115754
@@ -213,16 +213,18 @@ jobs:
 
       # The desktop Qt that Qt for Android's build tools run on, then Qt for Android (since Qt 6.7 its packages are
       # published for every host at once, as "all_os"). In that order, so QT_ROOT_DIR is Android's.
+      # Not older than 6.10: its libraries work with memory pages of 16 KB, which Google Play asks of every update from
+      # February 1, 2027.
       - uses: jurplel/install-qt-action@v4
         with:
-          version: "6.8.3"
+          version: "6.10.3"
           host: linux
           target: desktop
           arch: linux_gcc_64
           cache: true
       - uses: jurplel/install-qt-action@v4
         with:
-          version: "6.8.3"
+          version: "6.10.3"
           host: all_os
           target: android
           arch: android_arm64_v8a
@@ -232,7 +234,7 @@ jobs:
         id: deps
         with:
           path: ~/android-deps
-          key: android-deps-arm64-${{ hashFiles('packaging/android/build-deps.sh') }}
+          key: android-deps-arm64-ndk${{ env.ANDROID_NDK_VERSION }}-${{ hashFiles('packaging/android/build-deps.sh') }}
 
       - name: OpenSSL and libssh2 for Android
         if: steps.deps.outputs.cache-hit != 'true'
@@ -245,8 +247,8 @@ jobs:
           path: |
             ~/.gradle/caches
             ~/.gradle/wrapper
-          key: gradle-qt6.8.3-${{ hashFiles('android/build.gradle') }}
-          restore-keys: gradle-qt6.8.3-
+          key: gradle-qt6.10.3-${{ hashFiles('android/build.gradle') }}
+          restore-keys: gradle-qt6.10.3-
 
       - name: Build the APK
         env:
@@ -304,6 +306,17 @@ jobs:
           for f in libPackrat-phone_arm64-v8a.so libcrypto_3.so libssl_3.so; do
             grep -q "lib/$ANDROID_ABI/$f" contents.txt || { echo "missing from the APK: $f"; grep 'lib/' contents.txt; exit 1; }
           done
+          # Every library is laid out for memory pages of 16 KB (Google Play's rule), and lies on them in the APK.
+          "$bt/zipalign" -c -P 16 4 "$out"
+          mkdir unpacked && unzip -q "$out" 'lib/*' -d unpacked
+          small=0
+          for so in unpacked/lib/"$ANDROID_ABI"/*.so; do
+            for align in $("$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf" -lW "$so" |
+                           awk '$1 == "LOAD" { print $NF }'); do
+              [ $((align)) -ge 16384 ] || { echo "::error::Not made for 16 KB pages: $(basename "$so")"; small=1; break; }
+            done
+          done
+          [ "$small" = 0 ]
           "$bt/aapt2" dump badging "$out" > badging.txt
           grep -q "package: name='org.cincottash.packrat'" badging.txt || { head -n 5 badging.txt; exit 1; }
           head -n 1 badging.txt

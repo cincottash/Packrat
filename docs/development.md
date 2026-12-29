@@ -36,13 +36,14 @@ QT_ROOT_DIR=~/Qt/6.12.0/gcc_64 bash packaging/linux/build-appimage.sh ~/deps ~/p
 
 ## Android
 
-The phone app is Qt Quick, built with Qt 6.8.3 for Android, JDK 17 and NDK 26.1.10909125, on Windows (in Git Bash) or
-Linux. The script builds libssh2 and fetches OpenSSL for Android:
+The phone app is Qt Quick, built with Qt 6.10.3 for Android, JDK 17 and NDK 27.2.12479018, on Windows (in Git Bash) or
+Linux. An older Qt won't do: Google Play asks for libraries that work with memory pages of 16 KB. The script builds libssh2
+and fetches OpenSSL for Android:
 
 ```
 ANDROID_NDK_ROOT=<ndk> bash packaging/android/build-deps.sh ~/android-deps arm64-v8a
-~/Qt/6.8.3/android_arm64_v8a/bin/qt-cmake -S . -B build-android -G Ninja -DCMAKE_BUILD_TYPE=Release \
-    -DQT_HOST_PATH=~/Qt/6.8.3/gcc_64 -DANDROID_SDK_ROOT=<sdk> -DANDROID_NDK_ROOT=<ndk> -DANDROID_DEPS_DIR=~/android-deps
+~/Qt/6.10.3/android_arm64_v8a/bin/qt-cmake -S . -B build-android -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DQT_HOST_PATH=~/Qt/6.10.3/gcc_64 -DANDROID_SDK_ROOT=<sdk> -DANDROID_NDK_ROOT=<ndk> -DANDROID_DEPS_DIR=~/android-deps
 cmake --build build-android --target apk
 ```
 
