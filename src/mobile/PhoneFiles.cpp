@@ -13,7 +13,6 @@
 #include <QGuiApplication>
 #include <QLocale>
 #include <QStandardPaths>
-#include <QUuid>
 #include <algorithm>
 
 namespace remote = core::remote;
@@ -53,11 +52,12 @@ QString items(int n) { return core::fmt::countOf(n, QStringLiteral("item"), QStr
 // The name of a file chosen on the phone (Android gives a content:// address, whose name Qt asks Android for).
 QString nameOf(const QUrl& u)
 {
-    const QString s = u.isLocalFile() ? u.toLocalFile() : u.toString();
-    QString n = QFileInfo(s).fileName();
-    if (n.isEmpty() || n.contains(QLatin1Char('%'))) n = QUrl::fromPercentEncoding(u.path().section(QLatin1Char('/'), -1).toUtf8());
-    n = n.section(QLatin1Char('/'), -1).section(QLatin1Char(':'), -1);
-    return n;
+    if (u.isLocalFile()) return QFileInfo(u.toLocalFile()).fileName();
+    const QString s = u.toString();
+    const QString n = QFileInfo(s).fileName();
+    if (!n.isEmpty() && !n.contains(QLatin1String("://")) && n != s.section(QLatin1Char('/'), -1)) return n.section(QLatin1Char('/'), -1);   // "100% Wolf.mkv" too
+    // Android didn't say: the end of the address.
+    return QUrl::fromPercentEncoding(u.path().section(QLatin1Char('/'), -1).toUtf8()).section(QLatin1Char('/'), -1).section(QLatin1Char(':'), -1);
 }
 
 QString whyNot(const QString& name)
@@ -90,6 +90,9 @@ PhoneFiles::PhoneFiles(PhoneStore& store, PhoneServer& server, std::function<voi
     connect(&m_weigh, &QTimer::timeout, this, &PhoneFiles::weighChosen);
     // Another server: its own folders.
     connect(&store, &PhoneStore::currentChanged, this, [this] {
+        cancelSearch();
+        *m_stop = true;   // a transfer with the server before: it ends with its connection (m_side), and says nothing any more
+        if (!m_work.isEmpty()) setWork(QString());
         ++m_round;
         m_folder.clear();
         m_from.clear();
@@ -114,7 +117,11 @@ PhoneFiles::PhoneFiles(PhoneStore& store, PhoneServer& server, std::function<voi
     connect(&store, &PhoneStore::serversChanged, this, &PhoneFiles::placesChanged);
 }
 
-PhoneFiles::~PhoneFiles() { *m_stop = true; }
+PhoneFiles::~PhoneFiles()
+{
+    *m_stop = true;
+    if (m_finding) *m_finding = true;
+}
 
 QHash<int, QByteArray> PhoneFiles::roleNames() const
 {
@@ -249,6 +256,7 @@ void PhoneFiles::load(const QString& path, How how)
         QList<core::RemoteEntry> entries;
         QString error;
     };
+    cancelSearch();
     const int round = ++m_round;
     m_loading = true;
     emit loadingChanged();
@@ -457,6 +465,7 @@ void PhoneFiles::show()
 void PhoneFiles::setFilter(const QString& f)
 {
     if (f == m_filter) return;
+    cancelSearch();   // (it was for the text from before)
     m_filter = f;
     emit filterChanged();
     if (!searching()) show();
@@ -482,6 +491,8 @@ void PhoneFiles::searchBelow()
     if (text.isEmpty() || !m_server.isOn()) return;
     const QString folder = m_folder;
     const bool hidden = hiddenFiles();
+    cancelSearch();
+    m_finding = std::make_shared<std::atomic_bool>(false);
     const int round = ++m_round;
     constexpr int kLimit = 500;
     m_loading = true;
@@ -490,12 +501,16 @@ void PhoneFiles::searchBelow()
         QByteArray out;
         QString error;
     };
-    m_server.run<Out>([folder, text, hidden](core::SshSession& s) {
+    m_server.run<Out>([folder, text, hidden, stop = m_finding](core::SshSession& s) {
         Out o;
-        s.exec(remote::searchCommand(folder, text, hidden, kLimit), &o.out, nullptr, nullptr, &o.error);
+        QByteArray err;
+        int code = 0;
+        if (!*stop && s.exec(remote::stoppable(remote::searchCommand(folder, text, hidden, kLimit)), &o.out, &err, &code, &o.error, [stop] { return stop->load(); }) && code != 0 && o.out.isEmpty())
+            o.error = QStringLiteral("The search didn't work: %1").arg(QString::fromUtf8(err).trimmed().section(QLatin1Char('\n'), 0, 0));
         return o;
     }, [this, folder, text, round](Out o) {
         if (round != m_round) return;
+        m_finding.reset();
         m_loading = false;
         emit loadingChanged();
         if (!o.error.isEmpty()) {
@@ -521,8 +536,21 @@ void PhoneFiles::searchBelow()
     });
 }
 
+// One still on its way (looking through a big drive takes long): the folder shown stays, and the server can go on with
+// the next thing.
+void PhoneFiles::cancelSearch()
+{
+    if (!m_finding) return;
+    *m_finding = true;
+    m_finding.reset();
+    ++m_round;
+    m_loading = false;
+    emit loadingChanged();
+}
+
 void PhoneFiles::endSearch()
 {
+    cancelSearch();
     const bool was = searching();
     m_searchText.clear();
     m_filter.clear();
@@ -602,7 +630,7 @@ void PhoneFiles::setWork(const QString& text, double progress)
     emit workChanged();
 }
 
-void PhoneFiles::job(const QString& text, const QString& command, const QString& done)
+void PhoneFiles::job(const QString& text, const QString& command, const QString& done, std::function<void()> worked)
 {
     if (!m_work.isEmpty()) {
         emit said(QStringLiteral("Something is still running. Wait for it, or stop it."));
@@ -621,7 +649,11 @@ void PhoneFiles::job(const QString& text, const QString& command, const QString&
         const QString why = QString::fromUtf8(err).trimmed().section(QLatin1Char('\n'), 0, 0);
         return failed.isEmpty() ? (why.isEmpty() ? QStringLiteral("The server gave no reason.") : why)
                                 : QStringLiteral("%1 didn't work%2").arg(failed.join(QStringLiteral(", ")), why.isEmpty() ? QStringLiteral(".") : QStringLiteral(": ") + why);
-    }, done);
+    }, done, !worked ? std::function<void()>() : [this, done, worked] {
+        worked();
+        emit said(done);
+        refresh();
+    });
 }
 
 void PhoneFiles::transfer(const QString& text, std::function<QString(core::SshSession&, std::shared_ptr<std::atomic_bool>)> work, const QString& done,
@@ -708,11 +740,15 @@ void PhoneFiles::paste()
         pairs << qMakePair(from, core::joinRemote(m_folder, name));
     }
     const bool cut = m_cut;
-    if (cut) forgetClipboard();
-    if (pairs.isEmpty()) return;
+    if (pairs.isEmpty()) {
+        if (cut) forgetClipboard();
+        return;
+    }
     const QString n = items(int(pairs.size()));
     job(cut ? QStringLiteral("Moving %1...").arg(n) : QStringLiteral("Copying %1...").arg(n),
-        cut ? remote::movePairsCommand(pairs) : remote::copyPairsCommand(pairs), cut ? QStringLiteral("Moved %1.").arg(n) : QStringLiteral("Copied %1.").arg(n));
+        cut ? remote::movePairsCommand(pairs) : remote::copyPairsCommand(pairs), cut ? QStringLiteral("Moved %1.").arg(n) : QStringLiteral("Copied %1.").arg(n),
+        // What was cut is forgotten once it's moved; else it can be put somewhere again.
+        [this, cut, clip = m_clip] { if (cut && m_clip == clip) forgetClipboard(); });
 }
 
 void PhoneFiles::duplicate()
@@ -825,14 +861,14 @@ void PhoneFiles::properties()
 void PhoneFiles::newFolder()
 {
     m_ask(Question{QStringLiteral("New Folder"), {}, QStringLiteral("text"), {}, {QStringLiteral("Create"), QStringLiteral("Cancel")}},
-          [this](int button, const QString& typed) {
+          [this, folder = m_folder](int button, const QString& typed) {
               if (button != 0) return;
               const QString name = typed.trimmed();
               if (const QString e = whyNot(name); !e.isEmpty()) {
                   emit said(e);
                   return;
               }
-              const QString path = core::joinRemote(m_folder, name);
+              const QString path = core::joinRemote(folder, name);
               m_server.run<QString>([path](core::SshSession& s) {
                   QString error;
                   core::RemoteEntry there;
@@ -849,14 +885,14 @@ void PhoneFiles::newFile()
 {
     m_ask(Question{QStringLiteral("New File"), QStringLiteral("An empty text file, to be filled in the editor."), QStringLiteral("text"), {},
                    {QStringLiteral("Create"), QStringLiteral("Cancel")}},
-          [this](int button, const QString& typed) {
+          [this, folder = m_folder](int button, const QString& typed) {
               if (button != 0) return;
               const QString name = typed.trimmed();
               if (const QString e = whyNot(name); !e.isEmpty()) {
                   emit said(e);
                   return;
               }
-              const QString path = core::joinRemote(m_folder, name);
+              const QString path = core::joinRemote(folder, name);
               m_server.run<QString>([path](core::SshSession& s) {
                   // As the shell would make it (the user's own permissions for new files), and never over an existing one.
                   QByteArray out, err;
@@ -933,8 +969,14 @@ void PhoneFiles::download()
     transfer(QStringLiteral("Looking at %1").arg(w->what), [l, w](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
         constexpr int kMostFiles = 5000;
         QList<QPair<QString, QString>> folders;               // on the server, on the phone
+        QStringList taken;
         for (const Item& i : l) {
-            if (i.entry.isDir) folders << qMakePair(i.path, i.entry.name);
+            // Each folder one of its own on the phone: a search finds "Season 1" of many shows, and one of that name may
+            // be there from before.
+            QString as = i.entry.name;
+            const auto there = [&](const QString& n) { return taken.contains(n, Qt::CaseInsensitive) || saved_files::hasFolder(n); };
+            for (QStringList tried{as}; i.entry.isDir && there(as); tried << as) as = remote::freeName(i.entry.name, tried, true, false);
+            if (i.entry.isDir) taken << as, folders << qMakePair(i.path, as);
             else w->files << Wanted::File{i.path, {}, i.entry.name}, w->bytes += i.entry.size;
         }
         while (!folders.isEmpty()) {
@@ -953,6 +995,10 @@ void PhoneFiles::download()
         }
         return {};
     }, {}, [this, w] {
+        if (*m_stop) {   // pressed as the looking ended
+            emit said(QStringLiteral("Stopped."));
+            return;
+        }
         if (w->files.isEmpty()) {
             emit said(QStringLiteral("There are no files in it."));
             return;
@@ -1025,32 +1071,49 @@ void PhoneFiles::saveToPhone(const QUrl& to)
     const Item item = l.first();
     clearSelection();
     const QString target = to.isLocalFile() ? to.toLocalFile() : to.toString();
-    // First into the app's own cache (Android's place for the file can't be continued or read back), then there.
-    const QString cache = QDir(QStandardPaths::writableLocation(QStandardPaths::CacheLocation)).filePath(QStringLiteral("download-") + QUuid::createUuid().toString(QUuid::Id128));
-    QDir().mkpath(QFileInfo(cache).absolutePath());
+    const qint64 free = saved_files::freeSpace();
+    if (free > 0 && item.entry.size > free) {
+        emit said(QStringLiteral("There's no room for it: %1, and this phone has %2 free.").arg(core::fmt::size(item.entry.size), core::fmt::size(free)));
+        return;
+    }
     const QString text = QStringLiteral("Saving %1").arg(item.entry.name);
     QPointer<PhoneFiles> self(this);
-    transfer(text, [item, target, cache, self, text](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
+    transfer(text, [item, target, self, text](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
         QString error;
-        const bool ok = s.download(item.path, cache, [self, stop, text](qint64 done, qint64 total) {
-            const double p = total > 0 ? double(done) / double(total) : 0;
+        core::RemoteEntry info;
+        if (!s.stat(item.path, &info, &error)) return error;
+        QFile out(target);
+        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) return QStringLiteral("The phone couldn't write it: %1").arg(out.errorString());
+        qint64 done = 0;
+        QElapsedTimer told;
+        told.start();
+        bool ok = s.read(item.path, 0, [&](const char* bytes, qint64 n) {
+            if (*stop) return false;
+            if (out.write(bytes, n) != n) {
+                error = QStringLiteral("The phone couldn't write it: %1").arg(out.errorString());
+                return false;
+            }
+            done += n;
+            if (told.elapsed() < 100) return true;
+            told.restart();
+            const double p = info.size > 0 ? qMin(1.0, double(done) / double(info.size)) : 0;
             QMetaObject::invokeMethod(qApp, [self, p, text, stop] {
                 if (self && !*stop && !self->m_work.isEmpty()) self->setWork(text, p);
             }, Qt::QueuedConnection);
-            return !*stop;
+            return true;
         }, &error);
-        if (ok) {
-            QFile in(cache), out(target);
-            if (!in.open(QIODevice::ReadOnly)) error = in.errorString();
-            else if (!out.open(QIODevice::WriteOnly)) error = QStringLiteral("The phone couldn't write it: %1").arg(out.errorString());
-            else {
-                QByteArray b;
-                while (error.isEmpty() && !(b = in.read(1024 * 1024)).isEmpty())
-                    if (out.write(b) != b.size()) error = QStringLiteral("The phone couldn't write it: %1").arg(out.errorString());
-            }
+        if (ok && !out.flush()) {
+            error = QStringLiteral("The phone couldn't write it: %1").arg(out.errorString());
+            ok = false;
         }
-        QFile::remove(cache);
-        QFile::remove(cache + QStringLiteral(".part"));
-        return error;
+        out.close();
+        if (ok && done < info.size) {
+            error = QStringLiteral("Only a part of it came.");
+            ok = false;
+        }
+        if (ok) return {};
+        // Its half goes, so it's never taken for the whole file.
+        const QString half = out.remove() ? QString() : QStringLiteral(" A part of it is still there: delete it.");
+        return (*stop ? QStringLiteral("Stopped.") : error) + half;
     }, QStringLiteral("Saved on the phone: %1").arg(item.entry.name));
 }

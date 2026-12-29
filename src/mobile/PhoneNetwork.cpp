@@ -23,7 +23,7 @@ PhoneNetwork::PhoneNetwork(PhoneStore& store, PhoneServer& server, QObject* pare
     connect(&m_watch, &QTimer::timeout, this, &PhoneNetwork::lookHere);
     connect(&server, &PhoneServer::changed, this, &PhoneNetwork::routesChanged);
     connect(&server, &PhoneServer::connected, this, &PhoneNetwork::lookAtServer);
-    connect(&store, &PhoneStore::currentChanged, this, [this] {
+    const auto again = [this] {
         ++m_round;
         m_routes.clear();
         if (m_about != m_store.current()) {   // another server, not a change to this one
@@ -34,7 +34,9 @@ PhoneNetwork::PhoneNetwork(PhoneStore& store, PhoneServer& server, QObject* pare
         }
         emit routesChanged();
         emit tailscaleChanged();
-    });
+    };
+    connect(&store, &PhoneStore::currentChanged, this, again);
+    connect(&store, &PhoneStore::serversChanged, this, again);   // its addresses
 }
 
 // ---------------------------------------------------------------------------------------------------------------

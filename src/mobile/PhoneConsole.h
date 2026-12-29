@@ -56,6 +56,7 @@ signals:
     void said(const QString& text);
 
 private:
+    void runLine(const QString& line);
     void begin(const QString& folder, const QString& command);
     void setState(const QString& s);
     void hangUp();                                                      // Disconnect: the text stays, the session doesn't

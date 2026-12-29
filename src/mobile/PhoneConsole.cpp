@@ -68,16 +68,30 @@ void PhoneConsole::startAt(const QString& folder)
         return;
     }
     if (m_state == QLatin1String("open")) {   // the session there goes to the folder
-        if (!folder.isEmpty()) m_term.paste(QStringLiteral("cd %1\n").arg(core::shellQuote(folder)));
+        if (!folder.isEmpty()) runLine(QStringLiteral("cd %1").arg(core::shellQuote(folder)));
         return;
     }
     if (m_state != QLatin1String("connecting")) begin(folder, QString());
 }
 
+// A line run in the session that's open. Something typed there and not run yet goes first (Ctrl+E, Ctrl+U: to its end,
+// then all of it), else the two would run as one. Enter is a key of its own: in a paste, a shell only shows it.
+void PhoneConsole::runLine(const QString& line)
+{
+    m_term.scrollToBottom();
+    if (m_term.usesWholeScreen()) {
+        emit said(QStringLiteral("A program is open in the console: close it first."));
+        return;
+    }
+    if (m_session) m_session->write(QByteArrayLiteral("\x05\x15"));
+    m_term.paste(line);
+    m_term.key(Qt::Key_Return, {}, {});
+}
+
 void PhoneConsole::startInside(const QString& command)
 {
     if (!m_server.isOn()) emit said(QStringLiteral("Not connected."));
-    else if (m_state == QLatin1String("open")) m_term.paste(command + QLatin1Char('\n'));
+    else if (m_state == QLatin1String("open")) runLine(command);
     else if (m_state != QLatin1String("connecting")) begin(QString(), command);
 }
 
@@ -136,6 +150,7 @@ void PhoneConsole::end()
         s->stop();   // it deletes itself when it has finished
     }
     m_cut = false;
+    m_later.clear();
     m_term.selectNothing();
     m_term.feed(QByteArrayLiteral("\x1b[?1049l\x1b[3J\x1b[2J\x1b[H"));
     m_term.forgetScrollback();

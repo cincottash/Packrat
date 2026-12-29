@@ -21,8 +21,8 @@ const QHash<QString, QString>& paths()
         {QStringLiteral("search"), QStringLiteral("M17 11a6 6 0 1 1-12 0a6 6 0 1 1 12 0M20 20l-4.7-4.7")},
         {QStringLiteral("home"), QStringLiteral("M4 11l8-7 8 7M6 9.5V20h12V9.5")},
         {QStringLiteral("bookmark"), QStringLiteral("M7 3h10v18l-5-4-5 4z")},
-        {QStringLiteral("more"), QStringLiteral("M3.6 12a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0zM10.6 12a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0z"
-                                                "M17.6 12a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0z")},
+        {QStringLiteral("more"), QStringLiteral("M4.2 12a0.8 0.8 0 1 0 1.6 0a0.8 0.8 0 1 0-1.6 0zM11.2 12a0.8 0.8 0 1 0 1.6 0a0.8 0.8 0 1 0-1.6 0z"
+                                                "M18.2 12a0.8 0.8 0 1 0 1.6 0a0.8 0.8 0 1 0-1.6 0z")},   // smaller than the line is wide: no hole
         {QStringLiteral("settings"), QStringLiteral("M4 7h10M18 7h2M4 17h2M10 17h10M18 7a2 2 0 1 1-4 0a2 2 0 1 1 4 0M10 17a2 2 0 1 1-4 0a2 2 0 1 1 4 0")},
         {QStringLiteral("folder"), QStringLiteral("M3 6a1 1 0 0 1 1-1h5l2 3h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z")},
         {QStringLiteral("file"), QStringLiteral("M6 3h8l4 4v14H6z")},

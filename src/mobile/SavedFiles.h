@@ -11,6 +11,7 @@ namespace saved_files {
 // Opens *file to write `name` in Download/Packrat/<folder> (folder: empty, or "Charade (1963)/Extras"). *made: its
 // address, for finish() and remove().
 bool create(QFile* file, const QString& folder, const QString& name, QString* made, QString* error);
+bool hasFolder(const QString& name);           // one of that name is in Download/Packrat (Android may not say)
 void finish(const QString& made);              // it's whole: other apps see it from now on
 void remove(const QString& made);              // the half of one that was stopped; only what create() made
 

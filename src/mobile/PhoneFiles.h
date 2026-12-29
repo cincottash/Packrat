@@ -145,6 +145,7 @@ private:
     };
     enum class How { Go, Back, Quiet };
     void load(const QString& path, How how);
+    void cancelSearch();
     void show();                                              // m_all, filtered and sorted, as the list
     void startPictures();                                     // a second line to the server, for the pictures
     void lookForPictures();
@@ -152,7 +153,7 @@ private:
     void lookForSpace();
     void weighChosen();                                       // how much is in the chosen folders
     QList<Item> chosen() const;
-    void job(const QString& text, const QString& command, const QString& done);
+    void job(const QString& text, const QString& command, const QString& done, std::function<void()> worked = {});   // worked: when all of it did
     void setWork(const QString& text, double progress = -1);
     // A connection of its own for uploads and downloads, so the folders go on answering.
     // then: what comes after it instead of `done` and a fresh look at the folder.
@@ -177,6 +178,7 @@ private:
     int m_hiddenCount = 0;
     bool m_loading = false;
     int m_round = 0;
+    std::shared_ptr<std::atomic_bool> m_finding;              // a search is on its way; true ends it
     core::FolderHistory m_history;
     QStringList m_clip;
     bool m_cut = false;

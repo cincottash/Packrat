@@ -95,6 +95,20 @@ bool create(QFile* file, const QString& folder, const QString& name, QString* ma
 #endif
 }
 
+bool hasFolder(const QString& name)
+{
+#ifdef Q_OS_ANDROID
+    if (!mediaStore()) return QFileInfo::exists(oldFolder() + QLatin1Char('/') + name);
+    const QJniObject dir = QJniObject::callStaticObjectMethod("android/os/Environment", "getExternalStoragePublicDirectory", "(Ljava/lang/String;)Ljava/io/File;",
+                                                              QJniObject::fromString(QStringLiteral("Download")).object<jstring>());
+    QJniEnvironment env;
+    if (env.checkAndClearExceptions() || !dir.isValid()) return false;
+    return QFileInfo::exists(dir.callObjectMethod<jstring>("getPath").toString() + QStringLiteral("/Packrat/") + name);
+#else
+    return QFileInfo::exists(g_folder + QLatin1Char('/') + name);
+#endif
+}
+
 void finish(const QString& made)
 {
 #ifdef Q_OS_ANDROID
