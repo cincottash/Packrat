@@ -5,6 +5,8 @@
 #include "ListTable.h"
 #include "MenuHelp.h"
 #include "Net.h"
+#include "PageTable.h"
+#include "RunTool.h"
 #include "core/Format.h"
 
 #include <QApplication>
@@ -29,7 +31,6 @@
 #include <QNetworkReply>
 #include <QPlainTextEdit>
 #include <QPointer>
-#include <QProcess>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSortFilterProxyModel>
@@ -48,6 +49,8 @@
 #include <shellapi.h>
 #endif
 
+using namespace pagetable;
+
 namespace {
 const QString kVpn = QStringLiteral("VPN (EXPRESSVPN)");
 const QString kTailscale = QStringLiteral("TAILSCALE");
@@ -56,56 +59,6 @@ const QString kNpm = QStringLiteral("NGINX PROXY MANAGER");
 const QString kDevices = QStringLiteral("TAILSCALE DEVICES");
 const QString kHosts = QStringLiteral("PROXY HOSTS");
 const QString kActivity = QStringLiteral("ACTIVITY");
-
-QLabel* note(const QString& text)
-{
-    auto* l = new QLabel(text);
-    l->setObjectName(QStringLiteral("muted"));
-    l->setWordWrap(true);
-    return l;
-}
-
-constexpr int kSortRole = Qt::UserRole + 1;   // what a list sorts by (addresses by their numbers, dates by date)
-
-// A list of the page: its model holds the rows in the order they came; the list shows them sorted by the heading
-// clicked. Every heading's text sits left, as its values do.
-ListTable* table(QObject* owner, const QStringList& headers, QStandardItemModel** model)
-{
-    auto* m = new QStandardItemModel(0, int(headers.size()), owner);
-    m->setHorizontalHeaderLabels(headers);
-    for (int c = 0; c < headers.size(); ++c) m->setHeaderData(c, Qt::Horizontal, int(Qt::AlignLeft | Qt::AlignVCenter), Qt::TextAlignmentRole);
-    auto* sort = new QSortFilterProxyModel(owner);
-    sort->setSourceModel(m);
-    sort->setSortRole(kSortRole);
-    auto* t = new ListTable;
-    t->setModel(sort);
-    t->setMinimumHeight(120);
-    *model = m;
-    return t;
-}
-
-QStandardItem* cell(const QString& text, const QVariant& sortKey = {})
-{
-    auto* it = new QStandardItem(text);
-    it->setData(sortKey.isValid() ? sortKey : QVariant(text.toLower()), kSortRole);
-    return it;
-}
-
-// An address sorts by its numbers (10.0.0.9 before 10.0.0.10); anything else after them, by its text.
-QVariant addressKey(const QString& ip)
-{
-    const QHostAddress a(ip);
-    bool ok = false;
-    const quint32 v4 = a.toIPv4Address(&ok);
-    return ok ? QStringLiteral("0%1").arg(v4, 10, 10, QLatin1Char('0')) : QStringLiteral("1") + ip.toLower();
-}
-
-void setEmpty(QLabel* label, QAbstractItemView* view, const QString& text, bool empty)
-{
-    label->setText(empty ? text : QString());
-    label->setVisible(empty);
-    label->setGeometry(view->viewport()->rect().adjusted(20, 10, -20, -10));
-}
 
 // Runs a program as administrator (Windows asks first) and doesn't wait. False if it couldn't start or was declined.
 bool runElevated(const QString& program, const QStringList& args)
@@ -146,8 +99,13 @@ QString NetworkPage::expressVpnTool()
     return onPath.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("expressvpn")) : onPath;
 }
 
+static QString g_tailscaleTool;   // tests: a stand-in; "-": none is installed
+
+void NetworkPage::setTailscaleTool(const QString& path) { g_tailscaleTool = path; }
+
 QString NetworkPage::tailscaleTool()
 {
+    if (!g_tailscaleTool.isEmpty()) return g_tailscaleTool == QLatin1String("-") ? QString() : g_tailscaleTool;
     if (QFileInfo::exists(QStringLiteral("C:/Program Files/Tailscale/tailscale.exe"))) return QStringLiteral("C:/Program Files/Tailscale/tailscale.exe");
     return QStandardPaths::findExecutable(QStringLiteral("tailscale"));
 }
@@ -466,23 +424,7 @@ QWidget* NetworkPage::buildBottom()
 
 void NetworkPage::run(const QString& program, const QStringList& args, int timeoutMs, std::function<void(int, QString, QString)> done)
 {
-    auto* p = new QProcess(this);
-    auto* timer = new QTimer(p);
-    timer->setSingleShot(true);
-    connect(timer, &QTimer::timeout, p, [p] { p->kill(); });
-    connect(p, &QProcess::finished, this, [p, done](int code, QProcess::ExitStatus st) {
-        const QString out = QString::fromUtf8(p->readAllStandardOutput());
-        const QString err = QString::fromUtf8(p->readAllStandardError());
-        p->deleteLater();
-        done(st == QProcess::CrashExit ? -2 : code, out, err.isEmpty() && st == QProcess::CrashExit ? QStringLiteral("It didn't answer in time.") : err);
-    });
-    connect(p, &QProcess::errorOccurred, this, [p, done](QProcess::ProcessError e) {
-        if (e != QProcess::FailedToStart) return;
-        p->deleteLater();
-        done(-1, QString(), QStringLiteral("It couldn't be started."));
-    });
-    timer->start(timeoutMs);
-    p->start(program, args);
+    runTool(this, program, args, timeoutMs, std::move(done));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

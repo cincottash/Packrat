@@ -47,3 +47,4 @@ Everything else about channels: **[YouTube](youtube.md)**.
 | **[Transfer](staging-and-transfer.md#transfer)** | Sending them to the server |
 | **[Server](server.md)** and **[Console](server.md#console)** | The server's status, a full file manager on it, and terminal tabs |
 | **[Network](network.md)** | ExpressVPN, Tailscale, DuckDNS and Nginx Proxy Manager in one place |
+| **[Tailscale](tailscale.md)** | Your private network: its machines, names, users, rules and settings |

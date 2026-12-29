@@ -4,6 +4,8 @@
 
 #include "PhoneServer.h"
 
+#include "core/Services.h"
+
 #include <QNetworkAccessManager>
 #include <QTimer>
 #include <QVariantList>
@@ -82,6 +84,7 @@ signals:
     void tailscaleChanged();
     void duckChanged();
     void npmChanged();
+    void serverStatus(const core::TailscaleStatus& s);        // what the server's Tailscale says
     void said(const QString& text);
 
 private:

@@ -33,6 +33,7 @@ const QHash<QString, QString>& paths()
         {QStringLiteral("network"), QStringLiteral("M14.5 5a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0M7.5 18a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0"
                                                    "M21.5 18a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0M10.9 7.3L6.2 15.8M13.1 7.3l4.7 8.5M7.5 18h9")},
         {QStringLiteral("refresh"), QStringLiteral("M20 11a8 8 0 1 0-2.3 6.2M20 4v7h-7")},
+        {QStringLiteral("devices"), QStringLiteral("M12 15H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h13a1 1 0 0 1 1 1v2M7 19h5M10 15v4M15 11h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z")},
         {QStringLiteral("servers"), QStringLiteral("M5 4h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"
                                                    "M5 13h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM7 7.5h.01M7 16.5h.01")},
         {QStringLiteral("drive"), QStringLiteral("M5 13h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM5 13l2-8h10l2 8M7 16.5h.01")},

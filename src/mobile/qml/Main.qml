@@ -61,6 +61,18 @@ ApplicationWindow {
         sheet.show(title, info, actions, after)
     }
     function say(text) { toast.say(text) }
+    // What can be done with one thing of the Tailscale network, or one of several to choose.
+    function openTailscaleSheet(title, info, kind, id) {
+        const all = App.tailscale.actions(kind, id)
+        // The same reason under every line is said once, at the top.
+        const why = {}
+        for (const a of all) if (a.off) why[a.info] = (why[a.info] || 0) + 1
+        const often = Object.keys(why).find(w => why[w] > 2) || ""
+        openSheet(title, often || info, all.map(a => ({
+            text: a.text, icon: a.icon, info: a.off && a.info !== often ? a.info : "", off: !!a.off, danger: !!a.danger, checked: !!a.checked,
+            run: () => App.tailscale.act(kind, id, a.key)
+        })))
+    }
 
     StackView {
         id: stack
@@ -137,17 +149,27 @@ ApplicationWindow {
         }
     }
 
+    Connections {
+        target: App.tailscale
+        function onSheetWanted(title, info, kind, id) { win.openTailscaleSheet(title, info, kind, id) }
+        function onFormOpened() { win.go("TailscaleForm") }
+        function onKeyWanted() { win.go("TailscaleKey") }
+        function onConsoleWanted() { win.goHome(); win.go("ConsolePage") }
+    }
+
     // For the pictures main.cpp takes of each screen (--screenshot).
     function showScreen(name) {
         const pages = {
             files: "FilesPage", configs: "ConfigsPage", editor: "EditorPage", console: "ConsolePage", network: "NetworkPage", services: "ServicesPage",
-            log: "LogPage", servers: "ServersPage", addserver: "ServerForm", settings: "SettingsPage", themes: "ThemesPage"
+            log: "LogPage", servers: "ServersPage", addserver: "ServerForm", settings: "SettingsPage", themes: "ThemesPage",
+            tailscale: "TailscalePage", tsmachine: "TailscaleMachine", tskey: "TailscaleKey"
         }
         const part = name.split(":")
         sheet.close()
         if (part[0] !== "same") stack.pop(null, StackView.Immediate)
         if (part[0] === "services" || part[0] === "log") App.services.refresh()
         if (part[0] === "log") App.services.openLog(0)
+        if (part[0] === "tsmachine") App.tailscale.openMachine(part[1])
         if (pages[part[0]]) stack.push(Qt.resolvedUrl(pages[part[0]] + ".qml"), {}, StackView.Immediate)
         else if (part[0] !== "home" && part[0] !== "same" && part[0] !== "question") return false
         if (part[0] === "question") question.ask({ title: "Restart Jellyfin?", text: "Whoever is watching something now is interrupted for a moment.", buttons: ["Restart", "Cancel"] })

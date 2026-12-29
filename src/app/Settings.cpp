@@ -82,6 +82,11 @@ void fields(Settings& s, F&& f)
     f("transfer_table_state", s.transferTableState);
     f("network_devices_table_state", s.networkDevicesTableState);
     f("network_hosts_table_state", s.networkHostsTableState);
+    f("tailscale_machines_table_state", s.tailscaleMachinesTableState);
+    f("tailscale_services_table_state", s.tailscaleServicesTableState);
+    f("tailscale_users_table_state", s.tailscaleUsersTableState);
+    f("tailscale_log_table_state", s.tailscaleLogTableState);
+    f("tailscale_keys_table_state", s.tailscaleKeysTableState);
     f("tables_keep_widths", s.tablesKeepWidths);
     f("staging_show", s.stagingShow);
     f("torrents_show", s.torrentsShow);
@@ -217,7 +222,9 @@ bool Settings::resetLayout()
     }
     // The lists' own states (also kept when nothing was dragged, so they don't count as a change).
     for (QByteArray* state : {&tableState, &stagingTableState, &serverTableState, &serverSplit, &torrentsTableState,
-                              &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState})
+                              &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState,
+                              &tailscaleMachinesTableState, &tailscaleServicesTableState, &tailscaleUsersTableState, &tailscaleLogTableState,
+                              &tailscaleKeysTableState})
         state->clear();
     return changed;
 }

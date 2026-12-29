@@ -215,6 +215,12 @@ QString tailscaleCommand()
                           "else echo NONE; fi");
 }
 
+QString tailscalePingCommand(const QString& address)
+{
+    const QString ask = QStringLiteral("tailscale ping --c 5 --timeout 3s %1 2>&1").arg(shellQuote(address));
+    return QStringLiteral("if command -v tailscale >/dev/null 2>&1; then %1; else docker exec tailscale %1; fi").arg(ask);
+}
+
 QString publicAddressCommand()
 {
     return QStringLiteral("curl -fsS -4 --max-time 10 https://api.ipify.org 2>/dev/null || wget -q -4 -T 10 -O - https://api.ipify.org 2>/dev/null");

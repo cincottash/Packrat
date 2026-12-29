@@ -98,14 +98,16 @@ Popup {
                         id: mark
                         x: 20
                         anchors.verticalCenter: parent.verticalCenter
-                        name: item.modelData.icon || ""
+                        visible: !!item.modelData.icon
+                        width: visible ? 24 : 0
+                        name: item.modelData.icon || "check"
                         color: item.modelData.danger ? Theme.err : Theme.link
                     }
                     Column {
                         id: words
                         anchors { left: mark.right; leftMargin: 18; right: tick.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
                         Words { width: parent.width; text: item.text; color: item.ink; wrapMode: Text.Wrap }
-                        Muted { width: parent.width; text: item.modelData.info || ""; visible: text.length > 0; elide: Text.ElideMiddle }
+                        Muted { width: parent.width; text: item.modelData.info || ""; visible: text.length > 0; elide: item.modelData.off ? Text.ElideRight : Text.ElideMiddle; wrapMode: item.modelData.off ? Text.Wrap : Text.NoWrap }
                     }
                     Icon {
                         id: tick

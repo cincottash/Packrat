@@ -45,6 +45,7 @@ public:
     static QString expressVpnTool();
     static void setExpressVpnTool(const QString& path);   // tests: a stand-in instead of the installed one
     static QString tailscaleTool();
+    static void setTailscaleTool(const QString& path);    // tests: likewise; "-": as if it weren't installed
 
 signals:
     void serverEdited();                // a server got its Tailscale address here

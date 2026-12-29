@@ -114,6 +114,7 @@ QToolButton#crumb[current="true"] { font-weight: 600; }
 QToolButton#crumb::menu-indicator { image: none; width: 0; }
 QLineEdit#pathEdit { border: none; background: transparent; }
 QToolButton#link:disabled { color: @muted; }
+QToolButton#link::menu-indicator { image: none; width: 0; }
 QPlainTextEdit { background: @log_bg; border: 1px solid @border; border-radius: 6px;
     font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; padding: 4px; }
 QTableView { background: @input; alternate-background-color: @log_bg; border: 1px solid @border; border-radius: 6px;
@@ -133,6 +134,7 @@ QLabel#pill[tone="ok"] { color: @ok; background: @ok_bg; }
 QLabel#pill[tone="warn"] { color: @warn; background: @warn_bg; }
 QLabel#pill[tone="err"] { color: @err; background: @err_bg; }
 QLabel#pill[tone="idle"] { color: @muted; background: @track; }
+QLabel[tone="ok"] { color: @ok; }
 QLabel[tone="err"] { color: @err; }
 QLabel[tone="warn"] { color: @warn; }
 /* The scroll area, its viewport and what scrolls in it are see-through; not its scroll bars (a plain

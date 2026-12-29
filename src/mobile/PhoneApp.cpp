@@ -36,6 +36,7 @@ PhoneApp::PhoneApp(const QString& folder, QObject* parent)
       m_configs(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
       m_services(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
       m_network(m_store, m_server),
+      m_tailscale(m_store, m_server, m_network, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
       m_console(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); })
 {
     g_app = this;
@@ -49,6 +50,7 @@ PhoneApp::PhoneApp(const QString& folder, QObject* parent)
     });
     connect(&m_services, &PhoneServices::said, this, &PhoneApp::said);
     connect(&m_network, &PhoneNetwork::said, this, &PhoneApp::said);
+    connect(&m_tailscale, &PhoneTailscale::said, this, &PhoneApp::said);
     connect(&m_console, &PhoneConsole::said, this, &PhoneApp::said);
     connect(&m_store, &PhoneStore::trouble, this, &PhoneApp::said);
     connect(&m_store, &PhoneStore::serversChanged, this, &PhoneApp::serversChanged);

@@ -15,9 +15,12 @@ qt_add_executable(phone
     PhoneServer.cpp
     PhoneServices.cpp
     PhoneStore.cpp
+    PhoneTailscale.cpp
     TerminalItem.cpp
     ../app/ShellSession.cpp
     ../app/SshConnection.cpp
+    ../app/Tailnet.cpp
+    ../app/TailnetSample.cpp
     ../app/TerminalScreen.cpp
     ../app/ThemeData.cpp
     ../core/ConfigFiles.cpp
@@ -27,13 +30,15 @@ qt_add_executable(phone
     ../core/Services.cpp
     ../core/Ssh.cpp
     ../core/SshKeys.cpp
+    ../core/Tailscale.cpp
+    ../core/TailscaleWords.cpp
 )
 set_target_properties(phone PROPERTIES OUTPUT_NAME ${APP_NAME}-phone)
 
 set(SCREENS
     Main Theme Icon IconButton Words Muted PillButton Toggle Field Card ListRow AppPage Scroller SheetMenu KeyRow QuestionDialog
     PropertiesDialog Toast LockPage HomePage FilesPage ConfigsPage EditorPage ConsolePage NetworkPage ServicesPage LogPage
-    ServersPage ServerForm SettingsPage ThemesPage)
+    ServersPage ServerForm SettingsPage ThemesPage Choice Tag TailscalePage TailscaleMachine TailscaleForm TailscaleKey)
 set(SCREEN_FILES "")
 foreach(name IN LISTS SCREENS)
     # In the module's own folder (not its qml/): only there do the files see App and Theme without importing them.
@@ -55,6 +60,7 @@ qt_add_qml_module(phone
         PhoneServer.h
         PhoneServices.h
         PhoneStore.h
+        PhoneTailscale.h
         TerminalItem.h
 )
 target_include_directories(phone PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_CURRENT_SOURCE_DIR})

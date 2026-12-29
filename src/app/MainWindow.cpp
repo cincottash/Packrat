@@ -180,6 +180,7 @@ const Planned kPages[] = {
 #else
     {"SYSTEM", "network", "Network", "◈"},   // the usual Linux fonts don't have the shield
 #endif
+    {"SYSTEM", "tailscale", "Tailscale", "∷"},
 };
 
 // The app's icon at `px` device pixels. It's drawn twice: up to 24 px without the whiskers and teeth.

@@ -54,6 +54,7 @@ int pictures(const QCommandLineParser& cli, PhoneApp& app, QQuickWindow* window)
     const QStringList size = cli.value(QStringLiteral("size")).split(QLatin1Char('x'));
     window->resize(size.value(0).toInt(), size.value(1).toInt());
     window->show();
+    app.tailscale()->showSample();
     wait(100);
     const QStringList server = cli.value(QStringLiteral("server")).split(QLatin1Char('|'));
     if (server.size() >= 5) {

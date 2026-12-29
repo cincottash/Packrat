@@ -9,6 +9,7 @@
 #include "Settings.h"
 #include "SettingsDialog.h"
 #include "StagingPage.h"
+#include "TailscalePage.h"
 #include "Themes.h"
 #include "Tools.h"
 #include "YouTubePage.h"
@@ -58,7 +59,16 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, StagingPage* staging)
         console->openSession(p, folder);
         if (*window) (*window)->showPage(QStringLiteral("console"));
     });
-    return {torrents, transfer, server, console, network};
+    auto* tailscale = new TailscalePage(s);
+    QObject::connect(server, &ServerPage::serversChanged, tailscale, &TailscalePage::serversChanged);
+    QObject::connect(network, &NetworkPage::serverEdited, tailscale, &TailscalePage::serversChanged);
+    QObject::connect(tailscale, &TailscalePage::serverEdited, server, &ServerPage::serversEdited);
+    QObject::connect(tailscale, &TailscalePage::serverEdited, network, &NetworkPage::serversChanged);
+    QObject::connect(tailscale, &TailscalePage::openConsole, console, [console, window](const core::SshProfile& p, const QString& folder) {
+        console->openSession(p, folder);
+        if (*window) (*window)->showPage(QStringLiteral("console"));
+    });
+    return {torrents, transfer, server, console, network, tailscale};
 }
 
 // The made-up channels are saved to the library folder of the settings, or to the system's Videos folder.
@@ -159,6 +169,9 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
         }
     }
     w.resize(width, height);
+    // The Tailscale page never shows the real network in a picture, and asks nobody for one.
+    for (Page* p : more)
+        if (auto* tp = qobject_cast<TailscalePage*>(p)) tp->showSampleForScreenshot(cli.value(QStringLiteral("tailscale-tab")).toInt());
     w.show();
     if (cli.isSet(QStringLiteral("download"))) youtube->startDownload();
     int rc = 1;
@@ -301,6 +314,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("download"), QStringLiteral("With --screenshot: a download running.")});
     cli.addOption({QStringLiteral("server-sample"), QStringLiteral("With --screenshot: the Server page's file manager with made-up folders.")});
     cli.addOption({QStringLiteral("search-sample"), QStringLiteral("With --screenshot: the Torrents page's search with made-up results.")});
+    cli.addOption({QStringLiteral("tailscale-tab"), QStringLiteral("With --screenshot: the Tailscale page's tab (0: Machines ... 6: Settings)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("settings-page"), QStringLiteral("With --screenshot: the Settings window at this page."), QStringLiteral("n")});
     cli.addOption({QStringLiteral("sample"), QStringLiteral("Open made-up sample channels whose downloads are only simulated (nothing is saved).")});
     cli.addOption({QStringLiteral("update-all"), QStringLiteral("Check every channel and download what's chosen, with no window, then quit "

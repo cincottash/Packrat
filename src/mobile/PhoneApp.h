@@ -9,6 +9,7 @@
 #include "PhoneServer.h"
 #include "PhoneServices.h"
 #include "PhoneStore.h"
+#include "PhoneTailscale.h"
 
 #include <QMargins>
 #include <QQueue>
@@ -26,6 +27,7 @@ class PhoneApp : public QObject {
     Q_PROPERTY(PhoneConfigs* configs READ configs CONSTANT)
     Q_PROPERTY(PhoneServices* services READ services CONSTANT)
     Q_PROPERTY(PhoneNetwork* network READ network CONSTANT)
+    Q_PROPERTY(PhoneTailscale* tailscale READ tailscale CONSTANT)
     Q_PROPERTY(PhoneConsole* console READ console CONSTANT)
 
     Q_PROPERTY(QString version READ version CONSTANT)
@@ -65,6 +67,7 @@ public:
     PhoneConfigs* configs() { return &m_configs; }
     PhoneServices* services() { return &m_services; }
     PhoneNetwork* network() { return &m_network; }
+    PhoneTailscale* tailscale() { return &m_tailscale; }
     PhoneConsole* console() { return &m_console; }
 
     QString version() const;
@@ -142,6 +145,7 @@ private:
     PhoneConfigs m_configs;
     PhoneServices m_services;
     PhoneNetwork m_network;
+    PhoneTailscale m_tailscale;
     PhoneConsole m_console;
 
     QMargins m_bars;

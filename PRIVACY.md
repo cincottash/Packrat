@@ -1,6 +1,6 @@
 # Packrat privacy policy
 
-*Last updated: December 28, 2026.*
+*Last updated: December 29, 2026.*
 
 Packrat looks after your own media server from an Android phone, and brings media home to it from a Windows or Linux
 computer. It is made by cincottash. This page says what happens to your information when you use it. In short: **the
@@ -10,8 +10,9 @@ accounts, no ads, no analytics and no tracking, and its developer receives none 
 ## What the phone app keeps on your phone
 
 - The servers you add (name, addresses, port, user name, media folder), the commands you save, and your settings.
-- The app's own SSH key, and, if you enter them, your DuckDNS token and your Nginx Proxy Manager email and password.
-  These are encrypted with a key that Android's Keystore holds and never gives out.
+- The app's own SSH key, and, if you enter them, your Tailscale key, your DuckDNS token and your Nginx Proxy Manager
+  email and password. These are encrypted with a key that Android's Keystore holds and never gives out.
+- This phone's own address in your Tailscale network, to mark it in the list of your machines.
 - Your server's password is **not** kept. It is used once, to add the phone's key to the server.
 
 All of it is in the app's private storage, which other apps can't read, and it is left out of Android's backup. Removing
@@ -22,6 +23,10 @@ everything. To end the phone's access to a server, also remove its line from `~/
 
 - **Your server.** Everything you do in Files, Config Files, Services, Console and Network goes over an encrypted SSH
   connection from your phone straight to the server you added. There is no Packrat server in between.
+- **Tailscale (optional).** Without a key, the list of your machines comes from your server. If you enter a key from
+  Tailscale's website, the app asks api.tailscale.com over HTTPS for your network's machines, users, names, rules, log and
+  settings while you look at them, and sends it the changes you make. What it answers is shown and not kept. Tailscale
+  handles this under [its own privacy policy](https://tailscale.com/privacy-policy).
 - **DuckDNS (optional).** When you tap Update, your DuckDNS name, your token and your home's internet address go to
   duckdns.org over HTTPS. To learn that address, your server (not your phone) asks api.ipify.org. DuckDNS and ipify
   handle the request under their own terms.
@@ -33,8 +38,8 @@ everything. To end the phone's access to a server, also remove its line from `~/
   about the device and the app, identifiers of the installation, performance figures) as it describes for
   [ML Kit](https://developers.google.com/ml-kit/android-data-disclosure), under
   [Google's privacy policy](https://policies.google.com/privacy). Typing the server in by hand avoids it.
-- **Links and other apps.** Tailscale's button opens the Tailscale app or its page in the store, and Privacy Policy opens
-  this page in your browser. Those have their own policies.
+- **Links and other apps.** Tailscale's buttons open the Tailscale app, its page in the store or Tailscale's website, and
+  Privacy Policy opens this page in your browser. Those have their own policies.
 
 Packrat doesn't sell or share your information with anyone.
 
@@ -57,6 +62,8 @@ use the feature:
 - **GitHub**, to download yt-dlp, FFmpeg and Deno, and **IMDb**, to download its public list of titles for naming.
 - The **torrent search sites** you search, and other people in a torrent, who can see your internet address (or your
   VPN's).
+- **Tailscale** (api.tailscale.com), if you enter a key from its website: your network's machines, users, names, rules,
+  log and settings, and the changes you make.
 - **Your own** server, Jellyfin, qBittorrent, DuckDNS and Nginx Proxy Manager, with what you entered for them; and
   api.ipify.org, to learn your internet address.
 

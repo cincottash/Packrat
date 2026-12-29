@@ -88,7 +88,7 @@ static TailscaleDevice device(const QJsonObject& o)
     d.name = o.value(QLatin1String("HostName")).toString();
     d.dnsName = o.value(QLatin1String("DNSName")).toString();
     if (d.dnsName.endsWith(QLatin1Char('.'))) d.dnsName.chop(1);
-    // The name shown on Tailscale's own pages ("jelly"): the first part of its address. HostName is what the machine
+    // The name shown on Tailscale's own pages ("media"): the first part of its address. HostName is what the machine
     // calls itself, which stays the old one after a rename there.
     if (const QString shown = d.dnsName.section(QLatin1Char('.'), 0, 0); !shown.isEmpty()) d.name = shown;
     const QJsonArray ips = o.value(QLatin1String("TailscaleIPs")).toArray();
@@ -99,6 +99,16 @@ static TailscaleDevice device(const QJsonObject& o)
     d.online = o.value(QLatin1String("Online")).toBool();
     d.lastSeen = QDateTime::fromString(o.value(QLatin1String("LastSeen")).toString(), Qt::ISODate);
     if (d.lastSeen.isValid() && d.lastSeen.date().year() < 2000) d.lastSeen = QDateTime();   // "never"
+    d.id = o.value(QLatin1String("ID")).toString();
+    for (const QJsonValue& ip : ips)
+        if (ip.toString().contains(QLatin1Char(':'))) d.ip6 = ip.toString();
+    for (const QJsonValue& t : o.value(QLatin1String("Tags")).toArray()) d.tags << t.toString();
+    d.created = QDateTime::fromString(o.value(QLatin1String("Created")).toString(), Qt::ISODate);
+    d.keyExpires = QDateTime::fromString(o.value(QLatin1String("KeyExpiry")).toString(), Qt::ISODate);
+    d.direct = o.value(QLatin1String("CurAddr")).toString();
+    d.relay = o.value(QLatin1String("Relay")).toString();
+    d.exitNode = o.value(QLatin1String("ExitNodeOption")).toBool();
+    d.exitNodeUsed = o.value(QLatin1String("ExitNode")).toBool();
     return d;
 }
 
@@ -116,9 +126,19 @@ TailscaleStatus parseTailscaleStatus(const QByteArray& json)
     const QJsonObject o = doc.object();
     s.ok = true;
     s.state = o.value(QLatin1String("BackendState")).toString();
-    s.self = device(o.value(QLatin1String("Self")).toObject());
+    s.version = o.value(QLatin1String("Version")).toString().section(QLatin1Char('-'), 0, 0);
+    const QJsonObject net = o.value(QLatin1String("CurrentTailnet")).toObject();
+    s.network = net.value(QLatin1String("Name")).toString();
+    s.suffix = net.value(QLatin1String("MagicDNSSuffix")).toString();
+    const QJsonObject users = o.value(QLatin1String("User")).toObject();
+    auto one = [&users](const QJsonObject& d) {
+        TailscaleDevice t = device(d);
+        t.user = users.value(d.value(QLatin1String("UserID")).toVariant().toString()).toObject().value(QLatin1String("LoginName")).toString();
+        return t;
+    };
+    s.self = one(o.value(QLatin1String("Self")).toObject());
     const QJsonObject peers = o.value(QLatin1String("Peer")).toObject();
-    for (auto it = peers.begin(); it != peers.end(); ++it) s.peers << device(it.value().toObject());
+    for (auto it = peers.begin(); it != peers.end(); ++it) s.peers << one(it.value().toObject());
     std::sort(s.peers.begin(), s.peers.end(), [](const TailscaleDevice& a, const TailscaleDevice& b) {
         if (a.online != b.online) return a.online;
         return a.name.compare(b.name, Qt::CaseInsensitive) < 0;

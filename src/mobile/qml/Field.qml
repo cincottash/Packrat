@@ -13,6 +13,7 @@ Column {
     property int enterKey: Qt.EnterKeyDefault
     signal accepted()
     function focusBox() { box.forceActiveFocus() }
+    function pasteInto() { box.selectAll(); box.paste() }
     spacing: 6
 
     Muted {
