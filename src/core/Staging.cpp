@@ -204,7 +204,12 @@ QString jellyfinSafe(const QString& title)
     s.replace(QLatin1Char('"'), QLatin1Char('\''));
     static const QRegularExpression bad(QStringLiteral("[<>|?*\\x00-\\x1F]"));
     s.remove(bad);
-    s = s.simplified();
+    return s.simplified();
+}
+
+// ... and one that ends a file's or a folder's name: Windows drops dots there.
+static QString endSafe(QString s)
+{
     while (s.endsWith(QLatin1Char('.')) || s.endsWith(QLatin1Char(' '))) s.chop(1);
     return s;
 }
@@ -213,7 +218,9 @@ QString jellyfinPath(const MediaMatch& m, const Release& fromName, const QString
 {
     if (!m.isValid()) return {};
     const Release r = m.numbered(fromName);
-    const QString name = jellyfinSafe(m.title);
+    // "Steamboat Bill, Jr. (1928)" keeps its dot; without a year it would stand at the end of the folder's name.
+    const QString name = m.year > 0 ? jellyfinSafe(m.title) : endSafe(jellyfinSafe(m.title));
+    if (endSafe(name).isEmpty()) return {};
     const QString yearPart = m.year > 0 ? QStringLiteral(" (%1)").arg(m.year) : QString();
     const QString idPart = withImdbId && !m.imdbId.isEmpty() ? QStringLiteral(" [imdbid-%1]").arg(m.imdbId) : QString();
     if (m.kind == Release::Movie)

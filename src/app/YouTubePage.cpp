@@ -296,7 +296,8 @@ YouTubePage::YouTubePage(Settings& s, core::Engine* engine, Tools* tools, QWidge
         m_model->refreshVideo(job.videoId);
     });
     connect(engine, &core::Engine::progress, this, [this](const QString& id, qint64 done, qint64 total) {
-        if (total > 0) m_model->setProgress(id, int(done * 100 / total));
+        // (shown with the card Download Progress, at the same moment and with the same number: updateProgress)
+        if (total > 0 && !m_uiTimer.isActive()) m_model->setProgress(id, int(done * 100 / total));
     });
     connect(engine, &core::Engine::notice, this, [this](const QString& text) {
         m_banner->setText(text);
@@ -640,11 +641,10 @@ QWidget* YouTubePage::buildRight()
     auto* upl = new QHBoxLayout(uploaded);
     upl->setContentsMargins(0, 0, 0, 0);
     upl->setSpacing(8);
-    upl->addWidget(new QLabel(QStringLiteral("Uploaded")));
-    m_rangeCombo = choiceBox({{QStringLiteral("any"), QStringLiteral("Any Time")},
-                              {QStringLiteral("week"), QStringLiteral("Past Week")},
-                              {QStringLiteral("month"), QStringLiteral("Past Month")},
-                              {QStringLiteral("year"), QStringLiteral("Past Year")}});
+    m_rangeCombo = choiceBox({{QStringLiteral("any"), QStringLiteral("Uploaded: Any Time")},
+                              {QStringLiteral("week"), QStringLiteral("Uploaded: Past Week")},
+                              {QStringLiteral("month"), QStringLiteral("Uploaded: Past Month")},
+                              {QStringLiteral("year"), QStringLiteral("Uploaded: Past Year")}});
     selectData(m_rangeCombo, m_s.uploadedRange);
     upl->addWidget(m_rangeCombo);
     bar->addWidget(uploaded);
@@ -716,9 +716,9 @@ QWidget* YouTubePage::buildRight()
     m_summary->setObjectName(QStringLiteral("muted"));
     foot->addWidget(m_summary, 1);
     foot->addSpacing(4);
-    auto* all = new QPushButton(QStringLiteral("Choose All"));
+    auto* all = m_chooseAll = new QPushButton(QStringLiteral("Choose All"));
     all->setToolTip(QStringLiteral("Chooses every video the list shows now (the filters above decide which)."));
-    auto* none = new QPushButton(QStringLiteral("Choose None"));
+    auto* none = m_chooseNone = new QPushButton(QStringLiteral("Choose None"));
     none->setToolTip(QStringLiteral("Leaves out every video the list shows now. Downloaded files stay where they are."));
     connect(all, &QPushButton::clicked, this, [this] { chooseVisible(true); });
     connect(none, &QPushButton::clicked, this, [this] { chooseVisible(false); });
@@ -2071,6 +2071,7 @@ void YouTubePage::updateSummary()
     goFirst << chosen << all;
     if (seen >= 0) goFirst << seen;
     m_summary->setParts(parts, goFirst);
+    for (QPushButton* b : {m_chooseAll, m_chooseNone}) b->setEnabled(m_filter->rowCount() > 0);
     updateEmptyText();
 }
 
@@ -2501,7 +2502,7 @@ void YouTubePage::updateButtons()
         note = QStringLiteral("Getting the download tools ready…");
     } else if (idle) {
         if (m_channels.isEmpty()) note = QStringLiteral("Add a channel first.");
-        else if (left == 0) note = QStringLiteral("Nothing to download: choose videos in the list.");
+        else if (left == 0) note = std::any_of(m_channels.cbegin(), m_channels.cend(), [](const auto& c) { return c->chosenCount() > 0; }) ? QStringLiteral("Every chosen video is downloaded.") : QStringLiteral("Nothing to download: choose videos in the list.");
         else if (!noFolder.isEmpty()) note = QStringLiteral("Choose a Save To folder for %1.").arg(listed(noFolder));
     }
     m_startNote->setText(note);
@@ -2544,7 +2545,10 @@ void YouTubePage::updateProgress()
     }
     // Each download keeps its line while it runs; the next one takes the line that became free.
     QStringList ids;
-    for (const auto& a : work) ids << a.job.videoId;
+    for (const auto& a : work) {
+        ids << a.job.videoId;
+        m_model->setProgress(a.job.videoId, qMax(0, m_queue->percentOf(a.job.videoId)));
+    }
     for (QString& s : m_slots)
         if (!ids.contains(s)) s.clear();
     for (const QString& id : std::as_const(ids)) {

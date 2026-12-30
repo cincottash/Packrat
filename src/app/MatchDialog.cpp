@@ -2,6 +2,7 @@
 
 #include "Cards.h"
 #include "DashParts.h"
+#include "PageTable.h"
 #include "PathCells.h"
 #include "core/Format.h"
 #include "core/Imdb.h"
@@ -126,11 +127,8 @@ MatchDialog::MatchDialog(const Ask& a, QWidget* parent) : QDialog(parent), m_ask
     m_list->setItemDelegate(new TitleDelegate(m_list));
     m_list->setFixedHeight(196);
     m_list->installEventFilter(this);
-    m_none = new QLabel(m_list->viewport());
-    m_none->setObjectName(QStringLiteral("emptyText"));
-    m_none->setAlignment(Qt::AlignCenter);
-    m_none->setWordWrap(true);
-    m_none->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_list->setObjectName(QStringLiteral("matchList"));
+    m_none = new pagetable::EmptyText(m_list);
     m_list->viewport()->installEventFilter(this);
     v->addWidget(m_list);
     v->addSpacing(6);
@@ -251,11 +249,10 @@ void MatchDialog::find()
             m_list->addItem(it);
         }
         if (m_list->count() == 0)
-            none = m_search->text().trimmed().isEmpty() ? QStringLiteral("Type a title to look for.")
+            none = m_search->text().trimmed().isEmpty() ? QStringLiteral("Type a Title\nWhat IMDb has of that name is listed here.")
                                                         : QStringLiteral("No %1 of that name.\nTry fewer words, or type the title below.").arg(isShow() ? QStringLiteral("show") : QStringLiteral("movie"));
     }
-    m_none->setText(none);
-    m_none->setVisible(!none.isEmpty());
+    m_none->show(none, !none.isEmpty());
 }
 
 void MatchDialog::take(int row)
@@ -329,7 +326,6 @@ void MatchDialog::check()
 
 bool MatchDialog::eventFilter(QObject* o, QEvent* e)
 {
-    if (o == m_list->viewport() && e->type() == QEvent::Resize) m_none->setGeometry(m_list->viewport()->rect().adjusted(20, 10, -20, -10));
     if ((o == m_search || o == m_list) && e->type() == QEvent::KeyPress) {
         const int key = static_cast<QKeyEvent*>(e)->key();
         const bool enter = key == Qt::Key_Return || key == Qt::Key_Enter;

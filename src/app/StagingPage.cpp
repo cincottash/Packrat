@@ -844,13 +844,20 @@ void StagingPage::dropped(const QPoint& at, const QStringList& paths)
     const QString clean = QDir::cleanPath(paths.first());
     if (to == Taker::Staging || to == Taker::Ready) {
         if (!folder) return no(QStringLiteral("Drop one folder here. Videos are dropped on the card Files."));
+        const QString before = to == Taker::Ready ? m_s.readyFolder : stagingFolder();
         if (to == Taker::Ready) {
             m_readyEdit->setText(QDir::toNativeSeparators(clean));
             setReadyFolder(clean);
         } else {
             useFolder(clean);
         }
-        return tell((to == Taker::Ready ? QStringLiteral("The Ready folder is now %1.") : QStringLiteral("The staging folder is now %1.")).arg(core::fmt::breakable(QDir::toNativeSeparators(clean))), QStringLiteral("ok"));
+        return tell((to == Taker::Ready ? QStringLiteral("The Ready folder is now %1.") : QStringLiteral("The staging folder is now %1.")).arg(core::fmt::breakable(QDir::toNativeSeparators(clean))), QStringLiteral("ok"),
+                    before.isEmpty() || QDir::cleanPath(before) == clean ? QString() : QStringLiteral("Undo"), [this, to, before] {
+            if (m_working) return;
+            if (to != Taker::Ready) return useFolder(before);
+            m_readyEdit->setText(QDir::toNativeSeparators(before));
+            setReadyFolder(before);
+        });
     }
     if (to == Taker::Nothing) return no(QStringLiteral("Drop videos on the card Files, or a folder on the card Folders."));
     if (folder)
@@ -1761,6 +1768,7 @@ void StagingPage::runDone(const core::ReadyResult& res, const QList<core::ReadyI
         const QString why = reasons.size() == 1 ? QStringLiteral(" %1").arg(reasons.first()) : QStringLiteral(" The Status column says why.");
         if (!parts.isEmpty()) log(QStringLiteral("Done: %1.").arg(parts.join(QStringLiteral(", "))));
         fail(parts.isEmpty() ? (wanted == 1 && failed == 1 ? QStringLiteral("The video couldn't be added.") : QStringLiteral("None of the %1 could be added.").arg(core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files")))) + why
+                             : res.failed == 1 ? QStringLiteral("%1 couldn't be added.").arg(core::fmt::breakable(res.errors.value(0).section(QStringLiteral(": "), 0, 0)))
                              : QStringLiteral("%1 of %2 couldn't be added.").arg(core::fmt::count(res.failed), core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files"))) + why);
     } else if (res.stopped) {
         const QString text = QStringLiteral("Stopped: %1. The rest can be added later.").arg(parts.join(QStringLiteral(", ")));

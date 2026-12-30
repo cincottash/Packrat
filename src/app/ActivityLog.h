@@ -15,9 +15,11 @@ public:
     int count() const { return int(m_all.size()); }
 
 protected:
+    void resizeEvent(QResizeEvent* e) override;
     void changeEvent(QEvent* e) override;                       // another theme: its colors
 
 private:
+    void wholeLines();
     struct Entry {
         QString time, text, tone;
     };

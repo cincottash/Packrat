@@ -8,6 +8,8 @@
 #include <QSignalBlocker>
 #include <QTextBlockFormat>
 #include <QTextCursor>
+#include <QTextLayout>
+#include <QtMath>
 #include <QTextDocument>
 #include <QTime>
 
@@ -32,6 +34,21 @@ ActivityLog::ActivityLog(QWidget* parent) : QTextEdit(parent)
         if (m_follow) bar->setValue(most);
         m_follow = bar->value() >= most - 2;
     });
+}
+
+// The view holds whole lines: scrolled to its end, the first one isn't cut in half.
+void ActivityLog::wholeLines()
+{
+    const QTextLayout* l = document()->firstBlock().layout();
+    const int line = l && l->lineCount() > 0 ? qCeil(l->lineAt(0).height()) : fontMetrics().lineSpacing();
+    const int rest = qMax(0, contentsRect().height() - qRound(2 * document()->documentMargin())) % qMax(1, line);
+    if (rest != viewportMargins().bottom()) setViewportMargins(0, 0, 0, rest);
+}
+
+void ActivityLog::resizeEvent(QResizeEvent* e)
+{
+    QTextEdit::resizeEvent(e);
+    wholeLines();
 }
 
 void ActivityLog::add(const QString& text, const QString& tone)
@@ -70,6 +87,7 @@ void ActivityLog::write(const Entry& e)
     if (!e.time.isEmpty()) c.insertText(e.time + kGap, time);
     c.insertText(e.text, words);
     m_writing = false;
+    if (document()->blockCount() == 1) wholeLines();           // (how high a line is is known now)
     if (m_follow) verticalScrollBar()->setValue(verticalScrollBar()->maximum());
 }
 

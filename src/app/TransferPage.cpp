@@ -50,6 +50,7 @@
 #include <QScrollArea>
 #include <QSet>
 #include <QSortFilterProxyModel>
+#include <QStackedWidget>
 #include <QStandardItemModel>
 #include <QStandardPaths>
 #include <QStyle>
@@ -374,15 +375,38 @@ QWidget* TransferPage::buildRight()
     b->addWidget(m_summary);
 
     lay->addWidget(m_cards->make(kProgress, &b), 0);
+    // Nothing is sent: what waits, in the middle of the card, as on the YouTube page.
+    m_progressPages = new QStackedWidget;
+    auto* idlePage = new QWidget;
+    auto* ip = new QVBoxLayout(idlePage);
+    ip->setContentsMargins(0, 0, 0, 0);
+    ip->setSpacing(4);
+    m_idleTitle = new QLabel;
+    m_idleLine = note(QString());
+    for (QLabel* l : {m_idleTitle, m_idleLine}) {
+        l->setAlignment(Qt::AlignCenter);
+        l->setWordWrap(true);
+    }
+    ip->addStretch(1);
+    ip->addWidget(m_idleTitle);
+    ip->addWidget(m_idleLine);
+    ip->addStretch(1);
+    auto* runPage = new QWidget;
+    auto* rp = new QVBoxLayout(runPage);
+    rp->setContentsMargins(0, 0, 0, 0);
+    rp->setSpacing(b->spacing());
+    m_progressPages->addWidget(idlePage);
+    m_progressPages->addWidget(runPage);
+    b->addWidget(m_progressPages);
     m_current = new QLabel(QStringLiteral("Not sending."));
     m_current->setWordWrap(true);
-    b->addWidget(m_current);
+    rp->addWidget(m_current);
     m_bar = new QProgressBar;
     m_bar->setRange(0, 100);
     m_bar->setTextVisible(false);
-    b->addWidget(m_bar);
+    rp->addWidget(m_bar);
     m_stats = note(QStringLiteral(" "));   // (its line is there from the start)
-    b->addWidget(m_stats);
+    rp->addWidget(m_stats);
 
     lay->addWidget(m_cards->make(kActivity, &b), 1);
     m_log = new ActivityLog;
@@ -501,7 +525,7 @@ void TransferPage::showSummary()
                                                                   : QString());
         return;
     }
-    QString text = QStringLiteral("%1, %2, in %3").arg(files(m_fileModel->rowCount()), core::fmt::size(m_total), core::fmt::breakable(QDir::toNativeSeparators(from)));
+    QString text = QStringLiteral("%1 · %2 · in %3").arg(files(m_fileModel->rowCount()), core::fmt::size(m_total), core::fmt::breakable(QDir::toNativeSeparators(from)));
     if (!m_leftOut.isEmpty()) text += QStringLiteral(" (%1 left out: Refresh lists them again)").arg(files(m_leftOut.size()));
     else if (const qsizetype half = halves().size(); half > 0)
         text += half == 1 ? QStringLiteral(". 1 is still being downloaded and isn't sent.") : QStringLiteral(". %1 are still being downloaded and aren't sent.").arg(core::fmt::count(half));
@@ -818,14 +842,18 @@ QString TransferPage::placeName() const
     return m_toServer->isChecked() && server() ? QStringLiteral("%1 on %2").arg(target(), server()->name) : QDir::toNativeSeparators(target());
 }
 
-QString TransferPage::landsText() const
+QString TransferPage::landsText(bool going) const
 {
-    const QStringList tops = this->tops();
-    if (tops.isEmpty() || target().isEmpty()) return {};
+    const QStringList tops = this->tops(going);
+    if (target().isEmpty() || m_fileModel->rowCount() == 0) return {};
     const auto at = [this](const QString& top) {
         const QString path = m_toServer->isChecked() ? core::joinRemote(target(), top) : QDir::toNativeSeparators(QFileInfo(QDir::cleanPath(target())).fileName() + QLatin1Char('/') + top);   // (all of it is in the field)
-        return core::fmt::breakable(path);
+        if (path.size() > 34 || path.isEmpty()) return core::fmt::breakable(path);
+        QString whole = path;                                  // a short one stays in one line
+        for (const QChar c : {QLatin1Char('/'), QLatin1Char('\\')}) whole.replace(c, QString(c) + QChar(0x2060));
+        return whole.replace(QLatin1Char(' '), QChar(0xA0));
     };
+    if (tops.isEmpty()) return going ? QString() : QStringLiteral("The files land in %1.").arg(core::fmt::breakable(m_toServer->isChecked() ? target() : QDir::toNativeSeparators(target())));
     const bool films = tops.contains(QLatin1String("Movies")), shows = tops.contains(QLatin1String("TV"));
     if (films && shows) return QStringLiteral("Films land in %1, shows in %2.").arg(at(QStringLiteral("Movies")), at(QStringLiteral("TV")));
     if (films || shows) return (films ? QStringLiteral("Films land in %1.") : QStringLiteral("Shows land in %1.")).arg(at(films ? QStringLiteral("Movies") : QStringLiteral("TV")));
@@ -833,10 +861,11 @@ QString TransferPage::landsText() const
                             : QStringLiteral("The files land in %1 and %2 beside it.").arg(at(tops.first()), core::fmt::countOf(tops.size() - 1, QStringLiteral("folder"), QStringLiteral("folders")));
 }
 
-QStringList TransferPage::tops() const
+QStringList TransferPage::tops(bool going) const
 {
     QStringList out;
     for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+        if (going && (hasArrived(statusOf(i)) || isHalf(statusOf(i)))) continue;
         const QString path = pathOf(i), top = path.section(QLatin1Char('/'), 0, 0);
         if (top != path && !out.contains(top)) out << top;
     }
@@ -876,7 +905,9 @@ void TransferPage::dropped(const QPoint& at, const QStringList& paths)
         listFiles();
     }
     saveSettingsSoon();
-    tell((sendTo ? QStringLiteral("Send To is now %1.") : QStringLiteral("Send From is now %1.")).arg(core::fmt::breakable(shown)), QStringLiteral("ok"));
+    const QString now = (sendTo ? QStringLiteral("Send To is now %1.") : QStringLiteral("Send From is now %1.")).arg(core::fmt::breakable(shown));
+    const QString lands = landsText();                         // (a folder of pictures may be aimed at the films' folder)
+    tell(lands.isEmpty() ? now : now + QLatin1Char(' ') + lands, QStringLiteral("ok"));
 }
 
 bool TransferPage::takesOut() const { return m_remove->isChecked(); }
@@ -1012,6 +1043,12 @@ void TransferPage::updateButtons()
     m_stopBtn->setEnabled(m_running);
     m_startBtn->setToolTip(m_running ? QStringLiteral("Files are being sent.") : why.isEmpty() ? QStringLiteral("Sends the files.") : why);
     m_note->setText(at == At::Page ? why : QString());
+    m_progressPages->setCurrentIndex(m_running ? 1 : 0);
+    m_idleTitle->setText(m_current->text());
+    const int fresh = waiting();
+    m_idleLine->setText(!m_stats->text().trimmed().isEmpty() ? m_stats->text()
+                        : fresh > 0 ? (fresh == 1 ? QStringLiteral("1 file waits.") : QStringLiteral("%1 files wait.").arg(core::fmt::count(fresh)))
+                        : m_fileModel->rowCount() == 0 ? QStringLiteral("There is nothing to send yet.") : QStringLiteral("No file waits."));
     emit statusChanged();
 }
 
@@ -1061,7 +1098,7 @@ void TransferPage::start(bool dryRun, bool ask)
             if (!hasArrived(statusOf(i)) && !isHalf(statusOf(i))) bytes += m_fileModel->item(i, 1)->data(kSortRole).toLongLong();
         const int fresh = waiting();
         QStringList more;
-        if (const QString lands = landsText(); !lands.isEmpty()) more << lands;
+        if (const QString lands = landsText(true); !lands.isEmpty()) more << lands;
         if (takesOut()) more << QStringLiteral("Each file is taken out of %1 once it has arrived.").arg(core::fmt::breakable(QDir::toNativeSeparators(source())));
         else if (m_again.size() < fresh || fresh == 0) more << QStringLiteral("Files already there and unchanged are skipped.");
         if (!m_again.isEmpty())

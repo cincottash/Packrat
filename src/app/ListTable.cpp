@@ -91,7 +91,7 @@ ListTable::ListTable(QWidget* parent) : QTableView(parent)
     setSelectionBehavior(QAbstractItemView::SelectRows);
     setSelectionMode(QAbstractItemView::ExtendedSelection);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
-    setAlternatingRowColors(true);
+    setAlternatingRowColors(false);                            // (no stripes: only some themes showed them)
     setShowGrid(false);
     setWordWrap(false);
     setHorizontalHeader(new ListHeader(this));
