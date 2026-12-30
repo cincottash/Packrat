@@ -5,6 +5,8 @@ import QtQuick.Controls.Basic
 AbstractButton {
     id: row
     property string info
+    property string iconName
+    property color iconColor: Theme.text
     property bool on: false                 // what the app has; tapping only asks for the other (toggledTo)
     signal toggledTo(bool on)
     checkable: false
@@ -17,11 +19,21 @@ AbstractButton {
     opacity: enabled ? 1 : 0.5
     background: Rectangle { color: row.pressed ? Qt.alpha(Theme.text, 0.07) : "transparent" }
     contentItem: Item {
+        Icon {
+            id: mark
+            x: Theme.margin
+            anchors.verticalCenter: parent.verticalCenter
+            visible: row.iconName.length > 0
+            width: visible ? 24 : 0
+            height: 24
+            name: row.iconName
+            color: row.iconColor
+        }
         Column {
             id: words
-            anchors { left: parent.left; right: track.left; leftMargin: Theme.margin; rightMargin: 14; verticalCenter: parent.verticalCenter }
+            anchors { left: mark.right; right: track.left; leftMargin: mark.visible ? 14 : 0; rightMargin: 14; verticalCenter: parent.verticalCenter }
             spacing: 2
-            Words { width: parent.width; text: row.text; wrapMode: Text.Wrap }
+            Words { width: parent.width; text: row.text; font.weight: mark.visible ? Font.DemiBold : Font.Normal; wrapMode: Text.Wrap }
             Muted { width: parent.width; text: row.info; wrapMode: Text.Wrap; visible: text.length > 0 }
         }
         Rectangle {

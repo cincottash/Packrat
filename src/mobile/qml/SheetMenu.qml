@@ -6,7 +6,8 @@ Popup {
     id: sheet
     property string heading
     property string info
-    property var actions: []                  // [{text, icon, info, wraps, danger, checked, off, run}]
+    property var actions: []                  // [{text, icon, info, wraps, danger, checked, off, locked, run}]; locked: it changes something, and Read Only is on
+    readonly property bool anyLocked: actions.some(a => a.locked)
     property var after: null                  // run when it closed, whatever was chosen
     readonly property int safeBottom: App.safeBottom
     parent: Overlay.overlay
@@ -75,6 +76,8 @@ Popup {
                 maximumLineCount: 3
                 elide: Text.ElideRight
             }
+            Item { width: 1; height: 8; visible: sheet.anyLocked }
+            LockLine { x: 16; width: parent.width - 32; radius: 10; visible: sheet.anyLocked; text: App.server.readOnly }
         }
         ListView {
             id: list
@@ -88,7 +91,7 @@ Popup {
                 required property var modelData
                 width: list.width
                 implicitHeight: Math.max(52, words.implicitHeight + 16)
-                enabled: !modelData.off
+                enabled: !modelData.off && !modelData.locked
                 opacity: enabled ? 1 : 0.4
                 text: modelData.text
                 readonly property bool wraps: !!modelData.off || !!modelData.wraps      // words, not a path or a command

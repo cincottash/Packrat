@@ -6,6 +6,7 @@ AppPage {
     id: page
     title: App.server.name || Qt.application.name
     showBack: false
+    showsLock: true
     onShown: if (App.server.on) App.server.refreshStatus()
     Timer {      // its numbers stay true while it's looked at
         interval: 60000

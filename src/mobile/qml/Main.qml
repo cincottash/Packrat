@@ -96,13 +96,14 @@ ApplicationWindow {
     function openTailscaleSheet(title, info, kind, id) { openThing(App.tailscale, title, info, kind, id) }
     function openDockerSheet(title, info, kind, id) { openThing(App.docker, title, info, kind, id) }
     function openThing(part, title, info, kind, id) {
-        const all = part.actions(kind, id)
+        const lock = App.server.readOnly
+        const all = part.actions(kind, id).map(a => Object.assign({}, a, { locked: a.off && lock.length > 0 && a.info === lock }))
         // The same reason under every line is said once, at the top.
         const why = {}
-        for (const a of all) if (a.off) why[a.info] = (why[a.info] || 0) + 1
+        for (const a of all) if (a.off && !a.locked) why[a.info] = (why[a.info] || 0) + 1
         const often = Object.keys(why).find(w => why[w] > 2) || ""
         openSheet(title, often || info, all.map(a => ({
-            text: a.text, icon: a.icon, info: !a.off ? a.note || "" : a.info !== often ? a.info : "", wraps: true, off: !!a.off, danger: !!a.danger, checked: !!a.checked,
+            text: a.text, icon: a.icon, info: !a.off || a.locked ? a.note || "" : a.info !== often ? a.info : "", wraps: true, off: !!a.off, locked: a.locked, danger: !!a.danger, checked: !!a.checked,
             run: () => part.act(kind, id, a.key)
         })))
     }

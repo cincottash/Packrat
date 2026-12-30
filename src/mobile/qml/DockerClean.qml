@@ -76,6 +76,7 @@ AppPage {
             danger: true
             visible: page.docker.leftovers.length > 0
             enabled: page.docker.ticked.length > 0
+            whyNot: App.server.readOnly
             text: page.docker.ticked ? "Remove " + page.docker.ticked : "Remove"
             onClicked: page.docker.clean()
         }

@@ -85,12 +85,14 @@ AppPage {
                     spacing: 10
                     PillButton {
                         text: card.modelData.running ? "Restart" : "Start"
+                        whyNot: App.server.readOnly
                         enabled: !card.modelData.working
                         Accessible.name: text + " " + card.modelData.name
                         onClicked: page.services.act(card.index, card.modelData.running ? "restart" : "start")
                     }
                     PillButton {
                         text: "Stop"
+                        whyNot: App.server.readOnly
                         visible: card.modelData.running
                         enabled: !card.modelData.working
                         Accessible.name: "Stop " + card.modelData.name

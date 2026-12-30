@@ -19,6 +19,8 @@ QtObject {
     readonly property color okBg: c.ok_bg
     readonly property color warn: c.warn
     readonly property color warnBg: c.warn_bg
+    readonly property color lockBg: App.dark ? Qt.tint(card, Qt.alpha(warn, 0.11)) : warnBg     // Read Only, as in the PC app
+    readonly property color lockEdge: Qt.tint(card, Qt.alpha(warn, App.dark ? 0.5 : 0.7))
     readonly property color err: c.err
     readonly property color errBg: c.err_bg
     readonly property color errText: c.err_text                             // on a red button

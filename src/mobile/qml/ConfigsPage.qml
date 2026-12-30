@@ -96,7 +96,7 @@ AppPage {
         Muted {
             width: parent.width
             wrapMode: Text.Wrap
-            text: "Tap a file to edit it. Pinned files stay at the top. Any other text file opens from Files."
+            text: "Tap a file to " + (App.server.readOnly ? "read" : "edit") + " it. Pinned files stay at the top. Any other text file opens from Files."
         }
     }
 }

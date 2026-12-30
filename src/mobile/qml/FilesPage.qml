@@ -11,6 +11,8 @@ AppPage {
     readonly property bool showsEnded: true   // why a transfer broke off (elsewhere the window says it)
     property bool oneOff: false               // what the open menu is about is the "selection"
     readonly property bool finding: findBox.text.length > 0 || findBox.activeFocus
+    readonly property string whyNot: App.server.readOnly      // nothing can be changed here, or empty
+    readonly property bool locked: whyNot.length > 0
     needsServer: true
     title: choosing ? files.selected + " Chosen" : files.title
     subtitle: choosing ? files.selectedInfo : files.placeText
@@ -92,10 +94,10 @@ AppPage {
         const by = (key, text) => ({ text: text, icon: ({ name: "letters", date: "clock", size: "sizes" })[key], checked: files.sortBy === key, run: () => files.sortBy = key })
         win.openSheet("Sort By", "", [by("name", "Name"), by("date", "Newest First"), by("size", "Largest First")])
     }
-    function remove() { return App.allowDelete ? { text: "Move to the Server's Trash…", icon: "trash", danger: true, run: () => files.trash() } : null }
+    function remove() { return App.allowDelete ? { text: "Move to the Server's Trash…", icon: "trash", danger: true, locked: locked, run: () => files.trash() } : null }
     function showMany() {
         win.openSheet(files.selected + (files.selected === 1 ? " Item Chosen" : " Items Chosen"), files.selectedInfo, [
-            { text: "Duplicate", icon: "plus", run: () => { files.duplicate(); files.clearSelection() } },
+            { text: "Duplicate", icon: "plus", locked: locked, run: () => { files.duplicate(); files.clearSelection() } },
             { text: "Properties", icon: "info", run: () => files.properties() },
             { text: files.selected === 1 ? "Copy the Path" : "Copy the Paths", icon: "text", run: () => files.copyPath() },
             { text: "Choose Nothing", icon: "close", run: () => files.clearSelection() }
@@ -106,13 +108,13 @@ AppPage {
         files.selectOnly(row)
         win.openSheet(name, info, [
             isDir ? { text: "Open", icon: "folder", run: () => files.open(path) } : null,
-            editable ? { text: "Edit", icon: "edit", run: () => page.edit(path) } : null,
+            editable ? { text: locked ? "View" : "Edit", icon: locked ? "eye" : "edit", run: () => page.edit(path) } : null,
             { text: "Download to This Phone", icon: "download", run: () => files.download() },
             isDir ? null : { text: "Save Somewhere Else…", icon: "phone", run: () => { saveDialog.selectedFile = "file:///" + encodeURIComponent(name); saveDialog.open() } },
-            { text: "Copy", icon: "copy", run: () => files.copy(false) },
-            { text: "Move", icon: "cut", run: () => files.copy(true) },
-            { text: "Rename…", icon: "rename", run: () => files.rename() },
-            { text: "Duplicate", icon: "plus", run: () => files.duplicate() },
+            { text: "Copy", icon: "copy", locked: locked, run: () => files.copy(false) },
+            { text: "Move", icon: "cut", locked: locked, run: () => files.copy(true) },
+            { text: "Rename…", icon: "rename", locked: locked, run: () => files.rename() },
+            { text: "Duplicate", icon: "plus", locked: locked, run: () => files.duplicate() },
             { text: "Copy the Path", icon: "text", run: () => files.copyPath() },
             { text: "Properties", icon: "info", run: () => files.properties() },
             remove()
@@ -128,9 +130,9 @@ AppPage {
     }
     function showNew() {
         win.openSheet("New or Upload", "In " + files.folder, [
-            { text: "Upload Files From This Phone…", icon: "upload", run: () => uploadDialog.open() },
-            { text: "New Folder…", icon: "folder", run: () => files.newFolder() },
-            { text: "New File…", icon: "file", run: () => files.newFile() }
+            { text: "Upload Files From This Phone…", icon: "upload", locked: locked, run: () => uploadDialog.open() },
+            { text: "New Folder…", icon: "folder", locked: locked, run: () => files.newFolder() },
+            { text: "New File…", icon: "file", locked: locked, run: () => files.newFile() }
         ])
     }
     function tapped(row, name, info, path, isDir, editable) {
@@ -483,8 +485,11 @@ AppPage {
         focusPolicy: Qt.NoFocus
         text: "New or Upload"
         onClicked: page.showNew()
-        background: Rectangle { radius: 18; color: newButton.pressed ? Qt.tint(Theme.accent, Qt.alpha(Theme.accentText, 0.18)) : Theme.accent }
-        contentItem: Item { Icon { anchors.centerIn: parent; width: 26; height: 26; name: "plus"; color: Theme.accentText } }
+        Accessible.description: page.whyNot
+        readonly property color fill: page.locked ? Theme.track : Theme.accent       // (locked: its sheet says why)
+        readonly property color ink: page.locked ? Theme.quiet : Theme.accentText
+        background: Rectangle { radius: 18; color: newButton.pressed ? Qt.tint(newButton.fill, Qt.alpha(newButton.ink, 0.18)) : newButton.fill }
+        contentItem: Item { Icon { anchors.centerIn: parent; width: 26; height: 26; name: "plus"; color: newButton.ink } }
     }
 
     // Between a bar at the bottom and the screen's edge no slice of a file shows.
@@ -500,7 +505,7 @@ AppPage {
     Column {
         id: bottomBars
         parent: page
-        readonly property bool any: chosenBar.visible || clipBar.visible || endedBar.visible || workBar.visible
+        readonly property bool any: chosenBar.visible || clipBar.visible || endedBar.visible || heldBar.visible || workBar.visible
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 12; bottomMargin: any ? 12 : 0 }
         visible: !App.scrollShot.running
         spacing: 8
@@ -527,6 +532,7 @@ AppPage {
                 anchors { right: forget.left; verticalCenter: parent.verticalCenter }
                 primary: true
                 text: "Paste Here"
+                whyNot: page.whyNot
                 enabled: !page.files.searching
                 onClicked: page.files.paste()
             }
@@ -556,6 +562,32 @@ AppPage {
                 anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
                 text: "Close"
                 onClicked: page.files.closeEnded()
+            }
+        }
+        Bar {      // an upload that isn't done, and Read Only is on
+            id: heldBar
+            visible: page.files.held.length > 0 && !page.files.work && !page.choosing
+            height: visible ? Math.max(68, heldText.implicitHeight + heldWhy.implicitHeight + 32) : 0
+            Words {
+                id: heldText
+                anchors { left: parent.left; leftMargin: 18; right: heldStop.left; rightMargin: 10; top: parent.top; topMargin: 14 }
+                text: page.files.held
+                elide: Text.ElideMiddle
+            }
+            Muted {
+                id: heldWhy
+                anchors { left: heldText.left; right: heldText.right; top: heldText.bottom; topMargin: 4 }
+                text: page.whyNot
+                wrapMode: Text.Wrap
+                maximumLineCount: 4
+                elide: Text.ElideRight
+            }
+            PillButton {
+                id: heldStop
+                anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                text: "Stop"
+                Accessible.name: "Don't Go On With the Upload"
+                onClicked: page.files.giveUpHeld()
             }
         }
         Bar {
@@ -605,10 +637,10 @@ AppPage {
                 readonly property real each: width / (App.allowDelete ? 5 : 4)
                 anchors { left: parent.left; right: parent.right; margins: 6; verticalCenter: parent.verticalCenter }
                 BarButton { width: chosenRow.each; iconName: "download"; text: "Download"; onClicked: page.files.download() }
-                BarButton { width: chosenRow.each; iconName: "copy"; text: "Copy"; onClicked: page.files.copy(false) }
-                BarButton { width: chosenRow.each; iconName: "cut"; text: "Move"; onClicked: page.files.copy(true) }
-                BarButton { width: chosenRow.each; iconName: "rename"; text: "Rename…"; enabled: page.files.selected === 1; onClicked: page.files.rename() }
-                BarButton { width: chosenRow.each; visible: App.allowDelete; iconName: "trash"; text: "Trash…"; ink: Theme.err; onClicked: page.files.trash() }
+                BarButton { width: chosenRow.each; iconName: "copy"; text: "Copy"; whyNot: page.whyNot; onClicked: page.files.copy(false) }
+                BarButton { width: chosenRow.each; iconName: "cut"; text: "Move"; whyNot: page.whyNot; onClicked: page.files.copy(true) }
+                BarButton { width: chosenRow.each; iconName: "rename"; text: "Rename…"; whyNot: page.whyNot; enabled: page.locked || page.files.selected === 1; onClicked: page.files.rename() }
+                BarButton { width: chosenRow.each; visible: App.allowDelete; iconName: "trash"; text: "Trash…"; ink: Theme.err; whyNot: page.whyNot; onClicked: page.files.trash() }
             }
         }
     }
