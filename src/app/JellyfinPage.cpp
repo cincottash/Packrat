@@ -417,8 +417,19 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_restart->hide();
     connect(m_restart, &QPushButton::clicked, this, &JellyfinPage::askRestart);
     m_now = new QPushButton(q("Try Again"));
+    m_now->setFocusPolicy(Qt::TabFocus);                          // (greyed for a moment, it would hand the caret to the search)
     m_now->hide();
-    connect(m_now, &QPushButton::clicked, this, &JellyfinPage::look);
+    connect(m_now, &QPushButton::clicked, this, [this] {
+        m_now->setText(q("Trying…"));                             // for a moment at least: a refusal comes at once
+        m_now->setEnabled(false);
+        m_c->get(q("/System/Info/Public"), {}, [self = QPointer<JellyfinPage>(this)](const P::Answer& a) {
+            QTimer::singleShot(500, self, [self, a] {
+                self->m_now->setText(q("Try Again"));
+                self->m_now->setEnabled(true);
+                if (a.ok()) self->look();
+            });
+        });
+    });
     m_search = new QLineEdit;
     m_search->setPlaceholderText(q("Search your media"));
     m_search->setAccessibleName(q("Search your media"));

@@ -165,7 +165,7 @@ void MediaPlace::ask(Posters* p, int from, int count)
         now.waiting = false;
         if (!b.ok()) {
             if (!shelf->items().isEmpty()) return;
-            shelf->setEmpty(b.error);
+            shelf->setEmpty(b.status == 0 ? JellyfinClient::later() : b.error);
             const QString card = self->m_only.key(shelf);
             if (!card.isEmpty()) self->m_board->grid()->setAway(card, false);   // it says why
             self->showNothing();
@@ -714,13 +714,16 @@ Checks::Checks(QWidget* parent) : QWidget(parent)
     v->setSpacing(8);
     m_rows = new Rows(Rows::Facts);
     v->addWidget(m_rows);
+    m_later = jellyparts::text(q("Jellyfin doesn't answer: the rest can't be checked now."), "muted");
+    m_later->hide();
+    v->addWidget(m_later);
     m_lines = new QVBoxLayout;
     m_lines->setSpacing(5);
     v->addLayout(m_lines);
     v->addStretch(1);
 }
 
-void Checks::set(const Item& i)
+void Checks::set(const Item& i, bool whole, bool away)
 {
     QList<Rows::Row> l;
     const auto line = [&l](const char* name, const QString& what) {
@@ -740,7 +743,10 @@ void Checks::set(const Item& i)
     }
     if (i.added.isValid()) line("Added", QLocale::system().toString(i.added.toLocalTime().date(), QLocale::ShortFormat));
     m_rows->setRows(l);
-    const QList<Check> all = core::jelly::checks(i);
+    // A list's item doesn't have everything: it isn't judged before the rest is here ("Not matched" stood beside every film
+    // while Jellyfin was away).
+    m_later->setVisible(!whole && away);
+    const QList<Check> all = whole ? core::jelly::checks(i) : QList<Check>();
     while (m_labels.size() > all.size()) delete m_labels.takeLast();
     while (m_labels.size() < all.size()) {
         auto* t = jellyparts::text({}, "checkLine");
@@ -762,6 +768,7 @@ void Checks::set(const Item& i)
 QString Checks::text() const
 {
     QStringList l{m_rows->shownText()};
+    if (!m_later->isHidden()) l << m_later->text();
     for (const QLabel* t : m_labels) l << t->text();
     return l.join(QLatin1Char('\n'));
 }
@@ -873,7 +880,14 @@ void ItemPlace::look()
     if (m_item.id.isEmpty()) return;
     m_c.get(q("/Items/") + m_item.id, {{q("userId"), m_c.userId()}}, [self = QPointer<ItemPlace>(this), id = m_item.id](const JellyfinClient::Answer& a) {
         if (!self || self->m_item.id != id) return;
-        if (!a.ok()) return void(emit self->said(a.error, true));
+        if (!a.ok()) {
+            if (a.status != 0) emit self->said(a.error, true);
+            if (a.status != 0 || self->m_whole) return;
+            self->refill();                                       // (the top of the page says what is wrong)
+            for (Posters* p : self->shelves())
+                if (p->items().isEmpty()) p->setEmpty(JellyfinClient::later());
+            return;
+        }
         self->m_item = parseItem(a.json().object());
         self->m_whole = true;
         emit self->titleChanged(heading(self->m_item));
@@ -887,7 +901,7 @@ void ItemPlace::look()
 void ItemPlace::refill()
 {
     if (m_about) m_about->set(m_item);
-    if (m_checks) m_checks->set(m_item);
+    if (m_checks) m_checks->set(m_item, m_whole, m_c.state() == JellyfinClient::Away);
     if (m_playOn) m_playOn->set(m_item);
     if (m_cast && m_whole) {
         Items l;

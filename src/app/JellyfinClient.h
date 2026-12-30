@@ -61,6 +61,7 @@ public:
     State state() const { return m_state; }
     bool isSignedIn() const { return m_state != SignedOut; }
     bool isRestarting() const { return m_restarting; }             // it was told to, and isn't back yet
+    static QString later();                                        // for a card that has nothing to show while the server is away
     static QString wrongPassword();                                // what signIn() says then
     QString problem() const { return m_problem; }                  // Away: why; SignedOut: why the sign-in ended, if it did
     bool isAdmin() const { return m_admin; }

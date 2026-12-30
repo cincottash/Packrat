@@ -162,11 +162,12 @@ private:
 class Checks : public QWidget {
 public:
     explicit Checks(QWidget* parent = nullptr);
-    void set(const core::jelly::Item& i);
+    void set(const core::jelly::Item& i, bool whole, bool away);  // whole: everything about it is known; away: it can't be asked for
     QString text() const;                                         // tests
 
 private:
     dash::Rows* m_rows;
+    QLabel* m_later;
     QVBoxLayout* m_lines;
     QList<QLabel*> m_labels;
 };

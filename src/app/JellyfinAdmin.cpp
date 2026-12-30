@@ -2033,7 +2033,7 @@ private:
 
 class BackupsPlace : public JellyPlace {
 public:
-    BackupsPlace(P& c, Settings& s, JellyActions& a) : JellyPlace(c, s, a, q("jellyfin_backups"), {{P::Backups, 0}})
+    BackupsPlace(P& c, Settings& s, JellyActions& a) : JellyPlace(c, s, a, q("jellyfin_backups"), {{P::Backups, 0}, {P::Storage, 0}})
     {
         m_board->grid()->setRowHeights(42, 72);
         m_board->add(Kind{.id = q("backups"), .name = q("Backups"), .usual = QRect(0, 0, 8, 12), .least = QSize(5, 3), .fill = [this](QVBoxLayout* l) {
@@ -2087,13 +2087,31 @@ private:
         m_busy = true;
         may(m_make, q("It is being made right now."));
         m_said->setText(q("Jellyfin is making the backup. With pictures it can take several minutes."));
+        toned({});
         m_c.send("POST", q("/Backup/Create"), {}, QJsonDocument(o).toJson(QJsonDocument::Compact), [self = QPointer<BackupsPlace>(this)](const P::Answer& a) {
             if (!self) return;
             self->m_busy = false;
-            self->m_said->setText(a.ok() ? q("The backup is made.") : a.error);
+            self->m_said->setText(a.ok() ? q("The backup is made.") : self->whyNot(a));
+            self->toned(a.ok() ? q("ok") : q("err"));
             may(self->m_make, {});
             self->m_c.load(P::Backups);
         }, 30 * 60 * 1000);
+    }
+    void toned(const QString& tone)
+    {
+        m_said->setObjectName(tone.isEmpty() ? q("muted") : QString());
+        m_said->setProperty("tone", tone);
+        m_said->style()->unpolish(m_said);
+        m_said->style()->polish(m_said);
+    }
+    // Jellyfin only says that something went wrong; the usual reason is that it wants 5 GB free where it keeps its own files.
+    QString whyNot(const P::Answer& a) const
+    {
+        if (a.status < 500) return a.error;
+        for (const Drive& d : m_c.storage())
+            if (d.holds.contains(q("Jellyfin's Own Files")) && d.free < 5LL * 1024 * 1024 * 1024)
+                return QStringLiteral("Jellyfin couldn't make the backup: it wants 5 GB of free room where it keeps its own files, and there are %1.").arg(core::fmt::size(d.free));
+        return q("Jellyfin couldn't make the backup. The newest file under Logs says why.");
     }
     void restore(const QString& id)
     {

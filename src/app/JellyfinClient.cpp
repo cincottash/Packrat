@@ -621,12 +621,15 @@ void JellyfinClient::setActivityCount(int n)
     load(Activity);
 }
 
+// What is wrong is said once, at the top of the page.
+QString JellyfinClient::later() { return q("This comes as soon as Jellyfin answers."); }
+
 void JellyfinClient::take(Part p, const Answer& a)
 {
     if (!a.ok()) {
         // What was there stays; the page says what is wrong. An older server simply doesn't have these two.
         const bool old = a.status == 404 && (p == Backups || p == Storage);
-        m_problems[p] = old ? q("This needs Jellyfin 10.11 or newer.") : a.error;
+        m_problems[p] = old ? q("This needs Jellyfin 10.11 or newer.") : a.status == 0 ? later() : a.error;
         return;
     }
     m_problems.remove(p);
