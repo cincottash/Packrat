@@ -33,6 +33,7 @@ public:
     static Answer execute(core::SshSession& s, const QString& command, const std::function<bool()>& tick = {}, QByteArray* sofar = nullptr);
     bool connected() const { return bool(m_look); }
     const core::SshProfile& profile() const { return m_profile; }
+    QString locked() const;                                // the server is read only: why nothing can be changed there; empty: it can
     QString address() const { return m_route.host; }       // the one it's reached at now: for its web pages
     bool throughTailscale() const { return m_route.tailscale; }
 

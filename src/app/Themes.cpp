@@ -264,6 +264,7 @@ QToolButton#fileTool[arrow="true"] { padding-right: 24px; }
 QToolButton#crumb[arrow="true"] { color: @muted; padding: 3px 1px; }
 QToolButton#fileTool:disabled { color: @muted; }
 QToolButton#fileTool[danger="true"] { color: @err; }
+QToolButton#fileTool[danger="true"]:disabled { color: @muted; }
 QToolButton#primary { background: @accent; color: @accent_text; border: none; border-radius: 7px; font-weight: 600; padding: 7px 14px; }
 QToolButton#primary:hover { background: @accent_hover; }
 QToolButton#primary[popupMode="1"] { padding-right: 32px; }

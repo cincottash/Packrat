@@ -609,15 +609,24 @@ SshSession::HostKey SshSession::checkHostKey(const SshProfile& p, const QString&
 }
 
 // Whether a server is read only: one mark for each name, shared by all connections to it.
-static std::shared_ptr<std::atomic_bool> lockOf(const QString& server)
+namespace {
+using Lock = std::shared_ptr<std::atomic_bool>;
+QMutex s_locksMutex;
+QHash<QString, Lock>& locks()
 {
-    static QMutex mutex;
-    static QHash<QString, std::shared_ptr<std::atomic_bool>> all;
-    const QMutexLocker hold(&mutex);
-    std::shared_ptr<std::atomic_bool>& one = all[server];
-    if (!one) one = std::make_shared<std::atomic_bool>(false);
+    static QHash<QString, Lock> all;
+    return all;
+}
+// first: what it is for a server nobody has said it for yet. (Later the settings count: a connection made with a copy of
+// them from before would lock the server again.)
+Lock lockOf(const QString& server, bool first = false)
+{
+    const QMutexLocker hold(&s_locksMutex);
+    Lock& one = locks()[server];
+    if (!one) one = std::make_shared<std::atomic_bool>(first);
     return one;
 }
+}  // namespace
 
 bool SshSession::connect(const SshProfile& p, const QString& secret, const QString& knownHostsFile, bool acceptNewKey, QString* error,
                          HostKey* hostKey, QString* fingerprint)
@@ -625,8 +634,7 @@ bool SshSession::connect(const SshProfile& p, const QString& secret, const QStri
     disconnect();
     m_refused = false;
     m_name = p.name;
-    m_readOnly = lockOf(p.name);
-    if (p.readOnly) *m_readOnly = true;
+    m_readOnly = lockOf(p.name, p.readOnly);
     auto fail = [&](const QString& e) {
         if (error) *error = e;
         disconnect();
@@ -747,7 +755,18 @@ bool SshSession::waitSocket(int ms)
 
 void SshSession::setReadOnly(const QString& server, bool on) { *lockOf(server) = on; }
 
-bool SshSession::isReadOnly(const QString& server) { return *lockOf(server); }
+bool SshSession::isReadOnly(const QString& server)
+{
+    const QMutexLocker hold(&s_locksMutex);
+    const Lock one = locks().value(server);
+    return one && *one;
+}
+
+void SshSession::renameReadOnly(const QString& from, const QString& to)
+{
+    const QMutexLocker hold(&s_locksMutex);
+    if (from != to && locks().contains(from)) locks().insert(to, locks().take(from));
+}
 
 QString SshSession::readOnlyText(const QString& server)
 {

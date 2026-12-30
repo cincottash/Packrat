@@ -129,11 +129,15 @@ struct FileHooks {
     // A drop: folderRow is the source-model row of the folder dropped on (-1: the list itself, the folder shown).
     std::function<void(const QMimeData*, Qt::DropAction, int folderRow)> onDrop;
     std::function<bool()> takesDrops;                         // false: nothing can be dropped here now
+    std::function<void()> onNoDrop;                           // files of this PC are held over it all the same
     bool canDrop(const QMimeData* d) const { return onDrop && RemoteMime::droppable(d) && (!takesDrops || takesDrops()); }
+    // Windows never hands over what is refused here, so it is said as soon as they come in.
+    void refuse(const QMimeData* d) const { if (onNoDrop && RemoteMime::droppable(d) && !d->hasFormat(RemoteMime::internalFormat())) onNoDrop(); }
     std::function<bool(int sourceRow)> isFolderRow;
     // The buttons of the row under the pointer ("download", "rename", "trash"), and a click on one (the row is chosen).
     std::function<QStringList()> rowActions;
     std::function<QString(const QString& action)> rowActionTip;
+    std::function<bool(const QString& action)> rowActionOff;  // drawn faint: its tip says why
     std::function<void(const QString& action)> onRowAction;
     // The keys of a file manager: Enter opens, Backspace goes up, F2 renames, Delete to the Trash, Shift+Delete for
     // good, Alt+Enter Properties, Esc chooses nothing. false: not one of them.

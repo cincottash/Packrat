@@ -117,6 +117,10 @@ RemoteProperties::RemoteProperties(const QList<core::RemoteEntry>& items, const 
     m_recursive->setToolTip(QStringLiteral("Every file and folder inside gets these rights too, and the owner and group if you change them. A file isn't made a program by a folder's Open."));
     m_recursive->setVisible(folders > 0);
     pv->addWidget(m_recursive);
+    m_locked = muted({});
+    m_locked->setWordWrap(true);
+    m_locked->hide();
+    pv->addWidget(m_locked);
     m_problem = new QLabel;
     m_problem->setObjectName(QStringLiteral("value"));
     m_problem->setProperty("tone", QStringLiteral("err"));
@@ -256,6 +260,16 @@ void RemoteProperties::updateModeText()
     m_modeText->setText(mixed ? QStringLiteral("A dash: the %1 items differ there. Only what you change is changed.").arg(m_items.size())
                               : QStringLiteral("%1 (%2)%3").arg(core::remote::modeText(mode, dir), QString::number(mode, 8).rightJustified(3, QLatin1Char('0')),
                                                                 m_items.size() > 1 ? QStringLiteral(" for all %1 items").arg(m_items.size()) : QString()));
+}
+
+void RemoteProperties::setReadOnly(const QString& why)
+{
+    m_locked->setText(why);
+    m_locked->setVisible(!why.isEmpty());
+    for (QCheckBox* b : m_bits) b->setEnabled(why.isEmpty());
+    m_recursive->setEnabled(why.isEmpty());
+    m_owner->setReadOnly(!why.isEmpty());   // its text can still be copied
+    m_group->setReadOnly(!why.isEmpty());
 }
 
 void RemoteProperties::ok()

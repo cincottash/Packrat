@@ -1,6 +1,8 @@
 #include "TailscaleTabs.h"
 
 #include "CardBoard.h"
+#include "FilesChrome.h"
+#include "ReadOnly.h"
 
 #include "FileDialogs.h"
 #include "MenuHelp.h"
@@ -375,11 +377,14 @@ QMenu* MachinesTab::machineMenu(const Machine& m, QWidget* parent)
     const core::SshProfile* p = serverOf(m);
     add(QStringLiteral("Open in Console"), p ? QString() : QStringLiteral("It isn't one of your servers yet: Use for Server connects it with one."),
         [this, m] { if (const core::SshProfile* s = serverOf(m)) emit openConsole(*s); });
-    QMenu* use = menu->addMenu(QStringLiteral("Use for Server"));
+    auto* use = new PopMenu(menu);
+    use->setTitle(QStringLiteral("Use for Server"));
+    menu->addMenu(use);
     for (const core::SshProfile& s : m_s.servers) {
         QAction* a = use->addAction(s.name, this, [this, name = s.name, m] { useForServer(name, m); });
         a->setCheckable(true);
         a->setChecked(s.tailscaleHost == m.ip);
+        ReadOnly::mark(a, s.name);
     }
     menus::setAvailable(use->menuAction(), !m_s.servers.isEmpty() && !m.self, m.self ? QStringLiteral("It's this computer.") : QStringLiteral("Add a server on the Files page first."),
                         QStringLiteral("Says that this machine is one of your servers. Its Tailscale address is then used whenever the home address doesn't answer."));

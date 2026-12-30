@@ -16,6 +16,13 @@ shows its key to trust.
 
 A server can have two addresses, at home and in Tailscale: [Network](network.md#away-from-home-tailscale).
 
+## Read Only
+
+**Read Only** (in the server's settings, or in the menu of the server's name on the Files page) lets the app look at a
+server and copy from it, but not change or delete anything on it. It takes effect at once, on every page: files, transfers
+to it and Docker; what changes something is greyed out, and a padlock marks the server in every list. What you type into
+the Console isn't covered, and neither are changes made in Jellyfin.
+
 ## Views
 
 Hold **Ctrl and turn the mouse wheel**: the pictures grow or shrink, and past the smallest the view changes to tiles, a list and

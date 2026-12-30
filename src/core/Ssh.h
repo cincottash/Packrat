@@ -101,6 +101,7 @@ public:
     // readOnlyText(). (What is typed into the terminal isn't looked at.)
     static void setReadOnly(const QString& server, bool on);
     static bool isReadOnly(const QString& server);
+    static void renameReadOnly(const QString& from, const QString& to);   // the server's new name: open connections go by it too
     static QString readOnlyText(const QString& server);
 
     QString realPath(const QString& path, QString* error);   // "." -> the home folder
