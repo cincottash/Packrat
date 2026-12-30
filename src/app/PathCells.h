@@ -32,7 +32,7 @@ inline QColor ink(const QStyleOptionViewItem& o)
 {
     return o.palette.color(o.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::Text);
 }
-// Selected rows have a strong color of their own: what is quiet there is the same ink, thinner.
+// What is quiet is the same ink in a chosen row, thinner: the muted color is hard to read on the row's own.
 inline QColor quiet(const QStyleOptionViewItem& o, const QWidget* w)
 {
     if (!(o.state & QStyle::State_Selected)) return dash::tone(w->palette(), QStringLiteral("muted"));

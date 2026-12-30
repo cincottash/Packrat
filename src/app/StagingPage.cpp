@@ -1272,7 +1272,7 @@ void StagingPage::updateSummary()
     if (m_scanning && rows.isEmpty()) empty = QStringLiteral("Reading the Folder…");
     else if (rows.isEmpty() && !QFileInfo(stagingFolder()).isDir()) empty = QStringLiteral("The Staging Folder Isn't There\nChoose another one in the card Folders.");
     else if (rows.isEmpty()) empty = QStringLiteral("No Videos in the Staging Folder\nFilms and episodes that are downloaded into it show up here.");
-    else if (m_filter->rowCount() == 0) empty = QStringLiteral("No Files Match the Filters");
+    else if (m_filter->rowCount() == 0) empty = QStringLiteral("No Files Match the Filters\nChange Show or the words in Search Files and Matches.");
     m_emptyText->show(empty, !empty.isEmpty());
     emit badgeChanged();
 }

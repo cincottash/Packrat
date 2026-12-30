@@ -36,6 +36,12 @@ QColor tone(const QPalette& pal, const QString& name)
     return pal.color(QPalette::WindowText);
 }
 
+QColor dot(const QPalette& pal, const QString& name)
+{
+    const bool light = pal.color(QPalette::WindowText).lightnessF() <= 0.5;
+    return light && name == QLatin1String("warn") ? QColor(0xe0, 0x92, 0x05) : tone(pal, name);
+}
+
 QScrollArea* scrolled(QWidget* w)
 {
     class Area : public QScrollArea {
@@ -226,7 +232,7 @@ void Rows::paintEvent(QPaintEvent*)
                     icons::paint(&p, r.icon, QRectF(1, y + h / 2.0 - 8, 16, 16), muted);
                 } else if (r.dot) {
                     p.setPen(Qt::NoPen);
-                    p.setBrush(tone(palette(), r.tone));
+                    p.setBrush(dot(palette(), r.tone));
                     p.drawEllipse(QPointF(icon ? 9 : 5, y + h / 2.0 + lower), 3.5, 3.5);
                 }
                 x = icon ? 26 : 18;

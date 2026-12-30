@@ -87,7 +87,7 @@ protected:
         opt.text.clear();
         const QWidget* w = opt.widget;
         (w ? w->style() : QApplication::style())->drawPrimitive(QStyle::PE_PanelItemViewItem, &opt, p, w);
-        draw(p, o.rect, o.palette, o.font, bool(o.state & QStyle::State_Selected), share.toDouble(), i.data(kToneRole).toString(), i.data(kNumberRole).toString());
+        draw(p, o.rect, o.palette, o.font, false, share.toDouble(), i.data(kToneRole).toString(), i.data(kNumberRole).toString());
     }
 };
 

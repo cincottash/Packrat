@@ -364,8 +364,8 @@ public:
             icons::paint(p, QStringLiteral("close"), r, themeColor(over ? "text" : "muted", Qt::gray));
             return;
         }
-        if (what == PE_IndicatorItemViewItemCheck) {       // in a list: also on a chosen row, whose color is the box's own
-            const bool chosen = option->state & State_Selected, on = option->state & (State_On | State_NoChange);
+        if (what == PE_IndicatorItemViewItemCheck) {       // in a list: also on a chosen row, whose color is the box's own (not in tables)
+            const bool chosen = (option->state & State_Selected) && !(widget && widget->inherits("QTableView")), on = option->state & (State_On | State_NoChange);
             const QColor accent = themeColor("accent", Qt::blue), over = themeColor("accent_text", Qt::white);
             const QColor edge = !(option->state & State_Enabled) ? themeColor("border", Qt::gray) : chosen ? over : on ? accent : themeColor("muted", Qt::gray);
             QRectF r(0, 0, 15, 15);

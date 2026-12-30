@@ -15,6 +15,7 @@ namespace dash {
 
 // "ok", "warn", "err", "accent", "muted", "purple"; anything else: the text's color.
 QColor tone(const QPalette& pal, const QString& name);
+QColor dot(const QPalette& pal, const QString& name);     // the same for something small (themes::mark)
 // The text's color, thinned: for a bar's empty part, a line between rows, a row under the pointer.
 QColor thin(const QPalette& pal, double share);
 // A list in a card that is too low for it scrolls; no frame, never sideways.

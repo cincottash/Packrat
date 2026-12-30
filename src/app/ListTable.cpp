@@ -73,7 +73,10 @@ void HoverDelegate::paint(QPainter* p, const QStyleOptionViewItem& option, const
             p->fillRect(o.rect, c);
         }
         paintCell(p, o, i);
-        if (selected) p->fillRect(o.rect, QColor(255, 255, 255, 28));   // a selected row: slightly lighter
+        if (selected) {                      // a chosen row: a little stronger
+            c.setAlphaF(0.10);
+            p->fillRect(o.rect, c);
+        }
         return;
     }
     paintCell(p, o, i);
@@ -845,7 +848,6 @@ void ListTable::paintEvent(QPaintEvent* e)
     QPainter p(vp);
     const QPalette& pal = palette();
     QColor hover = QApplication::palette().color(QPalette::Highlight);
-    hover.setAlphaF(0.22);
     for (int r = first; r <= last; ++r) {
         if (isRowHidden(r)) continue;
         const QRect band(right, rowViewportPosition(r), vp->width() - right, rowHeight(r));
@@ -853,6 +855,8 @@ void ListTable::paintEvent(QPaintEvent* e)
         const bool selected = selectionModel() && selectionModel()->isRowSelected(r, rootIndex());
         if (selected) p.fillRect(band, pal.color(QPalette::Highlight));
         else if (alternatingRowColors() && (verticalHeader()->visualIndex(r) & 1)) p.fillRect(band, pal.color(QPalette::AlternateBase));
-        if (r == m_hover && !selecting()) p.fillRect(band, selected ? QColor(255, 255, 255, 28) : hover);
+        if (r != m_hover || selecting()) continue;
+        hover.setAlphaF(selected ? 0.10 : 0.22);                // (as the cells: HoverDelegate)
+        p.fillRect(band, hover);
     }
 }

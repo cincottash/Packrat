@@ -25,7 +25,7 @@ In your router, forward the ports **80** and **443** to your server's address. N
 ### Tell Nginx Proxy Manager where Jellyfin is
 Open port 81 of your server in a browser. Under **Proxy Hosts**, add one: your name as the domain, your server's address, port **8096**, and **Websockets Support** on.
 ### Add the certificate
-In the same window, on the tab **SSL**, choose **Request a new certificate** and turn on **Force SSL**. The browser then shows a lock.
+In the window of that proxy host, on the tab **SSL**, choose **Request a new certificate** and turn on **Force SSL**. The browser then shows a lock.
 ### Try it
 Turn Wi-Fi off on your phone and open https://name.duckdns.org.
 

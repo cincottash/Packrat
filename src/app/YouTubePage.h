@@ -38,6 +38,9 @@ class Shortcuts;
 class SteadyLines;
 class ThumbPreview;
 class Tools;
+namespace pagetable {
+class EmptyText;
+}
 class VideoFilter;
 class VideoModel;
 class VideoTable;
@@ -263,7 +266,7 @@ private:
     ThumbPreview* m_preview = nullptr;
     QTimer m_previewTimer;                   // it comes beside the pointer once that rests on a title
     QPoint m_pointer;                        // over the list, as last seen
-    QLabel* m_emptyText = nullptr;
+    pagetable::EmptyText* m_emptyText = nullptr;
     SteadyLines* m_summary = nullptr;
     // The progress card: one of two pages, as high as the higher one, so nothing moves when a download starts or ends.
     QStackedWidget* m_progPages = nullptr;

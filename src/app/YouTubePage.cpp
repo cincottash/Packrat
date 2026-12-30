@@ -6,8 +6,10 @@
 #include "Cards.h"
 #include "Choices.h"
 #include "FileDialogs.h"
+#include "FileViews.h"
 #include "MenuHelp.h"
 #include "Net.h"
+#include "PageTable.h"
 #include "PathField.h"
 #include "ProgressCell.h"
 #include "SteadyText.h"
@@ -124,7 +126,7 @@ public:
         const bool selected = o.state & QStyle::State_Selected;
         if (selected) {
             p->setPen(Qt::NoPen);
-            p->setBrush(pal.color(QPalette::Highlight));
+            p->setBrush(fileviews::chosenColor(themes::now() ? themes::palette(*themes::now()) : pal));
             p->drawRoundedRect(r, 5, 5);
         } else if (o.state & QStyle::State_MouseOver) {
             QColor c = pal.color(QPalette::Highlight);
@@ -133,9 +135,9 @@ public:
             p->setBrush(c);
             p->drawRoundedRect(r, 5, 5);
         }
-        const QColor text = selected ? pal.color(QPalette::HighlightedText) : pal.color(QPalette::Text);
-        QColor muted = selected ? pal.color(QPalette::HighlightedText) : pal.color(QPalette::PlaceholderText);
-        if (selected) muted.setAlphaF(0.8);
+        const QColor text = pal.color(QPalette::Text);
+        QColor muted = selected ? text : pal.color(QPalette::PlaceholderText);
+        if (selected) muted.setAlphaF(0.75);
         const QFontMetrics fm(o.font);
         const QString badge = i.data(BadgeRole).toString();
         QFont bf = o.font;
@@ -157,12 +159,15 @@ public:
             const QString tone = i.data(ToneRole).toString();
             QColor fg = i.data(Qt::ForegroundRole).value<QColor>();
             if (!fg.isValid()) fg = text;
-            if (selected) fg = pal.color(QPalette::Highlight);   // on a chosen row: a light spot with the row's color as its text
             QRect b(0, 0, badgeW, bfm.height() + 4);
             b.moveCenter(QPoint(r.right() - 8 - badgeW / 2, r.center().y()));
-            QColor bg = selected ? pal.color(QPalette::HighlightedText) : fg;
-            if (!selected) bg.setAlphaF(0.16);
+            QColor bg = fg;
+            bg.setAlphaF(0.16);
             p->setPen(Qt::NoPen);
+            if (selected) {                              // (the card's color under it, or the badge is lost on the row's)
+                p->setBrush(pal.color(QPalette::Base));
+                p->drawRoundedRect(b, b.height() / 2.0, b.height() / 2.0);
+            }
             p->setBrush(bg);
             p->drawRoundedRect(b, b.height() / 2.0, b.height() / 2.0);
             p->setFont(bf);
@@ -507,7 +512,7 @@ QWidget* YouTubePage::buildLeft()
     form->setVerticalSpacing(8);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_csFolder = new PathField;
-    m_csFolder->setPlaceholderText(QStringLiteral("Choose the Library Folder"));
+    m_csFolder->setPlaceholderText(QStringLiteral("Choose a Folder"));
     m_csFolder->setToolTip(QStringLiteral("The folder Jellyfin reads. The channel gets a folder of its own inside it."));
     auto* choose = new QPushButton(QStringLiteral("Choose…"));
     choose->setToolTip(QStringLiteral("Chooses the folder this channel's videos are saved in."));
@@ -536,7 +541,7 @@ QWidget* YouTubePage::buildLeft()
     });
     connect(m_csFolder, &QLineEdit::editingFinished, this, &YouTubePage::checkFolder);
     connect(choose, &QPushButton::clicked, this, [this] {
-        const QString f = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose the Library Folder"), m_csFolder->text(),
+        const QString f = QFileDialog::getExistingDirectory(this, QStringLiteral("Save To"), m_csFolder->text(),
                                                             filedialogs::options(QFileDialog::ShowDirsOnly));
         if (f.isEmpty()) return;
         m_csFolder->setText(QDir::toNativeSeparators(f));
@@ -671,10 +676,7 @@ QWidget* YouTubePage::buildRight()
     m_table->setMinimumHeight(170);
     b->addWidget(m_table, 1);
     m_preview = new ThumbPreview(m_table->viewport());
-    m_emptyText = new QLabel(m_table->viewport());
-    m_emptyText->setObjectName(QStringLiteral("emptyText"));
-    m_emptyText->setAlignment(Qt::AlignCenter);
-    m_emptyText->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_emptyText = new pagetable::EmptyText(m_table);
     m_table->viewport()->installEventFilter(this);   // keeps the empty text centred
 
     connect(m_rangeCombo, &QComboBox::currentIndexChanged, this, [this] {
@@ -1050,7 +1052,6 @@ bool YouTubePage::eventFilter(QObject* watched, QEvent* e)
     if (m_table && watched == m_table->viewport()) {
         switch (e->type()) {
         case QEvent::Resize:
-            m_emptyText->setGeometry(m_table->viewport()->rect().adjusted(20, 20, -20, -20));
             showPreview(-1);
             break;
         case QEvent::MouseMove:
@@ -1419,7 +1420,15 @@ void YouTubePage::onLookedUp(const QString& url, const core::Channel& found)
     updateButtons();
     updateProgress();
     saveChannelsSoon();
-    const QString added = QStringLiteral("Added %1: %2, %3 chosen.").arg(c->name, few(c->videos.size()), core::fmt::count(chosen));
+    QStringList kinds;                                        // counted by kind, as the list under it does
+    for (const auto& [kind, one, many] : {std::tuple{core::Kind::Video, "video", "videos"},
+                                          std::tuple{core::Kind::Short, "Short", "Shorts"},
+                                          std::tuple{core::Kind::Stream, "live stream", "live streams"}}) {
+        const auto n = std::count_if(c->videos.cbegin(), c->videos.cend(), [kind = kind](const Video& v) { return v.kind == kind; });
+        if (n > 0) kinds << core::fmt::countOf(n, QString::fromLatin1(one), QString::fromLatin1(many));
+    }
+    const QString added = kinds.isEmpty() ? QStringLiteral("Added %1. It has no videos yet.").arg(c->name)
+                                          : QStringLiteral("Added %1: %2. %3 chosen.").arg(c->name, listed(kinds), chosen > 0 ? core::fmt::count(chosen) : QStringLiteral("None"));
     log(added);
     tell(added, QStringLiteral("ok"));
     fetchMissingDetails(*c);
@@ -2078,9 +2087,7 @@ void YouTubePage::updateEmptyText()
         text = included == 0 ? QStringLiteral("Every Video Is Left Out\nInclude, above the list, chooses which kinds are shown and downloaded.")
                              : QStringLiteral("No Videos Match the Filters\nChange Uploaded or the words in Search Titles.");
     }
-    m_emptyText->setText(text);
-    m_emptyText->setVisible(!text.isEmpty());
-    m_emptyText->setGeometry(m_table->viewport()->rect().adjusted(20, 20, -20, -20));
+    m_emptyText->show(text, !text.isEmpty());
 }
 
 void YouTubePage::updateIncludeButton()
