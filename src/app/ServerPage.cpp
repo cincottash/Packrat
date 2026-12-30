@@ -177,6 +177,12 @@ PlacesList::PlacesList(QWidget* parent) : QListWidget(parent)
     setContextMenuPolicy(Qt::CustomContextMenu);
     setAcceptDrops(true);
     setDropIndicatorShown(false);
+    m_notTrash.setSingleShot(true);
+    m_notTrash.setInterval(300);
+    connect(&m_notTrash, &QTimer::timeout, this, [this] {
+        m_overTrash = true;
+        if (onNotTrash) onNotTrash();
+    });
 }
 
 void PlacesList::mousePressEvent(QMouseEvent* e)
@@ -220,9 +226,18 @@ void PlacesList::dragMoveEvent(QDragMoveEvent* e)
     const bool toTrash = place == QLatin1String("trash:");   // (what is on this PC isn't put into the server's Trash)
     if (!onDrop || !RemoteMime::droppable(e->mimeData()) || place.isEmpty() || (toTrash && !e->mimeData()->hasFormat(RemoteMime::internalFormat()))) {
         setTarget(nullptr);
+        // Windows never hands over what is refused here, so the reason is said while the files are held over it.
+        if (!toTrash || !RemoteMime::droppable(e->mimeData())) {
+            m_notTrash.stop();
+            m_overTrash = false;
+        } else if (!m_overTrash && !m_notTrash.isActive()) {
+            m_notTrash.start();
+        }
         e->ignore();
         return;
     }
+    m_notTrash.stop();
+    m_overTrash = false;
     setTarget(it);
     e->setDropAction(RemoteMime::actionFor(e->mimeData(), e->modifiers()));
     e->accept();
@@ -230,12 +245,16 @@ void PlacesList::dragMoveEvent(QDragMoveEvent* e)
 
 void PlacesList::dragLeaveEvent(QDragLeaveEvent* e)
 {
+    m_notTrash.stop();
+    m_overTrash = false;
     setTarget(nullptr);
     e->accept();
 }
 
 void PlacesList::dropEvent(QDropEvent* e)
 {
+    m_notTrash.stop();
+    m_overTrash = false;
     setTarget(nullptr);
     QListWidgetItem* it = itemAt(e->position().toPoint());
     const QString place = it ? it->data(PlaceRole).toString() : QString();
@@ -250,6 +269,11 @@ void PlacesList::dropEvent(QDropEvent* e)
     }
     if (!onDrop || place.isEmpty()) {
         e->ignore();
+        return;
+    }
+    if (place == QLatin1String("trash:") && !e->mimeData()->hasFormat(RemoteMime::internalFormat())) {
+        e->ignore();
+        if (onNotTrash) onNotTrash();
         return;
     }
     const Qt::DropAction action = RemoteMime::actionFor(e->mimeData(), e->modifiers());
@@ -278,8 +302,10 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     });
     connect(m_thumbs, &Thumbs::arrived, this, [this](const QString& path) {
         if (m_fileView == FileView::Details) m_table->viewport()->update();
-        if (path == m_previewPath && previewShown() && !m_preview->showsImage())
-            if (const QPixmap pm = m_thumbs->picture(path, Thumbs::kLargest); !pm.isNull()) m_preview->setImage(pm);
+        if (path == m_previewPath && previewShown()) {
+            const QPixmap pm = m_thumbs->picture(path, Thumbs::kLargest);
+            if (!pm.isNull() || !m_thumbs->has(path)) m_preview->setImage(pm);   // (none any more: its picture was moved away)
+        }
         shapeTiles();
     });
 
@@ -500,6 +526,8 @@ QWidget* ServerPage::buildTop()
     m_restoreBtn->setObjectName(QStringLiteral("primary"));
     m_restoreBtn->setToolTip(QStringLiteral("Puts the chosen items back where they were."));
     m_emptyTrashBtn = new QPushButton(QStringLiteral("Empty Trash…"));
+    // In the Trash these two stand where New and Upload stand in a folder, so the row doesn't move.
+    for (QPushButton* b : {m_restoreBtn, m_emptyTrashBtn}) b->setAttribute(Qt::WA_LayoutUsesWidgetRect);
     m_sortBtn = new ToolIcon(QStringLiteral("sort"), QStringLiteral("What the list is sorted by"));
     m_sortBtn->setTextBeside(true);
     m_sortBtn->setMenuArrow(true);
@@ -585,6 +613,7 @@ QWidget* ServerPage::buildLeft()
     m_places->onPin = [this](const QStringList& folders) {
         for (const QString& f : folders) pinFolder(f, true);
     };
+    m_places->onNotTrash = [this] { tell(QStringLiteral("The Trash takes files of the server only. Files on this PC stay where they are."), QStringLiteral("warn")); };
     connect(m_places, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) { openPlace(it->data(PlacesList::PlaceRole).toString()); });
     connect(m_places, &QWidget::customContextMenuRequested, this, &ServerPage::placesMenu);
     v->addWidget(m_places, 1);
@@ -673,7 +702,7 @@ QWidget* ServerPage::buildMiddle()
     connect(m_columns, &ColumnsView::wanted, this, &ServerPage::listColumn);
     connect(m_conn, &SshConnection::idle, this, &ServerPage::nextColumn);
     connect(m_columns, &ColumnsView::picked, this, [this](const QString& folder, const QString& name) {
-        m_selectAfter = {name};
+        m_selectAfter = name.isEmpty() ? QStringList() : QStringList{name};
         openFolder(folder);
     });
     connect(m_columns, &ColumnsView::opened, this, [this](const QString& path) { openFolder(path); });
@@ -876,10 +905,10 @@ void ServerPage::arrange()
         m_navLay->addWidget(m_pathBar, 3);
         m_navLay->addSpacing(1);
         m_navLay->addWidget(m_filter, 1);
+        m_commandLay->addWidget(m_restoreBtn);
         m_commandLay->addWidget(m_newBtn);
         m_commandLay->addSpacing(2);
         m_commandLay->addWidget(m_uploadBtn);
-        m_commandLay->addWidget(m_restoreBtn);
         m_commandLay->addWidget(m_emptyTrashBtn);
         m_commandLay->addSpacing(5);
         m_commandLay->addWidget(upright());
@@ -1977,7 +2006,7 @@ void ServerPage::refreshStatus()
     const QString media = p->mediaFolder.isEmpty() ? QStringLiteral("/") : p->mediaFolder;
     // One command for all of it; each part says nothing if its tool isn't there.
     const QString cmd = QStringLiteral(
-        "echo DISK; df -hP %1 2>/dev/null | tail -n 1; echo UP; uptime -p 2>/dev/null; echo JF; "
+        "echo DISK; df -kP %1 2>/dev/null | tail -n 1; echo UP; uptime -p 2>/dev/null; echo JF; "
         "(systemctl is-active jellyfin 2>/dev/null || docker ps --filter name=jellyfin --format '{{.Status}}' 2>/dev/null) | head -n 1")
                             .arg(core::shellQuote(media));
     struct Status {
@@ -2009,7 +2038,7 @@ void ServerPage::refreshStatus()
             if (l.isEmpty()) continue;
             if (section == QLatin1String("DISK")) {
                 const QStringList f = l.split(QLatin1Char(' '), Qt::SkipEmptyParts);   // Filesystem Size Used Avail Use% Mounted
-                if (f.size() >= 6) disk = QStringLiteral("%1 free of %2 (%3 used) on %4").arg(f.at(3), f.at(1), f.at(4), f.at(5));
+                if (f.size() >= 6) disk = QStringLiteral("%1 free of %2 (%3 used) on %4").arg(core::fmt::size(f.at(3).toLongLong() * 1024), core::fmt::size(f.at(1).toLongLong() * 1024), f.at(4), QStringList(f.mid(5)).join(QLatin1Char(' ')));
             } else if (section == QLatin1String("UP")) {
                 up = l;
             } else if (section == QLatin1String("JF")) {
@@ -2687,6 +2716,8 @@ void ServerPage::updateButtons()
     m_places->setEnabled(open);
     m_newBtn->setVisible(!trash);
     m_uploadBtn->setVisible(!trash);
+    m_restoreBtn->setMinimumSize(m_newBtn->sizeHint());
+    m_emptyTrashBtn->setMinimumSize(m_uploadBtn->sizeHint());
     m_restoreBtn->setVisible(trash);
     m_emptyTrashBtn->setVisible(trash);
     m_newBtn->setEnabled(ready);

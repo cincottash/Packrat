@@ -35,6 +35,7 @@ public:
     QStringList insideNames() const;                               // tests
     bool showsImage() const { return !m_image.isNull(); }
     bool showsText() const;
+    void offerDownload();                                          // under a message about several items
 
 signals:
     void openWanted();

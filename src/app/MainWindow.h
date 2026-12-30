@@ -28,6 +28,7 @@ class IconButton;
 class Page;
 class PanelEdge;
 class Shortcuts;
+namespace themes { struct Theme; }
 class StagingPage;
 class YouTubePage;
 struct Command;
@@ -92,6 +93,7 @@ private:
     QAction* addThemeAction(QMenu* menu, const QString& text, const QString& key);
     void applyTheme();
     void previewTheme(const QString& key);
+    void showThemePreview(const themes::Theme& t);
     void endThemePreview();
     void applyOpacity();
     bool followsOpacity(const QWidget* w) const;
@@ -143,6 +145,9 @@ private:
     QTimer m_saveTimer;
     QTimer m_themePreviewTimer;
     QString m_themePreviewing;
+    QString m_themeUsed;                         // the key of the one the whole app has
+    QList<QWidget*> m_previewParts;              // what shows the theme pointed at now; empty: no preview
+    QWidget* m_header = nullptr;
     QHash<int, bool> m_effectsDefault;
 
     QPointer<QMenu> m_shortcutMenuMade;      // by the last right-click on a command

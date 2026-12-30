@@ -10,6 +10,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <optional>
 
 namespace themes {
 
@@ -408,40 +409,44 @@ QColor mark(const Theme& t, const QString& tone)
     return QColor::fromHslF(0.108f, qBound(0.7f, float(c.hslSaturationF()), 0.95f), 0.45f);
 }
 
-void recolor(QWidget* only)
+void apply(const Theme& t)
 {
-    if (!s_now) return;
-    const QPalette was = QApplication::palette(), pal = palette(*s_now);
-    const auto change = [&](QWidget* w) {
-        QPalette p = w->palette();
-        bool other = false;
-        for (const auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
-            for (int r = 0; r < QPalette::NColorRoles; ++r) {
-                const auto role = QPalette::ColorRole(r);
-                if (p.color(group, role) != was.color(group, role) || was.color(group, role) == pal.color(group, role)) continue;
-                p.setColor(group, role, pal.color(group, role));
-                other = true;
-            }
-        if (other) w->setPalette(p);
-    };
-    change(only);
-    for (QWidget* w : only->findChildren<QWidget*>()) change(w);
+    s_now = &t;
+    QApplication::setPalette(palette(t));
+    qApp->setStyleSheet(styleSheet(t));
 }
 
-void apply(const Theme& t, QWidget* only)
+static std::optional<QPalette> s_windowHad;   // before the preview
+
+void preview(const Theme& t, const QList<QWidget*>& parts)
 {
-    s_now = &t;                            // what paints itself asks for it, in a preview too
+    // What paints itself asks for the theme, for the app's palette or for its window's.
+    s_now = &t;
     const QPalette pal = palette(t);
-    if (only) {
-        // A preview, for one widget and all that is in it: what has the app's palette from its style sheet gets this one,
-        // and words without a color of their own too (they stayed white on a light theme's white).
-        only->setPalette(pal);
-        for (QWidget* w : only->findChildren<QWidget*>()) w->setPalette(pal);
-        only->setStyleSheet(QStringLiteral("QWidget { color: %1; }\n").arg(t.c(QStringLiteral("text"))) + styleSheet(t));
-        recolor(only);
-    } else {
-        QApplication::setPalette(pal);
-        qApp->setStyleSheet(styleSheet(t));
+    QApplication::setPalette(pal);
+    QWidget* window = parts.first()->window();
+    if (!s_windowHad) s_windowHad = window->palette();
+    QPalette windows = pal;                // (as the style sheet's "QMainWindow { background }" makes it: these have the background)
+    for (const auto role : {QPalette::Base, QPalette::Button}) windows.setColor(role, pal.color(QPalette::Window));
+    window->setPalette(windows);
+    const QString sheet = styleSheet(t);
+    for (QWidget* w : parts) {
+        w->setAutoFillBackground(true);    // (the window under them still has the old color)
+        w->setPalette(pal);                // a style sheet's widgets take over nothing from the window by themselves
+        w->setStyleSheet(sheet);
+    }
+}
+
+void endPreview(const Theme& t, const QList<QWidget*>& parts)
+{
+    s_now = &t;
+    QApplication::setPalette(palette(t));
+    if (s_windowHad) parts.first()->window()->setPalette(*s_windowHad);
+    s_windowHad.reset();
+    for (QWidget* w : parts) {
+        w->setAutoFillBackground(false);
+        w->setPalette(QPalette());
+        w->setStyleSheet(QString());
     }
 }
 

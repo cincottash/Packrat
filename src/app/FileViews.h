@@ -205,6 +205,9 @@ public:
     // For the delegate
     void paintItem(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const;
 
+signals:
+    void stepped(bool right);                                 // Columns: the keys Right and Left
+
 protected:
     void keyPressEvent(QKeyEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
@@ -272,6 +275,7 @@ private:
     Side* side(const QString& folder);
     Side make(const QString& folder);
     void place();
+    void step(bool right);                                    // the keys Right and Left: into the chosen folder, back out of it
     const FileHooks* m_hooks;
     Thumbs* m_thumbs;
     QWidget* m_row;
@@ -280,6 +284,7 @@ private:
     QList<Side> m_sides;                                      // the folders above, from the top
     Side m_peek;
     QString m_folder;
+    QHash<QString, QString> m_last;                           // what was chosen in a folder one went back out of
     bool m_hidden = false;
 };
 

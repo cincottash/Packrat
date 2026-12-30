@@ -37,11 +37,12 @@ QColor mark(const Theme& t, const QString& tone);
 // from main() and from every test or screenshot program, instead of QApplication::setStyle("Fusion").
 void installStyle();
 
-// Style the whole application, or only `only` and its children (for previews).
-void apply(const Theme& t, QWidget* only = nullptr);
-// In a preview: what still has the app's own colors gets those of the theme pointed at. The new style sheet gives widgets that
-// an old one had colored their palette from before it back, and what a page makes anew has the app's (links, chosen rows, pills:
-// they paint themselves). What the style sheet says stays.
-void recolor(QWidget* only);
+// Style the whole application. It takes a while (0.8 s with all pages): Qt goes through every widget once for each widget
+// around it.
+void apply(const Theme& t);
+// The theme the pointer is on: the app's colors, and the style of these parts of the window (what is seen of it) with all
+// that is in them. Many times faster than apply(), and it looks the same. endPreview: back to the theme in use.
+void preview(const Theme& t, const QList<QWidget*>& parts);
+void endPreview(const Theme& t, const QList<QWidget*>& parts);
 
 }  // namespace themes

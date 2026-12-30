@@ -2073,7 +2073,7 @@ void StagingPage::saveSettingsSoon() { m_saveTimer.start(); }
 
 void StagingPage::applyLook()
 {
-    const themes::Theme& t = themes::forChoice(m_s.theme);
+    const themes::Theme& t = themes::now() ? *themes::now() : themes::forChoice(m_s.theme);   // (the one pointed at, in a preview)
     m_model->setColors(QColor(t.c(QStringLiteral("ok"))), QColor(t.c(QStringLiteral("err"))), QColor(t.c(QStringLiteral("muted"))),
                        QColor(t.c(QStringLiteral("warn"))));
 }

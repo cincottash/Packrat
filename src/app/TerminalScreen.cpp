@@ -276,6 +276,36 @@ VTermScreenCell TerminalScreen::cellAt(int line, int col) const
     return c;
 }
 
+int TerminalScreen::lengthOf(int line) const
+{
+    if (m_altScreen) return m_cols;
+    const QVector<VTermScreenCell>* cells = nullptr;
+    if (line < 0) {
+        const qsizetype i = m_scrollback.size() + line;
+        if (i >= 0) cells = &m_scrollback.at(i);
+    } else if (const auto it = m_cut.constFind(line); it != m_cut.cend()) {
+        cells = &it->whole;
+    }
+    int n = cells ? int(cells->size()) : 0;
+    while (n > m_cols && isBlank(cells->at(n - 1))) --n;
+    return qMax(n, m_cols);
+}
+
+int TerminalScreen::widest() const
+{
+    int most = m_cols;
+    for (int row = 0; row < m_rows; ++row) most = qMax(most, lengthOf(row - m_scroll));
+    return most;
+}
+
+void TerminalScreen::setSide(int column)
+{
+    const int to = qBound(0, column, widest() - m_cols);
+    if (to == m_side) return;
+    m_side = to;
+    update();
+}
+
 QColor TerminalScreen::color(const VTermColor& c, bool fg) const
 {
     if (fg && VTERM_COLOR_IS_DEFAULT_FG(&c)) return m_fg;
@@ -328,8 +358,9 @@ void TerminalScreen::paint(QPainter& p, const QRectF& area, bool focused) const
     for (int row = 0; row < m_rows; ++row) {
         const int line = row - m_scroll;   // < 0: scrollback
         const qreal y = kPad + row * m_ch;
-        int col = 0;
-        while (col < m_cols) {
+        int col = m_side;
+        const int end = m_side + m_cols;
+        while (col < end) {
             // A run of cells with the same look is drawn as one piece of text.
             const VTermScreenCell first = cellAt(line, col);
             const bool sel = selected(line, col);
@@ -341,7 +372,7 @@ void TerminalScreen::paint(QPainter& p, const QRectF& area, bool focused) const
             }
             QString text;
             const int start = col;
-            while (col < m_cols) {
+            while (col < end) {
                 const VTermScreenCell c = cellAt(line, col);
                 if (c.attrs.bold != first.attrs.bold || c.attrs.underline != first.attrs.underline || c.attrs.reverse != first.attrs.reverse ||
                     c.attrs.italic != first.attrs.italic || selected(line, col) != sel || !vterm_color_is_equal(&c.fg, &first.fg) ||
@@ -352,7 +383,7 @@ void TerminalScreen::paint(QPainter& p, const QRectF& area, bool focused) const
                     for (int k = 0; k < VTERM_MAX_CHARS_PER_CELL && c.chars[k]; ++k) text += QString::fromUcs4(reinterpret_cast<const char32_t*>(&c.chars[k]), 1);
                 col += qMax(1, int(c.width));
             }
-            const QRectF r(kPad + start * m_cw, y, (col - start) * m_cw, m_ch);
+            const QRectF r(kPad + (start - m_side) * m_cw, y, (col - start) * m_cw, m_ch);
             if (bg != m_bg) p.fillRect(r, bg);
             if (text.trimmed().isEmpty() && !first.attrs.underline) continue;   // nothing to draw but the background
             QFont f = first.attrs.bold ? bold : m_font;
@@ -367,8 +398,8 @@ void TerminalScreen::paint(QPainter& p, const QRectF& area, bool focused) const
             p.drawText(QPointF(r.left(), y + m_ascent), text);
         }
     }
-    if (m_scroll == 0 && m_cursorVisible && m_cursor.row < m_rows) {
-        const QRectF c(kPad + m_cursor.col * m_cw, kPad + m_cursor.row * m_ch, m_cw, m_ch);
+    if (m_scroll == 0 && m_cursorVisible && m_cursor.row < m_rows && m_cursor.col >= m_side) {
+        const QRectF c(kPad + (m_cursor.col - m_side) * m_cw, kPad + m_cursor.row * m_ch, m_cw, m_ch);
         if (focused) {
             QColor k = m_fg;
             k.setAlpha(160);
@@ -455,7 +486,11 @@ void TerminalScreen::scrollBy(int lines)
     update();
 }
 
-void TerminalScreen::scrollToBottom() { scrollBy(-m_scroll); }
+void TerminalScreen::scrollToBottom()
+{
+    scrollBy(-m_scroll);
+    setSide(0);
+}
 
 void TerminalScreen::forgetScrollback()
 {
@@ -466,7 +501,7 @@ void TerminalScreen::forgetScrollback()
 
 QPoint TerminalScreen::cellAtPoint(const QPointF& p) const
 {
-    const int col = qBound(0, int((p.x() - kPad) / m_cw), m_cols - 1);
+    const int col = m_side + qBound(0, int((p.x() - kPad) / m_cw), m_cols - 1);
     const int row = qBound(0, int((p.y() - kPad) / m_ch), m_rows - 1);
     return QPoint(col, row - m_scroll);
 }
@@ -487,7 +522,7 @@ void TerminalScreen::selectWord(const QPoint& at)
     if (!isWord(at.x())) return selectNothing();
     int a = at.x(), b = at.x();
     while (a > 0 && isWord(a - 1)) --a;
-    while (b < m_cols - 1 && isWord(b + 1)) ++b;
+    while (b < lengthOf(at.y()) - 1 && isWord(b + 1)) ++b;
     select(QPoint(a, at.y()), QPoint(b, at.y()));
 }
 
@@ -501,7 +536,7 @@ void TerminalScreen::selectNothing()
 QString TerminalScreen::lineText(int line) const
 {
     QString s;
-    for (int col = 0; col < m_cols;) {
+    for (int col = 0, end = lengthOf(line); col < end;) {
         const VTermScreenCell c = cellAt(line, col);
         if (c.chars[0] == 0) s += QLatin1Char(' ');
         else
@@ -538,7 +573,7 @@ TerminalScreen::Found TerminalScreen::find(const QString& text, int step)
         for (int line = m_rows - 1; line >= -int(m_scrollback.size()); --line) {
             QString s;
             cells.clear();
-            for (int col = 0; col < m_cols;) {
+            for (int col = 0, end = lengthOf(line); col < end;) {
                 const VTermScreenCell c = cellAt(line, col);
                 const qsizetype was = s.size();
                 if (isBlank(c)) s += QLatin1Char(' ');
@@ -561,6 +596,8 @@ TerminalScreen::Found TerminalScreen::find(const QString& text, int step)
             if (all.at(i).line == m_selA.y() && all.at(i).from == m_selA.x()) at = (i + step + all.size()) % all.size();
     const Place& p = all.at(at);
     if (p.line < -m_scroll || p.line >= m_rows - m_scroll) m_scroll = qBound(0, m_rows / 2 - p.line, int(m_scrollback.size()));
+    if (p.to < m_cols) setSide(0);
+    else if (p.from < m_side || p.to >= m_side + m_cols) setSide(p.to - m_cols * 2 / 3);
     select(QPoint(p.from, p.line), QPoint(p.to, p.line));
     return {int(at) + 1, int(all.size())};
 }

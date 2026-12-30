@@ -27,8 +27,8 @@ ConflictDialog::ConflictDialog(const QList<Clash>& clashes, const QString& in, c
     v->addWidget(m_head);
     auto* both = new QHBoxLayout;
     both->setSpacing(12);
-    both->addWidget(side(QStringLiteral("IN %1").arg(in.toUpper()), &m_there), 1);
-    both->addWidget(side(QStringLiteral("FROM %1").arg(from.toUpper()), &m_coming), 1);
+    both->addWidget(side(QStringLiteral("In %1").arg(in), &m_there), 1);
+    both->addWidget(side(QStringLiteral("From %1").arg(from), &m_coming), 1);
     v->addLayout(both);
     m_note = new QLabel;
     m_note->setObjectName(QStringLiteral("muted"));

@@ -759,7 +759,7 @@ void TransferPage::setStatus(int row, const QString& text, const QString& tip)
     if (st->text() == text) return;
     st->setText(text);
     st->setData(text.toLower(), kSortRole);
-    const themes::Theme& t = themes::forChoice(m_s.theme);
+    const themes::Theme& t = themes::now() ? *themes::now() : themes::forChoice(m_s.theme);   // (the one pointed at, in a preview)
     const QString color = hasArrived(text) ? QStringLiteral("ok") : text == kFailed ? QStringLiteral("err") : text == kSending ? QStringLiteral("accent")
                         : text == kWaiting || isHalf(text) ? QStringLiteral("muted") : QString();
     st->setData(color.isEmpty() ? QVariant() : QVariant(QColor(t.c(color))), Qt::ForegroundRole);

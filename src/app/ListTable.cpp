@@ -588,14 +588,16 @@ void ListTable::fitColumns()
             give -= can;
         }
     };
-    const int wide = m_fit ? m_cols.fillMin : w.at(fill);
+    int wide = m_fit ? m_cols.fillMin : w.at(fill);
     if (sum() + wide > room) narrow(sum() + wide - room, [this](int i) { return valuesNeed(i); });
+    // A wide column with a width given by hand gives way next, before the others' values are cut. (With more room it has it back.)
+    if (!m_fit && sum() + wide > room) wide = qMax(qMin(wide, m_cols.fillMin), room - sum());
     const QList<int> whole = w;   // every value beside the wide column still whole
     if (sum() + wide > room) narrow(sum() + wide - room, [this](int i) { return leastOf(i); });
     const int left = room - sum();
     if (left >= qMin(kFillLeast, wide)) {
         if (m_fit) w[fill] = left;
-        else if (!m_dragged.contains(fill)) w[fill] = qMin(w.at(fill), left);   // kept from another run, too wide for this window
+        else w[fill] = qMin(w.at(fill), left);
     } else {   // too narrow for all of them: the list scrolls sideways, and only the wide column's texts are shortened
         w = whole;
         w[fill] = wide;

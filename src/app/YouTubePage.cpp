@@ -1129,7 +1129,7 @@ void YouTubePage::refreshChannelList()
     if (!m_channelList) return;
     // While a channel is dragged the list's order is only a preview: it is filled again at the drop.
     if (m_channelList->dragging()) return;
-    const themes::Theme& t = themes::forChoice(m_s.theme);
+    const themes::Theme& t = themes::now() ? *themes::now() : themes::forChoice(m_s.theme);   // (the one pointed at, in a preview)
     const QSignalBlocker block(m_channelList);
     const int keep = m_channelList->currentRow();
     while (m_channelList->count() > m_channels.size()) delete m_channelList->takeItem(m_channelList->count() - 1);

@@ -6,6 +6,8 @@
 
 #include <QWidget>
 
+class QScrollBar;
+
 class TerminalWidget : public QWidget {
     Q_OBJECT
 public:
@@ -41,7 +43,10 @@ protected:
     bool event(QEvent* e) override;
 
 private:
+    void fit();                                   // as many rows and columns as there is room for
+    void fitSide();                               // the scroll bar for lines longer than the window
     TerminalScreen m_term;
+    QScrollBar* m_side;
     bool m_selecting = false;
     int m_wheel = 0;                  // parts of a line
     int m_zoom = 0;                   // the same with Ctrl
