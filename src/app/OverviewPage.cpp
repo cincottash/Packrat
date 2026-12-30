@@ -155,6 +155,7 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     b->addWidget(m_notice, 1);
 
     m_board = new Dashboard(s, QStringLiteral("overview"));
+    m_board->grid()->setWidens(true);
     m_board->grid()->setRowHeights(64, 96);   // two rows hold four lines: in a small window the page scrolls, not each card
     addCards();
     m_board->start();

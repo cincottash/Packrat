@@ -57,6 +57,7 @@ TerminalScreen::~TerminalScreen()
 void TerminalScreen::setFont(const QFont& f, bool exact)
 {
     m_font = f;
+    m_own.clear();
     if (exact) {
         const QFontMetricsF fm(m_font);
         m_cw = qMax(1.0, fm.horizontalAdvance(QLatin1Char('M')));
@@ -339,6 +340,17 @@ QColor TerminalScreen::readable(const QColor& text, const QColor& on)
     return end;
 }
 
+bool TerminalScreen::ownLetter(char32_t c) const
+{
+    if (c == 0 || (c >= 0x20 && c < 0x7F)) return true;
+    const auto known = m_own.constFind(c);
+    if (known != m_own.cend()) return *known;
+    const QFontMetricsF fm(m_font);
+    const bool own = fm.inFontUcs4(c) && qAbs(fm.horizontalAdvance(QString::fromUcs4(&c, 1)) - fm.horizontalAdvance(QLatin1Char('M'))) < 0.01;
+    m_own.insert(c, own);
+    return own;
+}
+
 bool TerminalScreen::selected(int line, int col) const
 {
     if (m_selA.x() < 0) return false;
@@ -372,16 +384,30 @@ void TerminalScreen::paint(QPainter& p, const QRectF& area, bool focused) const
             }
             QString text;
             const int start = col;
+            // Letters of another font (Japanese, emoji, symbols) are wider or narrower than a column: each of them is a piece of its
+            // own at its column, and so is what comes after it.
+            struct Piece {
+                int col, wide;
+                QString text;
+                bool own;
+            };
+            QList<Piece> pieces;
             while (col < end) {
                 const VTermScreenCell c = cellAt(line, col);
                 if (c.attrs.bold != first.attrs.bold || c.attrs.underline != first.attrs.underline || c.attrs.reverse != first.attrs.reverse ||
                     c.attrs.italic != first.attrs.italic || selected(line, col) != sel || !vterm_color_is_equal(&c.fg, &first.fg) ||
                     !vterm_color_is_equal(&c.bg, &first.bg))
                     break;
-                if (c.chars[0] == 0) text += QLatin1Char(' ');
+                QString cell;
+                if (c.chars[0] == 0) cell = QLatin1Char(' ');
                 else
-                    for (int k = 0; k < VTERM_MAX_CHARS_PER_CELL && c.chars[k]; ++k) text += QString::fromUcs4(reinterpret_cast<const char32_t*>(&c.chars[k]), 1);
-                col += qMax(1, int(c.width));
+                    for (int k = 0; k < VTERM_MAX_CHARS_PER_CELL && c.chars[k]; ++k) cell += QString::fromUcs4(reinterpret_cast<const char32_t*>(&c.chars[k]), 1);
+                const int wide = qMax(1, int(c.width));
+                const bool own = wide > 1 || !ownLetter(c.chars[0]);
+                if (own || pieces.isEmpty() || pieces.last().own) pieces << Piece{col, wide, cell, own};
+                else pieces.last().text += cell;
+                text += cell;
+                col += wide;
             }
             const QRectF r(kPad + (start - m_side) * m_cw, y, (col - start) * m_cw, m_ch);
             if (bg != m_bg) p.fillRect(r, bg);
@@ -395,7 +421,17 @@ void TerminalScreen::paint(QPainter& p, const QRectF& area, bool focused) const
                 return !c.isSpace() && !(c.unicode() >= 0x2500 && c.unicode() <= 0x259F) && !(c.unicode() >= 0xE0A0 && c.unicode() <= 0xE0D7);
             });
             p.setPen(words ? readable(fg, bg) : fg);
-            p.drawText(QPointF(r.left(), y + m_ascent), text);
+            for (const Piece& one : std::as_const(pieces)) {
+                const QRectF at(kPad + (one.col - m_side) * m_cw, y, one.wide * m_cw, m_ch);
+                const char16_t c = one.text.at(0).unicode();
+                if (one.own && c >= 0x2591 && c <= 0x2593) {              // the shades of a progress bar: another font's are two rows high
+                    QColor shade = p.pen().color();
+                    shade.setAlphaF(float(c - 0x2590) / 4);
+                    p.fillRect(at, shade);
+                } else {
+                    p.drawText(QPointF(at.left(), y + m_ascent), one.text);
+                }
+            }
         }
     }
     if (m_scroll == 0 && m_cursorVisible && m_cursor.row < m_rows && m_cursor.col >= m_side) {

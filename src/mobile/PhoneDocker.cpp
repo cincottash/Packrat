@@ -177,7 +177,7 @@ void PhoneDocker::fillLists()
         QVariantList tags;
         if (s.needsAttention) tags << chip(QStringLiteral("Needs Attention"), QStringLiteral("warn"));
         if (s.newer != Newer::No) tags << chip(QStringLiteral("Update Available"), QStringLiteral("info"));
-        l << QVariantMap{{id, s.name}, {name, s.name}, {info, s.services.isEmpty() ? s.folder : names(s.services)}, {state, stackText(s)},
+        l << QVariantMap{{id, s.name}, {name, s.name}, {info, s.services.isEmpty() ? s.folder : names(s.services)}, {state, stackText(s, h)},
                          {tone, s.needsAttention ? QStringLiteral("warn") : !s.running ? QStringLiteral("idle") : s.running == s.total ? QStringLiteral("ok") : QStringLiteral("warn")}, {labels, tags}};
     }
     if (put(&m_stacks, l)) emit stacksChanged();
@@ -258,7 +258,7 @@ void PhoneDocker::fillOpen()
             members << QVariantMap{{QStringLiteral("id"), c->id}, {QStringLiteral("name"), c->name}, {QStringLiteral("state"), stateText(*c)}, {QStringLiteral("tone"), stateTone(*c)}};
         QStringList files;
         for (const QString& f : s->files) files << (f.startsWith(s->folder + QLatin1Char('/')) ? f.mid(s->folder.size() + 1) : f);
-        now = {{QStringLiteral("name"), s->name},       {QStringLiteral("state"), stackText(*s)},  {QStringLiteral("running"), s->running > 0},
+        now = {{QStringLiteral("name"), s->name},       {QStringLiteral("state"), stackText(*s, h)},  {QStringLiteral("running"), s->running > 0},
                {QStringLiteral("down"), s->down()},     {QStringLiteral("folder"), s->folder},     {QStringLiteral("file"), s->file()},
                {QStringLiteral("files"), names(files)}, {QStringLiteral("members"), members},      {QStringLiteral("update"), s->newer != Newer::No},
                {QStringLiteral("attention"), s->needsAttention}, {QStringLiteral("whyNot"), h.cli.compose.isEmpty() ? kNoCompose : QString()}};

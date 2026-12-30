@@ -1044,7 +1044,7 @@ void ServerPage::deleteFromTrash(const QList<remote::TrashItem>& list)
     });
 }
 
-void ServerPage::openTrash(const QString& from)
+void ServerPage::openTrash(const QString& from, core::FolderHistory::Step step)
 {
     if (!m_conn->isOpen()) return;
     const int seq = ++m_listSeq;   // a folder still being read isn't shown any more
@@ -1056,8 +1056,10 @@ void ServerPage::openTrash(const QString& from)
         QString err;
         s.exec(remote::trashListCommand(), &out, nullptr, &code, &err);
         return QString::fromUtf8(out);
-    }, [this, seq, from](const QString& out) {
-        if (seq == m_listSeq) showTrash(remote::parseTrashList(out), from);
+    }, [this, seq, from, step](const QString& out) {
+        if (seq != m_listSeq) return;
+        if (m_view != View::Trash && from.isEmpty()) m_history.arrived(m_path, kTrashPlace, step);
+        showTrash(remote::parseTrashList(out), from);
     });
 }
 

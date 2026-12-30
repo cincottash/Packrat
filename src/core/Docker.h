@@ -227,6 +227,7 @@ QString stateSince(const Container& c, const QDateTime& now = QDateTime::current
 QString stateText(const Container& c, const QDateTime& now = QDateTime::currentDateTime());   // both: "Running, 3 weeks"
 QString stateTone(const Container& c);                       // ok, warn, err, idle
 QString stackText(const Stack& s);                           // "3 of 4 Running"
+QString stackText(const Stack& s, const Host& h);            // the same, or why it is off: "Couldn't Start"
 QString stackTone(const Stack& s, const Host& h);            // the one of its container that is worst off
 QString networkText(const Network& n);                       // "Stack media", "Docker's usual one"
 QString portsText(const Container& c);                       // "8096:80, 443"

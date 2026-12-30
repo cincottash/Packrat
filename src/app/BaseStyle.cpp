@@ -23,6 +23,10 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QAbstractButton>
+#include <QFormLayout>
+#include <QScrollBar>
+#include <QAbstractScrollArea>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPointer>
@@ -88,6 +92,12 @@ public:
         case QEvent::Show:
             if (auto* m = qobject_cast<QMenu*>(w)) keepInside(m);
             else if (w->inherits("QComboBoxPrivateContainer")) widen(w);
+            else if (auto* l = qobject_cast<QLabel*>(w)) besideField(l);
+            return false;
+        case QEvent::Paint: return quiet(w);
+        case QEvent::Enter:
+        case QEvent::Leave:
+            if (const auto* area = qobject_cast<QAbstractScrollArea*>(w)) area->verticalScrollBar()->update();
             return false;
         case QEvent::Hide:
             if (qobject_cast<QMenu*>(w)) QTimer::singleShot(0, this, &Events::letGo);
@@ -149,6 +159,55 @@ private:
             view->scrollTo(at);
             return;
         }
+    }
+    // A list's scroll bar right beside the page's own is only seen while the pointer is over the list: two of them next to
+    // each other look like a mistake. Its room stays, so nothing moves.
+    static bool quiet(QWidget* w)
+    {
+        const auto* bar = qobject_cast<QScrollBar*>(w);
+        if (!bar || bar->orientation() != Qt::Vertical || bar->isSliderDown() || !bar->parentWidget()) return false;
+        const auto* area = qobject_cast<QAbstractScrollArea*>(bar->parentWidget()->parentWidget());
+        if (!area || area->verticalScrollBar() != bar || area->underMouse()) return false;
+        for (const QWidget* p = area->parentWidget(); p && !p->isWindow(); p = p->parentWidget()) {
+            const auto* page = qobject_cast<const QScrollArea*>(p);
+            if (!page || !page->verticalScrollBar()->isVisible()) continue;
+            const int from = bar->mapTo(page, QPoint(bar->width(), 0)).x(), to = page->verticalScrollBar()->mapTo(page, QPoint()).x();
+            if (to >= from && to - from < 64) return true;
+        }
+        return false;
+    }
+    // A form's label on the line of its field's text. Qt gives a label 7/4 of its own height and centers it in that: 1 px too
+    // high beside our fields.
+    static void besideField(QLabel* l)
+    {
+        if (l->wordWrap() || !l->parentWidget() || !l->parentWidget()->layout()) return;
+        const QLayoutItem* field = fieldOf(l->parentWidget()->layout(), l);
+        const int h = field ? firstHeight(field) : 0;
+        if (h > l->sizeHint().height() && h <= 3 * l->sizeHint().height() && l->minimumHeight() < h) l->setMinimumHeight(h);
+    }
+    static const QLayoutItem* fieldOf(QLayout* in, QLabel* l)
+    {
+        if (auto* form = qobject_cast<QFormLayout*>(in)) {
+            int row = -1;
+            QFormLayout::ItemRole role = QFormLayout::FieldRole;
+            form->getWidgetPosition(l, &row, &role);
+            return row >= 0 && role == QFormLayout::LabelRole ? form->itemAt(row, QFormLayout::FieldRole) : nullptr;
+        }
+        for (int i = 0; i < in->count(); ++i)
+            if (QLayout* one = in->itemAt(i)->layout())
+                if (const QLayoutItem* found = fieldOf(one, l)) return found;
+        return nullptr;
+    }
+    // Of a field, or of the first one in what stands there; 0: no field.
+    static int firstHeight(const QLayoutItem* i)
+    {
+        auto* item = const_cast<QLayoutItem*>(i);
+        if (QWidget* w = item->widget()) {
+            if (qobject_cast<QLineEdit*>(w) || qobject_cast<QComboBox*>(w) || qobject_cast<QAbstractSpinBox*>(w) || qobject_cast<QAbstractButton*>(w)) return w->sizeHint().height();
+            return w->layout() && w->layout()->contentsMargins().top() == 0 && w->layout()->count() ? firstHeight(w->layout()) : 0;
+        }
+        const QLayout* l = item->layout();
+        return l && l->count() ? firstHeight(l->itemAt(0)) : 0;
     }
     // Reached with the Tab key, a list shows that the keys are its own now.
     static void reached(QAbstractItemView* view, bool on)

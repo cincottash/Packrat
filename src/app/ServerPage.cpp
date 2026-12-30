@@ -1603,29 +1603,6 @@ void ServerPage::buildMenu()
         }
     });
     connect(m_menu, &QMenu::aboutToHide, this, [this] { if (m_undoAct) m_undoAct->setText(QStringLiteral("&Undo")); });
-
-    // The commands' icons, in the colors of the theme there is when the menu opens.
-    static const QHash<QString, QString> icon = {
-        {QStringLiteral("Connect"), QStringLiteral("plug")}, {QStringLiteral("Add a Server…"), QStringLiteral("plus")}, {QStringLiteral("Add to Phone…"), QStringLiteral("phone")},
-        {QStringLiteral("Cut"), QStringLiteral("cut")}, {QStringLiteral("Copy"), QStringLiteral("copy")}, {QStringLiteral("Paste"), QStringLiteral("paste")},
-        {QStringLiteral("Duplicate"), QStringLiteral("duplicate")}, {QStringLiteral("Rename…"), QStringLiteral("rename")}, {QStringLiteral("Move to the Trash"), QStringLiteral("trash")},
-        {QStringLiteral("Delete Permanently…"), QStringLiteral("trash")}, {QStringLiteral("Properties"), QStringLiteral("info")}, {QStringLiteral("Copy Path"), QStringLiteral("link")},
-        {QStringLiteral("Undo"), QStringLiteral("restore")}, {QStringLiteral("New Folder…"), QStringLiteral("folder")}, {QStringLiteral("New Text File…"), QStringLiteral("text")},
-        {QStringLiteral("Upload Files…"), QStringLiteral("upload")}, {QStringLiteral("Upload Folder…"), QStringLiteral("upload")}, {QStringLiteral("Download…"), QStringLiteral("download")},
-        {QStringLiteral("Compress"), QStringLiteral("archive")}, {QStringLiteral("Extract Here"), QStringLiteral("extract")}, {QStringLiteral("Extract to a Folder"), QStringLiteral("extract")},
-        {QStringLiteral("Tabs"), QStringLiteral("tab")}, {QStringLiteral("Go"), QStringLiteral("forward")}, {QStringLiteral("View"), QStringLiteral("grid")},
-        {QStringLiteral("Open Console Here"), QStringLiteral("console")}, {QStringLiteral("New Tab"), QStringLiteral("plus")}, {QStringLiteral("Close Tab"), QStringLiteral("close")},
-        {QStringLiteral("Back"), QStringLiteral("back")}, {QStringLiteral("Forward"), QStringLiteral("forward")}, {QStringLiteral("Folder Above"), QStringLiteral("up")},
-        {QStringLiteral("Home Folder"), QStringLiteral("home")}, {QStringLiteral("System Drive"), QStringLiteral("drive")}, {QStringLiteral("Trash"), QStringLiteral("trash")},
-        {QStringLiteral("Search"), QStringLiteral("search")}, {QStringLiteral("Refresh"), QStringLiteral("refresh")}};
-    for (QMenu* menu : {m_menu, tabs, go, view})
-        connect(menu, &QMenu::aboutToShow, this, [menu] {
-            for (QAction* a : menu->actions()) {
-                const QString text = QString(a->text()).remove(QLatin1Char('&'));
-                const QString name = icon.value(text.startsWith(QLatin1String("Undo")) ? QStringLiteral("Undo") : text);
-                if (!name.isEmpty()) a->setIcon(PopMenu::picture(name, text.startsWith(QLatin1String("Delete"))));
-            }
-        });
 }
 
 // The servers, the chosen one's commands, and how it is doing.
@@ -2247,10 +2224,10 @@ void ServerPage::openFolder(const QString& path, Nav nav)
         if (m_view == View::Search && l.path != m_path) keepFound(l.path);
         else if (l.path != m_foundBehind) m_foundBehind.clear();
         if (nav == Nav::Same || again) {
-        } else if (m_view == View::Folder)
-            m_history.arrived(m_path, l.path, nav == Nav::Back ? core::FolderHistory::Step::Back
-                                              : nav == Nav::Forward ? core::FolderHistory::Step::Forward
-                                                                    : core::FolderHistory::Step::Go);
+        } else if (m_view != View::Search)
+            m_history.arrived(m_view == View::Trash ? kTrashPlace : m_path, l.path, nav == Nav::Back ? core::FolderHistory::Step::Back
+                                                                                    : nav == Nav::Forward ? core::FolderHistory::Step::Forward
+                                                                                                          : core::FolderHistory::Step::Go);
         else if (!m_path.isEmpty() && l.path != m_path)
             m_history.arrived(m_path, l.path, core::FolderHistory::Step::Go);
         const bool changed = l.path != m_path || m_view != View::Folder;
@@ -2465,8 +2442,8 @@ void ServerPage::back()
 {
     if (!m_conn->isOpen() || blocked()) return;
     if (m_fileView == FileView::Gallery && m_galleryFrom != FileView::Gallery) return setFileView(m_galleryFrom, false);   // from a picture to its list
-    if (m_view != View::Folder) {   // a search or the Trash: Back is the folder it was opened from
-        openFolder(m_path);
+    if (m_view == View::Search || (m_view == View::Trash && !m_history.canGoBack())) {   // Back is the folder it was opened from
+        openFolder(m_path, m_view == View::Trash ? Nav::Back : Nav::Go);
         return;
     }
     if (!m_foundBehind.isEmpty() && m_foundBehind == m_path) {   // opened from a search's results: those again
@@ -2475,12 +2452,16 @@ void ServerPage::back()
         showFound(FoundItems(m_found), false);
         return;
     }
-    if (m_history.canGoBack()) openFolder(m_history.backTarget(), Nav::Back);
+    if (!m_history.canGoBack()) return;
+    if (m_history.backTarget() == kTrashPlace) openTrash({}, core::FolderHistory::Step::Back);
+    else openFolder(m_history.backTarget(), Nav::Back);
 }
 
 void ServerPage::forward()
 {
-    if (m_history.canGoForward() && m_conn->isOpen() && !blocked()) openFolder(m_history.forwardTarget(), Nav::Forward);
+    if (!m_history.canGoForward() || !m_conn->isOpen() || blocked()) return;
+    if (m_history.forwardTarget() == kTrashPlace) openTrash({}, core::FolderHistory::Step::Forward);
+    else openFolder(m_history.forwardTarget(), Nav::Forward);
 }
 
 bool ServerPage::eventFilter(QObject* watched, QEvent* e)

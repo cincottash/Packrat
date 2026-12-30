@@ -56,7 +56,8 @@ public:
 // that is.
 class CardTitle : public QLabel {
 public:
-    using QLabel::QLabel;
+    // (The small capitals stand 1 px lower than centered: on the line of the larger "Hide" at the other end.)
+    explicit CardTitle(const QString& text = {}, QWidget* parent = nullptr) : QLabel(text, parent) { setContentsMargins(0, 2, 0, 0); }
     Qt::TextElideMode cut = Qt::ElideMiddle;   // where it is shortened
     QSize minimumSizeHint() const override;
 
