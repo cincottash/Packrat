@@ -390,9 +390,9 @@ QString YouTubePage::statusText() const
 QString YouTubePage::statusTone() const
 {
     switch (m_queue->state()) {
-    case core::DownloadQueue::State::Running: return QStringLiteral("ok");
+    case core::DownloadQueue::State::Running: return QStringLiteral("busy");
     case core::DownloadQueue::State::Paused: return QStringLiteral("warn");
-    default: return m_checking.isEmpty() ? QStringLiteral("ok") : QStringLiteral("idle");
+    default: return m_checking.isEmpty() ? QStringLiteral("ok") : QStringLiteral("busy");
     }
 }
 
@@ -1139,11 +1139,12 @@ void YouTubePage::refreshChannelList()
         it->setText(c.name);
         it->setData(IdRole, c.id);
         // Of the kinds the channel includes: the Shorts it leaves out aren't "not downloaded yet".
-        int total = 0, done = 0, failed = 0;
+        int total = 0, done = 0, failed = 0, never = 0;
         for (const Video& v : c.videos) {
             if (!c.options.includes(v.kind)) continue;
             ++total;
             done += v.status == Status::Done;
+            never += v.status == Status::Unavailable;   // (nobody can have it any more)
             failed += v.status == Status::Failed && v.chosen;
         }
         it->setData(LineRole, c.videos.isEmpty() ? QStringLiteral("No videos found")
@@ -1160,9 +1161,12 @@ void YouTubePage::refreshChannelList()
         } else if (left > 0) {
             badge = QStringLiteral("%1 to Go").arg(core::fmt::count(left));
             tone = QStringLiteral("accent");
-        } else if (total > 0) {
+        } else if (done > 0 && done + never == total) {   // only when everything is there: not when nothing else is chosen
             badge = QStringLiteral("✓");
             tone = QStringLiteral("ok");
+        } else if (total > 0 && done == 0) {
+            badge = QStringLiteral("None Chosen");
+            tone = QStringLiteral("muted");
         }
         it->setData(BadgeRole, badge);
         it->setData(ToneRole, tone);
@@ -1274,7 +1278,7 @@ void YouTubePage::keepPicked()
         const QString files = QStringLiteral(" from the library folder to the Recycle Bin, with the subtitles, info files and pictures.");
         const QString more = gone > 0 ? QStringLiteral("After the next download, %1 of its %2 downloaded videos %3%4 From then on, each new video replaces the oldest one.")
                                             .arg(core::fmt::count(gone), core::fmt::count(have), gone == 1 ? QStringLiteral("goes") : QStringLiteral("go"), files)
-                                      : QStringLiteral("Nothing goes yet. Once there are more than that, each new video replaces the oldest one: it goes%1").arg(files);
+                                      : QStringLiteral("No video is removed yet. Once there are more than that, each new one replaces the oldest, which goes%1").arg(files);
         if (!asks::sure(this, {now == 1 ? QStringLiteral("Keep only the newest video of %1?").arg(c->name)
                                         : QStringLiteral("Keep only the newest %1 videos of %2?").arg(core::fmt::count(now), c->name),
                                more, now == 1 ? QStringLiteral("Keep Only One") : QStringLiteral("Keep Only %1").arg(core::fmt::count(now)), true,
@@ -1316,6 +1320,10 @@ void YouTubePage::channelOptionsChanged()
     if (!c) return;
     const QString oldQuality = c->options.quality;
     c->options.folder = QDir::fromNativeSeparators(m_csFolder->text().trimmed());
+    if (const QString own = QDir::toNativeSeparators(c->options.folder); own != m_csFolder->text() && !m_csFolder->hasFocus()) {
+        const QSignalBlocker quiet(m_csFolder);
+        m_csFolder->setText(own);
+    }
     c->options.quality = m_csQuality->currentData().toString();
     c->options.format = m_csFormat->currentData().toString();
     c->options.naming = m_csNaming->currentData().toString();
@@ -2558,9 +2566,9 @@ void YouTubePage::updateProgress()
     const int finished = m_queue->finishedCount() + m_queue->failedCount();
     QStringList stats;
     stats << (st == State::Running ? core::fmt::speed(m_queue->speed(), m_s.speedUnit) : QStringLiteral("Paused"));
-    stats << QStringLiteral("Video %1 of %2").arg(core::fmt::count(qMin(m_queue->total(), finished + 1)), core::fmt::count(m_queue->total()));
+    stats << QStringLiteral("%1 of %2 Done").arg(core::fmt::count(qMin(m_queue->total(), finished)), core::fmt::count(m_queue->total()));   // (several run at the same time)
     const qint64 secs = m_queue->secondsLeft();
-    if (secs >= 0) stats << QStringLiteral("Time Left %1").arg(core::fmt::timeLeft(secs));
+    if (secs >= 0) stats << QStringLiteral("Time Left: %1").arg(core::fmt::timeLeft(secs));
     else if (st == State::Running) stats << QStringLiteral("Time Left: Measuring…");
     if (const QString then = afterWords(m_s.afterDownload); !then.isEmpty()) stats << QStringLiteral("then %1").arg(then);
     m_progStats->setParts(stats, {1});

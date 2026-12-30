@@ -804,7 +804,7 @@ QString OverviewPage::statusText() const
     return QStringLiteral("● Connected");
 }
 
-QString OverviewPage::statusTone() const { return m_connectedHere || m_sample ? (m_error.isEmpty() ? QStringLiteral("ok") : QStringLiteral("warn")) : QStringLiteral("idle"); }
+QString OverviewPage::statusTone() const { return m_connecting ? QStringLiteral("busy") : m_connectedHere || m_sample ? (m_error.isEmpty() ? QStringLiteral("ok") : QStringLiteral("warn")) : QStringLiteral("idle"); }
 
 void OverviewPage::showEvent(QShowEvent* e)
 {

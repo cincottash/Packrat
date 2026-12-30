@@ -536,7 +536,7 @@ QString VpnPage::statusText() const
 QString VpnPage::statusTone() const
 {
     const Now n = now();
-    return n.busy ? q("warn") : n.on ? q("ok") : q("idle");
+    return n.busy ? q("busy") : n.on ? q("ok") : q("idle");
 }
 
 // ---------------------------------------------------------------------------------------------------------------

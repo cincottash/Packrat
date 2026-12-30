@@ -25,7 +25,7 @@ public:
     virtual void addViewItems(QMenu*) {}           // the page's own View options
     virtual QString badge() const { return {}; }   // the sidebar's count beside the title
     virtual QString statusText() const { return QStringLiteral("● Ready"); }
-    virtual QString statusTone() const { return QStringLiteral("ok"); }   // ok, warn, err, idle
+    virtual QString statusTone() const { return QStringLiteral("ok"); }   // ok, busy (at work: downloading, connecting ...), warn, err, idle
     virtual void applyLook() {}                    // after a theme change
     virtual void setCardsLocked(bool locked);      // Lock Cards: every card of the page, on its tabs too
     // The width the page needs for its cards (-1: it has none), at least or with the names in its lists whole.

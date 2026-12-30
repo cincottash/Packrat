@@ -2703,7 +2703,7 @@ QString ServerPage::statusText() const
 
 QString ServerPage::statusTone() const
 {
-    if (m_connecting) return QStringLiteral("idle");
+    if (m_connecting) return QStringLiteral("busy");
     return m_conn->isOpen() || m_sample ? QStringLiteral("ok") : QStringLiteral("idle");
 }
 

@@ -9,6 +9,7 @@
 #include "ListTable.h"
 
 #include <QPainter>
+#include <QRegularExpression>
 
 namespace pathcells {
 
@@ -45,13 +46,36 @@ public:
     using HoverDelegate::HoverDelegate;
 
     static QString nameOf(const QString& path) { return path.mid(qMax(path.lastIndexOf(QLatin1Char('/')), path.lastIndexOf(QLatin1Char('\\'))) + 1); }
+    // A name in less room than it needs. Its middle goes, but never what tells the episodes of a show apart:
+    // "Bonanza.S01E11…mkv", not "Bonanza.S....x264.mkv" five times.
+    static QString shortened(const QFontMetrics& fm, const QString& name, int width)
+    {
+        if (fm.horizontalAdvance(name) <= width) return name;
+        static const QString dots = QStringLiteral("…");
+        static const QRegularExpression loose(QStringLiteral("[\\s._-]*…[\\s._-]*"));
+        const auto tidy = [](QString s) { return s.replace(loose, dots); };
+        const QString plain = tidy(fm.elidedText(name, Qt::ElideMiddle, width));
+        static const QRegularExpression number(QStringLiteral("(?<![A-Za-z0-9])(S\\d{1,2}[ ._-]?E\\d{1,3}(-?E\\d{1,3})?|\\d{1,2}x\\d{2,3})(?![0-9])"), QRegularExpression::CaseInsensitiveOption);
+        const auto m = number.match(name);
+        if (!m.hasMatch() || plain.contains(m.captured())) return plain;
+        const auto fits = [&](const QString& s) { return fm.horizontalAdvance(s) <= width; };
+        const QString mark = m.captured(), rest = name.mid(m.capturedEnd()), ending = name.mid(qMax<qsizetype>(m.capturedEnd(), name.lastIndexOf(QLatin1Char('.')) + 1));
+        for (const QString& tail : {rest.size() > ending.size() + 1 ? dots + ending : rest, rest.isEmpty() ? QString() : dots}) {
+            // As much of the beginning as there is room for: all of it, or cut before the number.
+            if (const QString whole = name.left(m.capturedEnd()) + tail; fits(whole)) return whole;
+            for (qsizetype n = m.capturedStart(); n >= 3; --n)
+                if (const QString s = tidy(name.left(n) + dots + mark + tail); fits(s)) return s;
+        }
+        return plain;
+    }
+
     // As wide as the name: the folder takes what is left over.
     QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
         QSize z = HoverDelegate::sizeHint(o, i);
         const QString path = i.data().toString();
         const QFontMetrics fm(o.font);
-        z.rwidth() += fm.horizontalAdvance(nameOf(path)) - fm.horizontalAdvance(path) + 8 + (i.data(kIconRole).toString().isEmpty() ? 0 : kSign + 6);
+        z.rwidth() += fm.horizontalAdvance(nameOf(path)) - fm.horizontalAdvance(path) + 20 + (i.data(kIconRole).toString().isEmpty() ? 0 : kSign + 6);
         return z;
     }
 
@@ -68,7 +92,7 @@ protected:
         p->save();
         p->setFont(full.font);
         p->setPen(ink(full));
-        p->drawText(QRect(r.left(), r.top(), wide, r.height()), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(name, Qt::ElideMiddle, wide));
+        p->drawText(QRect(r.left(), r.top(), wide, r.height()), Qt::AlignLeft | Qt::AlignVCenter, shortened(fm, name, wide));
         const QColor soft = quiet(full, o.widget);
         if (!sign.isEmpty()) icons::paint(p, sign, QRectF(r.left() + wide + 6, r.center().y() - 6, 13, 13), soft);
         const int left = r.left() + wide + after + 10, room = r.right() - left;

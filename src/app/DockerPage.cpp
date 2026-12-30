@@ -616,7 +616,7 @@ QString DockerPage::statusText() const
     if (const QString n = badge(); !n.isEmpty()) return n == QLatin1String("1") ? QStringLiteral("● 1 Needs Attention") : QStringLiteral("● %1 Need Attention").arg(n);
     return QStringLiteral("● %1 of %2 Running").arg(d.running()).arg(d.containers.size());
 }
-QString DockerPage::statusTone() const { return m_docker->host().version.isEmpty() ? QStringLiteral("idle") : badge().isEmpty() ? QStringLiteral("ok") : QStringLiteral("warn"); }
+QString DockerPage::statusTone() const { return m_connecting ? QStringLiteral("busy") : m_docker->host().version.isEmpty() ? QStringLiteral("idle") : badge().isEmpty() ? QStringLiteral("ok") : QStringLiteral("warn"); }
 
 void DockerPage::applyLook()
 {

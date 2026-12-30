@@ -75,7 +75,7 @@ protected:
             const qsizetype tab = l.indexOf(QLatin1Char('\t'));
             QRect in(r.left(), y, r.width(), h);
             if (tab >= 0) {
-                p.drawText(QRect(in.left(), y, number, h), Qt::AlignRight | Qt::AlignVCenter, l.left(tab));
+                p.drawText(QRect(in.left(), y, number, h), Qt::AlignLeft | Qt::AlignVCenter, l.left(tab));   // (in line with the bar below)
                 in.setLeft(in.left() + number + 10);
             }
             const QString all = l.mid(tab + 1), shown = fitted(all, in.width());

@@ -6,6 +6,7 @@
 #include "BuiltinTorrents.h"
 #include "Cards.h"
 #include "FileDialogs.h"
+#include "FileDrop.h"
 #include "LimitCombo.h"
 #include "MenuHelp.h"
 #include "Net.h"
@@ -67,6 +68,7 @@ const QString kActivity = QStringLiteral("ACTIVITY");
 const QString kSecret = QStringLiteral("qbittorrent");
 constexpr int kPollMs = 2000, kPollHiddenMs = 15000;   // how often the list is asked for, seen or not
 
+const QString kNoList = QStringLiteral("No list yet");   // under it, while no engine is connected
 constexpr qint64 kTooLong = 10 * 24 * 3600;   // a time left beyond this says nothing any more
 
 QString group(const QbtTorrent& t)
@@ -86,6 +88,9 @@ bool waits(const QbtTorrent& t)
            || s == QLatin1String("forcedMetaDL") || s == QLatin1String("moving");
 }
 
+// Nobody sends it at the moment: it stands still, and isn't one of those that are downloading.
+bool stalled(const QbtTorrent& t) { return t.state == QLatin1String("stalledDL"); }
+
 // Paused, it keeps the speed it had for a while, sinking slowly: not shown, nor counted.
 bool moves(const QbtTorrent& t) { return !t.isPaused() && !failed(t); }
 
@@ -94,7 +99,7 @@ QString toneOf(const QbtTorrent& t)
 {
     if (failed(t)) return QStringLiteral("err");
     if (t.isDone()) return QStringLiteral("ok");
-    return t.isPaused() || waits(t) ? QStringLiteral("muted") : QStringLiteral("accent");
+    return t.isPaused() || waits(t) || stalled(t) ? QStringLiteral("muted") : QStringLiteral("accent");
 }
 
 QString statusOf(const QbtTorrent& t)
@@ -118,6 +123,16 @@ QString peopleOf(const QbtTorrent& t)
 {
     return QStringLiteral("%1 and %2 connected").arg(core::fmt::countOf(t.seeds, QStringLiteral("seed"), QStringLiteral("seeds")),
                                                      core::fmt::countOf(t.peers, QStringLiteral("peer"), QStringLiteral("peers")));
+}
+
+// "31% of 402 MB · ↓ 2.1 MB/s · ↑ 12 KB/s · ~3 min left"
+QString factsOf(const QbtTorrent& t)
+{
+    QStringList l{t.size > 0 ? QStringLiteral("%1 of %2").arg(shareOf(t), core::fmt::size(t.size)) : t.stateText()};
+    if (moves(t) && t.dlSpeed > 0) l << QStringLiteral("↓ %1").arg(core::fmt::speed(double(t.dlSpeed)));
+    if (moves(t) && t.upSpeed > 0) l << QStringLiteral("↑ %1").arg(core::fmt::speed(double(t.upSpeed)));
+    if (leftOf(t) >= 0 && leftOf(t) <= kTooLong) l << QStringLiteral("%1 left").arg(core::fmt::timeLeft(leftOf(t)));
+    return l.join(QStringLiteral(" · "));
 }
 
 // "“Night of the Living Dead”", "3 torrents"
@@ -311,8 +326,8 @@ QString TorrentModel::tipOf(const QbtTorrent& t, int column) const
 {
     const QString& s = t.state;
     switch (column) {
-    case Name:
-        return QStringLiteral("%1\nIn %2\n%3").arg(t.name, QDir::toNativeSeparators(t.savePath),
+    case Name:                                             // (with what a narrow list has no columns for)
+        return QStringLiteral("%1\n%2\nIn %3\n%4").arg(t.name, factsOf(t), QDir::toNativeSeparators(t.savePath),
                                                   t.isDone() ? QStringLiteral("Double-click it to open it in Staging.")
                                                   : t.isPaused() ? QStringLiteral("Double-click it to go on.") : QStringLiteral("Double-click it to pause it."));
     case Size: return sizeOf(t) > 0 ? QString() : QStringLiteral("Its size comes with its details.");
@@ -636,6 +651,7 @@ QWidget* TorrentsPage::buildRight()
     m_emptyText = new pagetable::EmptyText(m_table);
     m_summary = new SteadyLines;   // its line is always there: nothing moves when the first torrent comes
     m_summary->setObjectName(QStringLiteral("muted"));
+    m_summary->setParts({kNoList}, {});
     b->addWidget(m_summary);
     connect(m_table, &QAbstractItemView::doubleClicked, this, &TorrentsPage::mainThing);
     m_table->installEventFilter(this);
@@ -776,7 +792,7 @@ void TorrentsPage::buildSearch(QVBoxLayout* b)
     m_query = new QLineEdit;
     m_query->setPlaceholderText(QStringLiteral("Search Torrent Sites"));
     m_query->setClearButtonEnabled(true);
-    m_query->setMinimumWidth(180);
+    m_query->setMinimumWidth(150);
     m_query->setToolTip(QStringLiteral("Searches with qBittorrent's search plugins (through qBittorrent when it's connected, "
                                        "otherwise here with Python). Enter starts it."));
     m_searchBtn = new QPushButton(QStringLiteral("Search"));
@@ -793,9 +809,15 @@ void TorrentsPage::buildSearch(QVBoxLayout* b)
     m_plugin = new PathCombo(13);   // one width, whatever the plugins are called
     m_plugin->addItem(QStringLiteral("All Plugins"), QStringLiteral("all"));
     m_plugin->setToolTip(QStringLiteral("The search plugins: add or update them in qBittorrent (Search tab, Search plugins…)."));
+    auto* where = new QWidget;   // (never one of them alone in a second line)
+    auto* wh = new QHBoxLayout(where);
+    wh->setContentsMargins(0, 0, 0, 0);
+    wh->setSpacing(8);
+    wh->addWidget(m_category);
+    wh->addWidget(m_plugin);
+    where->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     bar->addWidget(ask);
-    bar->addWidget(m_category);
-    bar->addWidget(m_plugin);
+    bar->addWidget(where);
     b->addLayout(bar);
     m_searchModel = new SearchModel(this);
     m_searchSort = new ThenByName(this);
@@ -905,7 +927,7 @@ void TorrentsPage::updateSearchText()
         middle = QStringLiteral("Nothing Found for “%1”\nTry fewer words, another category or another plugin.").arg(m_searched);
     }
     m_noResults->show(middle, n == 0);
-    say(m_searchNote, line, {}, true);
+    say(m_searchNote, line.isEmpty() ? QStringLiteral("No results yet") : line, {}, true);
 }
 
 void TorrentsPage::search(const QString& query)
@@ -1248,7 +1270,7 @@ void TorrentsPage::disconnectEngine()
     m_afterConnect.clear();
     m_last.clear();
     m_model->setTorrents({});
-    m_summary->setParts({}, {});
+    m_summary->setParts({kNoList}, {});
     m_saveTo->setItemText(0, QStringLiteral("Default Folder"));
     showStatus(m_engine == m_lt ? QStringLiteral("Stopped.") : QStringLiteral("Not connected."));
     log(wasBuiltin ? QStringLiteral("The built-in engine stopped; its torrents carry on when it starts again.") : QStringLiteral("Disconnected from qBittorrent."));
@@ -1279,7 +1301,7 @@ void TorrentsPage::refresh()
             m_poll.stop();
             m_last.clear();
             m_model->setTorrents({});
-            m_summary->setParts({}, {});
+            m_summary->setParts({kNoList}, {});
             showStatus(QStringLiteral("Lost the connection. %1").arg(error), true);
             logBad(m_status->text());
             updateButtons();
@@ -1295,13 +1317,13 @@ void TorrentsPage::refresh()
         m_last = list;
         m_model->setTorrents(list);
         qint64 down = 0, up = 0;
-        int runs = 0, waiting = 0, paused = 0, bad = 0, complete = 0;
+        int runs = 0, still = 0, waiting = 0, paused = 0, bad = 0, complete = 0;
         for (const QbtTorrent& t : list) {
             if (moves(t)) {
                 down += t.dlSpeed;
                 up += t.upSpeed;
             }
-            ++(failed(t) ? bad : t.isDone() ? complete : t.isPaused() ? paused : waits(t) ? waiting : runs);
+            ++(failed(t) ? bad : t.isDone() ? complete : t.isPaused() ? paused : waits(t) ? waiting : stalled(t) ? still : runs);
         }
         QStringList parts;   // (an empty list says it in its middle)
         QList<int> least;    // what is left out first in a narrow card
@@ -1312,6 +1334,7 @@ void TorrentsPage::refresh()
             };
             const int all = add(core::fmt::countOf(list.size(), QStringLiteral("torrent"), QStringLiteral("torrents")));
             add(QStringLiteral("%1 downloading").arg(core::fmt::count(runs)));
+            if (still > 0) add(QStringLiteral("%1 stalled").arg(core::fmt::count(still)));
             if (waiting > 0) least.prepend(add(QStringLiteral("%1 waiting").arg(core::fmt::count(waiting))));
             if (paused > 0) least.prepend(add(QStringLiteral("%1 paused").arg(core::fmt::count(paused))));
             if (complete > 0) least.prepend(add(QStringLiteral("%1 finished").arg(core::fmt::count(complete))));
@@ -1320,6 +1343,7 @@ void TorrentsPage::refresh()
             least.prepend(add(QStringLiteral("↑ %1").arg(core::fmt::speed(double(up)))));
             least << all;
         }
+        if (parts.isEmpty()) parts << QStringLiteral("0 torrents");
         m_summary->setParts(parts, least);
         if (finished.size() == 1) {
             const QbtTorrent t = finished.first();
@@ -1384,14 +1408,19 @@ void TorrentsPage::removeSelected()
     box.setEscapeButton(no);
     // With the files something is lost for good: the button is red and says so, and Enter means Cancel.
     const auto follow = [&](bool files) {
-        box.setInformativeText(files ? (one ? QStringLiteral("Its files are deleted from the disk for good.") : QStringLiteral("Their files are deleted from the disk for good."))
-                                     : (one ? QStringLiteral("Its files stay where they are.") : QStringLiteral("Their files stay where they are.")));
+        const QString what = files ? (one ? QStringLiteral("Its files are deleted from the disk for good.") : QStringLiteral("Their files are deleted from the disk for good."))
+                                   : (one ? QStringLiteral("Its files stay where they are.") : QStringLiteral("Their files stay where they are."));
+        // (On the label itself later on: setInformativeText lays the whole window out anew, and the buttons moved away.)
+        if (auto* more = box.findChild<QLabel*>(QStringLiteral("qt_msgbox_informativelabel"))) more->setText(what);
+        else box.setInformativeText(what);
         yes->setText(files ? QStringLiteral("Remove and Delete") : QStringLiteral("Remove"));
         yes->setObjectName(files ? QStringLiteral("record") : QString());
         yes->style()->unpolish(yes);
         yes->style()->polish(yes);
         box.setDefaultButton(files ? no : yes);
     };
+    follow(true);                                          // the longer one first: the window has its room from the start
+    if (auto* more = box.findChild<QLabel*>(QStringLiteral("qt_msgbox_informativelabel"))) more->setMinimumWidth(more->fontMetrics().horizontalAdvance(more->text()) + 2);
     follow(false);
     keepRoomFor(yes, {QStringLiteral("Remove"), QStringLiteral("Remove and Delete")});
     connect(alsoFiles, &QCheckBox::toggled, &box, follow);
@@ -1480,10 +1509,11 @@ void TorrentsPage::addTorrentFile(const QString& file)
 
 void TorrentsPage::dragEnterEvent(QDragEnterEvent* e)
 {
-    if (torrentsIn(e->mimeData()).isEmpty()) return;
+    const bool fits = !torrentsIn(e->mimeData()).isEmpty();
+    if (!fits && FileDrop::pathsIn(e->mimeData()).isEmpty()) return;
     e->setDropAction(Qt::CopyAction);
-    e->accept();
-    m_drop->setHot(true);
+    e->accept();                                           // (other files too: dropEvent() says what belongs here)
+    m_drop->setHot(fits);
 }
 
 void TorrentsPage::dragLeaveEvent(QDragLeaveEvent*) { m_drop->setHot(false); }
@@ -1492,9 +1522,10 @@ void TorrentsPage::dropEvent(QDropEvent* e)
 {
     m_drop->setHot(false);
     const QStringList dropped = torrentsIn(e->mimeData());
-    if (dropped.isEmpty()) return;
+    if (dropped.isEmpty() && FileDrop::pathsIn(e->mimeData()).isEmpty()) return;
     e->setDropAction(Qt::CopyAction);
     e->accept();
+    if (dropped.isEmpty()) return tell(QStringLiteral("Only .torrent files and magnet links can be dropped here. Videos belong on the Staging page."), QStringLiteral("warn"));
     // Afterwards: the program they come from waits until this returns, and a question may come first.
     QTimer::singleShot(0, this, [this, dropped] {
         for (const QString& d : dropped) {
@@ -1564,9 +1595,13 @@ QList<Page::Doing> TorrentsPage::doing() const
 
 QString TorrentsPage::badge() const
 {
-    int active = 0;
-    for (const QbtTorrent& t : m_last) active += !t.isDone() && !t.isPaused();
-    return active > 0 ? QStringLiteral("↓ %1").arg(active) : QString();
+    int runs = 0, active = 0;                              // (the arrow: something comes in)
+    for (const QbtTorrent& t : m_last) {
+        if (t.isDone() || t.isPaused() || failed(t)) continue;
+        ++active;
+        runs += !waits(t) && !stalled(t);
+    }
+    return runs > 0 ? QStringLiteral("↓ %1").arg(core::fmt::count(runs)) : active > 0 ? core::fmt::count(active) : QString();
 }
 
 QString TorrentsPage::statusText() const
@@ -1582,7 +1617,7 @@ QString TorrentsPage::statusText() const
 QString TorrentsPage::statusTone() const
 {
     if (m_connected && m_engine == m_lt && m_lt->waitingForVpn()) return QStringLiteral("warn");
-    return m_connected ? QStringLiteral("ok") : QStringLiteral("idle");
+    return m_connecting ? QStringLiteral("busy") : m_connected ? QStringLiteral("ok") : QStringLiteral("idle");
 }
 
 void TorrentsPage::evenLabels()
