@@ -76,9 +76,23 @@ void PhoneServer::setBusy(int d)
     if (busy() != was) emit busyChanged();
 }
 
+QString PhoneServer::readOnly() const
+{
+    const core::SshProfile p = profile();
+    return p.readOnly ? core::SshSession::readOnlyText(p.name) : QString();
+}
+
+bool PhoneServer::mayChange()
+{
+    const QString why = readOnly();
+    if (!why.isEmpty()) emit said(why);
+    return why.isEmpty();
+}
+
 core::SshProfile PhoneServer::signInProfile() const
 {
     core::SshProfile p = profile();
+    p.readOnly = false;   // the store alone sets the lock: a copy of this kept for later would set it again after it was turned off
     core::sshkeys::KeyPair key;
     p.auth = QStringLiteral("key");
     if (m_store.phoneKey(&key, nullptr)) p.keyData = key.privatePem;
@@ -141,6 +155,7 @@ void PhoneServer::attempt(const QString& password, bool accept, int tries)
         return setState(State::Failed, kNoNetwork);
     }
     core::SshProfile p = profile();
+    p.readOnly = false;   // (see signInProfile)
     if (password.isEmpty()) {
         core::sshkeys::KeyPair key;
         QString error;
@@ -166,7 +181,7 @@ void PhoneServer::opened(const SshConnection::Opened& o, const QString& password
         m_noAnswer = false;
         m_tried = 0;
         setState(State::On);
-        if (!password.isEmpty()) addKey();
+        if (!password.isEmpty() && readOnly().isEmpty()) addKey();
         if (std::exchange(m_failed, false) && again) emit said(QStringLiteral("Connected again."));   // (not when nobody saw it break)
         refreshStatus();
         emit connected();
@@ -184,6 +199,11 @@ void PhoneServer::opened(const SshConnection::Opened& o, const QString& password
                   else setState(State::Off);
               });
         return;
+    }
+    if (o.refused && !readOnly().isEmpty()) {   // the password would only be for adding the key
+        m_again = false;
+        return setState(State::Failed, QStringLiteral("%1 doesn't know this phone's key, and Read Only allows no new one on the server. Turn Read Only off in the "
+                                                      "server's settings first.").arg(m_store.current()));
     }
     if (o.refused && tries < 4) {
         askPassword(password.isEmpty() ? QString() : QStringLiteral("The server refused that password."), tries + 1);

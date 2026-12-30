@@ -72,7 +72,7 @@ void PhoneServices::refresh()
 
 void PhoneServices::act(int row, const QString& what)
 {
-    if (row < 0 || row >= m_list.size() || !m_working.isEmpty()) return;
+    if (row < 0 || row >= m_list.size() || !m_working.isEmpty() || !m_server.mayChange()) return;
     const care::Service s = m_list.at(row);
     if (what == QLatin1String("start")) return actNow(s, care::Action::Start);
     const bool stop = what == QLatin1String("stop");

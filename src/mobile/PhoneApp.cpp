@@ -394,6 +394,7 @@ QVariantList PhoneApp::servers() const
                          {QStringLiteral("home"), p.host.isEmpty() ? QString() : QStringLiteral("%1@%2").arg(p.user, p.host)},
                          {QStringLiteral("tailscale"), p.tailscaleHost.isEmpty() ? QString() : QStringLiteral("%1@%2").arg(p.user, p.tailscaleHost)},
                          {QStringLiteral("current"), current},
+                         {QStringLiteral("readOnly"), p.readOnly},
                          {QStringLiteral("state"), current ? m_server.stateName() : QStringLiteral("off")}};
     }
     return l;
@@ -447,7 +448,7 @@ QString PhoneApp::saveServer(const QVariantMap& f, const QString& old)
     if (p.through == QLatin1String("address") && p.host.isEmpty()) p.through = QStringLiteral("auto");
     const bool current = !old.isEmpty() && old == m_store.current();
     const QString name = m_store.putServer(p, old);
-    const QString password = f.value(QStringLiteral("password")).toString();
+    const QString password = p.readOnly ? QString() : f.value(QStringLiteral("password")).toString();   // (it's for adding this phone's key there)
     if (old.isEmpty() || !password.isEmpty()) m_server.connectWith(name, password);
     else if (current && (p.host != before.host || p.tailscaleHost != before.tailscaleHost || p.port != before.port || p.user != before.user)) m_server.connectWith(name, QString());
     return {};
@@ -464,6 +465,34 @@ void PhoneApp::removeServer(const QString& name)
             if (current) m_server.disconnectNow();
             m_store.removeServer(name);
             emit said(QStringLiteral("%1 was removed from this phone.").arg(name));
+        });
+}
+
+void PhoneApp::setReadOnly(const QString& name, bool on)
+{
+    if (!m_store.hasServer(name) || m_store.server(name).readOnly == on) return;
+    if (on) {
+        // What is under way would be cut off in the middle.
+        QString now;
+        if (name == m_store.current())
+            now = !m_files.changing().isEmpty() ? m_files.changing() : !m_docker.doingNow().isEmpty() ? m_docker.doingNow()
+                : !m_services.working().isEmpty() ? m_services.working() : m_configs.changing() ? m_configs.name() : QString();
+        if (!now.isEmpty()) {
+            while (now.endsWith(QChar(0x2026))) now.chop(1);
+            emit said(QStringLiteral("Something is being changed there right now (%1). Wait for it, or stop it.").arg(now));
+            return;
+        }
+        m_store.setReadOnly(name, true);
+        emit said(QStringLiteral("%1 is read only now: " APP_NAME " changes nothing on it.").arg(name));
+        return;
+    }
+    ask(Question{QStringLiteral("Turn Read Only Off?"),
+                 QStringLiteral("Let " APP_NAME " change things on “%1” again?\n\nFiles there can be changed and deleted from here then, and its containers started and stopped.").arg(name),
+                 {}, {}, {QStringLiteral("Turn Off"), QStringLiteral("Cancel")}},
+        [this, name](int button, const QString&) {
+            if (button != 0) return;
+            emit said(QStringLiteral("Read Only is off. " APP_NAME " can change things on %1 again.").arg(name));
+            m_store.setReadOnly(name, false);
         });
 }
 

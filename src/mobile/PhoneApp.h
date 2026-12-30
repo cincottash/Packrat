@@ -140,6 +140,8 @@ public:
     Q_INVOKABLE QString saveServer(const QVariantMap& f, const QString& old);
     Q_INVOKABLE QVariantMap serverFields(const QString& name) const;
     Q_INVOKABLE void removeServer(const QString& name);
+    // Its Read Only switch. Off asks first; on is refused while something is being changed there. (servers() says how it is.)
+    Q_INVOKABLE void setReadOnly(const QString& name, bool on);
     Q_INVOKABLE void scan();
     Q_INVOKABLE void copyKey();
     Q_INVOKABLE void setConsoleShown(bool on);

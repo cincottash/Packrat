@@ -49,6 +49,7 @@ QString pictureFolder(const PhoneStore& store)
 }
 
 QString items(int n) { return core::fmt::countOf(n, QStringLiteral("item"), QStringLiteral("items")); }
+QString whatIn(const UnfinishedUpload& u) { return u.files.size() == 1 ? u.files.first().name : items(int(u.files.size())); }
 
 // What a command of RemoteOps couldn't do: the names in its FAIL lines, and a sentence about them.
 QStringList failedOnes(const QString& output)
@@ -164,6 +165,7 @@ PhoneFiles::PhoneFiles(PhoneStore& store, PhoneServer& server, std::function<voi
     });
     connect(&server, &PhoneServer::changed, this, [this] {
         if (!m_server.isOn()) m_thumbs.stop();
+        lockTurned();
         connectionChanged();
         emit placeTextChanged();
     });
@@ -770,7 +772,7 @@ void PhoneFiles::job(const QString& text, const QString& command, const QString&
         return;
     }
     // On the transfers' connection too: a big copy on the server takes long, and the folders go on answering.
-    transfer(text, [command](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
+    change(text, [command](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
         QByteArray out, err;
         int code = -1;
         QString error;
@@ -787,10 +789,12 @@ void PhoneFiles::job(const QString& text, const QString& command, const QString&
     });
 }
 
-void PhoneFiles::transfer(const QString& text, std::function<QString(core::SshSession&, std::shared_ptr<std::atomic_bool>)> work, const QString& done,
-                          std::function<void()> then)
+void PhoneFiles::change(const QString& text, std::function<QString(core::SshSession&, std::shared_ptr<std::atomic_bool>)> work, const QString& done,
+                        std::function<void()> then)
 {
+    if (!m_server.mayChange()) return;
     auto t = std::make_shared<Transfer>();
+    t->changes = true;
     t->text = text;
     t->done = done;
     t->work = [work](core::SshSession& s, Transfer& t) { return work(s, t.stop); };
@@ -969,6 +973,7 @@ void PhoneFiles::stopWork()
 
 void PhoneFiles::copy(bool cut)
 {
+    if (!m_server.mayChange()) return;
     m_clip.clear();
     m_clipDirs.clear();
     for (const Item& i : chosen()) {
@@ -995,7 +1000,7 @@ void PhoneFiles::forgetClipboard()
 
 void PhoneFiles::paste()
 {
-    if (m_clip.isEmpty() || searching()) return;
+    if (m_clip.isEmpty() || searching() || !m_server.mayChange()) return;
     QStringList taken;
     for (const Item& i : std::as_const(m_all)) taken << i.entry.name;
     QList<QPair<QString, QString>> pairs;
@@ -1025,6 +1030,7 @@ void PhoneFiles::paste()
 
 void PhoneFiles::duplicate()
 {
+    if (!m_server.mayChange()) return;
     QStringList taken;
     for (const Item& i : std::as_const(m_all)) taken << i.entry.name;
     QList<QPair<QString, QString>> pairs;
@@ -1039,6 +1045,7 @@ void PhoneFiles::duplicate()
 
 void PhoneFiles::askName(const Naming& n, const QString& typed, const QString& trouble)
 {
+    if (!m_server.mayChange()) return;
     QStringList there;
     if (n.folder == m_folder && !searching())
         for (const Item& i : std::as_const(m_all)) there << i.entry.name;
@@ -1077,7 +1084,7 @@ void PhoneFiles::trash()
 {
     const QList<Item> l = chosen();
     // Off in Settings (the default): there's no Delete on the screen, and nothing else gets through here either.
-    if (l.isEmpty() || !m_store.on(QStringLiteral("allow_delete"), false)) return;
+    if (l.isEmpty() || !m_store.on(QStringLiteral("allow_delete"), false) || !m_server.mayChange()) return;
     const QString what = l.size() == 1 ? l.first().entry.name : items(int(l.size()));
     QStringList paths;
     for (const Item& i : l) paths << i.path;
@@ -1101,7 +1108,7 @@ void PhoneFiles::moveToTrash(const QStringList& paths)
         QString why;
     };
     auto o = std::make_shared<Outcome>();
-    transfer(QStringLiteral("Moving to the Trash…"), [paths, o](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
+    change(QStringLiteral("Moving to the Trash…"), [paths, o](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
         QByteArray out, err;
         int code = -1;
         QString error;
@@ -1271,7 +1278,7 @@ private:
 
 void PhoneFiles::upload(const QList<QUrl>& files)
 {
-    if (files.isEmpty()) return;
+    if (files.isEmpty() || !m_server.mayChange()) return;
     UnfinishedUpload u;
     u.server = m_store.current();
     u.folder = m_folder;
@@ -1285,8 +1292,48 @@ void PhoneFiles::goOnUploading()
     if (!m_work.isEmpty() || !m_server.isOn()) return;
     const UnfinishedUpload u = m_store.unfinishedUpload();
     if (!u.id) return;
-    emit said(QStringLiteral("The upload of %1 goes on.").arg(u.files.size() == 1 ? u.files.first().name : items(int(u.files.size()))));
+    if (const QString why = m_server.readOnly(); !why.isEmpty()) {
+        // Said once; the Files screen shows it for as long as it's so.
+        if (std::exchange(m_heldSaid, u.id) != u.id) emit said(QStringLiteral("The upload of %1 waits: %2").arg(whatIn(u), why));
+        return;
+    }
+    emit said(QStringLiteral("The upload of %1 goes on.").arg(whatIn(u)));
     send(u, true);
+}
+
+void PhoneFiles::lockTurned()
+{
+    const QString name = m_server.name();
+    const bool on = !m_server.readOnly().isEmpty(), same = name == std::exchange(m_lockOf, name), turned = on != std::exchange(m_locked, on);
+    if (same && turned && on && m_now && m_now->changes && m_resting) {
+        // An upload that waited for the connection is put aside, not given up: it's still in the store. (A download goes on.)
+        *m_now->stop = true;
+        m_heldSaid = m_store.unfinishedUpload().id;   // what is said about the lock is enough
+        m_now = nullptr;
+        m_resting = false;
+        m_next.stop();
+        m_server.keepTrying(false);
+        setWork(QString());
+    }
+    if (same && turned && !on) goOnUploading();
+    showHeld();
+}
+
+void PhoneFiles::showHeld()
+{
+    const UnfinishedUpload u = m_locked ? m_store.unfinishedUpload() : UnfinishedUpload();
+    const QString now = u.id ? QStringLiteral("The upload of %1 waits").arg(whatIn(u)) : QString();
+    if (now == m_held) return;
+    m_held = now;
+    emit heldChanged();
+}
+
+void PhoneFiles::giveUpHeld()
+{
+    if (m_held.isEmpty()) return;
+    m_store.forgetUpload(m_store.unfinishedUpload().id);
+    showHeld();
+    emit said(QStringLiteral("Stopped."));
 }
 
 void PhoneFiles::send(const UnfinishedUpload& u, bool again)
@@ -1313,8 +1360,9 @@ void PhoneFiles::send(const UnfinishedUpload& u, bool again)
         st->files << x;
     }
     const int count = int(st->files.size());
-    const QString what = count == 1 ? u.files.first().name : items(count);
+    const QString what = whatIn(u);
     auto t = std::make_shared<Transfer>();
+    t->changes = true;
     t->text = QStringLiteral("Uploading %1").arg(what);
     t->info = QStringLiteral("–");
     t->done = count == 1 && !again ? QStringLiteral("Uploaded.") : QStringLiteral("Uploaded %1.").arg(what);

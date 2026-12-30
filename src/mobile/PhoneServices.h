@@ -25,6 +25,7 @@ public:
     QString logTitle() const { return m_logOf.name.isEmpty() ? QString() : m_logOf.title(); }
     QString log() const { return m_log; }
     bool logLoading() const { return m_logLoading; }
+    QString working() const { return m_working; }                    // the service that is being started or stopped
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void act(int row, const QString& what);              // start, stop, restart

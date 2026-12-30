@@ -40,6 +40,7 @@ class PhoneFiles : public QAbstractListModel {
     Q_PROPERTY(QString waiting READ waiting NOTIFY workChanged)          // "Waiting for the network…": it was cut, and goes on by itself
     Q_PROPERTY(QString ended READ ended NOTIFY endedChanged)             // why a transfer broke off by itself; stays until it's closed
     Q_PROPERTY(QString workInfo READ workInfo NOTIFY workChanged)        // "120 of 900 MB, ~4 min left"; empty: it isn't counted
+    Q_PROPERTY(QString held READ held NOTIFY heldChanged)                // an upload that isn't done and can't go on: Read Only is on. Which one, or nothing
     Q_PROPERTY(bool hiddenFiles READ hiddenFiles WRITE setHiddenFiles NOTIFY viewChanged)
     Q_PROPERTY(QString sortBy READ sortBy WRITE setSortBy NOTIFY viewChanged)
     Q_PROPERTY(bool grid READ grid WRITE setGrid NOTIFY viewChanged)
@@ -80,6 +81,10 @@ public:
     QString waiting() const { return m_waiting; }
     QString ended() const { return m_ended; }
     Q_INVOKABLE void closeEnded() { setEnded(QString()); }
+    QString held() const { return m_held; }
+    Q_INVOKABLE void giveUpHeld();                            // it won't be gone on with
+    // What is being changed on the server at the moment, or nothing. (An upload that waits for a connection changes nothing.)
+    QString changing() const { return m_now && m_now->changes && !(m_resting && m_now->goesOn) ? m_work : QString(); }
     bool hiddenFiles() const { return m_store.on(QStringLiteral("hidden_files"), false); }
     void setHiddenFiles(bool on);
     QString sortBy() const { return m_store.text(QStringLiteral("sort"), QStringLiteral("name")); }
@@ -142,6 +147,7 @@ signals:
     void clipboardChanged();
     void workChanged();
     void endedChanged();
+    void heldChanged();
     void viewChanged();
     void said(const QString& text);
     void propertiesReady(const QVariantMap& p);
@@ -178,6 +184,7 @@ private:
         QString text, info, done;                             // info: what stands under the bar at first
         std::function<QString(core::SshSession&, Transfer&)> work;   // what went wrong, or nothing
         std::function<void()> then;                           // comes after it instead of `done` and a fresh look at the folder
+        bool changes = false;                                 // something on the server: not with Read Only
         bool goesOn = false;                                  // when it's cut: it waits, and `work` begins again where it was
         std::function<QString()> left;                        // given up while it waits: tidies up, and says what is left of it
         std::function<void()> over;                           // it's over, whichever way
@@ -188,8 +195,9 @@ private:
         bool begun = false;
     };
     using Work = std::shared_ptr<Transfer>;
-    void transfer(const QString& text, std::function<QString(core::SshSession&, std::shared_ptr<std::atomic_bool>)> work, const QString& done,
-                  std::function<void()> then = {});
+    // For what the server does by itself: it changes something there.
+    void change(const QString& text, std::function<QString(core::SshSession&, std::shared_ptr<std::atomic_bool>)> work, const QString& done,
+                std::function<void()> then = {});
     void begin(Work t);
     void run();
     void rest();                                              // waits for the connection
@@ -201,6 +209,8 @@ private:
     void fetch(std::shared_ptr<Wanted> w);
     void send(const UnfinishedUpload& u, bool again);
     void goOnUploading();                                     // with what an earlier run of the app didn't finish
+    void lockTurned();                                        // Read Only was switched on or off
+    void showHeld();
 
     PhoneStore& m_store;
     PhoneServer& m_server;
@@ -225,7 +235,10 @@ private:
     QHash<QString, bool> m_clipDirs;
     void setEnded(const QString& why);
     QString notConnected() const;
-    QString m_work, m_workInfo, m_ended;
+    QString m_work, m_workInfo, m_ended, m_held;
+    int m_heldSaid = 0;                                       // the upload it was said of already
+    bool m_locked = false;                                    // Read Only, as far as lockTurned() knows, of
+    QString m_lockOf;                                         // this server
     QString m_waiting, m_soFar, m_about;                      // how far it is and which file, for the time it waits
     Work m_now;
     bool m_resting = false;                                   // m_now waits: nothing of it runs

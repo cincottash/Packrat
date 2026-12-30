@@ -41,6 +41,7 @@ class PhoneServer : public QObject {
     Q_PROPERTY(QVariantMap status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool statusOld READ statusOld NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(QString readOnly READ readOnly NOTIFY changed)        // Read Only is on: why nothing there can be changed; otherwise nothing
 public:
     enum class State { None, Off, Connecting, On, Failed };
 
@@ -62,6 +63,11 @@ public:
     bool busy() const { return m_busy > 0; }
     QString homeFolder() const { return m_home; }
     core::SshProfile profile() const { return m_store.server(m_store.current()); }
+
+    // Read Only: the connection itself refuses every change (core/Ssh.h). This is asked first, before a question or a choice
+    // that would lead nowhere: false says why at once.
+    QString readOnly() const;
+    bool mayChange();
 
     // The profile ready to sign in with (this phone's key in it), for a second connection: the console's, a transfer's.
     core::SshProfile signInProfile() const;

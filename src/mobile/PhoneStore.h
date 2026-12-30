@@ -46,6 +46,8 @@ public:
     void removeServer(const QString& name);
     QString current() const { return m_current; }
     void setCurrent(const QString& name);
+    // Read Only (core/Ssh.h): this phone's own switch for this server. The PC has another one.
+    void setReadOnly(const QString& server, bool on);
 
     QStringList pinnedConfigs(const QString& server) const { return m_configs.value(server); }
     void setPinnedConfigs(const QString& server, const QStringList& paths);
@@ -96,6 +98,7 @@ private:
     QString m_folder;
     QList<core::SshProfile> m_servers;
     QString m_current;
+    QHash<QString, QString> m_formerly;                              // a server's names before -> its name: connections that are open have the lock of the old one
     QHash<QString, QStringList> m_configs;
     QList<SavedCommand> m_commands;
     QList<UnfinishedUpload> m_uploads;
