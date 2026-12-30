@@ -2,17 +2,12 @@
 import QtQuick
 import QtQuick.Controls.Basic
 
-ListView {
+ChipRow {
     id: tabs
     property var all: []                      // [{key, text}]
     property string current
     signal chosen(string key)
-    function show(key) { positionViewAtIndex(all.findIndex(t => t.key === key), ListView.Contain) }
-    orientation: ListView.Horizontal
-    boundsBehavior: Flickable.StopAtBounds
-    leftMargin: Theme.margin
-    rightMargin: Theme.margin
-    spacing: 8
+    function show(key) { reveal(all.findIndex(t => t.key === key)) }
     model: all
     delegate: AbstractButton {
         id: chip
@@ -25,7 +20,7 @@ ListView {
         Accessible.role: Accessible.PageTab
         Accessible.name: modelData.text
         Accessible.selected: on
-        onClicked: { tabs.chosen(modelData.key); tabs.positionViewAtIndex(index, ListView.Contain) }
+        onClicked: { tabs.chosen(modelData.key); tabs.reveal(index) }
         contentItem: Item {
             Rectangle {
                 anchors.centerIn: parent

@@ -60,7 +60,8 @@ private:
     void begin(const QString& folder, const QString& command);
     void setState(const QString& s);
     void hangUp();                                                      // Disconnect: the text stays, the session doesn't
-    void beginAgain();                                                  // the connection broke: a new session, once
+    void beginAgain();                                                  // the connection broke: a new session
+    void serverChanged();
 
     PhoneStore& m_store;
     PhoneServer& m_server;
@@ -70,8 +71,11 @@ private:
     QString m_state = QStringLiteral("closed");
     bool m_ctrl = false, m_resting = false, m_hadSelection = false;
     bool m_cut = false;                                                 // broken off, and the new session hasn't begun yet
+    bool m_wanted = false;                                              // begins as soon as the server is connected (in m_folder)
+    int m_tried = 0;                                                    // new sessions that didn't come about, one after the other
+    QTimer m_again;                                                     // the next one
     qint64 m_openSince = 0, m_backAt = 0;
-    QString m_command;                                                  // what the session began with
+    QString m_command, m_folder;                                        // what the session began with
     QString m_later;                                                    // waits for the prompt
     QTimer m_quiet;                                                     // the server's greeting has ended
 };

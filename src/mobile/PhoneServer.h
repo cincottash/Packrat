@@ -33,6 +33,7 @@ class PhoneServer : public QObject {
     Q_PROPERTY(bool on READ isOn NOTIFY changed)
     Q_PROPERTY(QString name READ name NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(bool offline READ offline NOTIFY changed)              // the phone itself has no network
     Q_PROPERTY(QString through READ through NOTIFY changed)          // "Through Tailscale", "On the Home Network"
     Q_PROPERTY(bool tailscale READ throughTailscale NOTIFY changed)
     // drives (each: name, path, space, used in %, full), jellyfin, jellyfinRuns, up. After connecting it's the one of the
@@ -49,7 +50,9 @@ public:
     QString stateName() const;
     bool isOn() const { return m_state == State::On; }
     QString name() const { return m_store.current(); }
-    QString error() const { return m_error; }
+    QString error() const;                                           // and that it is tried again, when it is
+    bool offline() const { return m_offline; }
+    bool tryingAgain() const { return m_state == State::Connecting || m_retry.isActive() || (m_offline && m_again); }   // by itself, sooner or later
     QString through() const;
     bool throughTailscale() const { return isOn() && m_conn.route().tailscale; }
     QString address() const { return isOn() ? m_conn.route().host : QString(); }
@@ -92,6 +95,9 @@ public:
     void connectWith(const QString& name, const QString& password);  // a server just added
     void appActive(bool active);                                     // the app came to the front, or went away
     void reconnect();                                                // the way to the server was changed
+    void networkIs(bool there);                                      // the phone lost its network, or has one again
+    void networkChanged();                                           // another one: from the Wi-Fi to the mobile network, say
+    void look();                                                     // whether the connection still works; if not, it's opened again
 
 signals:
     void changed();
@@ -105,9 +111,10 @@ signals:
 private:
     void attempt(const QString& password, bool accept, int round);
     void opened(const SshConnection::Opened& o, const QString& password, bool accept, int tries);
-    void askPassword(const QString& why, int tries);
+    void askPassword(const QString& trouble, int tries);
     void addKey();
     void lostIt();
+    void fromTheStart();                                             // connecting again by itself: the first try now
     void setState(State s, const QString& error = QString());
     void setBusy(int d);
     void takeStatus(const QVariantMap& status, bool old);
@@ -123,6 +130,11 @@ private:
     int m_round = 0;                  // counts connections: an answer that belongs to an earlier one is left alone
     int m_busy = 0;
     bool m_again = false;             // connecting again by itself after the connection broke
+    bool m_noAnswer = false;          // it failed because nothing answered, not because the server refused
+    bool m_offline = false;
+    int m_tried = 0;                  // how many of the pauses between the tries are over
+    QTimer m_retry;                   // the next try
+    QTimer m_gone;                    // without a network for a moment: many a change from one to another looks like that
     QTimer m_check;                   // the time a look at the connection may take
     qint64 m_away = 0;                // when the app went to the back
 };

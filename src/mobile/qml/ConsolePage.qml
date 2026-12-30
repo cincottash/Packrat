@@ -6,7 +6,7 @@ AppPage {
     id: page
     readonly property PhoneConsole session: App.console
     title: "Console"
-    subtitle: ({ connecting: "Connecting…", open: App.server.name, ended: "The session ended", closed: App.server.name })[session.state] || ""
+    subtitle: App.server.offline && session.state !== "open" ? "This phone has no network" : ({ connecting: "Connecting…", open: App.server.name, ended: "The session ended", closed: App.server.name })[session.state] || ""
     needsServer: session.state === "closed"
 
     onShown: {
@@ -87,7 +87,7 @@ AppPage {
             id: flick
             property bool selecting: false
             anchors.fill: term
-            contentWidth: width
+            contentWidth: width + term.wider * term.cellWidth     // lines that came while the phone was held sideways
             contentHeight: height + term.scrollable * term.lineHeight
             boundsBehavior: Flickable.StopAtBounds
             interactive: !selecting && !term.wholeScreen
@@ -98,17 +98,24 @@ AppPage {
                 if (moving) term.scrollTo(Math.round(back))
                 else if (App.scrollShot.running) term.scrollTo(Math.ceil(back - 0.01))
             }
+            onContentXChanged: if (moving) term.sideTo(Math.round(contentX / term.cellWidth))
             property Item beside: parent                     // in a scrolling screenshot: the edges too
             onMovementEnded: follow()
-            function follow() { if (!moving) contentY = (term.scrollable - term.scrolled) * term.lineHeight }
+            function follow() {
+                if (moving) return
+                contentY = (term.scrollable - term.scrolled) * term.lineHeight
+                contentX = term.side * term.cellWidth
+            }
             onContentHeightChanged: follow()
+            onContentWidthChanged: follow()
             Connections {
                 target: term
                 function onScrollChanged() { flick.follow() }
             }
             ScrollBar.vertical: ScrollBar {}
+            ScrollBar.horizontal: ScrollBar { policy: term.wider > 0 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
             MouseArea {
-                width: flick.width
+                width: flick.contentWidth
                 height: flick.contentHeight
                 preventStealing: flick.selecting
                 onClicked: {
@@ -116,13 +123,13 @@ AppPage {
                     term.forceActiveFocus()
                     Qt.inputMethod.show()
                 }
-                onPressAndHold: (m) => { flick.selecting = true; term.selectWordAt(m.x, m.y - flick.contentY) }
-                onPositionChanged: (m) => { if (flick.selecting) term.extendSelectionTo(m.x, m.y - flick.contentY) }
+                onPressAndHold: (m) => { flick.selecting = true; term.selectWordAt(m.x - flick.contentX, m.y - flick.contentY) }
+                onPositionChanged: (m) => { if (flick.selecting) term.extendSelectionTo(m.x - flick.contentX, m.y - flick.contentY) }
                 onReleased: flick.selecting = false
                 onCanceled: flick.selecting = false
             }
         }
-        BusyIndicator { anchors.centerIn: parent; running: page.session.state === "connecting"; visible: running; palette.dark: Theme.accent }
+        BusyIndicator { anchors.centerIn: parent; running: page.session.state === "connecting" && !App.server.offline; visible: running; palette.dark: Theme.accent }
     }
 
     Rectangle {
@@ -146,7 +153,7 @@ AppPage {
         tight: page.tight
         keys: [
             { key: "esc", text: "Esc" }, { key: "tab", text: "Tab" }, { key: "ctrl", text: "Ctrl", on: page.session.ctrl },
-            { key: "up", icon: "up", name: "Up" }, { key: "down", icon: "down", name: "Down" }, { key: "left", icon: "back", name: "Left" }, { key: "right", icon: "next", name: "Right" },
+            { key: "up", icon: "up", name: "Up" }, { key: "down", icon: "down", name: "Down" }, { key: "left", icon: "left", name: "Left" }, { key: "right", icon: "right", name: "Right" },
             { key: "|", text: "|" }, { key: "/", text: "/" }, { key: "-", text: "-" }, { key: "~", text: "~" },
             { key: "home", text: "Home" }, { key: "end", text: "End" }, { key: "pageup", text: "PgUp" }, { key: "pagedown", text: "PgDn" }
         ]

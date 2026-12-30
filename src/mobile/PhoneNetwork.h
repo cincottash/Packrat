@@ -22,6 +22,7 @@ class PhoneNetwork : public QObject {
     Q_PROPERTY(bool tailscaleOn READ tailscaleOn NOTIFY tailscaleChanged)
     Q_PROPERTY(bool tailscaleBusy READ tailscaleBusy NOTIFY tailscaleChanged)
     Q_PROPERTY(QString tailscaleText READ tailscaleText NOTIFY tailscaleChanged)
+    Q_PROPERTY(QString serverCommand READ serverCommand NOTIFY tailscaleChanged)        // what brings Tailscale on there; empty: nothing to do
     Q_PROPERTY(QString serverTailscale READ serverTailscale NOTIFY tailscaleChanged)    // what the server says about its own
     Q_PROPERTY(QString offer READ offer NOTIFY tailscaleChanged)                 // the server's Tailscale name, not used yet
 
@@ -50,6 +51,7 @@ public:
     bool tailscaleBusy() const { return m_wanted >= 0; }
     QString tailscaleText() const;
     QString serverTailscale() const { return m_serverText; }
+    QString serverCommand() const { return m_serverCommand; }
     QString offer() const;
     QString address() const { return m_address; }             // this phone's in Tailscale's network
     QString serverIp() const { return m_serverIp; }           // the server's there, as it says itself; empty: not asked, or it has none
@@ -112,7 +114,7 @@ private:
     int m_waits = 0;
     QTimer m_watch;
     QString m_about;                                          // the server these three are about
-    QString m_serverText, m_serverName, m_serverIp;
+    QString m_serverText, m_serverCommand, m_serverName, m_serverIp;
     QString m_duckText, m_npmText;
     int m_duckState = 0;
     bool m_duckBusy = false, m_npmBusy = false;

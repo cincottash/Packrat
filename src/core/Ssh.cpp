@@ -1021,6 +1021,7 @@ bool SshSession::upload(const QString& local, const QString& remote, const std::
         if (progress) progress(total, total);
         return true;                                                                  // already there
     }
+    if (offset > 0 && !in.seek(offset)) offset = 0;   // a source that can only be read from its start (a phone's cloud file)
     const QByteArray r = remote.toUtf8();
     const unsigned long flags = LIBSSH2_FXF_WRITE | LIBSSH2_FXF_CREAT | (offset > 0 ? 0 : LIBSSH2_FXF_TRUNC);
     LIBSSH2_SFTP_HANDLE* h = libssh2_sftp_open(s, r.constData(), flags, 0644);
@@ -1028,10 +1029,7 @@ bool SshSession::upload(const QString& local, const QString& remote, const std::
         if (error) *error = sftpError(s, m_session);
         return false;
     }
-    if (offset > 0) {
-        libssh2_sftp_seek64(h, libssh2_uint64_t(offset));
-        in.seek(offset);
-    }
+    if (offset > 0) libssh2_sftp_seek64(h, libssh2_uint64_t(offset));
     qint64 done = offset;
     QByteArray buf;
     bool ok = true;

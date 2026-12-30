@@ -24,7 +24,14 @@ AppPage {
         boundsBehavior: Flickable.StopAtBounds
         model: page.lines
         ScrollBar.vertical: ScrollBar {}
-        onCountChanged: Qt.callLater(positionViewAtEnd)
+        // At its end until somebody scrolls: lines that wrap are higher than thought at first, and push the last one out.
+        property bool atEnd: true
+        function toEnd() { if (atEnd && !moving && !App.scrollShot.running) positionViewAtEnd() }
+        onMovementStarted: atEnd = false
+        onMovementEnded: atEnd = atYEnd
+        onCountChanged: { atEnd = true; Qt.callLater(toEnd) }
+        onContentHeightChanged: Qt.callLater(toEnd)
+        onHeightChanged: Qt.callLater(toEnd)
         delegate: Words {
             required property string modelData
             width: list.width

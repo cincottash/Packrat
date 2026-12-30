@@ -13,7 +13,7 @@ AbstractButton {
     opacity: enabled ? 1 : 0.45
 
     readonly property color fill: danger ? Theme.err : primary ? Theme.accent : Theme.card
-    readonly property color ink: danger ? (Theme.err.hslLightness > 0.6 ? "#2A0E0E" : "#FFFFFF") : primary ? Theme.accentText : Theme.text
+    readonly property color ink: danger ? Theme.errText : primary ? Theme.accentText : Theme.text
 
     contentItem: Item {
         implicitWidth: row.implicitWidth

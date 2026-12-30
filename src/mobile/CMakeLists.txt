@@ -54,7 +54,7 @@ set(SCREENS
     Main Theme Icon IconButton Words Muted PillButton Toggle Field Card ListRow AppPage Scroller SheetMenu KeyRow QuestionDialog
     PropertiesDialog Toast LockPage HomePage FilesPage ConfigsPage EditorPage ConsolePage NetworkPage ServicesPage LogPage
     ServersPage ServerForm SettingsPage ThemesPage Choice Tag TailscalePage TailscaleMachine TailscaleForm TailscaleKey
-    FactRow ThingCard TabChips AskingBar Thumb Tick FileRow FileTile BarButton DockerPage DockerContainer DockerStack DockerVariables DockerClean DockerWatch GuidePage GuideTopic GuideArticle GuideWords GuideStep GuideBlock)
+    FactRow ThingCard ChipRow TabChips CommandBox AskingBar Thumb Tick FileRow FileTile BarButton DockerPage DockerContainer DockerStack DockerVariables DockerClean DockerWatch GuidePage GuideTopic GuideArticle GuideWords GuideStep GuideBlock)
 set(SCREEN_FILES "")
 foreach(name IN LISTS SCREENS)
     # In the module's own folder (not its qml/): only there do the files see App and Theme without importing them.

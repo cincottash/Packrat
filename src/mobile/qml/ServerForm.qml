@@ -26,14 +26,17 @@ AppPage {
     function typed() { return [nameBox, host, tailscale, user, password, port, media].map(b => b.text).join("\n") }
     function handleBack() {
         if (typed() === before) return false
-        leaving.ask({ title: "Leave Without Saving?", text: old ? "The changes to " + old + " aren't saved yet." : "The new server isn't saved yet.", buttons: ["Leave Without Saving", "Stay"] })
+        leaving.ask({ title: "Leave Without Saving?", text: old ? "The changes to " + old + " aren't saved yet." : "The new server isn't saved yet.", buttons: [old ? "Save" : "Connect", "Leave Without Saving", "Stay"] })
         return true
     }
     function backClicked() { if (!handleBack()) win.goBack() }
     dialogs: [leaving]
     QuestionDialog {
         id: leaving
-        onAnswered: (button) => { if (button === 0) page.win.goBack() }
+        onAnswered: (button) => {
+            if (button === 0) page.save()
+            else if (button === 1) page.win.goBack()
+        }
     }
 
     function save() {
@@ -74,7 +77,7 @@ AppPage {
             text: page.fromCode ? "Filled in from the PC app's code. Check it, type your password on the server, and tap Connect."
                                 : "The PC app shows the code under Files, Add to Phone. Or fill it in here:"
         }
-        Field { id: nameBox; width: parent.width; label: "Name"; placeholder: "Media Server"; enterKey: Qt.EnterKeyNext; onAccepted: host.focusBox() }
+        Field { id: nameBox; width: parent.width; label: "Name (Optional)"; placeholder: host.text || tailscale.text || "Media Server"; enterKey: Qt.EnterKeyNext; onAccepted: host.focusBox() }
         Field { id: host; width: parent.width; label: "Address at Home"; placeholder: "192.168.1.20"; hints: page.plain | Qt.ImhUrlCharactersOnly; enterKey: Qt.EnterKeyNext; onAccepted: tailscale.focusBox() }
         Field {
             id: tailscale
@@ -90,11 +93,12 @@ AppPage {
         Field {
             id: password
             width: parent.width
-            label: page.old ? "Password (Only if the Phone's Key Must Be Added Again)" : "Password"
+            label: page.old ? "Password (Optional)" : "Password"
             echo: TextInput.Password
             hints: page.plain | Qt.ImhSensitiveData
             enterKey: Qt.EnterKeyDone
-            info: "Used once, to add this phone's key to the server. It isn't kept."
+            info: page.old ? "Only for a server that doesn't have this phone's key yet. It's used once and isn't kept."
+                           : "Used once, to add this phone's key to the server. It isn't kept."
             onAccepted: page.save()
         }
         Field { id: port; width: parent.width; label: "Port"; hints: Qt.ImhDigitsOnly; enterKey: Qt.EnterKeyNext; onAccepted: media.focusBox() }

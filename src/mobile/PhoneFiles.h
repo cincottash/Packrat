@@ -37,6 +37,7 @@ class PhoneFiles : public QAbstractListModel {
     Q_PROPERTY(QString clipboard READ clipboard NOTIFY clipboardChanged)
     Q_PROPERTY(QString work READ work NOTIFY workChanged)                // "Copying 3 items..."
     Q_PROPERTY(double progress READ progress NOTIFY workChanged)         // 0 to 1; below 0: unknown
+    Q_PROPERTY(QString workInfo READ workInfo NOTIFY workChanged)        // "120 of 900 MB, ~4 min left"; empty: it isn't counted
     Q_PROPERTY(bool hiddenFiles READ hiddenFiles WRITE setHiddenFiles NOTIFY viewChanged)
     Q_PROPERTY(QString sortBy READ sortBy WRITE setSortBy NOTIFY viewChanged)
     Q_PROPERTY(bool grid READ grid WRITE setGrid NOTIFY viewChanged)
@@ -73,6 +74,7 @@ public:
     QString clipboard() const;
     QString work() const { return m_work; }
     double progress() const { return m_progress; }
+    QString workInfo() const { return m_workInfo; }
     bool hiddenFiles() const { return m_store.on(QStringLiteral("hidden_files"), false); }
     void setHiddenFiles(bool on);
     QString sortBy() const { return m_store.text(QStringLiteral("sort"), QStringLiteral("name")); }
@@ -164,11 +166,12 @@ private:
     QList<Item> chosen() const;
     void moveToTrash(const QStringList& paths);
     void job(const QString& text, const QString& command, const QString& done, std::function<void()> worked = {});   // worked: when all of it did
-    void setWork(const QString& text, double progress = -1);
+    void setWork(const QString& text, double progress = -1, const QString& info = QString());
     // A connection of its own for uploads and downloads, so the folders go on answering.
-    // then: what comes after it instead of `done` and a fresh look at the folder.
+    // then: what comes after it instead of `done` and a fresh look at the folder. info: what stands under the bar at first.
     void transfer(const QString& text, std::function<QString(core::SshSession&, std::shared_ptr<std::atomic_bool>)> work, const QString& done,
-                  std::function<void()> then = {});
+                  std::function<void()> then = {}, const QString& info = QString());
+    class Meter;                                              // says how far a transfer is
     struct Wanted;                                            // the files a download is about
     void fetch(std::shared_ptr<Wanted> w);
 
@@ -193,7 +196,7 @@ private:
     QStringList m_clip;
     bool m_cut = false;
     QHash<QString, bool> m_clipDirs;
-    QString m_work;
+    QString m_work, m_workInfo;
     double m_progress = -1;
     std::unique_ptr<SshConnection> m_side;                    // for transfers
     std::shared_ptr<std::atomic_bool> m_stop = std::make_shared<std::atomic_bool>(false);

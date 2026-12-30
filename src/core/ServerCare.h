@@ -5,6 +5,7 @@
 
 #include "Ssh.h"
 
+#include <QDateTime>
 #include <QList>
 #include <QString>
 
@@ -26,6 +27,7 @@ struct Service {
     bool running = false;
     QString state;              // plain words: "Running, 3 weeks", "Stopped", "Restarting"
     QString image;              // a container's image
+    QDateTime since;            // a systemd service: running since then
     QString title() const;      // shown: "Nginx Proxy Manager"
 };
 QString servicesCommand();

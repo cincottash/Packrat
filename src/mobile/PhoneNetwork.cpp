@@ -29,6 +29,7 @@ PhoneNetwork::PhoneNetwork(PhoneStore& store, PhoneServer& server, QObject* pare
         if (m_about != m_store.current()) {   // another server, not a change to this one
             m_about = m_store.current();
             m_serverText.clear();
+            m_serverCommand.clear();
             m_serverName.clear();
             m_serverIp.clear();
         }
@@ -217,9 +218,11 @@ void PhoneNetwork::lookAtServer()
         m_serverIp.clear();
         const QByteArray t = out.trimmed();
         if (t.isEmpty()) return;
+        m_serverCommand.clear();
         core::TailscaleStatus seen;
         if (t == "NONE") {
-            m_serverText = QStringLiteral("Tailscale isn't on the server yet. Type there: curl -fsSL https://tailscale.com/install.sh | sh, then sudo tailscale up");
+            m_serverText = QStringLiteral("Tailscale isn't on the server yet. This installs it there and signs it in:");
+            m_serverCommand = QStringLiteral("curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up");
         } else {
             const core::TailscaleStatus s = seen = core::parseTailscaleStatus(t.mid(qMax(qsizetype(0), t.indexOf('{'))));
             if (s.ok && s.state == QLatin1String("Running")) {
@@ -227,8 +230,9 @@ void PhoneNetwork::lookAtServer()
                 m_serverIp = s.self.ip;
                 m_serverText = QStringLiteral("On the server it's on: %1").arg(m_serverName.isEmpty() ? m_serverIp : m_serverName);
             } else if (s.ok) {
-                m_serverText = s.state == QLatin1String("NeedsLogin") ? QStringLiteral("On the server it isn't signed in yet. Type there: sudo tailscale up")
-                                                                       : QStringLiteral("On the server it's off. Type there: sudo tailscale up");
+                m_serverText = s.state == QLatin1String("NeedsLogin") ? QStringLiteral("On the server it isn't signed in yet. This signs it in:")
+                                                                       : QStringLiteral("On the server it's off. This turns it on:");
+                m_serverCommand = QStringLiteral("sudo tailscale up");
             } else {
                 m_serverText = QStringLiteral("The server didn't say: %1").arg(QString::fromUtf8(t.left(200)));
             }
@@ -403,7 +407,7 @@ void PhoneNetwork::npmLoad(const QString& url, const QString& email, const QStri
                     const qint64 days = QDateTime::currentDateTime().daysTo(h.certificateExpires);
                     bad = days < 14;
                     cert = days < 0 ? QStringLiteral("certificate expired")
-                                    : QStringLiteral("certificate until %1").arg(QLocale::system().toString(h.certificateExpires.date(), QLocale::ShortFormat));
+                                    : QStringLiteral("certificate until %1").arg(core::fmt::when(h.certificateExpires));
                 }
                 m_npmHosts << QVariantMap{{QStringLiteral("name"), h.domains.join(QStringLiteral(", "))},
                                           {QStringLiteral("info"), QStringLiteral("To %1, %2%3").arg(h.forwardTo, cert, h.enabled ? QString() : QStringLiteral(", turned off"))},

@@ -93,6 +93,7 @@ AppPage {
         gap: 14
         visible: words.length > 0
         Words { width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.1; text: notice.words; color: Theme.muted }
+        CommandBox { visible: command.length > 0; command: notice.of === "machines" && !page.ts.hasKey && notice.words === App.network.serverTailscale ? App.network.serverCommand : "" }
         PillButton {
             visible: !page.ts.hasKey && notice.of !== "machines"
             primary: true

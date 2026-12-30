@@ -182,7 +182,7 @@ AppPage {
                     chips: modelData.chips
                     info: modelData.info
                     state_: busy || modelData.state
-                    more: (page.docker.loads[modelData.id] || {}).text || ""
+                    more: (page.docker.loads[modelData.id] || {}).text || (modelData.running ? "CPU –, memory –" : "")     // its room from the start
                     onClicked: { page.docker.openContainer(modelData.id); page.win.go("DockerContainer") }
                     onPressAndHold: page.win.openDockerSheet(modelData.name, modelData.info, "container", modelData.id)
                 }

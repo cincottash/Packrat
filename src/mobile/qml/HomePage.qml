@@ -192,7 +192,12 @@ AppPage {
                     onClicked: App.network.turnTailscale(true)
                 }
                 PillButton {
-                    visible: page.state_ === "failed"
+                    visible: page.state_ === "failed" && !App.server.offline
+                    text: "Edit"
+                    onClicked: page.win.go("ServerForm", { old: App.server.name })
+                }
+                PillButton {
+                    visible: page.state_ === "failed" && !App.server.offline
                     text: "What Can I Do?"
                     onClicked: page.win.go("GuideArticle", { article: "server-wont" })
                 }

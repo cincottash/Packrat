@@ -21,6 +21,12 @@ QtObject {
     readonly property color warnBg: c.warn_bg
     readonly property color err: c.err
     readonly property color errBg: c.err_bg
+    readonly property color errText: c.err_text                             // on a red button
+    readonly property color chosenBg: c.chosen_bg                           // the chosen one in a row
+    readonly property color chosenText: c.chosen_text
+    readonly property color tagBg: c.tag_bg
+    readonly property color tagText: c.tag_text
+    readonly property color quiet: c.quiet                                  // muted, on the track's ground
 
     // A file's color by its kind (kindOf in PhoneFiles.cpp), the same as in the PC app.
     function kindColor(kind) {
