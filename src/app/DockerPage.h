@@ -91,7 +91,7 @@ private:
     SshConnection* m_conn;
     DockerHost* m_docker;
     QMenu* m_menu;
-    bool m_connecting = false, m_connectedHere = false, m_firstTime = false, m_sample = false, m_checkedHere = false, m_refreshing = false;
+    bool m_connecting = false, m_connectedHere = false, m_firstTime = false, m_asksSecret = false, m_signedIn = false, m_sample = false, m_checkedHere = false, m_refreshing = false;
     std::function<bool(const QString&)> m_inUse;
     QString m_error;                          // why it couldn't connect
     QLabel *m_dot, *m_state;

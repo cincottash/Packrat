@@ -240,6 +240,16 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     connect(&m_loadTimer, &QTimer::timeout, this, [this] {
         if (m_bar->currentIndex() == Containers) m_docker->lookAtLoad();
     });
+    // The password was typed on another page: the one this page waits for too.
+    connect(&SignIns::all(), &SignIns::worked, this, [this](const QString& name) {
+        const core::SshProfile* p = server();
+        if (!p || p->name != name || !m_asksSecret || m_connecting || m_sample) return;
+        m_asksSecret = false;
+        m_signedIn = true;                    // out of sight: as soon as the page is opened
+        m_error.clear();
+        if (isVisible()) connectNow(true);
+        else showAll();
+    });
     // A connection that broke (the server restarted, the PC slept): tried again, without a question.
     m_lost.setSingleShot(true);
     connect(&m_lost, &QTimer::timeout, this, [this] {
@@ -300,6 +310,12 @@ void DockerPage::serversChanged()
     if (p) m_servers->setCurrentIndex(m_servers->findData(p->name));
     // The server it is connected to was removed or renamed.
     if (m_connectedHere && !m_sample && (!p || p->name != m_docker->profile().name)) disconnectNow();
+    if ((m_asksSecret || m_firstTime) && !m_connecting) {   // its password may be saved now, or it's another one
+        m_asksSecret = m_firstTime = false;
+        m_signedIn = true;
+        m_error.clear();
+        if (isVisible()) return connectNow(true);
+    }
     showAll();
 }
 
@@ -309,32 +325,37 @@ void DockerPage::connectNow(bool quiet)
     if (!chosen || m_connecting || m_sample) return;
     const core::SshProfile p = *chosen;
     m_connecting = true;
-    m_firstTime = false;
+    m_firstTime = m_asksSecret = m_signedIn = false;
     m_error.clear();
     m_wrong.clear();
     showAll();
+    emit statusChanged();
     if (quiet) {
-        m_conn->open(p, serverSecret(p), knownHostsFile(), false, [this, p](const SshConnection::Opened& o) {
-            m_firstTime = !o.ok && o.hostKey == core::SshSession::HostKey::Unknown;
-            connected(o.ok, o.error, p);
-        });
+        connectQuietly(m_conn, p, [this, p](bool ok, const QString& error) { connected(ok, error, p); });
         return;
     }
     connectServer(m_conn, p, this, [this, p](bool ok, const QString& error) { connected(ok, error, p); }, [this](const core::SshProfile& changed) {
         storeServer(m_s.servers, changed);
         saveSettingsSoon();
         emit serverEdited();
-    });
+    }, true);
 }
 
 void DockerPage::connected(bool ok, const QString& error, const core::SshProfile& p)
 {
     m_connecting = false;
     if (!ok) {
-        m_error = error;
+        m_firstTime = error == notTrusted();
+        m_asksSecret = wantsSecret(p, error);
+        m_error = wasCancelled(error) ? QString() : error;
+        if (m_connectedHere && (m_asksSecret || m_firstTime)) {   // only its user can help now: trying again by itself would be refused each time
+            m_connectedHere = false;
+            m_docker->setServer({});
+        }
         // It was connected a moment ago: tried again after a while, as long as the page is open.
         if (m_connectedHere) m_lost.start(20000);
         showAll();
+        emit statusChanged();
         return;
     }
     const core::SshProfile* now = server();
@@ -353,12 +374,14 @@ void DockerPage::connected(bool ok, const QString& error, const core::SshProfile
     m_docker->setKnown(knownStacks(p.name));
     m_docker->setServer(DockerHost::through(m_conn), *now, serverSecret(*now), m_conn->route());
     showAll();
+    emit statusChanged();
 }
 
 void DockerPage::disconnectNow()
 {
     if (m_sample) return;
     m_lost.stop();
+    m_firstTime = m_asksSecret = m_signedIn = false;
     m_connectedHere = false;
     m_refreshing = false;
     m_error.clear();
@@ -488,6 +511,7 @@ void DockerPage::showAll()
             s.server = p;
             s.connecting = m_connecting;
             s.firstTime = m_firstTime;
+            s.asksSecret = m_asksSecret;
             s.error = m_error;
             s.what = QStringLiteral("Start, stop and update the containers on %1, read their logs and change their files here.").arg(p ? p->name : QStringLiteral("your server"));
             if (p) s.what += QStringLiteral(" It works over SSH, so nothing has to be opened or installed on the server.");
@@ -555,7 +579,7 @@ void DockerPage::showEvent(QShowEvent* e)
     if (m_connectedHere) {
         m_docker->look();
         m_docker->lookAtLoad();
-    } else if (!m_connecting && (m_s.dockerConnects || (m_error.isEmpty() && server() && m_inUse && m_inUse(server()->name)))) connectNow(true);
+    } else if (!m_connecting && !m_asksSecret && !m_firstTime && (m_signedIn || m_s.dockerConnects || (m_error.isEmpty() && server() && m_inUse && m_inUse(server()->name)))) connectNow(true);
     m_again.start();
     m_loadTimer.start();
 }
@@ -586,6 +610,8 @@ bool DockerPage::isConnected() const { return !m_docker->host().version.isEmpty(
 QString DockerPage::statusText() const
 {
     const Host& d = m_docker->host();
+    if (m_connecting) return QStringLiteral("● Connecting");
+    if (d.version.isEmpty() && m_connectedHere && !m_docker->problem().isEmpty()) return QStringLiteral("● No Docker");
     if (d.version.isEmpty()) return server() ? QStringLiteral("● Not Connected") : QStringLiteral("● No Server");
     if (const QString n = badge(); !n.isEmpty()) return n == QLatin1String("1") ? QStringLiteral("● 1 Needs Attention") : QStringLiteral("● %1 Need Attention").arg(n);
     return QStringLiteral("● %1 of %2 Running").arg(d.running()).arg(d.containers.size());
