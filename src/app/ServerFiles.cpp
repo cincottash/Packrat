@@ -140,9 +140,22 @@ void ServerPage::said(const QString& text, const QString& action, std::function<
 
 // After a job: what is shown is read again if the job changed it. What came is chosen, unless something else was chosen
 // meanwhile.
+void ServerPage::opened()
+{
+    m_opening = 0;
+    if (!std::exchange(m_changedMeanwhile, false)) return;
+    QTimer::singleShot(0, this, [this] {
+        if (m_opening != 0 || !m_conn->isOpen()) return;
+        if (m_view == View::Trash) openTrash();
+        else if (m_view == View::Search) lookForAgain();
+        else openFolder(m_path, Nav::Again);
+    });
+}
+
 void ServerPage::changedOnServer(const QStringList& folders, const QStringList& now, const Picked& was)
 {
     const QSet<QString> all(folders.cbegin(), folders.cend());
+    if (m_opening != 0) m_changedMeanwhile = true;
     if (m_view == View::Trash) {
         openTrash();
     } else if (m_view == View::Search) {
@@ -1073,7 +1086,7 @@ void ServerPage::showTrash(const QList<remote::TrashItem>& list, const QString& 
 {
     if (!m_conn->isOpen()) return;
     ++m_listSeq;
-    m_opening = 0;
+    opened();
     // Looked at again (after Restore, F5): what is chosen stays, the search box too.
     const bool again = m_view == View::Trash;
     QStringList chosen;

@@ -2212,7 +2212,7 @@ void ServerPage::openFolder(const QString& path, Nav nav)
     }, [this, path, nav, seq, typed, select, again](const Listing& l) {
         if (seq != m_listSeq || !m_conn->isOpen()) return;   // another folder was asked for meanwhile
         ++m_listSeq;
-        if (!again) m_opening = 0;
+        if (!again) opened();
         if (l.file) {   // a file's path: its folder, with the file chosen
             m_selectAfter = {baseName(path)};
             openFolder(core::parentRemote(path), nav);

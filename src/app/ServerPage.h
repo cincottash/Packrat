@@ -374,6 +374,8 @@ private:
     bool m_quietSearch = false;
     bool m_wantKeys = false;
     int m_opening = 0;                                        // the listing that the user waits for (its number)
+    bool m_changedMeanwhile = false;                          // a job changed the server while it was read: it may be a moment too old
+    void opened();                                            // that listing is there (or failed)
     QStringList m_columnsLeft;                                // folders beside the one shown, still to be read
     QString m_columnNow;                                      // the one being read
     std::shared_ptr<std::atomic_bool> m_columnStop;

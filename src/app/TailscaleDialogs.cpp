@@ -616,7 +616,7 @@ AskDialog* remove(Tailnet& net, const core::ts::Machine& m, const QString& serve
 
 AskDialog* sure(const core::ts::Ask& ask, std::function<void(Tailnet::Done)> work, QWidget* parent, bool danger)
 {
-    auto* d = new AskDialog(QStringLiteral("Tailscale"), ask.yes, parent, danger);
+    auto* d = new AskDialog(QStringLiteral(APP_NAME), ask.yes, parent, danger);   // (Docker asks with it, too)
     d->question(ask.title, ask.text);
     d->setWork(std::move(work));
     return d;
