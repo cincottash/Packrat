@@ -26,8 +26,9 @@ public:
         core::vpn::Phase phase = core::vpn::Phase::Off;
         QString chosen;                      // the location Connect goes to
         QString smart;                       // which one the best location is now
-        QString here;                        // where it is connected (a location's id), and as it is shown
+        QString here;                        // where it is connected (a location's id), and as it is shown; also while it ends
         QString hereName;
+        bool best = false;                   // ... through the best location
         QString protocol;                    // in use, else the one that's set
         QString address;                     // the internet sees this one
         bool addressIsVpn = false;
@@ -37,6 +38,7 @@ public:
         QHash<QString, QString> values;      // its settings, as the tool names them
         QStringList apps;                    // the programs that go around the VPN
         QString note, error;                 // "checking the connection"; what went wrong last
+        bool silent = false;                 // its tool doesn't answer any more: whether it is still connected isn't known
         QString version, update;
     };
 
@@ -55,6 +57,7 @@ public:
     const QList<core::vpn::Place>& places() const { return m_places; }
     core::vpn::Place place(const QString& id) const;       // also the best location: where it is now
     QString placeName(const QString& id) const;            // "Smart Location", "USA - New York"
+    QString goingTo() const { return m_want == Want::On && !m_going.isEmpty() ? m_going : m_state.chosen; }   // while it connects
     bool isBusy() const { return m_want != Want::Nothing || m_state.phase == core::vpn::Phase::Connecting || m_state.phase == core::vpn::Phase::Disconnecting; }
 
     void setWatched(bool on);                              // its page is shown: asked every few seconds
@@ -75,7 +78,7 @@ signals:
     void changed();
     void placesChanged();
     void connectedTo(const QString& id);                   // it stands
-    void message(const QString& text, bool detailed);
+    void message(const QString& text, bool detailed, bool bad = false);   // bad: something didn't work
 
 protected:
     enum class Want { Nothing, On, Off };
@@ -86,16 +89,23 @@ protected:
     void settle(Want want);                                // after connect or disconnect: asked until it is so
     void settled(core::vpn::Phase now);                    // each answer: is it there?
     void setError(const QString& text);
+    QString said(const QString& text) const;               // what its tool wrote, after a sentence of ours; nothing: where to look
+    QString noAnswer(const QString& text) const;
     void showPhase(core::vpn::Phase p);                    // what was asked for, before the first answer
+    void nowhere();                                        // not connected (any more)
+    void unanswered(const QString& text);                  // its tool was asked how it is, and didn't tell
+    void answered();
     virtual void tick() { look(false); }
 
     State m_state;
     QList<core::vpn::Place> m_places;
     Want m_want = Want::Nothing;
-    int m_tries = 0;
+    int m_tries = 0, m_unanswered = 0;
+    QString m_going;                                       // the location that was asked for last (another one may be chosen meanwhile)
     int m_changes = 0;                                     // answers to questions from before a change are left aside
     bool m_again = false;                                  // ... and everything is asked again when it is done
     QString m_leaving;                                     // connected to this one when another was asked for: said for a moment longer
+    int m_lag = 0;                                         // ... for so many seconds at most
     bool m_sample = false, m_watched = false;
     QTimer m_poll, m_soon;
     QString m_after;                                       // the location to connect to once its app runs
@@ -138,6 +148,7 @@ public:
     void set(const QString& setting, const QString& value) override;
     void setApp(const QString& path, bool around);         // Split Tunnel: this program goes around the VPN
     void setBackground(bool on);                           // the VPN also without its app
+    static QString backgroundKey() { return QStringLiteral("background"); }   // among the values: its tool doesn't tell it, the settings keep it
     void signIn(const QStringList& answers) override;      // an activation code; or email and password
     void signOut() override;
 
@@ -156,7 +167,11 @@ private:
     void ask(const QString& type, std::function<void(const QString&)> take);
     void failed(const QString& what, const QString& text, const QString& location);
     void showProtocol();
-    QString m_said, m_inUse;                               // `status`: the location, as it says it; the protocol
+    void takePlace(const QString& location);               // `status` names it, and it is the one it's connected to
+    QString m_named, m_inUse;                              // `status`: the location, as it says it; the protocol
+    QString m_said, m_unsure;                              // ... the one that is believed; another one, until the address tells
+    QString m_ip;                                          // the VPN's address
+    QString m_later;                                       // chosen while it was connected: its tool gets it once it isn't
     bool m_off = false;                                    // Disconnect was pressed last
     QElapsedTimer m_listAsked;                             // for the locations
     core::vpn::Speed m_speed;
@@ -192,4 +207,7 @@ public:
 
 signals:
     void codeWanted();                                     // the sign-in asks for the code of the user's other device
+
+private:
+    QString m_to, m_city;                                  // connected to this one from here (its tool names only the city)
 };

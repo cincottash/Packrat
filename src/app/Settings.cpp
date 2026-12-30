@@ -79,6 +79,7 @@ void fields(Settings& s, F&& f)
     f("vpn", s.vpn);
     f("vpn_recent", s.vpnRecent);
     f("vpn_time", s.vpnTime);
+    f("vpn_background", s.vpnBackground);
     f("vpn_speed_tests", s.vpnSpeedTests);
     f("own_vpns", s.ownVpns);
     f("own_vpns_table_state", s.ownVpnsTableState);

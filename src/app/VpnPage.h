@@ -1,6 +1,7 @@
 // The VPN page (System > VPN): one VPN at a time, chosen at the top. ExpressVPN and Windscribe have a page laid out as
 // ExpressVPN's own app is (VpnView); the user's own WireGuard, OpenVPN and Windows VPNs are in a list (OwnVpnView). Each
-// is made when it is shown for the first time, and nothing is asked of a VPN's tool before that.
+// is made when it is shown for the first time, and nothing is asked of a VPN's tool before the page is opened. One VPN at a
+// time: when another one is on, Connect offers to switch.
 #pragma once
 
 #include "Page.h"
@@ -8,7 +9,10 @@
 #include "core/Vpn.h"
 
 #include <QElapsedTimer>
+#include <QPointer>
 #include <QTimer>
+
+#include <functional>
 
 class ExpressVpn;
 class OwnVpns;
@@ -33,7 +37,8 @@ public:
     QString statusText() const override;
     QString statusTone() const override;
     bool hasCards() const override { return true; }        // also before the first of them is made
-    bool activityShown() const override { return false; }
+    void setActivityShown(bool shown) override;            // the Activity card among the VPN's others, or the one beside the list
+    bool activityShown() const override;
     void resetView() override;
     void saveState() override;
     void applyLook() override;
@@ -49,12 +54,12 @@ public:
     VpnView* view(const QString& which);                   // express or windscribe; made now if it wasn't yet
     OwnVpnView* ownView();
     void look();                                           // asks the chosen one how it is
-    void power(bool on);                                   // connects or disconnects it
+    void power(bool on);                                   // connects it; or disconnects the one that is on
     void addVpn();
     QString addFile(const QString& file);                  // a WireGuard or OpenVPN file; empty, or why not
     struct Now {                                           // for the Overview page
         bool known = false, on = false, busy = false;
-        QString name, state, place;
+        QString name, state, place;                        // place: also the user's own VPN that is on, or on its way
     };
     Now now() const;
     void count();                                          // the time it was on, since the last call
@@ -69,13 +74,23 @@ protected:
 
 private:
     VpnClient* client(const QString& which) const;         // nullptr: the user's own
-    QString onNow(QString* name = nullptr) const;          // which one is connected; empty: none that is known of
+    QString current() const;                               // the one that counts: the chosen one, unless it's off and another one is on
+    struct Other {                                         // a VPN that is on beside another
+        QString name;
+        std::function<void()> off;
+        std::function<bool()> isOff;
+    };
+    QList<Other> others(const QString& which, const QString& ownKey = {}) const;
+    QList<Other> more() const;                             // two at once: those beside the one that counts
+    static QString namesOf(const QList<Other>& all);       // "ExpressVPN", "ExpressVPN and Cabin"
+    void oneAtATime(const QString& which, const QString& ownKey, const QString& name, std::function<void()> go);
+    void switchFrom(const QList<Other>& on, const QString& name, std::function<void()> go);
     void showChosen();
     void showTop();
     void showWeek();
-    void say(const QString& text);
+    void heard(const QString& which, const QString& text, bool detailed, bool bad);   // from a VPN's client
     void saveSettingsSoon();
-    void keepLine(const QString& text);
+    void keepLine(const QString& text, const QString& tone = {});
 
     Settings& m_s;
     ExpressVpn* m_express;
@@ -83,12 +98,15 @@ private:
     OwnVpns* m_own;
     QMenu* m_menu;
     QComboBox* m_which;
-    QLabel *m_said, *m_pill;
+    QLabel* m_pill;                                        // more than one is on
+    QPushButton* m_othersOff;                              // ... and this ends the others
     QPushButton* m_customize;
     QStackedWidget* m_stack;
     VpnView *m_expressView = nullptr, *m_windscribeView = nullptr;
     OwnVpnView* m_ownView = nullptr;
-    QTimer m_saveTimer, m_saidTimer, m_countTimer;
+    QTimer m_saveTimer, m_countTimer;
+    QPointer<QTimer> m_switch;                             // waits until the VPN before is off
+    QString m_switchTo, m_switchFrom;                      // "express", "windscribe", "own"; and the names of those that go
     QElapsedTimer m_counted, m_saved;
     QStringList m_lines;                                   // what happened, for the Activity card
     bool m_sample = false;

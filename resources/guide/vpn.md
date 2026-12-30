@@ -17,6 +17,7 @@ Open **Account** at the page's left. ExpressVPN takes your activation code, or y
 note: What you type goes to the VPN's own program. Packrat doesn't keep it.
 ### Connect
 Click the big round button. It turns green once the connection stands. **Locations** lets you choose the country or city first.
+note: One VPN at a time: if another one is on, Packrat asks before it switches.
 
 ## A VPN of Your Own
 **Add a VPN** takes a WireGuard or OpenVPN file, as most VPN services and routers make them. It's then under **My VPNs**, together with the VPNs that are set up in Windows.
@@ -25,6 +26,10 @@ tip: An OpenVPN file may name others, such as ca.crt. Keep them in the same fold
 ## If It Doesn't Work
 ### It says the app isn't running
 ExpressVPN and Windscribe connect only while their app is open. Click **Start** under the round button. For ExpressVPN, **Settings** has a card named **Without Its App** that lets it do without.
+### Two VPNs are on
+That often leaves a computer without internet. The top of the page names the second one, with a button that disconnects it.
+### It says No Answer
+The VPN's own app doesn't tell whether it's still connected. Look at its window, or start it again.
 ### No internet after the VPN dropped
 **Network Lock** (Windscribe calls it **Firewall**) does that on purpose: nothing goes out without the VPN. Connect again, or switch it off.
 ### The server can't be reached while the VPN is on

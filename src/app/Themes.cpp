@@ -97,6 +97,7 @@ QLabel#value { font-weight: 600; }
 QLineEdit, QSpinBox, QDateTimeEdit, QComboBox, QKeySequenceEdit QLineEdit {
     background: @input; border: 1px solid @border; border-radius: 6px; padding: 5px 8px; }   /* as high as a button */
 QLineEdit:focus, QSpinBox:focus, QDateTimeEdit:focus, QComboBox:focus { border: 1px solid @accent; }
+QLineEdit[tone="err"], QLineEdit[tone="err"]:focus { border: 1px solid @err; }
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QDateTimeEdit:disabled, QComboBox:disabled,
 QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled { color: @muted; }
 QComboBox:disabled { background: transparent; }

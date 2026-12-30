@@ -1,7 +1,10 @@
 #include "OwnVpnView.h"
 
+#include "ActivityLog.h"
+#include "Asks.h"
 #include "CardBoard.h"
 #include "DockerTabs.h"
+#include "Fields.h"
 #include "MenuHelp.h"
 #include "RowList.h"
 #include "WrapRow.h"
@@ -13,11 +16,9 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QMenu>
-#include <QMessageBox>
-#include <QProcess>
 #include <QPushButton>
+#include <QShortcut>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -27,7 +28,7 @@ using core::vpn::Phase;
 
 namespace {
 
-const QString kList = QStringLiteral("MY VPNS"), kDetails = QStringLiteral("DETAILS");
+const QString kList = QStringLiteral("MY VPNS"), kDetails = QStringLiteral("DETAILS"), kActivity = QStringLiteral("ACTIVITY");
 enum Column { Name, Kind, Server, Status, Go, Dots };
 
 QString q(const char* s) { return QString::fromUtf8(s); }
@@ -51,6 +52,13 @@ QString toneOf(const OwnVpns::Vpn& v)
 }
 QString buttonOf(const OwnVpns::Vpn& v) { return v.phase == Phase::Off ? q("Connect") : v.phase == Phase::Connecting ? q("Cancel") : q("Disconnect"); }
 
+// Where one is set up that wasn't added here.
+QString homeOf(const OwnVpns::Vpn& v) { return v.id.isEmpty() ? q("Windows") : q("the system's network settings"); }
+
+#ifdef Q_OS_WIN
+void openSystemSettings() { QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:network-vpn"))); }
+#endif
+
 }  // namespace
 
 OwnVpnView::OwnVpnView(Settings& s, OwnVpns& own, QWidget* parent) : QWidget(parent), m_s(s), m_own(own), m_board(new CardBoard(s, QStringLiteral("vpn_own")))
@@ -59,14 +67,17 @@ OwnVpnView::OwnVpnView(Settings& s, OwnVpns& own, QWidget* parent) : QWidget(par
     outer->setContentsMargins(0, 0, 0, 0);
     outer->addWidget(m_board);
     connect(m_board, &CardBoard::changed, this, &OwnVpnView::settingsChanged);
+    connect(m_board->cards(), &Cards::toggled, this, [this](const QString& title, bool open) { if (title == kActivity) emit activityToggled(open); });
 
     QVBoxLayout* left = nullptr;
     m_board->add(CardBoard::Left, kList, &left);
     m_table = table(this, {q("Name"), q("Kind"), q("Server"), q("Status"), QString(), QString()}, &m_model);
     m_table->setItemDelegate(new RowDelegate(m_table, s, {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Pill, RowDelegate::Button, RowDelegate::Menu}));
     m_table->verticalHeader()->setDefaultSectionSize(RowDelegate::kRowHeight);
-    m_table->setColumns({q("vpn_own"), {200, 110, 190, 130, 126, 48}, Name, 150, 44, Name, Qt::AscendingOrder, {0, 70, 90, 100, 110, 44}}, &s.ownVpnsTableState, &s.tablesKeepWidths);
-    m_table->setMinimumHeight(170);
+    // In a small window the server and the kind go away (the details have them) before anything is cut.
+    m_table->setColumns({q("vpn_own"), {200, 110, 190, 130, 126, 48}, Name, 130, 44, Name, Qt::AscendingOrder, {0, 0, 120, 0, 0, 44}, {Server, Kind}, {{Status, q("Disconnecting…")}, {Go, q("Disconnect")}}},
+                        &s.ownVpnsTableState, &s.tablesKeepWidths);
+    m_table->setMinimumHeight(150);
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_table, &ListTable::columnsChanged, this, &OwnVpnView::settingsChanged);
     m_empty = new EmptyText(m_table);
@@ -92,6 +103,15 @@ OwnVpnView::OwnVpnView(Settings& s, OwnVpns& own, QWidget* parent) : QWidget(par
         if (i.column() < Go) toggle(i.siblingAtColumn(0).data(kIdRole).toString());
     });
     connect(m_table->selectionModel(), &QItemSelectionModel::selectionChanged, this, &OwnVpnView::showDetails);
+    auto* gone = new QShortcut(QKeySequence(Qt::Key_Delete), m_table);
+    gone->setContext(Qt::WidgetShortcut);
+    connect(gone, &QShortcut::activated, this, [this] { remove(chosenKey()); });
+
+    QVBoxLayout* a = nullptr;
+    m_board->add(CardBoard::Left, kActivity, &a);
+    m_activity = new ActivityLog;
+    m_activity->setMinimumHeight(60);
+    a->addWidget(m_activity, 1);
 
     QVBoxLayout* b = nullptr;
     QLabel* title = nullptr;
@@ -101,14 +121,17 @@ OwnVpnView::OwnVpnView(Settings& s, OwnVpns& own, QWidget* parent) : QWidget(par
     auto* row = new WrapRow;
     m_go = new QPushButton;
     m_go->setObjectName(q("primary"));
-    m_rename = new QPushButton(q("Rename…"));
     row->addWidget(m_go);
-    row->addWidget(m_rename);
     m_more = menus::moreButton(row, [this] { return menuFor(chosenKey()); });
+    m_log = new QPushButton(q("Open Log"));
+    m_log->setToolTip(q("What OpenVPN wrote down while it was connecting."));
+    row->addWidget(m_log);
     m_details->below()->addLayout(row);
-    m_details->below()->addWidget(note(q("WireGuard and OpenVPN files work through their own free programs. " APP_NAME " offers to open the download page when one is missing.")));
+    m_note = note({});
+    m_note->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_details->below()->addWidget(m_note);
     connect(m_go, &QPushButton::clicked, this, [this] { toggle(chosenKey()); });
-    connect(m_rename, &QPushButton::clicked, this, [this] { rename(chosenKey()); });
+    connect(m_log, &QPushButton::clicked, this, [this] { openLog(chosenKey()); });
     connect(&m_own, &OwnVpns::changed, this, &OwnVpnView::refresh);
     refresh();
 }
@@ -119,12 +142,21 @@ QString OwnVpnView::chosenKey() const { return selectedIds(m_table).value(0); }
 void OwnVpnView::toggle(const QString& key)
 {
     const OwnVpns::Vpn* v = m_own.find(key);
-    if (!v) return;
+    if (!v || v->phase == Phase::Disconnecting) return;
     if (key == m_last && m_since.isValid() && m_since.elapsed() < QApplication::doubleClickInterval()) return;
     m_last = key;
     m_since.start();
-    if (v->phase == Phase::Off) m_own.connectTo(key);
+    if (v->phase == Phase::Off) connectTo(key);
     else m_own.disconnectFrom(key);
+}
+
+void OwnVpnView::connectTo(const QString& key)
+{
+    const OwnVpns::Vpn* v = m_own.find(key);
+    if (!v) return;
+    const auto go = [this, key] { m_own.connectTo(key); };
+    if (m_gate) m_gate(key, v->name, go);
+    else go();
 }
 
 void OwnVpnView::refresh()
@@ -139,14 +171,14 @@ void OwnVpnView::refresh()
         state->setToolTip(v.problem);
         QStandardItem* server = cell(v.server);
         server->setToolTip(v.server);
-        rows << QList<QStandardItem*>{name, cell(OwnVpns::kindName(v.kind)), server, state, cell(buttonOf(v)), cell(QString(), 0)};
+        rows << QList<QStandardItem*>{name, cell(OwnVpns::kindName(v.kind)), server, state, cell(v.phase == Phase::Disconnecting ? QString() : buttonOf(v)), cell(QString(), 0)};
     }
     refill(m_table, m_model, rows);
     const bool empty = rows.isEmpty();
 #ifdef Q_OS_WIN
-    m_empty->show(q("No VPNs Here Yet\n\nAdd a VPN takes a WireGuard or OpenVPN file. A VPN that is set up in Windows shows up here by itself."), empty);
+    m_empty->show(q("No VPNs Here Yet\n\n“Add a VPN…” takes a WireGuard or OpenVPN file. A VPN that is set up in Windows shows up here by itself."), empty);
 #else
-    m_empty->show(q("No VPNs Here Yet\n\nAdd a VPN takes a WireGuard or OpenVPN file. A VPN that is set up in the system's network settings shows up here by itself."), empty);
+    m_empty->show(q("No VPNs Here Yet\n\n“Add a VPN…” takes a WireGuard or OpenVPN file. A VPN that is set up in the system's network settings shows up here by itself."), empty);
 #endif
     if (!empty && chosenKey().isEmpty()) m_table->selectRow(0);
     showDetails();
@@ -156,29 +188,38 @@ void OwnVpnView::showDetails()
 {
     if (!m_finished) {
         m_finished = true;
-        m_board->finish({kList});
+        m_board->finish({kList, kActivity});
     }
     const OwnVpns::Vpn* v = m_own.find(chosenKey());
     m_board->setCardShown(kDetails, v);
     if (!v) return;
     m_details->setTitle(v->name);
-    const qint64 up = v->since.isValid() ? v->since.secsTo(QDateTime::currentDateTime()) : -1;
-    QString state = stateOf(*v);
-    if (v->phase == Phase::On && up >= 60) state = QStringLiteral("%1, %2").arg(state, core::vpn::hours(up));
-    if (v->phase == Phase::Off && !v->problem.isEmpty()) state = v->problem;
+    // The same lines in every state, so that the buttons under them stay where they are.
+    const auto or0 = [](const QString& t) { return t.isEmpty() ? q("–") : t; };
+    const bool on = v->phase == Phase::On;
+    const qint64 up = on && v->since.isValid() ? v->since.secsTo(QDateTime::currentDateTime()) : -1;
     const QString tone = toneOf(*v);
-    QList<QPair<QString, QString>> f{{q("Status"), state}};
-    if (!v->address.isEmpty()) f << qMakePair(q("Address"), v->address);
-    if (v->phase == Phase::On) {
-        f << qMakePair(q("Received"), core::fmt::size(qint64(v->received)));
-        f << qMakePair(q("Sent"), core::fmt::size(qint64(v->sent)));
+    m_details->setFacts({{q("Status"), up >= 60 ? QStringLiteral("Connected for %1").arg(core::vpn::hours(up)) : stateOf(*v)},
+                         {q("Server"), or0(v->server)},
+                         {q("Address"), or0(v->address)},
+                         {q("Received"), on ? core::fmt::size(qint64(v->received)) : q("–")},
+                         {q("Sent"), on ? core::fmt::size(qint64(v->sent)) : q("–")},
+                         v->file.isEmpty() ? qMakePair(q("Set Up In"), v->id.isEmpty() ? q("Windows") : q("NetworkManager")) : qMakePair(q("File"), QFileInfo(v->file).fileName())},
+                        {{q("Status"), tone == QLatin1String("idle") ? QString() : tone}});
+    if (m_go->minimumWidth() == 0) {                       // as wide as its longest word: what is beside it stays where it is
+        m_go->setText(q("Disconnect"));
+        m_go->ensurePolished();
+        m_go->setMinimumWidth(m_go->sizeHint().width());
     }
-    if (!v->file.isEmpty()) f << qMakePair(q("File"), QFileInfo(v->file).fileName());
-    else if (v->system) f << qMakePair(q("Set Up In"), v->id.isEmpty() ? q("Windows") : q("NetworkManager"));
-    m_details->setFacts(f, {{q("Status"), tone == QLatin1String("idle") ? QString() : tone}});
     m_go->setText(buttonOf(*v));
     m_go->setEnabled(v->phase != Phase::Disconnecting);
-    m_rename->setVisible(!v->system);
+    m_go->setToolTip(m_go->isEnabled() ? QString() : q("It's being disconnected already."));
+    const bool slow = v->phase == Phase::Connecting && v->slow, bad = v->phase == Phase::Off && !v->problem.isEmpty();
+    m_log->setVisible((slow || bad) && !OwnVpns::logFile(*v).isEmpty());
+    if (bad) fields::say(m_note, v->problem, q("err"));
+    else if (slow) fields::say(m_note, QStringLiteral("%1 hasn't connected yet. Its server may be off, or it can't be reached from here.").arg(v->name), q("warn"));
+    else if (v->system) fields::say(m_note, QStringLiteral("It's set up in %1, and changed there.").arg(homeOf(*v)));
+    else fields::say(m_note, QStringLiteral("%1's own free program does the connecting. " APP_NAME " offers its download page when it's missing.").arg(OwnVpns::kindName(v->kind)));
 }
 
 QMenu* OwnVpnView::menuFor(const QString& key)
@@ -188,55 +229,78 @@ QMenu* OwnVpnView::menuFor(const QString& key)
     const OwnVpns::Vpn* found = m_own.find(key);
     if (!found) return m;
     const OwnVpns::Vpn v = *found;
-    const QString own = v.system ? QStringLiteral("It's set up in %1: change it there.").arg(v.id.isEmpty() ? q("Windows") : q("the system's network settings")) : QString();
-    menus::setAvailable(m->addAction(q("Connect"), this, [this, key] { m_own.connectTo(key); }), v.phase == Phase::Off, q("It's on already."));
-    menus::setAvailable(m->addAction(q("Disconnect"), this, [this, key] { m_own.disconnectFrom(key); }), v.phase != Phase::Off && v.phase != Phase::Disconnecting, q("It isn't connected."));
+    const QString own = v.system ? QStringLiteral("It's set up in %1: change it there.").arg(homeOf(v)) : QString();
+    if (v.phase == Phase::Off) m->addAction(q("Connect"), this, [this, key] { connectTo(key); });
+    else menus::setAvailable(m->addAction(v.phase == Phase::Connecting ? q("Cancel Connecting") : q("Disconnect"), this, [this, key] { m_own.disconnectFrom(key); }), v.phase != Phase::Disconnecting, q("It's being disconnected already."));
     m->addSeparator();
-    menus::setAvailable(m->addAction(q("Copy Address"), this, [a = v.address] { QApplication::clipboard()->setText(a); }), !v.address.isEmpty(), q("Its address isn't known yet."));
-    menus::setAvailable(m->addAction(q("Show Its File"), this, [f = v.file] { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(f).absolutePath())); }), !v.file.isEmpty() && QFileInfo::exists(v.file),
-                        v.file.isEmpty() ? q("It has no file.") : q("The file isn't there any more."), QDir::toNativeSeparators(v.file));
+    menus::setAvailable(m->addAction(q("Copy Address"), this, [this, a = v.address] {
+        QApplication::clipboard()->setText(a);
+        tell(q("The address is copied."), q("ok"));
+    }), !v.address.isEmpty(), q("Its address isn't known yet."));
+    if (!v.system)
+        menus::setAvailable(m->addAction(q("Show File in Folder"), this, [f = v.file] { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(f).absolutePath())); }), QFileInfo::exists(v.file), q("The file isn't there any more."), QDir::toNativeSeparators(v.file));
+    if (v.kind == QLatin1String("openvpn")) menus::setAvailable(m->addAction(q("Open Log"), this, [this, key] { openLog(key); }), !OwnVpns::logFile(v).isEmpty(), q("OpenVPN hasn't written one yet."));
+#ifdef Q_OS_WIN
+    if (v.system) m->addAction(q("Open Windows' VPN Settings"), this, [] { openSystemSettings(); });
+#endif
     m->addSeparator();
     menus::setAvailable(m->addAction(q("Rename…"), this, [this, key] { rename(key); }), own.isEmpty(), own);
-    menus::setAvailable(m->addAction(q("Remove From the List…"), this, [this, key] { remove(key); }), own.isEmpty() && v.phase == Phase::Off, own.isEmpty() ? q("Disconnect it first.") : own);
-#ifdef Q_OS_WIN
-    if (v.system) m->addAction(q("Open Windows' VPN Settings"), this, [] { QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:network-vpn"))); });
-#endif
+    QAction* gone = m->addAction(q("Remove From the List"), this, [this, key] { remove(key); });
+    gone->setShortcut(QKeySequence(Qt::Key_Delete));       // (shown; the list's own does it)
+    gone->setShortcutContext(Qt::WidgetShortcut);
+    menus::setAvailable(gone, own.isEmpty() && v.phase == Phase::Off, own.isEmpty() ? q("Disconnect it first.") : own);
     return m;
+}
+
+void OwnVpnView::openLog(const QString& key)
+{
+    const OwnVpns::Vpn* v = m_own.find(key);
+    const QString file = v ? OwnVpns::logFile(*v) : QString();
+    if (!file.isEmpty()) QDesktopServices::openUrl(QUrl::fromLocalFile(file));
 }
 
 void OwnVpnView::rename(const QString& key)
 {
     const OwnVpns::Vpn* v = m_own.find(key);
     if (!v || v->system) return;
-    auto* d = new QInputDialog(this);
-    d->setAttribute(Qt::WA_DeleteOnClose);
-    d->setWindowTitle(q("Rename"));
-    d->setLabelText(QStringLiteral("A new name for %1. Its file keeps its own.").arg(v->name));
-    d->setTextValue(v->name);
-    connect(d, &QInputDialog::textValueSelected, this, [this, key, kind = v->kind](const QString& name) {
-        const QString why = m_own.rename(key, name);
-        if (why.isEmpty()) {
-            choose(kind + QLatin1Char('/') + name.simplified());
-            return;
-        }
-        auto* box = new QMessageBox(QMessageBox::Warning, q("Rename"), why, QMessageBox::Ok, this);
-        box->setAttribute(Qt::WA_DeleteOnClose);
-        box->open();
-    });
-    d->open();
+    const QString kind = v->kind;
+    const std::optional<QString> name = asks::name(this, {.title = q("Rename"), .label = q("New Name"), .start = v->name, .okText = q("Rename"), .about = q("Its file keeps its own name."), .changed = true,
+                                                          .problem = [this, key](const QString& n) { return m_own.nameProblem(key, n); }});
+    if (!name) return;
+    if (const QString why = m_own.rename(key, *name); !why.isEmpty()) tell(why, q("warn"));
+    else choose(kind + QLatin1Char('/') + name->simplified());
 }
 
 void OwnVpnView::remove(const QString& key)
 {
     const OwnVpns::Vpn* v = m_own.find(key);
-    if (!v || v->system) return;
-    auto* box = new QMessageBox(QMessageBox::Question, q("Remove From the List"), QStringLiteral("Take %1 out of the list? Its file stays where it is.").arg(v->name), QMessageBox::Cancel, this);
-    box->setAttribute(Qt::WA_DeleteOnClose);
-    QPushButton* yes = box->addButton(q("Remove"), QMessageBox::AcceptRole);
-    box->setDefaultButton(QMessageBox::Cancel);
-    connect(yes, &QPushButton::clicked, this, [this, key] { m_own.remove(key); });
-    box->open();
+    if (!v) return;
+    const QString name = v->name;
+    if (v->system) {
+#ifdef Q_OS_WIN
+        tell(QStringLiteral("%1 is set up in Windows: remove it there.").arg(name), q("warn"), q("Open Windows' VPN Settings"), [] { openSystemSettings(); });
+#else
+        tell(QStringLiteral("%1 is set up in the system's network settings: remove it there.").arg(name), q("warn"));
+#endif
+        return;
+    }
+    if (v->phase != Phase::Off) {
+        tell(QStringLiteral("Disconnect %1 first.").arg(name), q("warn"));
+        return;
+    }
+    const int row = m_table->selectionModel()->selectedRows().value(0).row();
+    const QString line = m_own.remove(key);
+    if (const int left = m_table->model()->rowCount(); left > 0 && row >= 0) m_table->selectRow(qMin(row, left - 1));
+    tell(QStringLiteral("%1 is out of the list. Its file is still there.").arg(name), q("ok"), q("Undo"), [this, line, key] {
+        m_own.putBack(line);
+        choose(key);
+    });
 }
+
+void OwnVpnView::setLines(const QStringList& lines) { m_activity->setLines(lines); }
+void OwnVpnView::addLine(const QString& text, const QString& tone) { m_activity->add(text, tone); }
+bool OwnVpnView::activityShown() const { return m_board->cards()->isOpen(kActivity); }
+void OwnVpnView::setActivityShown(bool shown) { m_board->cards()->setOpen(kActivity, shown); }
 
 void OwnVpnView::resetView()
 {
@@ -244,4 +308,9 @@ void OwnVpnView::resetView()
     m_table->resetColumns();
 }
 void OwnVpnView::saveState() { m_table->keepState(); }
-void OwnVpnView::applyLook() { m_table->viewport()->update(); }
+void OwnVpnView::applyLook()
+{
+    m_table->viewport()->update();
+    m_go->setMinimumWidth(0);                              // another font: measured anew
+    showDetails();
+}

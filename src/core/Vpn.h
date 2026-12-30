@@ -93,6 +93,8 @@ QList<SystemVpn> phonebook(const QString& pbk);      // Windows: rasphone.pbk
 QList<SystemVpn> networkManager(const QString& list);   // nmcli -t -f NAME,UUID,TYPE,ACTIVE connection show
 
 // "2 h 14 min", "6 h", "12 min", "0 min"
+// Why OpenVPN didn't connect, from its log, in plain words; empty: nothing in it that is known.
+QString openvpnProblem(const QString& log);
 QString hours(qint64 seconds);
 
 }  // namespace core::vpn

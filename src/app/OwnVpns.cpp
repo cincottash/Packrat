@@ -15,7 +15,8 @@ using namespace core::vpn;
 
 namespace {
 
-constexpr int kPollMs = 4000, kTries = 20;               // a minute and a bit for a connection to stand
+constexpr int kPollMs = 4000;
+int g_slowMs = 25000, g_mostMs = 75000;                  // connecting: slow after this, given up after that
 
 QHash<QString, QString>& standIns()
 {
@@ -66,6 +67,11 @@ void OwnVpns::setProgramForTests(const QString& name, const QString& path)
     else standIns().insert(name, path);
 }
 void OwnVpns::setHomeForTests(const QString& folder) { testHome() = folder; }
+void OwnVpns::setPatienceForTests(int slowMs, int mostMs)
+{
+    g_slowMs = slowMs;
+    g_mostMs = mostMs;
+}
 
 QString OwnVpns::kindName(const QString& kind)
 {
@@ -129,17 +135,37 @@ void OwnVpns::setSample(const QList<Vpn>& all)
 // ---------------------------------------------------------------------------------------------------------------
 // How they are
 
-QString OwnVpns::openvpnLog(const QString& name) const { return QDir(home()).filePath(QStringLiteral("OpenVPN/log/%1.log").arg(name)); }
+QString OwnVpns::openvpnLog(const QString& name) { return QDir(home()).filePath(QStringLiteral("OpenVPN/log/%1.log").arg(name)); }
+
+QString OwnVpns::logFile(const Vpn& v)
+{
+    const QString file = v.kind == QLatin1String("openvpn") && !v.file.isEmpty() ? openvpnLog(baseOf(v.file)) : QString();
+    return QFileInfo(file).isFile() ? file : QString();
+}
+
+QString OwnVpns::whyNot(const Vpn& v) const
+{
+    if (v.kind == QLatin1String("openvpn")) {
+        const QString why = openvpnProblem(readAll(openvpnLog(baseOf(v.file)), 64 * 1024));
+        return why.isEmpty() ? QStringLiteral("It didn't connect. Its server may be off, or it can't be reached from here.") : QStringLiteral("It didn't connect. ") + why;
+    }
+    return QStringLiteral("It didn't connect. %1's own window may say why.").arg(v.kind == QLatin1String("wireguard") ? QStringLiteral("WireGuard") : QStringLiteral("Windows"));
+}
+
+// Its log's last word is that it ended.
+static bool openvpnEnded(const QString& log)
+{
+    const qsizetype gone = qMax(log.lastIndexOf(QLatin1String("process exiting")), log.lastIndexOf(QLatin1String("Exiting due to fatal error")));
+    return gone > log.lastIndexOf(QLatin1String("Initialization Sequence Completed")) && gone > log.lastIndexOf(QLatin1String("process restarting"));
+}
 
 Phase OwnVpns::openvpnPhase(const QString& name, bool adapterIsUp) const
 {
     // Its program writes a new log for each connection: the last thing in it tells.
     const QString file = openvpnLog(name), log = readAll(file, 64 * 1024);
     if (log.isEmpty()) return Phase::Off;
-    const qsizetype up = log.lastIndexOf(QLatin1String("Initialization Sequence Completed"));
-    const qsizetype gone = qMax(log.lastIndexOf(QLatin1String("process exiting")), log.lastIndexOf(QLatin1String("Exiting due to fatal error")));
-    const qsizetype again = log.lastIndexOf(QLatin1String("process restarting"));
-    if (gone > up && gone > again) return Phase::Off;
+    const qsizetype up = log.lastIndexOf(QLatin1String("Initialization Sequence Completed")), again = log.lastIndexOf(QLatin1String("process restarting"));
+    if (openvpnEnded(log)) return Phase::Off;
     // The PC went off while it was connected, or connecting: the log ends there, and nothing of it is true any more.
     if (up > again) return adapterIsUp ? Phase::On : Phase::Off;
     return QFileInfo(file).lastModified().secsTo(QDateTime::currentDateTime()) < 120 ? Phase::Connecting : Phase::Off;
@@ -211,7 +237,7 @@ void OwnVpns::look()
         runTool(this, tool, {QStringLiteral("-t"), QStringLiteral("-f"), QStringLiteral("NAME,UUID,TYPE,ACTIVE"), QStringLiteral("connection"), QStringLiteral("show")}, 15000,
                 [this](int code, const QString& out, const QString& err) {
                     QList<Vpn> all;
-                    if (code != 0) emit message(QStringLiteral("NetworkManager didn't list its VPNs: %1").arg((err + out).simplified().left(200)), false);
+                    if (code != 0) emit message(QStringLiteral("NetworkManager didn't list its VPNs: %1").arg((err + out).simplified().left(200)), false, true);
                     for (const SystemVpn& one : networkManager(out)) {
                         Vpn v;
                         v.kind = one.kind;
@@ -271,6 +297,12 @@ void OwnVpns::look()
     put(now);
 }
 
+void OwnVpns::fail(const QString& key, const QString& name, const QString& why)
+{
+    m_problems.insert(key, why);
+    emit message(QStringLiteral("%1: %2").arg(name, why), false, true);
+}
+
 void OwnVpns::put(QList<Vpn> now)
 {
     for (Vpn& v : now) {
@@ -278,13 +310,33 @@ void OwnVpns::put(QList<Vpn> now)
         const Vpn* was = find(key);
         if (const auto w = m_wishes.find(key); w != m_wishes.end()) {
             const bool there = w->on ? v.phase == Phase::On : v.phase == Phase::Off;
-            if (there || --w->tries <= 0) {
-                if (there) emit message(w->on ? QStringLiteral("%1 is connected.").arg(v.name) : QStringLiteral("%1 is disconnected.").arg(v.name), false);
-                else m_problems.insert(key, w->on ? QStringLiteral("It didn't connect. Its own program may say why.") : QStringLiteral("It is still connected. Its own program may say why."));
-                m_wishes.erase(w);
-            } else {
-                v.phase = w->on ? Phase::Connecting : Phase::Disconnecting;
+            // OpenVPN ends by itself when it can't: nothing more to wait for.
+            bool ended = false;
+            if (w->on && v.phase == Phase::Off && v.kind == QLatin1String("openvpn")) {
+                const QFileInfo log(openvpnLog(baseOf(v.file)));
+                ended = log.exists() && log.lastModified() >= w->from.addSecs(-1) && openvpnEnded(readAll(log.filePath(), 64 * 1024));
             }
+            const bool on = w->on;
+            if (there || ended || w->from.msecsTo(QDateTime::currentDateTime()) > g_mostMs) {
+                m_wishes.erase(w);
+                if (there) {
+                    emit message(on ? QStringLiteral("%1 is connected.").arg(v.name) : QStringLiteral("%1 is disconnected.").arg(v.name), false);
+                } else {
+                    // Given up: OpenVPN would go on trying behind it.
+                    if (on && !ended && v.kind == QLatin1String("openvpn") && !byNetworkManager()) QProcess::startDetached(program(v.kind), {QStringLiteral("--command"), QStringLiteral("disconnect"), baseOf(v.file) + QStringLiteral(".ovpn")});
+                    if (on) v.phase = Phase::Off;
+                    fail(key, v.name, on ? whyNot(v) : QStringLiteral("It's still connected. Its own program may say why."));
+                }
+            } else {
+                v.phase = on ? Phase::Connecting : Phase::Disconnecting;
+            }
+        }
+        if (v.phase == Phase::Connecting) {
+            QElapsedTimer& since = m_trying[key];
+            if (!since.isValid()) since.start();
+            v.slow = since.elapsed() >= g_slowMs;
+        } else {
+            m_trying.remove(key);
         }
         if (v.phase == Phase::On) {
             m_problems.remove(key);
@@ -319,7 +371,7 @@ QString OwnVpns::add(const QString& file, QString* key)
         if (tool.isEmpty()) return QStringLiteral("NetworkManager's nmcli wasn't found: it does the connecting on Linux.");
         runTool(this, tool, {QStringLiteral("connection"), QStringLiteral("import"), QStringLiteral("type"), c.kind, QStringLiteral("file"), info.absoluteFilePath()}, 20000,
                 [this, name = info.fileName()](int code, const QString& out, const QString& err) {
-                    emit message(code == 0 ? QStringLiteral("%1 was added.").arg(name) : QStringLiteral("NetworkManager didn't take %1: %2").arg(name, (err + out).simplified().left(200)), false);
+                    emit message(code == 0 ? QStringLiteral("%1 is added.").arg(name) : QStringLiteral("NetworkManager didn't take %1: %2").arg(name, (err + out).simplified().left(200)), false, code != 0);
                     look();
                 });
         return {};
@@ -344,14 +396,21 @@ QString OwnVpns::add(const QString& file, QString* key)
     return {};
 }
 
+QString OwnVpns::nameProblem(const QString& key, const QString& given) const
+{
+    const QString name = given.simplified();
+    if (name.isEmpty()) return QStringLiteral("Type a name first.");
+    for (const Vpn& one : m_all)
+        if (one.key() != key && one.name.compare(name, Qt::CaseInsensitive) == 0) return QStringLiteral("“%1” is already in the list.").arg(one.name);
+    return {};
+}
+
 QString OwnVpns::rename(const QString& key, const QString& given)
 {
-    QString name = given.simplified();
-    if (name.isEmpty()) return QStringLiteral("It needs a name.");
+    const QString name = given.simplified();
+    if (const QString why = nameProblem(key, name); !why.isEmpty()) return why;
     const Vpn* v = find(key);
     if (!v || v->system) return QStringLiteral("It can't be renamed here.");
-    for (const Vpn& one : std::as_const(m_all))
-        if (one.key() != key && one.name.compare(name, Qt::CaseInsensitive) == 0) return QStringLiteral("There is a %1 already.").arg(one.name);
     for (QString& one : m_s.ownVpns) {
         QStringList f = one.split(QLatin1Char('\t'));
         if (f.size() < 3 || f.at(0) != v->kind || f.at(1) != v->name) continue;
@@ -364,15 +423,29 @@ QString OwnVpns::rename(const QString& key, const QString& given)
     return {};
 }
 
-void OwnVpns::remove(const QString& key)
+QString OwnVpns::remove(const QString& key)
 {
     const Vpn* v = find(key);
-    if (!v || v->system) return;
+    if (!v || v->system) return {};
     const QString kind = v->kind, name = v->name;
-    m_s.ownVpns.removeIf([&](const QString& one) { return one.section(QLatin1Char('\t'), 0, 0) == kind && one.section(QLatin1Char('\t'), 1, 1) == name; });
+    QString line;
+    m_s.ownVpns.removeIf([&](const QString& one) {
+        const bool it = one.section(QLatin1Char('\t'), 0, 0) == kind && one.section(QLatin1Char('\t'), 1, 1) == name;
+        if (it) line = one;
+        return it;
+    });
     m_problems.remove(key);
     keep();
     emit message(QStringLiteral("%1 is out of the list. Its file is still there.").arg(name), false);
+    look();
+    return line;
+}
+
+void OwnVpns::putBack(const QString& removed)
+{
+    if (removed.isEmpty() || m_s.ownVpns.contains(removed)) return;
+    m_s.ownVpns << removed;
+    keep();
     look();
 }
 
@@ -385,8 +458,11 @@ void OwnVpns::say(const QString& key, Phase phase, const QString& problem)
         if (v.key() != key) continue;
         v.phase = phase;
         v.problem = problem;
-        if (!problem.isEmpty()) emit message(QStringLiteral("%1: %2").arg(v.name, problem), false);
+        v.slow = false;
+        if (!problem.isEmpty()) emit message(QStringLiteral("%1: %2").arg(v.name, problem), false, true);
     }
+    if (phase == Phase::Connecting) m_trying[key].start();
+    else m_trying.remove(key);
     if (problem.isEmpty()) m_problems.remove(key);
     else m_problems.insert(key, problem);
     emit changed();
@@ -394,7 +470,7 @@ void OwnVpns::say(const QString& key, Phase phase, const QString& problem)
 
 void OwnVpns::expect(const QString& key, bool on)
 {
-    m_wishes.insert(key, {on, kTries});
+    m_wishes.insert(key, {on, QDateTime::currentDateTime()});
     if (!m_poll.isActive()) m_poll.start();
     QTimer::singleShot(1500, this, &OwnVpns::look);
 }
@@ -418,13 +494,14 @@ void OwnVpns::connectTo(const QString& key)
         return;
     }
     say(key, Phase::Connecting);
-    const auto done = [this, key](int code, const QString& out, const QString& err) {
+    const QString who = !v.id.isEmpty() ? QStringLiteral("NetworkManager") : v.kind == QLatin1String("wireguard") ? QStringLiteral("WireGuard") : QStringLiteral("Windows");
+    const auto done = [this, key, who](int code, const QString& out, const QString& err) {
         if (code == 0) {
             expect(key, true);
             return;
         }
         const QString text = (out + QLatin1Char(' ') + err).simplified();
-        say(key, Phase::Off, text.isEmpty() ? QStringLiteral("It didn't connect.") : text.left(240));
+        say(key, Phase::Off, text.isEmpty() ? QStringLiteral("It didn't connect.") : QStringLiteral("It didn't connect. %1 says: %2").arg(who, text.left(240)));
     };
     if (!v.id.isEmpty()) {
         runTool(this, tool, {QStringLiteral("connection"), QStringLiteral("up"), QStringLiteral("uuid"), v.id}, 90000, done);
@@ -470,7 +547,7 @@ void OwnVpns::disconnectFrom(const QString& key)
     say(key, Phase::Disconnecting);
     const auto done = [this, key](int code, const QString& out, const QString& err) {
         if (code == 0) expect(key, false);
-        else say(key, Phase::On, (out + QLatin1Char(' ') + err).simplified().left(240));
+        else say(key, Phase::On, QStringLiteral("It's still connected. ") + (out + QLatin1Char(' ') + err).simplified().left(240));
     };
     if (!v.id.isEmpty()) {
         runTool(this, tool, {QStringLiteral("connection"), QStringLiteral("down"), QStringLiteral("uuid"), v.id}, 30000, done);

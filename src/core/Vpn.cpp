@@ -396,6 +396,32 @@ QList<SystemVpn> networkManager(const QString& list)
     return out;
 }
 
+QString openvpnProblem(const QString& log)
+{
+    static const struct {
+        const char *sign, *means;
+    } known[] = {
+        {"AUTH_FAILED", "The server didn't accept the user name or the password."},
+        {"private key password verification failed", "The password of the file's key isn't right."},
+        {"certificate verify failed", "The server's certificate isn't the one that the file expects."},
+        {"Cannot resolve host address", "Its server's address wasn't found. Check the address in the file, and that this computer is online."},
+        {"TLS key negotiation failed", "Its server doesn't answer. It may be off, or a firewall is in between."},
+        {"Connection refused", "Its server refuses the connection. OpenVPN may not be running there."},
+        {"WSAECONNREFUSED", "Its server refuses the connection. OpenVPN may not be running there."},
+        {"adapters on this system are currently in use", "OpenVPN has no free network adapter. Disconnect another VPN first."},
+        {"Options error", "OpenVPN can't read its file."},
+    };
+    // The last one that is in it.
+    qsizetype last = -1;
+    const char* means = nullptr;
+    for (const auto& one : known)
+        if (const qsizetype at = log.lastIndexOf(QLatin1String(one.sign)); at > last) {
+            last = at;
+            means = one.means;
+        }
+    return means ? QString::fromLatin1(means) : QString();
+}
+
 QString hours(qint64 seconds)
 {
     const qint64 minutes = qMax<qint64>(0, seconds) / 60, h = minutes / 60, m = minutes % 60;
