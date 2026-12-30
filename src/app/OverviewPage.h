@@ -58,7 +58,7 @@ public:
     struct Jellyfin {
         bool known = false;                   // signed in and answering
         QString hint;                         // else what to do about it
-        QString version, libraries;           // "10.11.0", "1,204 films, 86 shows"
+        QString version, libraries;           // "10.11.0", "1,204 movies, 86 shows"
         QList<Watcher> watching;
     };
     void setJellyfin(std::function<Jellyfin()> f) { m_jellyfin = std::move(f); }
@@ -82,7 +82,8 @@ signals:
     void pageWanted(const QString& key);
     void consoleWanted(const QString& command);   // typed there, not run
     void vpnWanted(bool on);
-    void lookWanted();                        // the VPN's, Tailscale's and Jellyfin's pages look again
+    void lookWanted();                        // the VPN's and Tailscale's pages look again
+    void watchingWanted();                    // Jellyfin's page asks who is watching, if it's time to
 
 protected:
     void showEvent(QShowEvent* e) override;

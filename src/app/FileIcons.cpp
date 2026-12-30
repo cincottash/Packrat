@@ -31,6 +31,7 @@ const QHash<QString, QString>& all()
         {QStringLiteral("shield"), QStringLiteral("M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-4.500")},
         {QStringLiteral("person"), QStringLiteral("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.500 20.500a7.500 7.500 0 0 1 15 0")},
         {QStringLiteral("alert"), QStringLiteral("M12 4l9.500 16h-19zM12 10v4.500M12 17.300h.01")},
+        {QStringLiteral("jellyfin"), QStringLiteral("M12 2.700C8 2.700 2 14.700 4 18.700c1.300 2.700 14.700 2.700 16 0 2-4-4-16-8-16zM12 9.300c-2 0-4 5.300-3.300 6.700.700 1.300 6 1.300 6.700 0C16 14.700 14 9.300 12 9.300z")},
         {QStringLiteral("guide"), QStringLiteral("M5 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H5zM13 6a2 2 0 0 1 2-2h5v14h-5a2 2 0 0 0-2 2")},
         // Files
         {QStringLiteral("folder"), QStringLiteral("M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")},
@@ -78,6 +79,19 @@ const QHash<QString, QString>& all()
         {QStringLiteral("gallery"), QStringLiteral("M4 4h16v10H4zM4 18h3M10.5 18h3M17 18h3")},
         {QStringLiteral("details"), QStringLiteral("M4 4h16v16H4zM15 4v16")},
         {QStringLiteral("detailsLeft"), QStringLiteral("M4 4h16v16H4zM9 4v16")},
+        // Jellyfin
+        {QStringLiteral("tv"), QStringLiteral("M3 7h18v12H3zM8 2l4 5 4-5")},
+        {QStringLiteral("star"), QStringLiteral("M12.0 3.2L14.4 9.3L20.9 9.7L15.9 13.9L17.5 20.2L12.0 16.7L6.5 20.2L8.1 13.9L3.1 9.7L9.6 9.3z")},
+        {QStringLiteral("activity"), QStringLiteral("M3 12h4l2.500-7 4 14 2.500-7h5")},
+        {QStringLiteral("tasks"), QStringLiteral("M4 6h2.500M4 12h2.500M4 18h2.500M11 6h9M11 12h9M11 18h9")},
+        {QStringLiteral("plug"), QStringLiteral("M8.500 3v5M15.500 3v5M5.500 8h13v4a6.500 6.500 0 0 1-13 0zM12 18.500V22")},
+        {QStringLiteral("key"), QStringLiteral("M7.500 7.800a4.200 4.200 0 1 0 0 8.400 4.200 4.200 0 0 0 0-8.400M11.700 12H21v4M17 12v3")},
+        {QStringLiteral("save"), QStringLiteral("M4 4h13l3 3v13H4zM8 4v5h7V4M8 20v-6.500h8V20")},
+        {QStringLiteral("device"), QStringLiteral("M4 4h16v11H4zM9 20h6M12 15v5")},
+        {QStringLiteral("play"), QStringLiteral("M7 4.500l12 7.500-12 7.500z")},
+        {QStringLiteral("pause"), QStringLiteral("M8.500 5v14M15.500 5v14")},
+        {QStringLiteral("stop"), QStringLiteral("M6 6h12v12H6z")},
+        {QStringLiteral("message"), QStringLiteral("M3 5h18v12h-9.500L7 21v-4H3z")},
         // The guide
         {QStringLiteral("phone"), QStringLiteral("M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2")},
         {QStringLiteral("settings"), QStringLiteral("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1")},

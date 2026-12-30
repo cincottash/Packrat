@@ -119,6 +119,7 @@ QToolButton#link:disabled { color: @muted; }
 QToolButton#link::menu-indicator { image: none; width: 0; }
 QPlainTextEdit { background: @log_bg; border: 1px solid @border; border-radius: 6px;
     font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; padding: 4px; }
+QPlainTextEdit[words="true"] { font-family: "@family"; font-size: @sizept; }
 QTableView { background: @input; alternate-background-color: @log_bg; border: 1px solid @border; border-radius: 6px;
     gridline-color: @border; selection-background-color: @accent; selection-color: @accent_text; outline: none; }
 QTableView::item { padding: 2px 6px; }
@@ -132,10 +133,14 @@ QHeaderView::down-arrow { image: url(@down); }
 QHeaderView { background: @card; border: none; border-bottom: 1px solid @border; }
 QTableCornerButton::section { background: @card; border: none; }
 QLabel#pill { border-radius: 11px; padding: 3px 12px; font-weight: 600; }
-QLabel#pill[tone="ok"] { color: @ok; background: @ok_bg; }
-QLabel#pill[tone="warn"] { color: @warn; background: @warn_bg; }
-QLabel#pill[tone="err"] { color: @err; background: @err_bg; }
-QLabel#pill[tone="idle"] { color: @muted; background: @track; }
+QLabel#smallPill { border-radius: 9px; padding: 1px 9px; font-size: 9pt; }
+QLabel#pill[tone="ok"], QLabel#smallPill[tone="ok"] { color: @ok; background: @ok_bg; }
+QLabel#pill[tone="warn"], QLabel#smallPill[tone="warn"] { color: @warn; background: @warn_bg; }
+QLabel#pill[tone="err"], QLabel#smallPill[tone="err"] { color: @err; background: @err_bg; }
+QLabel#pill[tone="idle"], QLabel#smallPill[tone="idle"] { color: @muted; background: @track; }
+QLabel#checkLine { background: transparent; }
+QLabel#checkLine[tone="ok"] { color: @ok; }
+QLabel#checkLine[tone="warn"] { color: @warn; }
 QLabel[tone="ok"] { color: @ok; }
 QLabel[tone="err"] { color: @err; }
 QLabel[tone="warn"] { color: @warn; }
@@ -198,6 +203,9 @@ QToolButton#fileTool:disabled { color: @muted; }
 QToolButton#fileTool[danger="true"] { color: @err; }
 QToolButton#primary { background: @accent; color: @accent_text; border: none; border-radius: 7px; font-weight: 600; padding: 7px 14px; }
 QToolButton#primary:hover { background: @accent_hover; }
+QToolButton#primary[popupMode="1"] { padding-right: 32px; }
+QToolButton#primary::menu-button { border: none; border-left: 1px solid @accent_hover; border-top-right-radius: 7px; border-bottom-right-radius: 7px; width: 22px; }
+QToolButton#primary::menu-button:hover { background: @accent_hover; }
 QToolButton#primary:disabled { background: @track; color: @muted; }
 QFrame#viewSwitch { background: transparent; border: 1px solid @border; border-radius: 9px; }
 QFrame#viewSwitch QToolButton#fileTool { padding: 5px; }
@@ -213,20 +221,30 @@ QLabel#chip { background: @track; color: @muted; border-radius: 10px; padding: 2
 QFrame#chosenBar QLabel { background: transparent; }
 QLabel#toast { background: @card; color: @text; border: 1px solid @border; border-radius: 15px; padding: 7px 16px; }
 /* Thin scroll bars without arrows. */
-QWidget#filesPage QScrollBar:vertical, QWidget#guidePage QScrollBar:vertical { width: 12px; background: transparent; border: none; margin: 0; }
-QWidget#filesPage QScrollBar:horizontal, QWidget#guidePage QScrollBar:horizontal { height: 12px; background: transparent; border: none; margin: 0; }
-QWidget#filesPage QScrollBar::handle, QWidget#guidePage QScrollBar::handle { background: @scroll; border-radius: 3px; margin: 3px; }
-QWidget#filesPage QScrollBar::handle:vertical, QWidget#guidePage QScrollBar::handle:vertical { min-height: 36px; }
-QWidget#filesPage QScrollBar::handle:horizontal, QWidget#guidePage QScrollBar::handle:horizontal { min-width: 36px; }
-QWidget#filesPage QScrollBar::handle:hover, QWidget#filesPage QScrollBar::handle:pressed, QWidget#guidePage QScrollBar::handle:hover, QWidget#guidePage QScrollBar::handle:pressed { background: @muted; }
-QWidget#filesPage QScrollBar::add-line, QWidget#filesPage QScrollBar::sub-line, QWidget#guidePage QScrollBar::add-line, QWidget#guidePage QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }
-QWidget#filesPage QScrollBar::add-page, QWidget#filesPage QScrollBar::sub-page, QWidget#guidePage QScrollBar::add-page, QWidget#guidePage QScrollBar::sub-page { background: none; }
+QWidget[thin="true"] QScrollBar:vertical { width: 12px; background: transparent; border: none; margin: 0; }
+QWidget[thin="true"] QScrollBar:horizontal { height: 12px; background: transparent; border: none; margin: 0; }
+QWidget[thin="true"] QScrollBar::handle { background: @scroll; border-radius: 3px; margin: 3px; }
+QWidget[thin="true"] QScrollBar::handle:vertical { min-height: 36px; }
+QWidget[thin="true"] QScrollBar::handle:horizontal { min-width: 36px; }
+QWidget[thin="true"] QScrollBar::handle:hover, QWidget[thin="true"] QScrollBar::handle:pressed { background: @muted; }
+QWidget[thin="true"] QScrollBar::add-line, QWidget[thin="true"] QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }
+QWidget[thin="true"] QScrollBar::add-page, QWidget[thin="true"] QScrollBar::sub-page { background: none; }
 QFrame#fileActivity { background: @card; border: none; border-top: 1px solid @border; }
 /* The guide */
 QScrollArea#guideScroll, QWidget#guideIn { background: transparent; border: none; }
 QFrame#guideSide { background: transparent; border: none; border-right: 1px solid @border; }
 QFrame#vpnFrame { background: transparent; border: 1px solid @border; border-radius: 8px; }
 QFrame#vpnRail { background: transparent; border: none; border-right: 1px solid @border; }
+QListView#posters { background: transparent; border: none; border-radius: 0; }
+QToolButton#posterArrow { background: @card; border: 1px solid @border; border-radius: 17px; padding: 0; }
+QToolButton#posterArrow:hover { border-color: @accent; }
+QLabel#mediaTitle { font-size: 17pt; font-weight: 600; background: transparent; }
+QLabel#quickCode { font-size: 24pt; font-weight: 700; letter-spacing: 5px; background: transparent; }
+QListWidget#jellyMenu { background: transparent; border: none; border-radius: 0; }
+QListWidget#jellyMenu::item { border-radius: 6px; padding: 0 9px; color: @text; }
+QListWidget#jellyMenu::item:disabled { color: @muted; background: transparent; }
+QListWidget#jellyMenu::item:hover:!disabled { background: @faint; }
+QListWidget#jellyMenu::item:selected { background: @accent; color: @accent_text; }
 QLabel#vpnState { font-size: 14pt; font-weight: 600; background: transparent; }
 QLabel#guideTitle { font-size: 21pt; font-weight: 700; background: transparent; }
 QLabel#guideLead { font-size: 12pt; color: @muted; background: transparent; }
@@ -257,6 +275,8 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     std::sort(keys.begin(), keys.end(), [](const QString& a, const QString& b) { return a.size() > b.size(); });
     for (const QString& k : keys) s.replace(QLatin1Char('@') + k, t.colors.value(k));
     s.replace(QStringLiteral("@tick"), tick);
+    s.replace(QStringLiteral("@family"), QApplication::font().family());
+    s.replace(QStringLiteral("@size"), QString::number(QApplication::font().pointSizeF()));
     const bool darkTheme = !isLight(t.c("bg"));
     s.replace(QStringLiteral("@down"), darkTheme ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
     s.replace(QStringLiteral("@up"), darkTheme ? QStringLiteral(":/up_light.svg") : QStringLiteral(":/up_dark.svg"));

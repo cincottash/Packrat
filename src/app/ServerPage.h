@@ -151,6 +151,8 @@ public:
     QList<core::RemoteEntry> selectedEntries() const;
     bool busy() const { return m_transferring; }
     void serversEdited();                                     // another page changed a server's settings (Network)
+    // A file or a folder by the name Jellyfin has for it: in Docker that is its container's. Connects first, if need be.
+    void showJellyfinPath(const QString& path);
     // --screenshot --server-sample: the file manager as if connected, with made-up folders (README pictures; nothing
     // is connected and no command works).
     void showSampleForScreenshot();
@@ -288,6 +290,7 @@ private:
     bool m_transferring = false;                              // a job or a copy to or from the server runs
     int m_listSeq = 0;                                        // the listing asked for last: older ones aren't shown
     QStringList m_selectAfter;                                // chosen once the folder is there
+    QString m_jellyfinPath;                                   // to be shown once the page is connected
     QString m_statusLines;                                    // the server menu's: drive, Jellyfin, uptime
     int m_ping = -1;                                          // milliseconds for a question and its answer
     bool m_paneAsked = false;                                 // the details pane in a window too narrow for it by itself

@@ -78,7 +78,7 @@ QString openText(const QString& page)
                                            {QStringLiteral("server"), QStringLiteral("Open Files")},        {QStringLiteral("console"), QStringLiteral("Open the Console")},
                                            {QStringLiteral("network"), QStringLiteral("Open Network")},     {QStringLiteral("tailscale"), QStringLiteral("Open Tailscale")},
                                            {QStringLiteral("docker"), QStringLiteral("Open Docker")},       {QStringLiteral("overview"), QStringLiteral("Open the Overview")},
-                                           {QStringLiteral("vpn"), QStringLiteral("Open VPN")}};
+                                           {QStringLiteral("vpn"), QStringLiteral("Open VPN")},             {QStringLiteral("jellyfin"), QStringLiteral("Open Jellyfin")}};
     return t.value(page);
 }
 
@@ -89,6 +89,7 @@ QString minutes(const Article& a) { return a.minutes == 1 ? QStringLiteral("1 mi
 GuidePage::GuidePage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_guide(guide(Device::Pc))
 {
     setObjectName(QStringLiteral("guidePage"));
+    setProperty("thin", true);
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     m_stack = new QStackedWidget;

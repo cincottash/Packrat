@@ -111,6 +111,15 @@ void fields(Settings& s, F&& f)
     f("docker_networks_table_state", s.dockerNetworksTableState);
     f("overview_server", s.overviewServer);
     f("overview_connects", s.overviewConnects);
+    f("jellyfin_server", s.jellyfinServer);
+    f("jellyfin_user", s.jellyfinUser);
+    f("jellyfin_stay", s.jellyfinStay);
+    f("jellyfin_device", s.jellyfinDevice);
+    f("jellyfin_place", s.jellyfinPlace);
+    f("jellyfin_poster", s.jellyfinPoster);
+    f("jellyfin_sort", s.jellyfinSort);
+    f("jellyfin_player", s.jellyfinPlayer);
+    f("list_states", s.listStates);
     f("docker_server", s.dockerServer);
     f("docker_connects", s.dockerConnects);
     f("docker_stacks", s.dockerStacks);
@@ -158,6 +167,14 @@ void get(const QJsonObject& o, const char* k, std::map<QString, QStringList>& v)
         for (const QJsonValue& x : it.value().toArray()) v[it.key()] << x.toString();
 }
 
+void get(const QJsonObject& o, const char* k, std::map<QString, QByteArray>& v)
+{
+    if (!o.value(QLatin1String(k)).isObject()) return;
+    for (auto& one : v) one.second.clear();   // (never erased: the lists keep pointers to them)
+    const QJsonObject all = o.value(QLatin1String(k)).toObject();
+    for (auto it = all.begin(); it != all.end(); ++it) v[it.key()] = QByteArray::fromBase64(it.value().toString().toLatin1());
+}
+
 void put(QJsonObject& o, const char* k, const QString& v) { o[QLatin1String(k)] = v; }
 void put(QJsonObject& o, const char* k, bool v) { o[QLatin1String(k)] = v; }
 void put(QJsonObject& o, const char* k, int v) { o[QLatin1String(k)] = v; }
@@ -168,6 +185,13 @@ void put(QJsonObject& o, const char* k, const std::map<QString, QStringList>& v)
     QJsonObject all;
     for (const auto& [name, list] : v)
         if (!list.isEmpty()) all[name] = QJsonArray::fromStringList(list);
+    o[QLatin1String(k)] = all;
+}
+void put(QJsonObject& o, const char* k, const std::map<QString, QByteArray>& v)
+{
+    QJsonObject all;
+    for (const auto& [name, state] : v)
+        if (!state.isEmpty()) all[name] = QString::fromLatin1(state.toBase64());
     o[QLatin1String(k)] = all;
 }
 
@@ -281,6 +305,7 @@ bool Settings::resetLayout()
                               &tailscaleKeysTableState, &dockerContainersTableState, &dockerStacksTableState, &dockerImagesTableState,
                               &dockerVolumesTableState, &dockerNetworksTableState})
         state->clear();
+    for (auto& one : listStates) one.second.clear();
     return changed;
 }
 

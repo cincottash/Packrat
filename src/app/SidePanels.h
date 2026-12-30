@@ -1,5 +1,5 @@
-// The panels beside the Files page's folder (Places, the details), moved as the other pages' cards are: dragged by the
-// strip at their top to the folder's other side, and kept there with the strip's padlock or with Lock Cards. (The user,
+// The panels beside the Files page's folder (Places, the details) and the Jellyfin page's menu, moved as the other pages'
+// cards are: dragged by the strip at their top to the other side, and kept there with the strip's padlock or with Lock Cards. (The user,
 // 2026-12-29: "I should be able to move the right hand side or the left to whatever format I want".) The strip's dots and
 // padlock come with the pointer, so the page stays quiet without it.
 #pragma once
@@ -39,6 +39,7 @@ public:
     bool dragging() const { return m_ghost; }
     QMenu* menuFor(const QString& id, QWidget* parent);    // the strip's right click and its three dots
     QWidget* strip(const QString& id) const;               // tests
+    bool locksShown = false;                               // the padlocks are there without the pointer, as on the cards beside them
 
 signals:
     void changed();                                        // a side or a lock: to be kept

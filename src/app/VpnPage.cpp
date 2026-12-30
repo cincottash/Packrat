@@ -92,6 +92,7 @@ private:
 VpnPage::VpnPage(Settings& s, QWidget* parent)
     : Page(parent), m_s(s), m_express(new ExpressVpn(this)), m_windscribe(new Windscribe(this)), m_own(new OwnVpns(s, this))
 {
+    setProperty("thin", true);
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(400);
     connect(&m_saveTimer, &QTimer::timeout, this, [this] { m_s.save(appdata::settingsFile()); });

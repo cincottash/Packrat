@@ -1,5 +1,7 @@
 #include "DashParts.h"
 
+#include "FileIcons.h"
+
 #include <QHelpEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -153,12 +155,13 @@ void Rows::paintEvent(QPaintEvent*)
     const int h = rowHeight(), w = width(), gap = 14;
     // The columns of all rows: each as wide as its longest text, the text's own takes what's left.
     int names = 0, texts = 0, rights = 0;
-    bool dots = false, bars = false;
+    bool dots = false, bars = false, icon = false;
     for (const Row& r : std::as_const(m_rows)) {
-        names = qMax(names, (m_look == Table && r.dot ? sm : fm).horizontalAdvance(r.name));
+        names = qMax(names, (m_look == Table && !m_plain && (r.dot || !r.icon.isEmpty()) ? sm : fm).horizontalAdvance(r.name));
         texts = qMax(texts, fm.horizontalAdvance(r.text));
         rights = qMax(rights, fm.horizontalAdvance(r.right));
-        dots = dots || r.dot;
+        dots = dots || r.dot || !r.icon.isEmpty();
+        icon = icon || !r.icon.isEmpty();
         bars = bars || r.share >= 0;
     }
     const auto draw = [&](int i, const QRect& r, const QString& s, const QColor& c, const QFont& f, Qt::Alignment a = Qt::AlignLeft) {
@@ -170,7 +173,7 @@ void Rows::paintEvent(QPaintEvent*)
         p.setPen(c);
         const QString shown = QFontMetrics(f).elidedText(s, Qt::ElideRight, r.width() + 1);
         if (shown != s) m_cut[i] = true;
-        p.drawText(r, int(a | Qt::AlignVCenter | Qt::TextSingleLine), shown);
+        p.drawText(r, int(a | Qt::AlignVCenter | Qt::TextSingleLine | Qt::TextDontClip), shown);
     };
     for (int i = 0; i < m_rows.size(); ++i) {
         const Row& r = m_rows.at(i);
@@ -197,21 +200,23 @@ void Rows::paintEvent(QPaintEvent*)
         } else {
             int x = 0;
             if (dots) {
-                if (r.dot) {
+                if (!r.icon.isEmpty()) {
+                    icons::paint(&p, r.icon, QRectF(1, y + h / 2.0 - 8, 16, 16), muted);
+                } else if (r.dot) {
                     p.setPen(Qt::NoPen);
                     p.setBrush(tone(palette(), r.tone));
-                    p.drawEllipse(QPointF(5, y + h / 2.0), 3.5, 3.5);
+                    p.drawEllipse(QPointF(icon ? 9 : 5, y + h / 2.0), 3.5, 3.5);
                 }
-                x = 18;
+                x = icon ? 26 : 18;
             }
             const int right = qMin(rights, w * 40 / 100);
             // The bar is the first to go in a narrow card.
             const int left = w - x - (rights ? right + gap : 0), bar = bars && left > 300 ? qBound(70, left / 4, 240) : 0;
             const int room = left - (bar ? bar + gap : 0);
-            const bool one = texts == 0;
+            const bool one = texts == 0, named = r.dot || !r.icon.isEmpty();
             const int name = one ? room : qMin(names, qMax(room * 45 / 100, room - gap - texts));
-            draw(i, QRect(x, y, name + 1, h), r.name, r.dot ? text : muted, r.dot ? strong() : font());
-            if (!one) draw(i, QRect(x + name + gap, y, room - name - gap, h), r.text, r.dot ? muted : text, font());
+            draw(i, QRect(x, y, name + 1, h), r.name, named ? text : muted, named && !m_plain ? strong() : font());
+            if (!one) draw(i, QRect(x + name + gap, y, room - name - gap, h), r.text, named ? muted : text, font());
             if (bar && r.share >= 0) drawBar(p, QRectF(x + room + gap, y + h / 2.0 - 4, bar, 8), r.share, tone(palette(), QStringLiteral("accent")), palette());
             if (rights) draw(i, QRect(w - right, y, right, h), r.right, r.dot ? muted : text, font(), Qt::AlignRight);
             if (i + 1 < m_rows.size()) {

@@ -429,8 +429,9 @@ QWidget* SettingsDialog::jellyfinPage()
     auto* v = new QVBoxLayout(page);
     v->setSpacing(10);
     v->addWidget(heading(QStringLiteral("JELLYFIN SERVER")));
-    v->addWidget(note(QStringLiteral("Optional. With a server and an API key, Jellyfin is asked to look at the library "
-                                     "right after downloads, so new videos show up at once instead of at its next scan.")));
+    v->addWidget(note(QStringLiteral("Optional. Jellyfin is asked to look at the library right after downloads, so new videos show up at once "
+                                     "instead of at its next scan. If you are signed in on the Jellyfin page, that is enough. Otherwise it "
+                                     "needs the server's address and an API key.")));
     auto* refresh = new QCheckBox(QStringLiteral("Refresh the Library After Downloads"));
     refresh->setChecked(m_s.jellyfinRefresh);
     connect(refresh, &QCheckBox::toggled, this, [this](bool on) { m_s.jellyfinRefresh = on; changed(); });

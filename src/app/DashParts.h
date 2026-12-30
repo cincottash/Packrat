@@ -26,7 +26,7 @@ public:
     enum Look {
         Facts,       // Kernel     7.0.0-31
         Bars,        // Media_10  Hard Disk, 10 TB      2.6 TB free of 9.1 TB, and a bar under it
-        Table        // ● name   text    [bar]   right
+        Table        // ● name   text    [bar]   right (a dot or an icon)
     };
     struct Row {
         QString name = {}, text = {}, right = {};
@@ -35,12 +35,14 @@ public:
         bool dot = false;
         QString key = {};        // opened(key) when it's clicked; empty: nothing happens
         QString tip = {};        // else: what was cut off
+        QString icon = {};       // Table: in place of the dot
         bool operator==(const Row&) const = default;
     };
     explicit Rows(Look look, QWidget* parent = nullptr);
     void setRows(const QList<Row>& rows);
     const QList<Row>& rows() const { return m_rows; }
     void setEmptyText(const QString& text);   // in place of the rows while there are none
+    void setPlain(bool on) { m_plain = on; }  // Table: the names aren't bold (a log's lines)
     QString shownText() const;                // tests: every row's text
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -64,6 +66,7 @@ private:
     QFont strong() const;
 
     Look m_look;
+    bool m_plain = false;
     QList<Row> m_rows;
     QString m_empty;
     int m_hover = -1, m_pressed = -1;

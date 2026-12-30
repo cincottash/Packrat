@@ -43,7 +43,7 @@ public:
         m_own = own;
         setCursor(own || all ? Qt::ArrowCursor : Qt::OpenHandCursor);
         setToolTip(all ? QStringLiteral("Lock Cards is on: every panel stays where it is.")
-                   : own ? QStringLiteral("Locked in place: its padlock unlocks it.") : QStringLiteral("Drag %1 to the other side of the folder.").arg(name));
+                   : own ? QStringLiteral("Locked in place: its padlock unlocks it.") : QStringLiteral("Drag %1 to the other side.").arg(name));
         hovered(m_over);
     }
     bool over() const { return m_over; }
@@ -102,7 +102,7 @@ private:
     {
         m_over = on;
         m_more->setVisible(on);
-        m_lock->setVisible(on || m_own);
+        m_lock->setVisible(on || m_own || m_all->locksShown);
         update();
     }
 

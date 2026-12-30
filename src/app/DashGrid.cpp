@@ -15,6 +15,8 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 
+#include <utility>
+
 using namespace core::grid;
 
 namespace {
@@ -118,11 +120,31 @@ void DashGrid::start()
     for (const Cell& c : std::as_const(m_layout)) {
         make(c.id);
         updateCard(c.id);
-        card(c.id)->show();
     }
+    arrange(false);
+}
+
+void DashGrid::arrange(bool slide)
+{
     m_now = tidy(asShown(withLocks(m_layout)), m_columns);
     shape();
-    take(m_now, false);
+    for (const Cell& c : std::as_const(m_layout)) {
+        QFrame* f = card(c.id);
+        const int i = indexOf(m_now, c.id);
+        if (i >= 0 && f->isHidden()) f->setGeometry(place(m_now.at(i)));   // it appears at its place, and doesn't slide there
+        f->setVisible(i >= 0);
+    }
+    take(m_now, slide);
+}
+
+void DashGrid::setAway(const QString& id, bool away)
+{
+    if (away == m_away.contains(id)) return;
+    if (away) m_away.insert(id);
+    else m_away.remove(id);
+    if (!m_started || m_customizing || !isShown(id)) return;
+    if (!m_held.isEmpty()) m_later = true;
+    else arrange(true);
 }
 
 int DashGrid::fitting() const
@@ -171,6 +193,7 @@ Layout DashGrid::withLocks(Layout l) const
 
 Layout DashGrid::asShown(Layout l) const
 {
+    l.removeIf([this](const Cell& c) { return isAway(c.id); });
     for (Cell& c : l)
         if (isFolded(c.id)) c.h = qMin(c.h, m_foldedRows);
     return l;
@@ -196,6 +219,15 @@ void DashGrid::make(const QString& id)
     c.title = title;
     c.title->setObjectName(QStringLiteral("cardTitle"));
     h->addWidget(c.title, 1);
+    if (k->linked) {
+        c.link = new QToolButton;
+        c.link->setObjectName(QStringLiteral("link"));
+        c.link->setText(k->link);
+        c.link->setCursor(Qt::PointingHandCursor);
+        c.link->setProperty("wanted", !k->link.isEmpty());
+        h->addWidget(c.link);
+        connect(c.link, &QToolButton::clicked, this, [run = k->linked] { run(); });
+    }
     c.show = new QToolButton;
     c.show->setObjectName(QStringLiteral("link"));
     c.show->setText(QStringLiteral("Show ▴"));
@@ -241,7 +273,18 @@ void DashGrid::make(const QString& id)
 
 void DashGrid::setTitle(const QString& id, const QString& text)
 {
-    if (m_cards.contains(id) && m_cards.value(id).title->text() != text) m_cards.value(id).title->setText(text);
+    if (m_cards.contains(id) && m_cards.value(id).title->text() != text.toUpper()) m_cards.value(id).title->setText(text.toUpper());
+}
+
+void DashGrid::setLink(const QString& id, const QString& text, const QString& whyNot)
+{
+    QToolButton* b = m_cards.value(id).link;
+    if (!b) return;
+    b->setText(text);
+    b->setProperty("wanted", !text.isEmpty());
+    b->setEnabled(whyNot.isEmpty());
+    b->setToolTip(whyNot);
+    updateCard(id);
 }
 
 // A card without a title of its own: its dots and padlock at the top right; folded, its name beside them.
@@ -261,6 +304,7 @@ void DashGrid::updateCard(const QString& id)
     const bool folded = isFolded(id), free = canMove(id), over = c.frame->underMouse() || m_held == id;
     cardlock::show(c.lock, isCardLocked(id), m_locked);
     c.show->setVisible(folded);
+    if (c.link) c.link->setVisible(!folded && c.link->property("wanted").toBool());
     c.body->setVisible(!folded);
     c.more->setVisible(over || m_customizing);
     c.corner->setVisible(free && !folded && (over || m_customizing));
@@ -288,8 +332,6 @@ void DashGrid::setShown(const QString& id, bool shown)
         if (m_columns != kColumns) c.w = qMin(m_columns, qMax(k->least.width(), (c.w + 1) / 2));
         make(id);
         m_layout = added(withLocks(m_layout), c, m_columns);
-        card(id)->setGeometry(place(m_layout.at(indexOf(m_layout, id))));
-        card(id)->show();
         updateCard(id);
     } else {
         m_layout = removed(withLocks(m_layout), id, m_columns);
@@ -307,9 +349,7 @@ void DashGrid::setShown(const QString& id, bool shown)
         l = shown ? added(withLocks(l), {id, 0, 0, k->usual.width(), k->usual.height()}, kColumns) : removed(withLocks(l), id, kColumns);
         wide = l.isEmpty() ? QStringList{kNoCards} : toText(l);
     }
-    m_now = tidy(asShown(withLocks(m_layout)), m_columns);
-    shape();
-    take(m_now, true);
+    arrange(true);
     keep();
     emit shownChanged(id);
 }
@@ -340,9 +380,7 @@ void DashGrid::setFolded(const QString& id, bool folded)
     m_s.foldedCards.removeAll(key(id));
     if (folded) m_s.foldedCards << key(id);
     updateCard(id);
-    m_now = tidy(asShown(withLocks(m_layout)), m_columns);
-    shape();
-    take(m_now, true);
+    arrange(true);
     emit changed();
 }
 
@@ -360,10 +398,8 @@ void DashGrid::setCardLocked(const QString& id, bool locked)
             c.x = m_now.at(i).x;
             c.y = m_now.at(i).y;
         }
-    m_now = tidy(asShown(withLocks(m_layout)), m_columns);
     updateCard(id);
-    shape();
-    take(m_now, true);
+    arrange(true);
     keep();
 }
 
@@ -376,9 +412,11 @@ void DashGrid::setLocked(bool locked)
 
 void DashGrid::setCustomizing(bool on)
 {
+    const bool other = on != m_customizing && !m_away.isEmpty();
     m_customizing = on;
     for (const Cell& c : std::as_const(m_layout)) updateCard(c.id);
     if (!on && m_started && fitting() != m_columns) start();
+    else if (other && m_started) arrange(true);
 }
 
 void DashGrid::addParts(QMenu* m, const QString& id)
@@ -655,8 +693,12 @@ void DashGrid::release(bool back)
     f->setProperty("held", false);
     f->style()->unpolish(f);
     f->style()->polish(f);
-    shape();
-    take(m_now, true);
+    if (std::exchange(m_later, false)) {
+        arrange(true);
+    } else {
+        shape();
+        take(m_now, true);
+    }
     updateCard(id);
     if (other) keep();
 }

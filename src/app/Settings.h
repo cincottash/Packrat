@@ -122,6 +122,18 @@ struct Settings {
     QString overviewServer;              // by name; empty: the Files page's
     bool overviewConnects = true;        // it connects by itself when it's opened (until it was disconnected by hand)
 
+    // Jellyfin (its own page; the sign-in itself is in the system's credential store)
+    QString jellyfinServer;              // the address signed in to
+    QString jellyfinUser;                // by name
+    bool jellyfinStay = true;            // Stay Signed In
+    QString jellyfinDevice;              // what this app is to the server: made once
+    QString jellyfinPlace;               // the place shown: "home", "dashboard", "library/<id>"...
+    int jellyfinPoster = 150;            // a poster's width in a library (Ctrl + the wheel)
+    std::map<QString, QStringList> jellyfinSort;   // of each library: what it's sorted by, "down", and its Show box
+    QString jellyfinPlayer;              // where Play plays: empty or "vlc", "browser"
+
+    std::map<QString, QByteArray> listStates;      // lists by their name: "jellyfin_users" (widths, order and sort)
+
     // Docker (its own page)
     QString dockerServer;                // by name; empty: the Files page's
     bool dockerConnects = false;         // the page connects by itself when it's opened (after the first time)

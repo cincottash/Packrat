@@ -2080,13 +2080,9 @@ void YouTubePage::onAllDone(bool stopped)
         }
         const QString key = secrets::load();
         if (m_s.jellyfinRefresh && m_queue->finishedCount() > 0 && !m_engine->isSample()) {
-            if (key.isEmpty()) {
-                log(QStringLiteral("Jellyfin wasn't asked to refresh: no API key yet (Settings, Jellyfin Server)."));
-            } else {
-                m_net->jellyfinRefresh(m_s.jellyfinUrl, key, [this](bool ok, const QString& msg) {
-                    log(ok ? msg : QStringLiteral("Jellyfin wasn't refreshed: %1").arg(msg));
-                });
-            }
+            const auto said = [this](bool ok, const QString& msg) { log(ok ? msg : QStringLiteral("Jellyfin wasn't refreshed: %1").arg(msg)); };
+            if (!key.isEmpty()) m_net->jellyfinRefresh(m_s.jellyfinUrl, key, said);
+            else if (!m_jellyfinScan || !m_jellyfinScan(said)) log(QStringLiteral("Jellyfin wasn't asked to refresh: sign in on the Jellyfin page, or add an API key (Settings, Jellyfin Server)."));
         }
     }
     updateButtons();

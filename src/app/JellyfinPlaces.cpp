@@ -1,0 +1,435 @@
+#include "JellyfinPlaces.h"
+
+#include "Dashboard.h"
+#include "MenuHelp.h"
+#include "TailscaleDialogs.h"
+
+#include <QComboBox>
+#include <QDesktopServices>
+#include <QFileInfo>
+#include <QFormLayout>
+#include <QJsonArray>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMenu>
+#include <QProcess>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QRegularExpression>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QUrl>
+#include <QVBoxLayout>
+
+using namespace core::jelly;
+using jellyparts::add;
+using jellyparts::text;
+
+namespace {
+
+QString q(const char* s) { return QString::fromUtf8(s); }
+constexpr int kAtMost = 150;                                      // songs or episodes given to a player at once
+
+bool isSeries(const Item& i) { return i.type == QLatin1String("Series"); }
+bool isMany(const Item& i) { return i.type == QLatin1String("MusicAlbum") || i.type == QLatin1String("Playlist") || i.type == QLatin1String("BoxSet") || i.type == QLatin1String("Season") || i.type == QLatin1String("MusicArtist"); }
+
+}  // namespace
+
+JellyActions::JellyActions(JellyfinClient& c, Settings& s, QWidget* page) : QObject(page), m_c(c), m_s(s), m_page(page)
+{
+    run = [](const QString& program, const QStringList& arguments) { return QProcess::startDetached(program, arguments); };
+    browse = [](const QUrl& url) { QDesktopServices::openUrl(url); };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Playing
+
+QString JellyActions::player(bool* mpv)
+{
+    if (mpv) *mpv = false;
+    static const QString vlc = [] {
+        QString found = QStandardPaths::findExecutable(q("vlc"));
+#ifdef Q_OS_WIN
+        QStringList likely;
+        for (const QSettings::Format f : {QSettings::Registry64Format, QSettings::Registry32Format}) likely << QSettings(q("HKEY_LOCAL_MACHINE\\SOFTWARE\\VideoLAN\\VLC"), f).value(q("InstallDir")).toString() + q("/vlc.exe");
+        for (const char* folder : {"ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"}) likely << qEnvironmentVariable(folder) + q("/VideoLAN/VLC/vlc.exe");
+        for (const QString& one : std::as_const(likely))
+            if (found.isEmpty() && one.size() > 8 && QFileInfo(one).isFile()) found = one;
+#endif
+        return found;
+    }();
+    if (!vlc.isEmpty()) return vlc;
+    static const QString other = QStandardPaths::findExecutable(q("mpv"));
+    if (mpv) *mpv = !other.isEmpty();
+    return other;
+}
+
+QString JellyActions::playerName()
+{
+    bool mpv = false;
+    return player(&mpv).isEmpty() ? QString() : mpv ? q("mpv") : q("VLC");
+}
+
+QList<JellyActions::Target> JellyActions::targets() const
+{
+    const QString name = playerName();
+    QList<Target> l{{q("vlc"), QStringLiteral("%1 on This Computer").arg(name.isEmpty() ? q("VLC") : name), name.isEmpty() ? q("VLC isn't installed on this computer. It's free: videolan.org.") : QString()}, {q("browser"), q("Browser"), {}}};
+    for (const Session& s : m_c.sessions()) {
+        if (!s.control || !s.playsVideo || s.deviceId == m_c.deviceId()) continue;
+        l << Target{s.id, s.device.isEmpty() ? s.client : s.device, {}};
+    }
+    return l;
+}
+
+QString JellyActions::usual() const
+{
+    const QList<Target> all = targets();
+    for (const Target& t : all)
+        if (t.id == m_s.jellyfinPlayer && t.whyNot.isEmpty()) return t.id;
+    return all.first().whyNot.isEmpty() ? all.first().id : q("browser");
+}
+
+void JellyActions::play(const Item& i, const QString& where, bool fromStart)
+{
+    const QString to = where.isEmpty() ? usual() : where;
+    if (!where.isEmpty() && (where == QLatin1String("vlc") || where == QLatin1String("browser")) && m_s.jellyfinPlayer != where) {
+        m_s.jellyfinPlayer = where;                               // Play goes there from now on; a device isn't always there
+        emit settingsChanged();
+    }
+    if (to == QLatin1String("browser")) return openInBrowser(i.id);
+    if (!isSeries(i) && !isMany(i)) return start({i}, to, fromStart ? 0 : i.at);
+
+    // A show goes on where it was left, or begins; everything else is played from its start to its end.
+    const QPointer<JellyActions> self(this);
+    const auto play = [self, to, fromStart](const QList<Item>& l) {
+        if (!self) return;
+        if (l.isEmpty()) emit self->said(q("There is nothing in it to play."), true);
+        else self->start(l, to, fromStart ? 0 : l.first().at);
+    };
+    const auto failed = [self](const JellyfinClient::Answer& a) {
+        if (self && !a.ok()) emit self->said(a.error, true);
+        return !a.ok();
+    };
+    if (isSeries(i)) {
+        m_c.get(q("/Shows/NextUp"), {{q("userId"), m_c.userId()}, {q("seriesId"), i.id}, {q("limit"), q("1")}}, [this, self, play, failed, i](const JellyfinClient::Answer& a) {
+            if (!self || failed(a)) return;
+            const QList<Item> next = parseItems(a.json()).items;
+            if (!next.isEmpty()) return play(next);
+            m_c.get(QStringLiteral("/Shows/%1/Episodes").arg(i.id), {{q("userId"), m_c.userId()}, {q("limit"), q("1")}}, [play, failed](const JellyfinClient::Answer& b) {
+                if (!failed(b)) play(parseItems(b.json()).items);
+            });
+        });
+        return;
+    }
+    const JellyfinClient::Query all{{q("userId"), m_c.userId()}, {q("parentId"), i.id}, {q("recursive"), q("true")}, {q("filters"), q("IsNotFolder")}, {q("sortBy"), i.type == QLatin1String("BoxSet") ? q("PremiereDate,SortName") : q("ParentIndexNumber,IndexNumber,SortName")}, {q("limit"), QString::number(kAtMost)}};
+    if (i.type == QLatin1String("Playlist"))
+        m_c.get(QStringLiteral("/Playlists/%1/Items").arg(i.id), {{q("userId"), m_c.userId()}, {q("limit"), QString::number(kAtMost)}}, [play, failed](const JellyfinClient::Answer& a) { if (!failed(a)) play(parseItems(a.json()).items); });
+    else if (i.type == QLatin1String("MusicArtist"))
+        m_c.get(q("/Items"), {{q("userId"), m_c.userId()}, {q("artistIds"), i.id}, {q("recursive"), q("true")}, {q("includeItemTypes"), q("Audio")}, {q("sortBy"), q("Album,ParentIndexNumber,IndexNumber")}, {q("limit"), QString::number(kAtMost)}}, [play, failed](const JellyfinClient::Answer& a) { if (!failed(a)) play(parseItems(a.json()).items); });
+    else
+        m_c.get(q("/Items"), all, [play, failed](const JellyfinClient::Answer& a) { if (!failed(a)) play(parseItems(a.json()).items); });
+}
+
+void JellyActions::start(const QList<Item>& items, const QString& where, qint64 at)
+{
+    const QString title = items.size() == 1 ? fullName(items.first()) : QStringLiteral("%1 and %2 more").arg(fullName(items.first())).arg(items.size() - 1);
+    if (where == QLatin1String("vlc")) return inPlayer(items, at);
+    QStringList ids;
+    for (const Item& i : items) ids << plainId(i.id);
+    QString name = q("the device");
+    for (const Target& t : targets())
+        if (t.id == where) name = t.name;
+    m_c.playOn(where, ids.join(QLatin1Char(',')), at, [self = QPointer<JellyActions>(this), title, name](bool ok, const QString& why) {
+        if (self) emit self->said(ok ? QStringLiteral("%1 plays on %2.").arg(title, name) : why, !ok);
+    });
+}
+
+void JellyActions::inPlayer(const QList<Item>& items, qint64 at)
+{
+    m_c.streamAddress(items.first(), [self = QPointer<JellyActions>(this), items, at](const QString& url) {
+        if (!self) return;
+        bool mpv = false;
+        const QString program = player(&mpv), name = mpv ? q("mpv") : q("VLC"), title = fullName(items.first());
+        QStringList args;
+        for (qsizetype k = 0; k < items.size(); ++k) {
+            // The others go the way the first one went: with the sign-in's token or without it.
+            args << (k == 0 ? url : self->m_c.streamLike(url, items.at(k)));
+            if (mpv) continue;
+            if (k == 0 && at > 0) args << QStringLiteral(":start-time=%1").arg(at / kTicks);
+            args << QStringLiteral(":meta-title=%1").arg(fullName(items.at(k)));
+        }
+        if (mpv) {
+            if (items.size() == 1) args.prepend(QStringLiteral("--force-media-title=%1").arg(title));
+            if (at > 0) args.prepend(QStringLiteral("--start=%1").arg(at / kTicks));
+        }
+        const bool ok = self->run(program, args);
+        emit self->said(ok ? QStringLiteral("%1 opens in %2%3.").arg(title, name, at > 0 ? QStringLiteral(" at %1").arg(clock(at)) : QString()) : QStringLiteral("%1 couldn't be started.").arg(name), !ok);
+    });
+}
+
+void JellyActions::openInBrowser(const QString& id) { browse(QUrl(m_c.pageAddress(id))); }
+
+void JellyActions::showInFiles(const Item& i)
+{
+    if (!i.path.isEmpty()) return void(emit fileWanted(i.path));
+    // (the lists don't bring the paths)
+    m_c.get(q("/Items/") + i.id, {{q("userId"), m_c.userId()}}, [self = QPointer<JellyActions>(this)](const JellyfinClient::Answer& a) {
+        if (!self) return;
+        const Item whole = parseItem(a.json().object());
+        if (!a.ok()) emit self->said(a.error, true);
+        else if (whole.path.isEmpty()) emit self->said(self->m_c.isAdmin() ? q("It has no file or folder of its own.") : q("Jellyfin tells the folder only to administrators."), true);
+        else emit self->fileWanted(whole.path);
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Marking
+
+void JellyActions::setPlayed(const Item& i, bool on)
+{
+    m_c.setPlayed(i.id, on, [self = QPointer<JellyActions>(this), i, on](bool ok, const QString& why) {
+        if (!self) return;
+        if (!ok) return void(emit self->said(why, true));
+        Item now = i;
+        now.played = on;
+        now.at = 0;
+        if (on) now.unplayed = 0;
+        else if (now.folder) now.unplayed = qMax(1, now.children);
+        emit self->changed(now);
+    });
+}
+
+void JellyActions::setFavorite(const Item& i, bool on)
+{
+    m_c.setFavorite(i.id, on, [self = QPointer<JellyActions>(this), i, on](bool ok, const QString& why) {
+        if (!self) return;
+        if (!ok) return void(emit self->said(why, true));
+        Item now = i;
+        now.favorite = on;
+        emit self->changed(now);
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Its menu
+
+void JellyActions::addTargets(QMenu* m, const Item& i)
+{
+    const QString last = usual();
+    for (const Target& t : targets()) {
+        QAction* a = add(m, t.name, t.whyNot, [this, i, id = t.id] { play(i, id); });
+        a->setCheckable(true);
+        a->setChecked(t.id == last && t.whyNot.isEmpty());
+    }
+}
+
+QMenu* JellyActions::menuFor(const Item& i)
+{
+    auto* m = new QMenu(m_page);
+    const QPointer<JellyActions> self(this);
+    m->addAction(q("&Open"), m, [this, i] { emit openWanted(i); });
+    const bool plays = i.plays() || isSeries(i) || isMany(i);
+    if (plays) {
+        m->addAction(i.at > 0 ? QStringLiteral("&Continue at %1").arg(clock(i.at)) : isSeries(i) ? q("&Play the Next Episode") : q("&Play"), m, [this, i] { play(i); });
+        if (i.at > 0) m->addAction(q("Play From the &Start"), m, [this, i] { play(i, {}, true); });
+        QMenu* on = m->addMenu(q("Play O&n"));
+        on->setToolTipsVisible(true);
+        addTargets(on, i);
+    }
+    m->addSeparator();
+    if (i.type != QLatin1String("Person")) {
+        if (i.type != QLatin1String("MusicArtist") && i.type != QLatin1String("Playlist")) m->addAction(i.type == QLatin1String("MusicAlbum") || i.type == QLatin1String("Audio") ? i.played ? q("Mark as &Not Played") : q("Mark as &Played") : i.played ? q("Mark as &Unwatched") : q("Mark as &Watched"), m, [this, i] { setPlayed(i, !i.played); });
+        m->addAction(i.favorite ? q("Remove From &Favorites") : q("Add to &Favorites"), m, [this, i] { setFavorite(i, !i.favorite); });
+        m->addSeparator();
+        add(m, q("Show in F&iles"), m_c.isAdmin() || !i.path.isEmpty() ? QString() : q("Jellyfin tells the folder only to administrators."), [this, i] { showInFiles(i); }, q("Opens its folder on the Files page."));
+        const QString admin = m_c.isAdmin() ? QString() : q("Only an administrator can do that.");
+        if (canMatch(i)) add(m, q("Fix &Match…"), admin, [this, i] { fixMatch(i); }, q("Choose which title this is, when Jellyfin took it for another one."));
+        add(m, q("&Refresh…"), admin, [this, i] { refresh(i); }, q("Jellyfin looks for its facts and pictures again."));
+        m->addSeparator();
+    }
+    m->addAction(q("Open in the &Browser"), m, [this, i] { openInBrowser(i.id); });
+    return m;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Refresh, Fix Match
+
+void JellyActions::refresh(const Item& i)
+{
+    auto* d = new AskDialog(QStringLiteral("Refresh %1").arg(heading(i)), q("Refresh"), m_page->window());
+    d->setBusyText(q("Asking Jellyfin…"));
+    d->say(q("What should Jellyfin do?"));
+    auto* missing = new QRadioButton(q("Look for What Is Missing"));
+    auto* all = new QRadioButton(q("Replace All Facts and Pictures"));
+    auto* files = new QRadioButton(q("Look for New and Changed Files"));
+    missing->setChecked(true);
+    for (QRadioButton* b : {missing, all, files}) d->body()->addWidget(b);
+    if (!i.folder) files->hide();
+    d->say(q("Your media files stay as they are."), true);
+    d->setWork([this, i, all, files](JellyfinClient::Done done) {
+        const bool replace = all->isChecked();
+        const QString mode = files->isChecked() ? q("Default") : q("FullRefresh"), yes = replace ? q("true") : q("false");
+        m_c.change("POST", QStringLiteral("/Items/%1/Refresh").arg(i.id), {{q("metadataRefreshMode"), mode}, {q("imageRefreshMode"), mode}, {q("replaceAllMetadata"), yes}, {q("replaceAllImages"), yes}}, {}, {},
+                   [self = QPointer<JellyActions>(this), i, done](bool ok, const QString& why) {
+                       done(ok, why);
+                       if (!self || !ok) return;
+                       emit self->said(QStringLiteral("Jellyfin is looking at %1 again.").arg(heading(i)), false);
+                       QTimer::singleShot(6000, self, [self, id = i.id] { emit self->renewed(id); });
+                   });
+    });
+    d->open();
+}
+
+bool JellyActions::canMatch(const Item& i) { return i.type == QLatin1String("Movie") || i.type == QLatin1String("Series") || i.type == QLatin1String("MusicAlbum") || i.type == QLatin1String("MusicArtist") || i.type == QLatin1String("BoxSet"); }
+
+void JellyActions::fixMatch(const Item& i)
+{
+    auto* d = new AskDialog(QStringLiteral("Fix the Match of %1").arg(heading(i)), q("Use This One"), m_page->window());
+    d->setObjectName(q("fixMatch"));
+    d->setBusyText(q("Jellyfin is fetching its facts and pictures…"));
+    d->setMinimumWidth(620);
+    if (!i.path.isEmpty()) d->say(i.path, true);
+    auto* form = new QFormLayout;
+    auto* name = new QLineEdit(i.name);
+    auto* year = new QLineEdit(i.year > 0 ? QString::number(i.year) : QString());
+    auto* id = new QLineEdit;
+    id->setPlaceholderText(q("tt0017925, or its page's address"));
+    id->setToolTip(q("Finds exactly this one."));
+    form->addRow(q("Name"), name);
+    form->addRow(q("Year"), year);
+    const bool video = i.type == QLatin1String("Movie") || i.type == QLatin1String("Series");
+    if (video) form->addRow(q("IMDb ID"), id);
+    d->body()->addLayout(form);
+    auto* look = new QPushButton(q("Search"));
+    look->setAutoDefault(false);
+    auto* found = new QListWidget;
+    found->setObjectName(q("matches"));
+    found->setMinimumHeight(230);
+    found->setWordWrap(true);
+    auto* state = text(q("Search, then choose the right one."), "muted");
+    auto* row = new QHBoxLayout;
+    row->addWidget(state, 1);
+    row->addWidget(look);
+    d->body()->addLayout(row);
+    d->body()->addWidget(found, 1);
+    d->setReady(false, q("Choose one in the list first."));
+    auto matches = std::make_shared<QList<Match>>();
+    const QPointer<AskDialog> open(d);
+    const auto search = [this, open, i, name, year, id, found, state, look, matches] {
+        QJsonObject info{{q("Name"), name->text().trimmed()}};
+        if (year->text().trimmed().toInt() > 0) info[q("Year")] = year->text().trimmed().toInt();
+        static const QRegularExpression imdb(q("tt\\d{5,}"));
+        if (const auto m = imdb.match(id->text()); m.hasMatch()) info[q("ProviderIds")] = QJsonObject{{q("Imdb"), m.captured()}};
+        look->setEnabled(false);
+        state->setText(q("Searching…"));
+        m_c.send("POST", q("/Items/RemoteSearch/") + i.type, {}, QJsonDocument(QJsonObject{{q("SearchInfo"), info}, {q("ItemId"), i.id}, {q("IncludeDisabledProviders"), true}}).toJson(QJsonDocument::Compact),
+                 [open, found, state, look, matches](const JellyfinClient::Answer& a) {
+                     if (!open) return;
+                     look->setEnabled(true);
+                     *matches = parseMatches(a.json());
+                     found->clear();
+                     for (const Match& m : std::as_const(*matches)) {
+                         auto* it = new QListWidgetItem(QStringLiteral("%1%2\n%3").arg(m.name, m.year > 0 ? QStringLiteral(" (%1)").arg(m.year) : QString(), m.about.isEmpty() ? m.from : m.about.left(150) + (m.about.size() > 150 ? q("…") : QString())), found);
+                         it->setToolTip(m.about);
+                     }
+                     state->setText(!a.ok() ? a.error : matches->isEmpty() ? q("Nothing was found. Try less of the name, or leave the year out.") : q("Choose the right one."));
+                 }, 60000);
+    };
+    connect(look, &QPushButton::clicked, d, search);
+    for (QLineEdit* e : {name, year, id}) connect(e, &QLineEdit::returnPressed, d, search);
+    d->okButton()->setAutoDefault(false);
+    d->okButton()->setDefault(false);
+    connect(found, &QListWidget::currentRowChanged, d, [d](int r) { d->setReady(r >= 0, q("Choose one in the list first.")); });
+    d->setWork([this, i, found, matches](JellyfinClient::Done done) {
+        const int r = found->currentRow();
+        if (r < 0 || r >= matches->size()) return done(false, q("Choose one in the list first."));
+        m_c.send("POST", q("/Items/RemoteSearch/Apply/") + i.id, {{q("replaceAllImages"), q("true")}}, QJsonDocument(matches->at(r).all).toJson(QJsonDocument::Compact),
+                 [self = QPointer<JellyActions>(this), done, i, title = matches->at(r).name](const JellyfinClient::Answer& a) {
+                     done(a.ok(), a.error);
+                     if (!self || !a.ok()) return;
+                     emit self->said(QStringLiteral("It is %1 now.").arg(title), false);
+                     emit self->renewed(i.id);
+                 }, 120000);
+    });
+    d->open();
+    name->setFocus();
+    search();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A place
+
+JellyPlace::JellyPlace(JellyfinClient& c, Settings& s, JellyActions& a, const QString& key, const QList<Need>& needs) : m_c(c), m_s(s), m_do(a), m_needs(needs)
+{
+    auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(0, 0, 0, 0);
+    m_board = new Dashboard(s, key);
+    v->addWidget(m_board);
+    connect(m_board, &Dashboard::changed, this, &JellyPlace::settingsChanged);
+    connect(m_board->grid(), &DashGrid::shownChanged, this, [this](const QString&) {
+        look();
+        refill();
+    });
+    connect(&c, &JellyfinClient::changed, this, [this](int part) {
+        for (const Need& n : std::as_const(m_needs))
+            if (n.part == part) return refill();
+    });
+}
+
+void JellyPlace::start() { m_board->start(); }
+
+void JellyPlace::askAgain(JellyfinClient::Part p)
+{
+    m_asked[p].start();
+    m_c.load(p);
+}
+
+void JellyPlace::look()
+{
+    for (const Need& n : std::as_const(m_needs)) askAgain(n.part);
+}
+
+void JellyPlace::tick()
+{
+    for (const Need& n : std::as_const(m_needs)) {
+        int every = n.every;
+        if (every <= 0) continue;
+        if (n.part == JellyfinClient::Tasks)                      // while one runs, its bar moves
+            for (const Task& t : m_c.tasks())
+                if (t.running) every = qMin(every, 3);
+        QElapsedTimer& at = m_asked[n.part];
+        if (!at.isValid() || at.elapsed() >= every * 1000 - 200) askAgain(n.part);
+    }
+}
+
+JellyfinClient::Done JellyPlace::told(const QString& good)
+{
+    return [self = QPointer<JellyPlace>(this), good](bool ok, const QString& why) {
+        if (self && !(ok && good.isEmpty())) emit self->said(ok ? good : why, !ok);
+    };
+}
+
+AskDialog* JellyPlace::ask(const QString& title, const QString& yes, bool danger)
+{
+    auto* d = new AskDialog(title, yes, window(), danger);
+    d->setBusyText(q("Asking Jellyfin…"));
+    return d;
+}
+
+AskDialog* JellyPlace::sure(const QString& title, const QString& words, const QString& yes, std::function<void(JellyfinClient::Done)> work, bool danger)
+{
+    AskDialog* d = ask(title, yes, danger);
+    d->say(words);
+    d->setWork(std::move(work));
+    d->open();
+    return d;
+}
+
+jellyparts::List* JellyPlace::list(QVBoxLayout* into, const jellyparts::List::Shape& shape)
+{
+    auto* l = new jellyparts::List(m_s, shape);
+    into->addWidget(l, 1);
+    connect(l, &jellyparts::List::settingsChanged, this, &JellyPlace::settingsChanged);
+    return l;
+}

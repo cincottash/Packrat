@@ -14,6 +14,7 @@
 #include "SshConnection.h"
 #include "Thumbs.h"
 #include "core/FileKinds.h"
+#include "core/Jellyfin.h"
 #include "core/Format.h"
 
 #include <QActionGroup>
@@ -248,6 +249,7 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_sort->setShowHidden(m_s.serverShowHidden);
 
     setObjectName(QStringLiteral("filesPage"));
+    setProperty("thin", true);
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
@@ -1637,6 +1639,7 @@ void ServerPage::connectCurrent()
     connectServer(m_conn, p, this, [this, p](bool ok, const QString& error) {
         m_connecting = false;
         if (!ok) {
+            m_jellyfinPath.clear();
             log(QStringLiteral("Couldn't connect to %1: %2").arg(p.name, error));
             updateButtons();
             m_noticeText->setText(error);
@@ -1676,6 +1679,7 @@ void ServerPage::connectCurrent()
         updateButtons();
         refreshStatus();
         openFolder(start, Nav::Same);
+        if (!m_jellyfinPath.isEmpty()) showJellyfinPath(std::exchange(m_jellyfinPath, {}));
         lookAtDrives();
         countTrash();
     }, [this](const core::SshProfile& np) {   // Set Up Key Sign-In ran: the server's settings changed
@@ -1683,6 +1687,41 @@ void ServerPage::connectCurrent()
         saveSettingsSoon();
         refreshServerButtons();
         log(QStringLiteral("Key sign-in set up for %1: no password is needed from now on.").arg(np.name));
+    });
+}
+
+void ServerPage::showJellyfinPath(const QString& path)
+{
+    if (path.isEmpty() || m_sample) return;
+    if (!m_conn->isOpen()) {
+        m_jellyfinPath = path;
+        return connectCurrent();
+    }
+    struct Found {
+        QString path;
+        bool folder = false;
+    };
+    m_conn->run<Found>([path](core::SshSession& s) {
+        Found f;
+        const auto there = [&](const QString& p) {
+            RemoteEntry e;
+            QString why;
+            if (p.isEmpty() || !s.stat(p, &e, &why)) return false;
+            f = {p, e.isDir};
+            return true;
+        };
+        if (there(path)) return f;
+        QByteArray out;
+        int code = 0;
+        QString why;
+        if (s.exec(core::jelly::mountsCommand(), &out, nullptr, &code, &why)) there(core::jelly::onServer(path, QString::fromUtf8(out)));
+        return f;
+    }, [this, path](const Found& f) {
+        if (!m_conn->isOpen()) return;
+        if (f.path.isEmpty()) return log(QStringLiteral("Jellyfin has it at %1, but that isn't on this server. If Jellyfin runs in Docker, this user name may not ask Docker which folder it is.").arg(path));
+        if (f.folder) return openFolder(f.path);
+        m_selectAfter = {baseName(f.path)};
+        openFolder(core::parentRemote(f.path));
     });
 }
 

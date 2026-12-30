@@ -10,6 +10,7 @@
 #include <QFrame>
 #include <QHash>
 #include <QPointer>
+#include <QSet>
 #include <QTimer>
 #include <QVariantAnimation>
 
@@ -39,6 +40,8 @@ public:
         QStringList partsOff = {};                       // ... not shown until ticked
         QString tip = {};                                // in the list of cards
         bool plain = false;                              // no title of its own: the padlock comes with the pointer
+        QString link = {};                               // at the right of its title: "See All"
+        std::function<void()> linked = {};               // ... clicked
     };
 
     DashGrid(Settings& s, const QString& key, QWidget* parent = nullptr);
@@ -52,6 +55,8 @@ public:
     void setShown(const QString& id, bool shown);        // ticked in the list of cards
     bool partShown(const QString& id, const QString& part) const;
     void setPartShown(const QString& id, const QString& part, bool shown);
+    void setAway(const QString& id, bool away);          // it has nothing to show now: it isn't there until it has. Customize shows it.
+    bool isAway(const QString& id) const { return !m_customizing && m_away.contains(id); }
     bool isFolded(const QString& id) const;
     void setFolded(const QString& id, bool folded);
     bool isCardLocked(const QString& id) const;
@@ -71,7 +76,9 @@ public:
     core::grid::Layout layoutNow() const { return m_now; }
     int columns() const { return m_columns; }
     void setSlideMs(int ms) { m_slideMs = ms; }          // tests: 0
-    void setTitle(const QString& id, const QString& text);   // beside its name: "Drives" -> "DRIVES", or a count after it
+    void setTitle(const QString& id, const QString& text);   // in capitals, as all titles are
+    QToolButton* link(const QString& id) const { return m_cards.value(id).link; }   // null: it has none, or wasn't shown yet
+    void setLink(const QString& id, const QString& text, const QString& whyNot = {});   // empty: not there now; whyNot: greyed out
     QSize sizeHint() const override { return {600, 400}; }
 
 signals:
@@ -91,7 +98,7 @@ private:
         QFrame* frame = nullptr;
         QWidget *head = nullptr, *body = nullptr, *corner = nullptr;
         QLabel* title = nullptr;
-        QToolButton *more = nullptr, *show = nullptr;
+        QToolButton *more = nullptr, *show = nullptr, *link = nullptr;
         QAbstractButton* lock = nullptr;
     };
     const Kind* kind(const QString& id) const;
@@ -101,6 +108,7 @@ private:
     void take(const core::grid::Layout& l, bool slide);  // shows a layout
     core::grid::Layout withLocks(core::grid::Layout l) const;
     core::grid::Layout asShown(core::grid::Layout l) const;   // folded cards one row high
+    void arrange(bool slide);                            // shows the kept layout: without what is away, folded cards low
     void keep();
     void addParts(QMenu* m, const QString& id);
     int fitting() const;                                 // columns, for the width there is
@@ -126,6 +134,8 @@ private:
     double m_rowHeight = 52, m_rowLeast = 44, m_rowMost = 104;
     int m_foldedRows = 1;
     bool m_locked = false, m_customizing = false, m_started = false;
+    QSet<QString> m_away;
+    bool m_later = false;                                // one went away or came while a card was held
     int m_slideMs = 180;
     QVariantAnimation m_slide;
     QHash<QString, QPair<QRect, QRect>> m_way;           // from, to

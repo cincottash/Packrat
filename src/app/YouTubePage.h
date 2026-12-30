@@ -48,6 +48,10 @@ public:
     // tools: the download tools (nullptr with the sample engine, which needs none).
     YouTubePage(Settings& s, core::Engine* engine, Tools* tools, QWidget* parent = nullptr);
     ~YouTubePage() override;
+    // Asks Jellyfin to look at its libraries with the Jellyfin page's sign-in, when there is no API key. false: nobody is
+    // signed in there who may ask for it.
+    using Said = std::function<void(bool ok, const QString& text)>;
+    void setJellyfinScan(std::function<bool(Said)> f) { m_jellyfinScan = std::move(f); }
 
     QString key() const override { return QStringLiteral("youtube"); }
     QString title() const override { return QStringLiteral("YouTube"); }
@@ -166,6 +170,7 @@ private:
     void saveChannelsSoon();
     void finishUnattended(int code);
 
+    std::function<bool(Said)> m_jellyfinScan;
     Settings& m_s;
     core::Engine* m_engine;
     Tools* m_tools = nullptr;

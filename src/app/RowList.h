@@ -107,7 +107,7 @@ protected:
                 line = QRect(r.left(), r.top() + (r.height() - fm.height() - sm.height()) / 2, r.width(), fm.height());
                 p->setFont(smaller(o.font));
                 p->setPen(faint);
-                p->drawText(QRect(r.left(), line.bottom() + 1, r.width(), sm.height()), Qt::AlignVCenter | Qt::AlignLeft, sm.elidedText(under, Qt::ElideMiddle, r.width()));
+                p->drawText(QRect(r.left(), line.bottom() + 1, r.width(), sm.height()), Qt::AlignVCenter | Qt::AlignLeft, sm.elidedText(under, o.widget->property("sentence").toBool() ? Qt::ElideRight : Qt::ElideMiddle, r.width()));   // (a path is cut in its middle)
                 p->setPen(ink);
             }
             p->setFont(bold);

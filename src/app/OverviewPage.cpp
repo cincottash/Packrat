@@ -69,6 +69,7 @@ QString program(const Moving& m)
 
 OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_conn(new SshConnection(this))
 {
+    setProperty("thin", true);
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(400);
     connect(&m_saveTimer, &QTimer::timeout, this, [this] { m_s.save(appdata::settingsFile()); });
@@ -210,7 +211,11 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_sampleTimer.setInterval(kSampleEvery);
     connect(&m_sampleTimer, &QTimer::timeout, this, &OverviewPage::askSample);
     m_ownTimer.setInterval(kOwnEvery);   // what the app does itself needs no server
-    connect(&m_ownTimer, &QTimer::timeout, this, &OverviewPage::showCards);
+    connect(&m_ownTimer, &QTimer::timeout, this, [this] {
+        const DashGrid* g = m_board->grid();
+        if (!m_sample && (g->isShown(QStringLiteral("watching")) || g->isShown(QStringLiteral("jellyfin")) || (g->isShown(QStringLiteral("now")) && g->partShown(QStringLiteral("now"), QStringLiteral("watching"))))) emit watchingWanted();
+        showCards();
+    });
     m_lost.setSingleShot(true);
     connect(&m_lost, &QTimer::timeout, this, [this] {
         if (isVisible() && !m_connecting) connectNow(true);
@@ -289,7 +294,7 @@ void OverviewPage::addCards()
     m_board->add(Kind{.id = q("now"), .name = q("Happening Now"), .group = activity, .usual = QRect(0, 3, 7, 4), .least = QSize(3, 2),
                       .fill = list(&m_now, Rows::Table, "Nothing is being downloaded, copied, watched or updated right now."),
                       .parts = {{q("app"), q("What Packrat Does")}, {q("server"), q("Copies on the Server")}, {q("watching"), q("Who Is Watching")}, {q("upkeep"), q("Updates and Backups")}},
-                      .tip = q("Downloads, uploads, copies, updates and films that are playing.")});
+                      .tip = q("Downloads, uploads, copies, updates, and what is being watched.")});
     m_board->add(Kind{.id = q("transfers"), .name = q("Transfers"), .group = activity, .usual = QRect(0, 0, 6, 3), .atStart = false, .least = QSize(3, 2),
                       .fill = list(&m_transfers, Rows::Table, "No files are on their way."), .tip = q("Files on their way to the server, from it, and inside it.")});
     m_board->add(Kind{.id = q("torrents"), .name = q("Torrents"), .group = activity, .usual = QRect(0, 0, 6, 3), .atStart = false, .least = QSize(3, 2),
@@ -857,8 +862,8 @@ void OverviewPage::showSampleForScreenshot()
         Jellyfin j;
         j.known = true;
         j.version = QStringLiteral("10.11.0");
-        j.libraries = QStringLiteral("1,204 films, 86 shows");
-        j.watching = {{QStringLiteral("The General"), QStringLiteral("sam on Living Room TV"), QStringLiteral("26:10 of 1:18:00"), 0.34, false}};
+        j.libraries = QStringLiteral("1,204 movies, 86 shows");
+        j.watching = {{QStringLiteral("The General"), QStringLiteral("sam, Living Room TV"), QStringLiteral("26:10 of 1:18:00"), 0.34, false}};
         return j;
     };
     m_servers->clear();
