@@ -250,13 +250,7 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     m_themePreviewTimer.setSingleShot(true);
     m_themePreviewTimer.setInterval(90);
     connect(&m_themePreviewTimer, &QTimer::timeout, this, [this] {
-        if (m_themePreviewing.isEmpty()) return;
-        themes::apply(themes::forChoice(m_themePreviewing), centralWidget());
-        if (auto* page = qobject_cast<Page*>(m_stack->currentWidget())) {
-            page->applyLook();
-            themes::recolor(page);                         // (what it made anew)
-        }
-        m_sidebar->viewport()->update();
+        if (!m_themePreviewing.isEmpty()) showThemePreview(themes::forChoice(m_themePreviewing));
     });
 
     auto* central = new QWidget;
@@ -323,6 +317,7 @@ MainWindow::~MainWindow()
 QWidget* MainWindow::buildHeader()
 {
     auto* header = new QFrame;
+    m_header = header;
     header->setObjectName(QStringLiteral("header"));
     auto* h = new QHBoxLayout(header);
     h->setContentsMargins(8, 8, 14, 8);
@@ -784,14 +779,21 @@ QAction* MainWindow::addThemeAction(QMenu* menu, const QString& text, const QStr
 
 void MainWindow::applyTheme()
 {
-    QWidget* c = centralWidget();
-    if (c && !c->styleSheet().isEmpty()) {
-        c->setStyleSheet(QString());
-        c->setPalette(QPalette());
-        for (QWidget* w : c->findChildren<QWidget*>()) w->setPalette(QPalette());
-    }
-    themes::apply(themes::forChoice(m_s.theme));
+    const themes::Theme& t = themes::forChoice(m_s.theme);
+    if (!m_previewParts.isEmpty()) themes::endPreview(t, std::exchange(m_previewParts, {}));
+    themes::apply(t);
+    m_themeUsed = t.key;
     for (Page* p : std::as_const(m_pages)) p->applyLook();
+    m_sidebar->viewport()->update();
+}
+
+// What is seen of the window. The other pages, their hidden cards and dialogs have the theme once it is chosen.
+void MainWindow::showThemePreview(const themes::Theme& t)
+{
+    auto* page = qobject_cast<Page*>(m_stack->currentWidget());
+    if (m_previewParts.isEmpty()) m_previewParts = {menuBar(), m_header, m_sidebarHolder, page};
+    themes::preview(t, m_previewParts);
+    if (page) page->applyLook();
     m_sidebar->viewport()->update();
 }
 
@@ -806,7 +808,15 @@ void MainWindow::endThemePreview()
     m_themePreviewTimer.stop();
     if (m_themePreviewing.isEmpty()) return;
     m_themePreviewing.clear();
-    QTimer::singleShot(0, this, [this] { applyTheme(); });
+    // Once the click that closed the menu is through: it may have chosen the theme, then nothing is left to do.
+    QTimer::singleShot(0, this, [this] {
+        if (m_previewParts.isEmpty() || !m_themePreviewing.isEmpty()) return;
+        const themes::Theme& t = themes::forChoice(m_s.theme);
+        if (t.key != m_themeUsed) return applyTheme();
+        themes::endPreview(t, std::exchange(m_previewParts, {}));
+        if (auto* page = qobject_cast<Page*>(m_stack->currentWidget())) page->applyLook();
+        m_sidebar->viewport()->update();
+    });
 }
 
 bool MainWindow::followsOpacity(const QWidget* w) const { return w && w != this && w->isWindow(); }

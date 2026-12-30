@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QStyle>
 #include <QStyleOptionTab>
 #include <QTimer>
@@ -327,12 +328,24 @@ protected:
     void initStyleOption(QStyleOptionTab* o, int i) const override
     {
         QTabBar::initStyleOption(o, i);
-        const int room = style()->subElementRect(QStyle::SE_TabBarTabText, o, this).width() - fontMetrics().size(Qt::TextShowMnemonic, o->text).width();
+        const int all = style()->subElementRect(QStyle::SE_TabBarTabText, o, this).width();
+        o->text = FileTabs::shortened(tabText(i), fontMetrics(), all);
+        const int room = all - fontMetrics().size(Qt::TextShowMnemonic, o->text).width();
         const int blank = fontMetrics().horizontalAdvance(QChar(0x00A0));
         if (blank > 0 && room > blank) o->text += QString(room / blank, QChar(0x00A0));
     }
 };
 }  // namespace
+
+// "Media Server (4)" in a narrow tab: "Med… (4)". The number tells it from the others, so it is never what goes.
+QString FileTabs::shortened(const QString& text, const QFontMetrics& fm, int width)
+{
+    static const QRegularExpression number(QStringLiteral(" \\(\\d+\\)$"));
+    const QRegularExpressionMatch m = number.match(text);
+    if (!m.hasMatch() || fm.size(Qt::TextShowMnemonic, text).width() <= width) return fm.elidedText(text, Qt::ElideRight, width, Qt::TextShowMnemonic);
+    const QString end = m.captured(), name = fm.elidedText(text.left(m.capturedStart()), Qt::ElideRight, width - fm.horizontalAdvance(end), Qt::TextShowMnemonic);
+    return name.size() > 1 ? name + end : end.trimmed();      // (no room for a letter of the name: the number alone)
+}
 
 FileTabs::FileTabs(QWidget* parent) : QWidget(parent)
 {

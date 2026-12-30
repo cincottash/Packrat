@@ -122,6 +122,7 @@ public:
     void setFaint(int i, bool on);                // one that is over: its icon and name in grey
     void setCurrent(int i) { m_bar->setCurrentIndex(i); }
     QTabBar* bar() const { return m_bar; }
+    static QString shortened(const QString& text, const QFontMetrics& fm, int width);   // what fits of a tab's name; a number at its end stays
     ToolIcon* plus() const { return m_plus; }
     // Things can be let go on a tab, and one held over a tab for a moment brings it to the front.
     void setDrops(std::function<bool(int i, const QMimeData* d)> takes, std::function<void(int i, const QMimeData* d, Qt::DropAction a)> onDrop,

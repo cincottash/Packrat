@@ -54,6 +54,11 @@ public:
 
     void scrollBy(int lines);                            // > 0: back, into what has gone off the top
     void scrollToBottom();
+    // Lines longer than the screen (it was wider when they came): how many columns the longest one in view has, and the
+    // first column shown.
+    int widest() const;
+    int side() const { return m_side; }
+    void setSide(int column);
     void forgetScrollback();
     int scrolledBack() const { return m_scroll; }
     int canScrollBack() const { return int(m_scrollback.size()); }
@@ -96,6 +101,7 @@ private:
     void moveLines(int by);                              // the screen's lines went up (-1) or down (1)
 
     VTermScreenCell cellAt(int line, int col) const;     // line < 0: scrollback
+    int lengthOf(int line) const;                        // its columns: the screen's, or more
     QColor color(const VTermColor& c, bool fg) const;
     bool selected(int line, int col) const;
     void update() { if (changed) changed(); }
@@ -111,6 +117,7 @@ private:
     QList<QVector<VTermScreenCell>> m_scrollback;
     QHash<int, Cut> m_cut;                               // by the row they are on (not of a full-screen program)
     int m_scroll = 0;                                    // lines scrolled back
+    int m_side = 0;                                      // columns scrolled to the right
     QColor m_fg = Qt::white, m_bg = Qt::black, m_sel = QColor(80, 120, 200);
     QPoint m_selA{-1, -1}, m_selB{-1, -1};               // (col, line), line as in cellAtPoint
 };

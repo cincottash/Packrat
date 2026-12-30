@@ -189,7 +189,7 @@ QString ConsolePage::statusTone() const { return m_s.servers.isEmpty() ? QString
 
 void ConsolePage::applyLook()
 {
-    const themes::Theme& t = themes::forChoice(m_s.theme);
+    const themes::Theme& t = themes::now() ? *themes::now() : themes::forChoice(m_s.theme);   // (the one pointed at, in a preview)
     QColor sel(t.c(QStringLiteral("accent")));
     sel.setAlpha(120);
     for (TerminalWidget* term : findChildren<TerminalWidget*>())

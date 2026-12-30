@@ -1050,7 +1050,13 @@ void RemoteGrid::setHover(const QModelIndex& i)
 
 void RemoteGrid::keyPressEvent(QKeyEvent* e)
 {
-    if (m_hooks && (m_hooks->key(e) || choosesFirst(this, e, true))) return;
+    const bool column = m_shape == Shape::Column;
+    if (m_hooks && m_hooks->key(e)) return;
+    if (column && !(e->modifiers() & ~Qt::KeypadModifier) && (e->key() == Qt::Key_Left || e->key() == Qt::Key_Right)) {
+        emit stepped(e->key() == Qt::Key_Right);
+        return;
+    }
+    if (m_hooks && choosesFirst(this, e, !column)) return;
     QListView::keyPressEvent(e);
 }
 
@@ -1341,6 +1347,7 @@ ColumnsView::ColumnsView(const FileHooks* hooks, Thumbs* thumbs, QWidget* parent
     m_active->setObjectName(QStringLiteral("fileColumn"));
     m_active->setShape(RemoteGrid::Shape::Column);
     m_active->setMinimumWidth(270);
+    connect(m_active, &RemoteGrid::stepped, this, &ColumnsView::step);
     m_lay->addWidget(m_active, 1);
     setWidget(m_row);
 }
@@ -1414,6 +1421,28 @@ void ColumnsView::setFolder(const QString& path)
     place();
 }
 
+void ColumnsView::step(bool right)
+{
+    const auto nameAt = [](const QModelIndex& i) {
+        const RemoteEntry* e = i.isValid() ? entryOf(i.siblingAtColumn(0)) : nullptr;
+        return e ? e->name : QString();
+    };
+    if (!right) {   // back to the column before, where this folder is the chosen one
+        if (m_folder.isEmpty() || m_folder == QLatin1String("/")) return;
+        const QString up = core::parentRemote(m_folder);
+        const QModelIndexList rows = m_active->selectionModel() ? m_active->selectionModel()->selectedRows() : QModelIndexList();
+        m_last.insert(m_folder, rows.isEmpty() ? QString() : nameAt(rows.first()));
+        emit picked(up, m_folder.mid(up == QLatin1String("/") ? 1 : up.size() + 1));
+        return;
+    }
+    if (!m_peek.list) return;                                 // (a file is chosen, or nothing)
+    QString name = m_last.value(m_peek.folder);
+    bool there = false;
+    for (int r = 0; r < m_peek.sort->rowCount() && !there; ++r) there = nameAt(m_peek.sort->index(r, 0)) == name;
+    if (!there) name = m_peek.sort->rowCount() > 0 ? nameAt(m_peek.sort->index(0, 0)) : QString();
+    emit picked(QString(m_peek.folder), name);
+}
+
 void ColumnsView::place()
 {
     while (m_lay->count() > 0) delete m_lay->takeAt(0);
@@ -1482,6 +1511,7 @@ void ColumnsView::forget()
     }
     m_sides.clear();
     m_folder.clear();
+    m_last.clear();
     setPeek(QString());
 }
 

@@ -89,7 +89,7 @@ protected:
         const QString text = i.data().toString();
         opt.text.clear();
         o.widget->style()->drawControl(QStyle::CE_ItemViewItem, &opt, p, o.widget);
-        const themes::Theme& t = themes::forChoice(m_s.theme);
+        const themes::Theme& t = themes::now() ? *themes::now() : themes::forChoice(m_s.theme);   // (the one pointed at, in a preview)
         const bool chosen = o.state & QStyle::State_Selected;
         const QColor ink = o.palette.color(chosen ? QPalette::HighlightedText : QPalette::Text);
         const QColor faint = QColor(t.c(QStringLiteral("muted")));

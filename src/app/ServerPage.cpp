@@ -177,6 +177,12 @@ PlacesList::PlacesList(QWidget* parent) : QListWidget(parent)
     setContextMenuPolicy(Qt::CustomContextMenu);
     setAcceptDrops(true);
     setDropIndicatorShown(false);
+    m_notTrash.setSingleShot(true);
+    m_notTrash.setInterval(300);
+    connect(&m_notTrash, &QTimer::timeout, this, [this] {
+        m_overTrash = true;
+        if (onNotTrash) onNotTrash();
+    });
 }
 
 void PlacesList::mousePressEvent(QMouseEvent* e)
@@ -220,9 +226,18 @@ void PlacesList::dragMoveEvent(QDragMoveEvent* e)
     const bool toTrash = place == QLatin1String("trash:");   // (what is on this PC isn't put into the server's Trash)
     if (!onDrop || !RemoteMime::droppable(e->mimeData()) || place.isEmpty() || (toTrash && !e->mimeData()->hasFormat(RemoteMime::internalFormat()))) {
         setTarget(nullptr);
+        // Windows never hands over what is refused here, so the reason is said while the files are held over it.
+        if (!toTrash || !RemoteMime::droppable(e->mimeData())) {
+            m_notTrash.stop();
+            m_overTrash = false;
+        } else if (!m_overTrash && !m_notTrash.isActive()) {
+            m_notTrash.start();
+        }
         e->ignore();
         return;
     }
+    m_notTrash.stop();
+    m_overTrash = false;
     setTarget(it);
     e->setDropAction(RemoteMime::actionFor(e->mimeData(), e->modifiers()));
     e->accept();
@@ -230,12 +245,16 @@ void PlacesList::dragMoveEvent(QDragMoveEvent* e)
 
 void PlacesList::dragLeaveEvent(QDragLeaveEvent* e)
 {
+    m_notTrash.stop();
+    m_overTrash = false;
     setTarget(nullptr);
     e->accept();
 }
 
 void PlacesList::dropEvent(QDropEvent* e)
 {
+    m_notTrash.stop();
+    m_overTrash = false;
     setTarget(nullptr);
     QListWidgetItem* it = itemAt(e->position().toPoint());
     const QString place = it ? it->data(PlaceRole).toString() : QString();
@@ -250,6 +269,11 @@ void PlacesList::dropEvent(QDropEvent* e)
     }
     if (!onDrop || place.isEmpty()) {
         e->ignore();
+        return;
+    }
+    if (place == QLatin1String("trash:") && !e->mimeData()->hasFormat(RemoteMime::internalFormat())) {
+        e->ignore();
+        if (onNotTrash) onNotTrash();
         return;
     }
     const Qt::DropAction action = RemoteMime::actionFor(e->mimeData(), e->modifiers());
@@ -585,6 +609,7 @@ QWidget* ServerPage::buildLeft()
     m_places->onPin = [this](const QStringList& folders) {
         for (const QString& f : folders) pinFolder(f, true);
     };
+    m_places->onNotTrash = [this] { tell(QStringLiteral("The Trash takes files of the server only. Files on this PC stay where they are."), QStringLiteral("warn")); };
     connect(m_places, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) { openPlace(it->data(PlacesList::PlaceRole).toString()); });
     connect(m_places, &QWidget::customContextMenuRequested, this, &ServerPage::placesMenu);
     v->addWidget(m_places, 1);
@@ -673,7 +698,7 @@ QWidget* ServerPage::buildMiddle()
     connect(m_columns, &ColumnsView::wanted, this, &ServerPage::listColumn);
     connect(m_conn, &SshConnection::idle, this, &ServerPage::nextColumn);
     connect(m_columns, &ColumnsView::picked, this, [this](const QString& folder, const QString& name) {
-        m_selectAfter = {name};
+        m_selectAfter = name.isEmpty() ? QStringList() : QStringList{name};
         openFolder(folder);
     });
     connect(m_columns, &ColumnsView::opened, this, [this](const QString& path) { openFolder(path); });

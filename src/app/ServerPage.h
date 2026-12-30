@@ -65,6 +65,7 @@ public:
     std::function<void(const QMimeData*, Qt::DropAction, const QString& place)> onDrop;
     // Folders dropped on the free space or a heading: pinned (as in Dolphin's Places).
     std::function<void(const QStringList& folders)> onPin;
+    std::function<void()> onNotTrash;                         // files of this PC held over the Trash for a moment, or dropped there
 
 protected:
     void mousePressEvent(QMouseEvent* e) override;            // a right-click opens the menu and chooses nothing
@@ -77,6 +78,8 @@ protected:
 private:
     void setTarget(QListWidgetItem* it);
     QListWidgetItem* m_target = nullptr;                      // under a drag
+    QTimer m_notTrash;
+    bool m_overTrash = false;                                 // files of this PC are, and it was said
     friend class PlacesDelegate;
 };
 
