@@ -4,7 +4,7 @@
 
 ## Cards
 
-<img align="right" width="300" src="../.github/readme/card-drag.gif" alt="A card is dragged by its title: it stays faintly at its old place, a see-through copy follows the pointer, the card below slides up, and the card is dropped in its new place, then dragged back to the top">
+<img align="right" width="300" src="../.github/readme/card-drag.gif" alt="A card is dragged by its title: it follows the pointer, a dashed frame shows where it lands, the other cards make room, and it is dropped there, then dragged back to the top">
 
 - **Hide** / **Show** folds a card.
 - Drag a card by its title (or any empty part) to another place or into the other column.

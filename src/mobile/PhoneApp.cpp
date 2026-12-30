@@ -53,17 +53,17 @@ QColor over(const QColor& ground, const QColor& color, double part)
 
 // A color for words, as it is or moved towards the text's own (then towards black or white) until it's easy to read on
 // all of these grounds (4.5 to 1): on a phone the words are small, and the sun may shine on them.
-QString readable(const QColor& from, const QColor& text, const QList<QColor>& grounds)
+QString readable(const QColor& from, const QColor& text, const QList<QColor>& grounds, double least = 4.5)
 {
     const auto worst = [&grounds](const QColor& c) {
-        double least = 21;
-        for (const QColor& g : grounds) least = std::min(least, contrast(c, g));
-        return least;
+        double lowest = 21;
+        for (const QColor& g : grounds) lowest = std::min(lowest, contrast(c, g));
+        return lowest;
     };
     const QColor end = worst(Qt::white) > worst(Qt::black) ? QColor(Qt::white) : QColor(Qt::black);
     for (const auto& [a, b] : {std::pair(from, text), std::pair(text, end)})
         for (int step = 0; step <= 20; ++step)
-            if (const QColor c = over(a, b, step / 20.0); worst(c) >= 4.5) return c.name();
+            if (const QColor c = over(a, b, step / 20.0); worst(c) >= least) return c.name();
     return end.name();
 }
 
@@ -145,7 +145,7 @@ QVariantMap PhoneApp::colors() const
     put("err", readable(c("err"), text, {bg, card, c("err_bg")}));
     put("err_text", readable(contrast(Qt::white, QColor(m.value(QStringLiteral("err")).toString())) >= 4.5 ? QColor(Qt::white) : QColor(0x2A, 0x0E, 0x0E), text,
                              {QColor(m.value(QStringLiteral("err")).toString())}));
-    put("accent_text", readable(c("accent_text"), c("accent_text"), {accent}));
+    put("accent_text", readable(c("accent_text"), c("accent_text"), {accent}, 3));   // bold words and signs only: the theme's own, as on the PC
     // The chosen one in a row of places, and a small label.
     const QColor chosen = over(card, accent, 0.3), tag = over(card, accent, 0.2);
     put("chosen_bg", chosen.name());

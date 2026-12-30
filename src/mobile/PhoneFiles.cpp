@@ -297,7 +297,7 @@ QVariantList PhoneFiles::places() const
         if (!path.isEmpty()) l << QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("path"), path}, {QStringLiteral("kind"), kind}};
     };
     for (const QString& f : p.pinned) add(folderName(f), f, QStringLiteral("folder"));
-    add(QStringLiteral("Media"), p.mediaFolder, QStringLiteral("video"));
+    add(folderName(p.mediaFolder), p.mediaFolder, QStringLiteral("video"));   // by its own name: it may be a whole drive
     // Every drive the server has now, by itself; the system's own (the folder with everything in it) comes last.
     for (const QVariant& v : m_server.drives()) {
         const QVariantMap d = v.toMap();
