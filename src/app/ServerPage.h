@@ -4,8 +4,8 @@
 // List, icons and posters in four sizes, Columns or Gallery (FileViews.h); Ctrl and the mouse wheel step through the
 // sizes, and each folder keeps the view chosen in it.
 //
-// Around it: Places (home, media, the whole server, Trash, pinned and recent folders) with the drive's free space, a
-// path of folders to click, Back / Forward / Up, a search box that filters as you type (Enter searches the folders
+// Around it: Places (home, Trash, every drive of the server with its free space, pinned and recent folders), a path of
+// folders to click, Back / Forward / Up, a search box that filters as you type (Enter searches the folders
 // below), a pane with the chosen item's picture and facts. Cut / copy / paste / duplicate, drag and drop inside the
 // server and with Windows, the Trash (with Restore), bulk rename, archives, Properties and Undo run on the server
 // itself (core/RemoteOps), so copying a folder never goes through this PC.
@@ -16,6 +16,7 @@
 #include "Settings.h"
 #include "core/FolderHistory.h"
 #include "core/RemoteOps.h"
+#include "core/ServerFacts.h"
 #include "core/Ssh.h"
 
 #include <QElapsedTimer>
@@ -27,7 +28,6 @@
 #include <memory>
 
 class ChosenBar;
-class DriveBar;
 class ElideLabel;
 class FileTabs;
 class PathBar;
@@ -47,12 +47,12 @@ class SshConnection;
 class Thumbs;
 class ToolIcon;
 
-// Places (as Dolphin's): Home, Media Folder, Whole Server, Trash, then the folders pinned and the ones opened lately.
-// Items dragged onto a place are moved there (onto the Trash: to the Trash).
+// Places (as Dolphin's): Home and Trash, the server's drives with how full they are, then the folders pinned and the
+// ones opened lately. Items dragged onto a place are moved there (onto the Trash: to the Trash).
 class PlacesList : public QListWidget {
     Q_OBJECT
 public:
-    enum Role { PlaceRole = Qt::UserRole, IconRole, CountRole, HeadingRole };
+    enum Role { PlaceRole = Qt::UserRole, IconRole, CountRole, HeadingRole, UsedRole };   // UsedRole: a drive, 0 to 1
     explicit PlacesList(QWidget* parent = nullptr);
     void forgetTarget() { m_target = nullptr; }               // before the rows go (clear() deletes them)
     std::function<void(const QMimeData*, Qt::DropAction, const QString& place)> onDrop;
@@ -198,7 +198,7 @@ private:
     void sortMenu(QMenu* m);
     void moreMenu(const QPoint& globalPos);
     void newMenu(const QPoint& globalPos);
-    QString whyNoMediaFolder() const;                         // empty when Media Folder can open it
+    void lookAtDrives();                                      // in the background; the list shows what changed
     void updateButtons();
     void saveSettingsSoon();
     QAbstractItemView* currentView() const;                   // the list or grid in use
@@ -273,6 +273,11 @@ private:
     QList<core::remote::TrashItem> m_trashItems;              // the Trash view's rows, in the model's order
     int m_trashCount = -1;
     qint64 m_freeBytes = -1, m_diskTotal = -1;                // the drive the folder is on
+    QList<core::facts::Drive> m_drives;                       // all of the server's
+    QTimer m_driveTimer;                                      // looks again: one plugged in or filled up shows by itself
+    bool m_drivesAsked = false;
+    QStringList m_recentShown;                                // Recent as listed: a folder keeps its place while connected
+    QString m_placeChosen;                                    // the place clicked last: highlighted, if the folder is still its
     bool m_connecting = false;
     bool m_transferring = false;                              // a job or a copy to or from the server runs
     int m_listSeq = 0;                                        // the listing asked for last: older ones aren't shown
@@ -354,7 +359,6 @@ private:
     QSplitter* m_inner = nullptr;                             // the folder | its details
     QWidget* m_left = nullptr;
     PlacesList* m_places = nullptr;
-    DriveBar* m_drive = nullptr;
     QStackedWidget* m_pages = nullptr;                        // the notice, the folder
     QWidget* m_notice = nullptr;
     QLabel* m_noticeTitle = nullptr;

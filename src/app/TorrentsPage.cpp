@@ -96,26 +96,46 @@ class ProgressDelegate : public HoverDelegate {
 public:
     QColor accent, track;
     using HoverDelegate::HoverDelegate;
+    // The number and a bar long enough to read: the column is made that wide.
+    QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override
+    {
+        return QSize(kBarLeast + numberWidth(o.fontMetrics, i.data().toString()) + 20, HoverDelegate::sizeHint(o, i).height());
+    }
 
 protected:
+    static constexpr int kBarLeast = 54;
+    static int numberWidth(const QFontMetrics& fm, const QString& text) { return qMax(fm.horizontalAdvance(text), fm.horizontalAdvance(QStringLiteral("100 %"))); }
+
     void paintCell(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
+        // The row's background only: the base class would write the number too, under the bar and beside this one.
         QStyleOptionViewItem opt = o;
         initStyleOption(&opt, i);
         const QString text = opt.text;
         opt.text.clear();
-        HoverDelegate::paintCell(p, opt, i);
-        const double v = i.data(TorrentModel::ProgressRole).toDouble();
-        const QRect r = o.rect.adjusted(6, o.rect.height() / 2 - 4, -56, -(o.rect.height() / 2 - 4));
+        const QWidget* w = opt.widget;
+        (w ? w->style() : QApplication::style())->drawPrimitive(QStyle::PE_PanelItemViewItem, &opt, p, w);
+        const double v = qBound(0.0, i.data(TorrentModel::ProgressRole).toDouble(), 1.0);
+        const bool selected = o.state & QStyle::State_Selected;
+        const QRectF r(o.rect.left() + 6, o.rect.center().y() - 3.5, o.rect.width() - numberWidth(o.fontMetrics, text) - 20, 8);
         p->save();
+        p->setClipRect(o.rect);
         p->setRenderHint(QPainter::Antialiasing);
-        p->setPen(Qt::NoPen);
-        p->setBrush(track);
-        p->drawRoundedRect(r, 3, 3);
-        p->setBrush(accent);
-        p->drawRoundedRect(QRect(r.left(), r.top(), int(r.width() * qBound(0.0, v, 1.0)), r.height()), 3, 3);
-        p->setPen(o.palette.color(QPalette::Text));
-        p->drawText(o.rect.adjusted(0, 0, -6, 0), Qt::AlignRight | Qt::AlignVCenter, text);
+        if (r.width() >= 14) {   // a column made very narrow has the number only
+            p->setPen(Qt::NoPen);
+            // On a selected row, which has the accent color itself, the bar is drawn in the text's.
+            QColor behind = selected ? o.palette.color(QPalette::HighlightedText) : track;
+            if (selected) behind.setAlphaF(0.28f);
+            p->setBrush(behind);
+            p->drawRoundedRect(r, 3, 3);
+            if (v > 0) {
+                p->setBrush(selected ? o.palette.color(QPalette::HighlightedText) : accent);
+                p->drawRoundedRect(QRectF(r.left(), r.top(), qMax(3.0, r.width() * v), r.height()), 3, 3);
+            }
+        }
+        p->setPen(o.palette.color(selected ? QPalette::HighlightedText : QPalette::Text));
+        const QRect t = o.rect.adjusted(4, 0, -6, 0);
+        p->drawText(t, Qt::AlignRight | Qt::AlignVCenter, o.fontMetrics.elidedText(text, Qt::ElideRight, t.width()));
         p->restore();
     }
 };

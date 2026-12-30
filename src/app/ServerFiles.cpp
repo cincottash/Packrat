@@ -1396,6 +1396,7 @@ void ServerPage::showSampleForScreenshot()
     if (core::SshProfile* p = editableProfile()) {
         p->pinned = {m_path, QStringLiteral("/srv/media/TV"), QStringLiteral("/srv/Downloads")};
         p->recent.clear();
+        m_recentShown.clear();
     }
     m_sample = true;
     const QDateTime now = QDateTime::currentDateTime();
@@ -1426,7 +1427,14 @@ void ServerPage::showSampleForScreenshot()
     m_pathBar->setPath(m_path);
     m_freeBytes = 1530LL * 1024 * 1024 * 1024;
     m_diskTotal = 3726LL * 1024 * 1024 * 1024;
-    m_drive->setDrive(QStringLiteral("Media Drive"), m_freeBytes, m_diskTotal);
+    const auto drive = [](const char* mount, double total, double free) {
+        core::facts::Drive d;
+        d.mount = QString::fromLatin1(mount);
+        d.total = qint64(total * 1024 * 1024 * 1024);
+        d.free = qint64(free * 1024 * 1024 * 1024);
+        return d;
+    };
+    m_drives = {drive("/", 218, 127), drive("/srv/backup", 9 * 1024, 2.6 * 1024), drive("/srv/media", 3726, 1530)};
     m_statusLines = QStringLiteral("Connected to Media Server\nMedia drive: 1.5T free of 3.6T (59% used) on /srv/media\nJellyfin: running in Docker (Up 2 weeks)\nServer: up 2 weeks, 1 day");
     m_tabChanging = true;
     m_tabs << Tab{QStringLiteral("/srv/media/TV"), {}, false};
@@ -1516,21 +1524,29 @@ void ServerPage::fillPlaces()
         if (!on) it->setFlags(Qt::NoItemFlags);
         m_places->addItem(it);
     };
+    const QString notYet = !p ? QStringLiteral("Add a server first.") : !open ? QStringLiteral("Connect to the server first.") : QString();
     heading(QStringLiteral("Places"));
-    place(QStringLiteral("Home"), QStringLiteral("home:"), QStringLiteral("home"), m_home.isEmpty() ? QStringLiteral("Your home folder on the server") : m_home,
-          open && !m_home.isEmpty());
-    const QString noMedia = whyNoMediaFolder();
-    place(QStringLiteral("Media Folder"), noMedia.isEmpty() ? QStringLiteral("media:") : QStringLiteral("media:none"), QStringLiteral("video"),
-          noMedia.isEmpty() ? p->mediaFolder : noMedia, noMedia.isEmpty());
-    place(QStringLiteral("Whole Server"), QStringLiteral("/"), QStringLiteral("drive"), QStringLiteral("/: the top of the server's folders"), open);
-    place(QStringLiteral("Trash"), QStringLiteral("trash:"), QStringLiteral("trash"), QStringLiteral("What was moved to the Trash: Restore puts it back."), open,
+    place(QStringLiteral("Home"), QStringLiteral("home:"), QStringLiteral("home"), !notYet.isEmpty() ? notYet : m_home, open && !m_home.isEmpty());
+    place(QStringLiteral("Trash"), QStringLiteral("trash:"), QStringLiteral("trash"),
+          !notYet.isEmpty() ? notYet : QStringLiteral("What was moved to the Trash: Restore puts it back."), open,
           open && m_trashCount > 0 ? core::fmt::count(m_trashCount) : QString());
+    if (open && !m_drives.isEmpty()) {   // the ones the server has now
+        heading(QStringLiteral("Drives"));
+        for (const core::facts::Drive& d : std::as_const(m_drives)) {
+            place(d.title(), d.mount, QStringLiteral("drive"),
+                  QStringLiteral("%1\n%2 free of %3").arg(d.mount, core::fmt::size(d.free), core::fmt::size(d.total)), true, core::fmt::size(d.free) + QStringLiteral(" free"));
+            m_places->item(m_places->count() - 1)->setData(PlacesList::UsedRole, d.used());
+        }
+    }
     if (p && !p->pinned.isEmpty()) {
         heading(QStringLiteral("Pinned"));
         for (const QString& f : p->pinned) place(baseName(f).isEmpty() ? f : baseName(f), f, QStringLiteral("folder"), f, open);
     }
-    QStringList recent = p ? p->recent : QStringList();
-    recent.removeIf([p](const QString& f) { return p->pinned.contains(f); });
+    // Recent: in the order it had when the server was connected, new folders on top. Not what's listed above already.
+    QStringList recent = p ? (open ? m_recentShown : p->recent) : QStringList();
+    recent.removeIf([this, p](const QString& f) {
+        return p->pinned.contains(f) || f == m_home || std::any_of(m_drives.cbegin(), m_drives.cend(), [&f](const core::facts::Drive& d) { return d.mount == f; });
+    });
     if (!recent.isEmpty()) {
         heading(QStringLiteral("Recent"));
         for (const QString& f : std::as_const(recent)) place(baseName(f).isEmpty() ? f : baseName(f), f, QStringLiteral("clock"), f, open);
@@ -1546,13 +1562,15 @@ void ServerPage::markPlace()
     m_places->clearSelection();
     if (!m_conn->isOpen() && !m_sample) return;
     const core::SshProfile* p = currentProfile();
-    // Pinned before the general ones: that's the one the user made.
+    // The one that was clicked, while its folder is the one shown (a folder can be listed twice: a pinned drive).
+    // Otherwise pinned before the general ones: that's the one the user made.
     QStringList want;
     if (m_view == View::Trash) want << QStringLiteral("trash:");
     else {
+        if (m_placeChosen == QLatin1String("home:") ? m_path == m_home : m_placeChosen == m_path) want << m_placeChosen;
+        else m_placeChosen.clear();
         if (p && p->pinned.contains(m_path)) want << m_path;
         if (m_path == m_home) want << QStringLiteral("home:");
-        if (p && m_path == p->mediaFolder) want << QStringLiteral("media:");
         want << m_path;
     }
     for (const QString& w : std::as_const(want))
@@ -1567,10 +1585,9 @@ void ServerPage::markPlace()
 void ServerPage::openPlace(const QString& d)
 {
     if (!m_conn->isOpen() || m_transferring) return;
+    m_placeChosen = d;
     if (d == QLatin1String("home:")) openFolder(m_home);
-    else if (d == QLatin1String("media:")) {
-        if (const core::SshProfile* p = currentProfile(); p && !p->mediaFolder.isEmpty()) openFolder(p->mediaFolder);
-    } else if (d == QLatin1String("trash:")) openTrash();
+    else if (d == QLatin1String("trash:")) openTrash();
     else if (d.startsWith(QLatin1Char('/'))) openFolder(d);
 }
 
@@ -1583,7 +1600,7 @@ void ServerPage::placesMenu(const QPoint& pos)
     if (!p || d.isEmpty() || !(it->flags() & Qt::ItemIsEnabled)) return;
     QMenu m(this);
     m.addAction(QStringLiteral("Open"), this, [this, d] { openPlace(d); });   // (never the row: the list may be filled again meanwhile)
-    const QString folder = d == QLatin1String("home:") ? m_home : d == QLatin1String("media:") ? p->mediaFolder : d;
+    const QString folder = d == QLatin1String("home:") ? m_home : d;
     if (folder.startsWith(QLatin1Char('/'))) m.addAction(QStringLiteral("Open in New Tab"), this, [this, folder] { newTab(folder); });
     if (d == QLatin1String("trash:")) m.addAction(QStringLiteral("Empty Trash…"), this, &ServerPage::emptyTrashFromPlaces);
     if (p->pinned.contains(d)) m.addAction(QStringLiteral("Unpin"), this, [this, d] { pinFolder(d, false); });
@@ -1591,6 +1608,7 @@ void ServerPage::placesMenu(const QPoint& pos)
     if (p->recent.contains(d) && !p->pinned.contains(d))
         m.addAction(QStringLiteral("Remove from Recent"), this, [this, d] {
             if (core::SshProfile* q = editableProfile()) q->recent.removeAll(d);
+            m_recentShown.removeAll(d);
             saveSettingsSoon();
             fillPlaces();
         });
@@ -1610,11 +1628,37 @@ void ServerPage::pinFolder(const QString& path, bool pin)
 void ServerPage::rememberRecent(const QString& path)
 {
     core::SshProfile* p = editableProfile();
-    if (!p || path.isEmpty()) return;
-    if (!p->recent.isEmpty() && p->recent.first() == path) return;
+    if (!p || path.isEmpty() || path == m_home || path == QLatin1String("/")) return;
+    // Saved: the latest first. Shown: a folder that's listed stays where it is (the user, 2026-12-29: "I wish it
+    // wouldn't change its position in recent when I click on one of the ones that's already in recent"); a new one goes
+    // on top, and the one not opened for the longest time goes.
+    const bool listed = m_recentShown.contains(path);
+    if (listed && !p->recent.isEmpty() && p->recent.first() == path) return;
     p->recent.removeAll(path);
     p->recent.prepend(path);
-    while (p->recent.size() > 8) p->recent.removeLast();
+    while (p->recent.size() > 8) m_recentShown.removeAll(p->recent.takeLast());
+    if (!listed) m_recentShown.prepend(path);
     saveSettingsSoon();
-    fillPlaces();
+    if (!listed) fillPlaces();
+}
+
+void ServerPage::lookAtDrives()
+{
+    if (!m_conn->isOpen() || m_drivesAsked || m_transferring) return;
+    m_drivesAsked = true;
+    m_conn->run<QString>([](core::SshSession& s) {
+        QByteArray out;
+        QString e;
+        s.exec(core::facts::drivesCommand(), &out, nullptr, nullptr, &e);
+        return QString::fromUtf8(out);
+    }, [this, server = m_conn->profile().name](const QString& out) {
+        if (!m_conn->isOpen() || m_conn->profile().name != server) return;
+        m_drivesAsked = false;
+        const QList<core::facts::Drive> now = core::facts::parseDrives(out);
+        if (now.isEmpty()) return;   // no answer: what was there stays
+        const auto same = [](const core::facts::Drive& a, const core::facts::Drive& b) { return a.mount == b.mount && a.total == b.total && a.free == b.free; };
+        if (std::equal(now.cbegin(), now.cend(), m_drives.cbegin(), m_drives.cend(), same)) return;
+        m_drives = now;
+        fillPlaces();
+    });
 }

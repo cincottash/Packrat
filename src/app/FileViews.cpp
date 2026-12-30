@@ -482,7 +482,7 @@ public:
             p->setPen(pal.color(selected ? QPalette::Text : QPalette::PlaceholderText));
             p->setFont(o.font);
             const QRect t = r.adjusted(10, 0, -right, 0);
-            p->drawText(t, i.data(Qt::TextAlignmentRole).toInt(), QFontMetrics(o.font).elidedText(i.data().toString(), Qt::ElideMiddle, t.width()));
+            p->drawText(t, i.data(Qt::TextAlignmentRole).toInt(), QFontMetrics(o.font).elidedText(i.data().toString(), Qt::ElideRight, t.width()));
             p->restore();
             return;
         }

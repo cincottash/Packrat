@@ -50,7 +50,7 @@ namespace {
 QString baseName(const QString& path) { return path.section(QLatin1Char('/'), -1); }
 
 // What a folder is called on a tab, as the title and in the search box.
-QString folderName(const QString& path) { return path == QLatin1String("/") ? QStringLiteral("Whole Server") : baseName(path); }
+QString folderName(const QString& path) { return path == QLatin1String("/") ? QStringLiteral("System Drive") : baseName(path); }
 
 const QString kBusy = QStringLiteral("Wait for the files being copied, or stop them.");
 
@@ -78,6 +78,7 @@ public:
     QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
         const QFontMetrics fm(o.font);
+        if (i.data(PlacesList::UsedRole).isValid()) return QSize(80, fm.height() + 27);   // its bar below the name
         return QSize(80, i.data(PlacesList::HeadingRole).toBool() ? fm.height() + (i.row() == 0 ? 12 : 22) : fm.height() + 17);
     }
     void paint(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override
@@ -104,15 +105,30 @@ public:
             p->drawRoundedRect(target ? r.adjusted(1, 1, -1, -1) : r, 7, 7);
         }
         const QColor text = pal.color(on ? QPalette::Text : QPalette::PlaceholderText);
-        QColor icon = selected ? icons::colorOf(core::files::Kind::Folder, pal) : pal.color(QPalette::PlaceholderText);
-        icons::paint(p, i.data(PlacesList::IconRole).toString(), QRectF(r.left() + 10, r.center().y() - 8.5, 17, 17), icon);
+        const QColor accent = icons::colorOf(core::files::Kind::Folder, pal);
+        QColor icon = selected ? accent : pal.color(QPalette::PlaceholderText);
+        const QVariant used = i.data(PlacesList::UsedRole);
+        const QRectF line = used.isValid() ? r.adjusted(0, 3, 0, -10) : r;   // the name's; a drive's bar is under it, in the same highlight
+        icons::paint(p, i.data(PlacesList::IconRole).toString(), QRectF(r.left() + 10, line.center().y() - 8.5, 17, 17), icon);
         const QString count = i.data(PlacesList::CountRole).toString();
-        const int cw = count.isEmpty() ? 0 : fm.horizontalAdvance(count) + 12;
+        // A narrow column: the name counts more than the free space, which is in the tooltip too.
+        const int full = fm.horizontalAdvance(count) + 12;
+        const bool room = !used.isValid() || r.width() - 46 - full >= qMin(70, fm.horizontalAdvance(i.data().toString()));
+        const int cw = count.isEmpty() || !room ? 0 : full;
         p->setFont(o.font);
         p->setPen(pal.color(QPalette::PlaceholderText));
-        p->drawText(r.adjusted(0, 0, -10, 0), Qt::AlignVCenter | Qt::AlignRight, count);
+        if (room) p->drawText(line.adjusted(0, 0, -10, 0), Qt::AlignVCenter | Qt::AlignRight, count);
+        if (used.isValid()) {
+            const double part = qBound(0.0, used.toDouble(), 1.0);
+            const QRectF bar(r.left() + 38, r.bottom() - 11, qMax(10.0, r.width() - 48), 5);
+            p->setPen(Qt::NoPen);
+            p->setBrush(pal.color(QPalette::Mid));
+            p->drawRoundedRect(bar, 2.5, 2.5);
+            p->setBrush(part > 0.93 ? QColor(0xe5, 0x6b, 0x5c) : accent);   // nearly full: in the color of a warning
+            p->drawRoundedRect(QRectF(bar.left(), bar.top(), qMax(5.0, bar.width() * part), bar.height()), 2.5, 2.5);
+        }
         p->setPen(text);
-        const QRectF t = r.adjusted(38, 0, -8 - cw, 0);
+        const QRectF t = line.adjusted(38, 0, -8 - cw, 0);
         p->drawText(t, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(i.data().toString(), Qt::ElideMiddle, int(t.width())));
         p->restore();
     }
@@ -157,7 +173,7 @@ void PlacesList::dragMoveEvent(QDragMoveEvent* e)
         e->accept();
         return;
     }
-    if (!onDrop || !RemoteMime::droppable(e->mimeData()) || place.isEmpty() || place == QLatin1String("media:none")) {
+    if (!onDrop || !RemoteMime::droppable(e->mimeData()) || place.isEmpty()) {
         setTarget(nullptr);
         e->ignore();
         return;
@@ -493,7 +509,6 @@ QWidget* ServerPage::buildLeft()
         }
         QString folder = place;
         if (place == QLatin1String("home:")) folder = m_home;
-        else if (place == QLatin1String("media:")) folder = currentProfile() ? currentProfile()->mediaFolder : QString();
         if (!folder.isEmpty()) dropOnFolder(d, a, folder);
     };
     m_places->onPin = [this](const QStringList& folders) {
@@ -503,8 +518,9 @@ QWidget* ServerPage::buildLeft()
     connect(m_places, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) { openPlace(it->data(PlacesList::PlaceRole).toString()); });
     connect(m_places, &QWidget::customContextMenuRequested, this, &ServerPage::placesMenu);
     v->addWidget(m_places, 1);
-    m_drive = new DriveBar;
-    v->addWidget(m_drive);
+    m_driveTimer.setInterval(20000);
+    connect(&m_driveTimer, &QTimer::timeout, this, [this] { if (isVisible()) lookAtDrives(); });
+    m_driveTimer.start();
     return m_left;
 }
 
@@ -1295,10 +1311,7 @@ void ServerPage::buildMenu()
     QAction* upAct = pageAct(go, QStringLiteral("Folder &Above"), [this] { up(); }, QKeySequence(Qt::ALT | Qt::Key_Up));
     go->addSeparator();
     pageAct(go, QStringLiteral("&Home Folder"), [this] { if (!m_home.isEmpty()) openFolder(m_home); }, QKeySequence(Qt::ALT | Qt::Key_Home));
-    pageAct(go, QStringLiteral("&Media Folder"), [this] {
-        if (const core::SshProfile* p = currentProfile(); p && !p->mediaFolder.isEmpty()) openFolder(p->mediaFolder);
-    });
-    pageAct(go, QStringLiteral("&Whole Server"), [this] { openFolder(QStringLiteral("/")); });
+    pageAct(go, QStringLiteral("&System Drive"), [this] { openFolder(QStringLiteral("/")); });
     pageAct(go, QStringLiteral("&Trash"), [this] { openTrash(); });
     pageAct(go, QStringLiteral("Type a &Path…"), [this] { m_pathBar->edit(); }, QKeySequence(Qt::CTRL | Qt::Key_L));
     QMenu* view = m_menu->addMenu(QStringLiteral("&View"));
@@ -1381,7 +1394,6 @@ void ServerPage::buildMenu()
                           t.startsWith(QLatin1String("New Text")) || t.startsWith(QLatin1String("Upload")) || t.startsWith(QLatin1String("Download")) ||
                           t.startsWith(QLatin1String("To a .")) || t.startsWith(QLatin1String("Extract"))))
                 need(false, QStringLiteral("Not in the Trash: Restore puts items back first."));
-            if (t == QLatin1String("Media Folder")) need(whyNoMediaFolder().isEmpty(), whyNoMediaFolder());
             menus::setAvailable(a, on, why);
         }
         if (m_undoAct) m_undoAct->setText(m_undo.isEmpty() ? QStringLiteral("&Undo") : QStringLiteral("&Undo %1").arg(undoText()));
@@ -1429,16 +1441,6 @@ void ServerPage::fillServerMenu(QMenu* m)
         m->addSeparator();
         for (const QString& l : m_statusLines.split(QLatin1Char('\n'))) m->addAction(l)->setEnabled(false);
     }
-}
-
-QString ServerPage::whyNoMediaFolder() const
-{
-    const core::SshProfile* p = currentProfile();
-    if (!p) return QStringLiteral("Add a server first.");
-    if (!m_conn->isOpen() && !m_sample) return QStringLiteral("Connect to the server first.");
-    if (m_transferring) return kBusy;
-    if (p->mediaFolder.isEmpty()) return QStringLiteral("No media folder set for this server: Edit… in the server's menu sets one.");
-    return {};
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1619,6 +1621,9 @@ void ServerPage::connectCurrent()
         const QString who = QStringLiteral("%1@%2:%3").arg(p.user, p.host).arg(p.port);
         if (who != m_undoFor) m_undo.clear();
         m_undoFor = who;
+        m_drives.clear();
+        m_drivesAsked = false;
+        m_recentShown = p.recent;   // the newest first; from now on each one stays where it is
         // The tabs from before, or one with the folder last open (on this server, not on another one).
         const bool sameServer = m_s.filesTabsServer.isEmpty() || m_s.filesTabsServer == p.name;
         QString start = sameServer && !m_s.serverPath.isEmpty() ? m_s.serverPath : p.mediaFolder;
@@ -1643,6 +1648,7 @@ void ServerPage::connectCurrent()
         updateButtons();
         refreshStatus();
         openFolder(start, Nav::Same);
+        lookAtDrives();
         countTrash();
     }, [this](const core::SshProfile& np) {   // Set Up Key Sign-In ran: the server's settings changed
         storeServer(m_s.servers, np);
@@ -1681,7 +1687,9 @@ void ServerPage::disconnect()
     m_folderTitle->clear();
     m_filter->setPlaceholderText(QStringLiteral("Search"));
     m_preview->showMessage(QStringLiteral("Not connected."));
-    m_drive->setDrive(QString(), -1, -1);
+    m_drives.clear();
+    m_recentShown.clear();
+    m_placeChosen.clear();
     m_home.clear();
     resetTabs();
     fillPlaces();
@@ -1823,9 +1831,11 @@ void ServerPage::openFolder(const QString& path, Nav nav)
         m_model->setFolder(m_path);
         m_model->setEntries(l.entries, m_path != QLatin1String("/"));
         if (!core::remote::parseFreeSpace(l.df, &m_freeBytes, &m_diskTotal)) m_freeBytes = m_diskTotal = -1;
-        const core::SshProfile* p = currentProfile();
-        const bool onMedia = p && !p->mediaFolder.isEmpty() && (m_path + QLatin1Char('/')).startsWith(p->mediaFolder + (p->mediaFolder.endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")));
-        m_drive->setDrive(onMedia ? QStringLiteral("Media Drive") : QStringLiteral("This Drive"), m_freeBytes, m_diskTotal);
+        // The folder's drive, as fresh as this answer.
+        if (const int d = core::facts::driveOf(m_drives, m_path); d >= 0 && m_diskTotal == m_drives.at(d).total && m_freeBytes != m_drives.at(d).free) {
+            m_drives[d].free = m_freeBytes;
+            fillPlaces();
+        }
         rememberRecent(m_path);
         markPlace();
         nameTab();
@@ -2025,7 +2035,6 @@ QString ServerPage::folderAt(QAbstractItemView* view, const QPoint& pos) const
     if (view == m_places) {
         const QString d = i.data(PlacesList::PlaceRole).toString();
         if (d == QLatin1String("home:")) return m_home;
-        if (d == QLatin1String("media:")) return currentProfile() ? currentProfile()->mediaFolder : QString();
         return d.startsWith(QLatin1Char('/')) ? d : QString();
     }
     const auto* sort = dynamic_cast<const RemoteSort*>(i.model());   // (Columns has lists of its own)
@@ -2282,7 +2291,7 @@ void ServerPage::resetView()
 void ServerPage::unitsChanged()
 {
     Page::unitsChanged();
-    m_drive->update();
+    fillPlaces();
     m_gallery->update();
     updateStatusLine();
     if (!selectedEntries().isEmpty()) schedulePreview();

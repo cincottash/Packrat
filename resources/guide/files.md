@@ -5,7 +5,7 @@ minutes: 4
 for: pc
 
 ## Get around
-Click a folder in the path at the top, or type one with Ctrl+L. The mouse's side buttons go back and forward. **Places** at the left holds your home folder, the media folder and what you pin there. A middle click opens a folder in a new tab.
+Click a folder in the path at the top, or type one with Ctrl+L. The mouse's side buttons go back and forward. At the left are your home folder, every drive of the server with its free space, and what you pin there. A middle click opens a folder in a new tab.
 open: server
 ## Change the view
 Hold Ctrl and turn the mouse wheel: the pictures grow and shrink, then the list changes from tiles to details, as in Windows. The buttons at the top right do the same. Folders of films show their posters.

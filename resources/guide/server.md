@@ -18,7 +18,7 @@ In the same window, click **Set Up Key Sign-In…** and type your server's passw
 note: The first time, Packrat shows the server's own key and asks whether to trust it. On your home network, that's fine.
 done: server-key
 ### Connect
-Click **Connect** on the Files page. Your server's folders appear, with the free space of its drive.
+Click **Connect** on the Files page. Your server's folders appear, and at the left every drive with its free space.
 open: server
 done: connected
 ### Choose the media folder
