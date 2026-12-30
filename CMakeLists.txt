@@ -78,7 +78,7 @@ endif()
 
 qt_add_executable(app WIN32 ${SOURCES})
 set_target_properties(app PROPERTIES OUTPUT_NAME ${APP_NAME})
-target_include_directories(app PRIVATE src)
+target_include_directories(app PRIVATE src third_party/mpv)   # mpv: only its headers (VideoEngine.h)
 target_compile_definitions(app PRIVATE
     APP_NAME="${APP_NAME}" APP_OLD_NAME="${APP_OLD_NAME}" APP_ORG="${APP_ORG}" APP_VERSION="${APP_VERSION}")
 target_link_libraries(app PRIVATE Qt6::Widgets Qt6::Svg Qt6::Network Qt6::Sql ZLIB::ZLIB)
