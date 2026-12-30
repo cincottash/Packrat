@@ -11,6 +11,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QScrollArea>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QShortcut>
