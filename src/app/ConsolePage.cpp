@@ -1,5 +1,8 @@
 #include "ConsolePage.h"
 
+#include "AppData.h"
+#include "Asks.h"
+#include "FilesChrome.h"
 #include "MenuHelp.h"
 #include "PathCombo.h"
 #include "ServerDialog.h"
@@ -14,13 +17,14 @@
 #include <QComboBox>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
 #include <QStackedLayout>
-#include <QTabBar>
-#include <QTabWidget>
+#include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -41,21 +45,41 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_note->setObjectName(QStringLiteral("muted"));
     m_note->setWordWrap(true);
     bar->addWidget(m_note, 1);
+    m_found = new QLabel;
+    m_found->setObjectName(QStringLiteral("muted"));
+    bar->addWidget(m_found);
+    m_find = new QLineEdit;
+    m_find->setPlaceholderText(QStringLiteral("Search This Session"));
+    m_find->setClearButtonEnabled(true);
+    m_find->setFixedWidth(200);
+    m_find->installEventFilter(this);
+    bar->addWidget(m_find);
+    connect(m_find, &QLineEdit::textChanged, this, [this] { find(0); });
     v->addLayout(bar);
 
     auto* frame = new QFrame;
     frame->setObjectName(QStringLiteral("card"));
     auto* fl = new QStackedLayout(frame);
-    m_tabs = new QTabWidget;
-    m_tabs->setTabsClosable(true);
-    m_tabs->setMovable(true);
-    m_tabs->setDocumentMode(true);
-    m_tabs->tabBar()->setDrawBase(false);   // (a line across the whole card)
+    auto* sessions = new QWidget;
+    auto* sl = new QVBoxLayout(sessions);
+    sl->setContentsMargins(1, 6, 1, 1);
+    sl->setSpacing(0);
+    m_bar = new FileTabs;
+    m_bar->layout()->setContentsMargins(8, 0, 8, 0);
+    m_bar->setCloseTip(QStringLiteral("Close Session (Ctrl+Shift+W)"));
+    m_bar->setAlwaysClosable(true);
+    m_bar->bar()->setProperty("over", "terminal");           // the chosen tab has the terminal's color
+    m_bar->plus()->setToolTip(QStringLiteral("Open Session on the server chosen above (Ctrl+Shift+T)"));
+    sl->addWidget(m_bar);
+    m_tabs = new QStackedWidget;
+    m_tabs->setObjectName(QStringLiteral("terminals"));
+    m_tabs->setContentsMargins(8, 6, 8, 6);
+    sl->addWidget(m_tabs, 1);
     m_empty = new Notice;
-    fl->addWidget(m_tabs);
+    fl->addWidget(sessions);
     fl->addWidget(m_empty);
     v->addWidget(frame, 1);
-    auto* hint = new QLabel(QStringLiteral("Ctrl+Shift+C copies what's selected, Ctrl+Shift+V pastes, Shift+Page Up scrolls back. "
+    auto* hint = new QLabel(QStringLiteral("Ctrl+Shift+C copies what's selected, Ctrl+Shift+V pastes, Shift+Page Up scrolls back, Ctrl and the wheel changes the text's size. "
                                            "Every other key goes to the server."));
     hint->setObjectName(QStringLiteral("muted"));
     hint->setWordWrap(true);
@@ -66,9 +90,18 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
         for (const core::SshProfile& p : m_s.servers)
             if (p.name == name) openSession(p);
     });
-    connect(m_tabs, &QTabWidget::tabCloseRequested, this, &ConsolePage::closeTab);
-    connect(m_tabs, &QTabWidget::currentChanged, this, [this] {
-        if (QWidget* w = m_tabs->currentWidget()) w->setFocus();
+    m_saveTimer.setSingleShot(true);
+    m_saveTimer.setInterval(400);
+    connect(&m_saveTimer, &QTimer::timeout, this, [this] { m_s.save(appdata::settingsFile()); });
+    connect(m_bar, &FileTabs::closeWanted, this, [this](int i) { closeTab(i); });
+    connect(m_bar, &FileTabs::newWanted, m_openBtn, &QPushButton::click);
+    connect(m_bar, &FileTabs::menuWanted, this, &ConsolePage::tabMenu);
+    connect(m_bar, &FileTabs::currentChanged, this, &ConsolePage::showTab);
+    connect(m_bar, &FileTabs::moved, this, [this](int from, int to) {
+        QWidget* w = m_tabs->widget(from);
+        m_tabs->removeWidget(w);
+        m_tabs->insertWidget(to, w);
+        showTab(m_bar->current());
     });
 
     m_menu = new QMenu(QStringLiteral("&Console"), this);
@@ -76,11 +109,22 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_menu->addAction(QStringLiteral("&Close Session"), this, [this] {
         if (m_tabs->count() > 0) closeTab(m_tabs->currentIndex());
     })->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+W")));
+    m_menu->addSeparator();
+    m_menu->addAction(QStringLiteral("&Find in This Session"), this, &ConsolePage::focusSearch)->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+F")));
+    m_menu->addSeparator();
+    QAction* larger = m_menu->addAction(QStringLiteral("&Larger Text"), this, [this] { setTextSize(m_s.consoleTextSize + 1); });
+    larger->setShortcuts({QKeySequence(Qt::CTRL | Qt::Key_Plus), QKeySequence(Qt::CTRL | Qt::Key_Equal)});
+    m_menu->addAction(QStringLiteral("&Smaller Text"), this, [this] { setTextSize(m_s.consoleTextSize - 1); })->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_Minus));
+    m_menu->addAction(QStringLiteral("&Usual Text Size"), this, [this] { setTextSize(Settings().consoleTextSize); })->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_0));
     // Greyed-out commands say why (hovered); they work again when the menu closes.
     connect(m_menu, &QMenu::aboutToShow, this, [this] {
         const QList<QAction*> a = m_menu->actions();
         menus::setAvailable(a.at(0), m_openBtn->isEnabled(), QStringLiteral("Add a server first."));
         menus::setAvailable(a.at(1), m_tabs->count() > 0, QStringLiteral("No session is open."));
+        menus::setAvailable(a.at(3), m_tabs->count() > 0, QStringLiteral("No session is open."));
+        menus::setAvailable(a.at(5), m_s.consoleTextSize < 28, QStringLiteral("The text can't be larger."));
+        menus::setAvailable(a.at(6), m_s.consoleTextSize > 7, QStringLiteral("The text can't be smaller."));
+        menus::setAvailable(a.at(7), m_s.consoleTextSize != Settings().consoleTextSize, QStringLiteral("The text has its usual size."));
     });
     serversChanged();
     applyLook();
@@ -110,7 +154,8 @@ void ConsolePage::serversChanged()
 // No session: what to do instead of an empty frame.
 void ConsolePage::showEmpty()
 {
-    static_cast<QStackedLayout*>(m_empty->parentWidget()->layout())->setCurrentWidget(m_tabs->count() ? static_cast<QWidget*>(m_tabs) : m_empty);
+    static_cast<QStackedLayout*>(m_empty->parentWidget()->layout())->setCurrentIndex(m_tabs->count() ? 0 : 1);
+    showFind();
     if (m_tabs->count()) return;
     if (!m_s.servers.isEmpty()) {
         m_empty->say(QStringLiteral("No Session Open"), QStringLiteral("A session is a terminal on your server. Open several at once, each in its own tab."),
@@ -149,6 +194,21 @@ void ConsolePage::applyLook()
     sel.setAlpha(120);
     for (TerminalWidget* term : findChildren<TerminalWidget*>())
         term->setColors(QColor(t.c(QStringLiteral("text"))), QColor(t.c(QStringLiteral("log_bg"))), sel);
+    for (int i = 0; i < m_tabs->count(); ++i)
+        if (m_tabs->widget(i)->property("ended").toBool()) {   // its grey is the theme's
+            m_bar->setFaint(i, false);
+            m_bar->setFaint(i, true);
+        }
+}
+
+void ConsolePage::showTab(int index)
+{
+    if (index < 0 || index >= m_tabs->count()) return;
+    if (m_tabs->currentIndex() != index) {
+        m_find->clear();                                     // it was about the other one
+        m_tabs->setCurrentIndex(index);
+    }
+    m_tabs->currentWidget()->setFocus();
 }
 
 void ConsolePage::takeKeyboard()
@@ -158,6 +218,78 @@ void ConsolePage::takeKeyboard()
 }
 
 void ConsolePage::log(const QString& text, bool) { m_note->setText(text); }
+
+void ConsolePage::focusSearch()
+{
+    if (!m_find->isEnabled()) return;
+    m_find->setFocus(Qt::ShortcutFocusReason);
+    m_find->selectAll();
+}
+
+void ConsolePage::showFind()
+{
+    const bool any = m_tabs->count() > 0;
+    if (!any) m_find->clear();
+    m_find->setEnabled(any);
+    m_find->setToolTip(any ? QStringLiteral("Everything this session has shown. Enter goes to the next one further up, Shift+Enter further down.") : QStringLiteral("Open a session first."));
+}
+
+void ConsolePage::find(int step)
+{
+    auto* term = qobject_cast<TerminalWidget*>(m_tabs->currentWidget());
+    if (!term) return;
+    const TerminalScreen::Found f = term->screen().find(m_find->text(), step);
+    m_found->setText(m_find->text().isEmpty() ? QString() : f.of ? QStringLiteral("%1 of %2").arg(core::fmt::count(f.at), core::fmt::count(f.of)) : QStringLiteral("Not found"));
+}
+
+bool ConsolePage::eventFilter(QObject* o, QEvent* e)
+{
+    if (o == m_find && e->type() == QEvent::KeyPress) {
+        const auto* k = static_cast<QKeyEvent*>(e);
+        if (k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter) return find(k->modifiers() & Qt::ShiftModifier ? -1 : 1), true;
+        if (k->key() == Qt::Key_Up || k->key() == Qt::Key_Down) return find(k->key() == Qt::Key_Up ? 1 : -1), true;
+        if (k->key() == Qt::Key_Escape) {
+            m_find->clear();
+            takeKeyboard();
+            return true;
+        }
+    }
+    return Page::eventFilter(o, e);
+}
+
+void ConsolePage::setTextSize(int points)
+{
+    const int now = qBound(7, points, 28);
+    if (now == m_s.consoleTextSize) return;
+    m_s.consoleTextSize = now;
+    for (TerminalWidget* t : findChildren<TerminalWidget*>()) t->setTextSize(now);
+    m_saveTimer.start();
+}
+
+void ConsolePage::tabMenu(int index, const QPoint& at)
+{
+    QWidget* w = m_tabs->widget(index);
+    if (!w) return;
+    auto* m = new PopMenu(this);
+    m->setAttribute(Qt::WA_DeleteOnClose);
+    QPointer<QWidget> tab(w);
+    const QString server = w->property("server").toString();
+    m->add(QStringLiteral("plus"), QStringLiteral("Open Another on This Server"), [this, server] {
+        for (const core::SshProfile& p : m_s.servers)
+            if (p.name == server) return openSession(p);
+        log(QStringLiteral("%1 isn't in the list of servers any more.").arg(server));
+    });
+    m->addSeparator();
+    m->add(QStringLiteral("close"), QStringLiteral("Close Session"), [this, tab] {
+        if (tab) closeTab(m_tabs->indexOf(tab));
+    });
+    QAction* others = m->add(QString(), QStringLiteral("Close the Others"), [this, tab] {
+        for (int i = m_tabs->count(); tab && i-- > 0;)
+            if (m_tabs->widget(i) != tab) closeTab(i);
+    });
+    menus::setAvailable(others, m_tabs->count() > 1, QStringLiteral("There is no other one."));
+    m->popup(at);
+}
 
 void ConsolePage::openSession(const core::SshProfile& p, const QString& folder)
 {
@@ -176,8 +308,14 @@ void ConsolePage::openTab(const core::SshProfile& p, const QString& title, const
     QString name = title;
     for (int n = 2; taken.contains(name); ++n) name = QStringLiteral("%1 (%2)").arg(title).arg(n);
     term->setProperty("title", name);
-    const int i = m_tabs->addTab(term, name.replace(QLatin1Char('&'), QLatin1String("&&")));   // a name's & is no shortcut
-    m_tabs->setCurrentIndex(i);
+    term->setProperty("server", p.name);
+    term->setTextSize(m_s.consoleTextSize);
+    connect(term, &TerminalWidget::textSizeWanted, this, [this](int steps) { setTextSize(m_s.consoleTextSize + steps); });
+    m_tabs->addWidget(term);
+    const int i = m_bar->add(name, name);
+    m_bar->setText(i, name, name, QStringLiteral("console"));
+    m_bar->setCurrent(i);
+    showTab(i);
     showEmpty();
     term->setFocus();   // what is typed while it connects isn't lost: the session keeps it
     applyLook();
@@ -197,7 +335,7 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
     connect(term, &TerminalWidget::sizeChanged, session, &ShellSession::resizeTerminal, Qt::DirectConnection);
     connect(term, &TerminalWidget::titleChanged, this, [this, t](const QString& title) {
         const int i = m_tabs->indexOf(t);
-        if (i >= 0 && !title.isEmpty()) m_tabs->setTabToolTip(i, title);
+        if (i >= 0 && !title.isEmpty()) m_bar->bar()->setTabToolTip(i, title);
     });
     connect(session, &ShellSession::output, term, &TerminalWidget::feed);
     if (!first.typed.isEmpty()) {
@@ -214,7 +352,10 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
     }
     connect(session, &ShellSession::opened, this, [this, t, p, secret, keep, round] {
         if (round > 0 && !secret.isEmpty()) serverSecretWorked(p, secret, keep);   // typed now, and it has worked
-        if (t) t->setFocus();
+        if (t) {
+            t->setProperty("open", true);
+            t->setFocus();
+        }
         log(QString());
     });
     connect(session, &ShellSession::closed, this, [this, session, t, p, secret, first] {
@@ -248,7 +389,8 @@ void ConsolePage::ended(TerminalWidget* term, const QString& why, const core::Ss
 {
     const auto show = [this, term](bool over) {
         term->setProperty("ended", over);
-        m_tabs->tabBar()->setTabTextColor(m_tabs->indexOf(term), over ? m_tabs->palette().color(QPalette::PlaceholderText) : QColor());
+        term->setProperty("open", false);
+        m_bar->setFaint(m_tabs->indexOf(term), over);
         emit badgeChanged();
         emit statusChanged();
     };
@@ -266,13 +408,23 @@ void ConsolePage::ended(TerminalWidget* term, const QString& why, const core::Ss
     });
 }
 
-void ConsolePage::closeTab(int index)
+void ConsolePage::closeTab(int index, bool ask)
 {
     QWidget* w = m_tabs->widget(index);
     if (!w) return;
+    auto* term = qobject_cast<TerminalWidget*>(w);
+    if (ask && term && w->property("open").toBool() && !term->screen().atPrompt()) {
+        m_bar->setCurrent(index);                           // what is asked about is seen
+        QPointer<QWidget> still(w);
+        if (!asks::sure(this, {QStringLiteral("Close “%1” while something runs in it?").arg(w->property("title").toString()),
+                               QStringLiteral("What runs there is ended with it."), QStringLiteral("Close Session"), true, QStringLiteral("Close Session")}) || !still) return;
+        index = m_tabs->indexOf(w);
+    }
     for (ShellSession* s : w->findChildren<ShellSession*>()) s->stop();
-    m_tabs->removeTab(index);
+    m_tabs->removeWidget(w);
+    m_bar->remove(index);
     w->deleteLater();
+    showTab(m_bar->current());
     showEmpty();
     emit badgeChanged();
     emit statusChanged();

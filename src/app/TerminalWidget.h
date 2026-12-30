@@ -18,11 +18,14 @@ public:
     QString lineText(int row) const { return m_term.lineText(row); }   // the screen's text, for tests and copying
     QString selectedText() const { return m_term.selectedText(); }
     void paste(const QString& text) { m_term.paste(text); }
+    TerminalScreen& screen() { return m_term; }
+    void setTextSize(int points);
 
 signals:
     void send(const QByteArray& data);            // keys typed, for the server
     void sizeChanged(int columns, int rows);
     void titleChanged(const QString& title);
+    void textSizeWanted(int steps);               // Ctrl and the wheel: larger (> 0) or smaller
 
 protected:
     void paintEvent(QPaintEvent* e) override;
@@ -41,5 +44,6 @@ private:
     TerminalScreen m_term;
     bool m_selecting = false;
     int m_wheel = 0;                  // parts of a line
+    int m_zoom = 0;                   // the same with Ctrl
     QPoint m_selA{-1, -1}, m_selB{-1, -1};       // the cells the mouse went down on and is on now
 };

@@ -11,21 +11,34 @@
 
 #include <utility>
 
+namespace {
+QFont terminalFont(int points)
+{
+    QFont font(QStringLiteral("Cascadia Mono"));
+    if (!QFontInfo(font).fixedPitch()) font = QFont(QStringLiteral("Consolas"));
+    font.setStyleHint(QFont::Monospace);
+    font.setPointSizeF(points);
+    return font;
+}
+}
+
 TerminalWidget::TerminalWidget(QWidget* parent) : QWidget(parent)
 {
     setFocusPolicy(Qt::StrongFocus);
     setAttribute(Qt::WA_OpaquePaintEvent);
     setAttribute(Qt::WA_InputMethodEnabled, false);
     setCursor(Qt::IBeamCursor);
-    QFont font(QStringLiteral("Cascadia Mono"));
-    if (!QFontInfo(font).fixedPitch()) font = QFont(QStringLiteral("Consolas"));
-    font.setStyleHint(QFont::Monospace);
-    font.setPointSizeF(10);
-    m_term.setFont(font);
+    m_term.setFont(terminalFont(10));
     m_term.changed = [this] { update(); };
     m_term.send = [this](const QByteArray& d) { emit send(d); };
     m_term.titleChanged = [this](const QString& t) { emit titleChanged(t); };
     m_term.bell = [] { QApplication::beep(); };
+}
+
+void TerminalWidget::setTextSize(int points)
+{
+    m_term.setFont(terminalFont(points));
+    if (m_term.fitInto(size())) emit sizeChanged(m_term.columns(), m_term.rows());
 }
 
 void TerminalWidget::paintEvent(QPaintEvent*)
@@ -82,6 +95,13 @@ void TerminalWidget::keyPressEvent(QKeyEvent* e)
 
 void TerminalWidget::wheelEvent(QWheelEvent* e)
 {
+    if (e->modifiers() & Qt::ControlModifier) {
+        m_zoom += e->angleDelta().y();
+        const int steps = m_zoom / 120;
+        m_zoom -= steps * 120;
+        if (steps) emit textSizeWanted(steps);
+        return;
+    }
     m_wheel += e->angleDelta().y();
     const int lines = m_wheel / 40;
     m_wheel -= lines * 40;

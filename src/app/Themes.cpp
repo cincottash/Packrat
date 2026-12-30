@@ -220,6 +220,13 @@ QTabWidget::pane { border: 1px solid @border; border-radius: 6px; top: -1px; bac
 QTabBar::tab { background: transparent; color: @muted; padding: 7px 12px; border: none; border-bottom: 2px solid transparent; }
 QTabBar::tab:selected { color: @text; border-bottom: 2px solid @accent; }
 QTabBar::tab:hover { color: @text; }
+/* More tabs than there is room for: two buttons at the right, as round and quiet as the others. */
+QTabBar::scroller { width: 24px; }
+QTabBar QToolButton { background: @card; border: 1px solid @border; border-radius: 6px; margin: 4px 1px; padding: 0; }
+QTabBar QToolButton:hover { background: @faint; }
+QTabBar QToolButton::right-arrow { image: url(@right); width: 12px; height: 12px; }
+QTabBar QToolButton::left-arrow { image: url(@left); width: 12px; height: 12px; }
+QTabBar QToolButton::right-arrow:disabled, QTabBar QToolButton::left-arrow:disabled { image: none; }
 QTabWidget > QWidget > QWidget QLabel, QTabWidget QCheckBox { background: transparent; }
 QLabel#banner { background: @warn_bg; color: @warn; border: 1px solid @warn_border; border-radius: 6px; padding: 6px 10px; }
 QLabel#emptyText { color: @muted; font-size: 11pt; background: transparent; }
@@ -239,6 +246,8 @@ QTabBar#fileTabs::tab { background: transparent; color: @muted; border: none; bo
     padding: 9px 6px 9px 12px; margin-right: 3px; }
 QTabBar#fileTabs::tab:selected { background: @bg; color: @text; }
 QTabBar#fileTabs::tab:hover:!selected { background: @faint; }
+QStackedWidget#terminals { background: @log_bg; border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; }
+QTabBar#fileTabs[over="terminal"]::tab:selected { background: @log_bg; }
 QToolButton#fileTool, QToolButton#tabClose { border: none; border-radius: 7px; padding: 6px; background: transparent; color: @text; }
 QToolButton#tabClose { padding: 4px; border-radius: 5px; }
 QToolButton#fileTool:hover, QToolButton#fileTool:pressed, QToolButton#tabClose:hover { background: @track; }
@@ -321,6 +330,8 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     // Cards as dark as the page (High Contrast): the chosen tab is told by its outline.
     const bool flat = t.c(QStringLiteral("bg")) == t.c(QStringLiteral("card"));
     if (flat) s += QStringLiteral("QTabBar#fileTabs::tab:selected { border: 1px solid @border; border-bottom: none; }\n");
+    else if (t.c(QStringLiteral("log_bg")) == t.c(QStringLiteral("card")))
+        s += QStringLiteral("QTabBar#fileTabs[over=\"terminal\"]::tab:selected { border: 1px solid @border; border-bottom: none; }\n");
     // The accent and the text, faint, over the background: a chosen button, a tab under the pointer.
     const auto over = [&t](const char* color, double part) {
         const QColor a(t.c(QString::fromLatin1(color))), b(t.c(QStringLiteral("bg")));
@@ -342,6 +353,7 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     const bool darkTheme = !isLight(t.c("bg"));
     s.replace(QStringLiteral("@open"), isLight(t.c("accent_text")) ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));
     s.replace(QStringLiteral("@down"), darkTheme ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
+    s.replace(QStringLiteral("@left"), darkTheme ? QStringLiteral(":/left_light.svg") : QStringLiteral(":/left_dark.svg"));
     s.replace(QStringLiteral("@right"), darkTheme ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));
     s.replace(QStringLiteral("@up"), darkTheme ? QStringLiteral(":/up_light.svg") : QStringLiteral(":/up_dark.svg"));
     return s;

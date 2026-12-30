@@ -56,6 +56,7 @@ struct Settings {
     QStringList tablesKeepWidths;
     QString stagingShow = QStringLiteral("all");     // all, needs, ready, done, clash, sent, out
     QString torrentsShow = QStringLiteral("all");    // all, downloading, done, paused
+    int consoleTextSize = 10;                        // the terminal's text, in points: 7 to 28
 
     // Library (Settings window)
     bool writeNfo = true;                // Jellyfin info files (.nfo) beside each video

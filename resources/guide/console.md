@@ -11,6 +11,8 @@ open: console
 ## Copy and paste
 pc: Ctrl+Shift+C and Ctrl+Shift+V. Ctrl+C alone stops a running command, as in every terminal.
 phone: Hold your finger on the text to select it. **Paste** is in the menu. The row above the keyboard has Esc, Tab, Ctrl and the arrows.
+## pc: Find something, larger text
+**Search This Session** at the top finds what has already gone by: Enter goes further up, Shift+Enter further down. Ctrl and the mouse wheel makes the text larger or smaller, Ctrl+0 as it was.
 ## Useful commands
 How full the drives are:
 command: df -h

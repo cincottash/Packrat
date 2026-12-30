@@ -132,6 +132,7 @@ void fields(Settings& s, F&& f)
     f("tables_keep_widths", s.tablesKeepWidths);
     f("staging_show", s.stagingShow);
     f("torrents_show", s.torrentsShow);
+    f("console_text_size", s.consoleTextSize);
     f("write_nfo", s.writeNfo);
     f("save_art", s.saveArt);
     f("embed_chapters", s.embedChapters);
@@ -244,6 +245,7 @@ bool Settings::load(const QString& path)
     pick(afterDownload, {QStringLiteral("nothing"), QStringLiteral("quit"), QStringLiteral("sleep"), QStringLiteral("shutdown")}, d.afterDownload);
     pick(stagingShow, {QStringLiteral("all"), QStringLiteral("needs"), QStringLiteral("ready"), QStringLiteral("done"), QStringLiteral("clash"),
                        QStringLiteral("sent"), QStringLiteral("out")}, d.stagingShow);
+    consoleTextSize = qBound(7, consoleTextSize, 28);
     pick(torrentsShow, {QStringLiteral("all"), QStringLiteral("downloading"), QStringLiteral("done"), QStringLiteral("paused")}, d.torrentsShow);
     return true;
 }
@@ -289,6 +291,7 @@ void Settings::resetView()
     uploadedRange = d.uploadedRange;
     stagingShow = d.stagingShow;
     torrentsShow = d.torrentsShow;
+    consoleTextSize = d.consoleTextSize;
 }
 
 bool Settings::resetLayout()
