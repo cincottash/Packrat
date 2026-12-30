@@ -1,5 +1,6 @@
 #include "SettingsDialog.h"
 
+#include "KeysEdit.h"
 #include "AppData.h"
 #include "Choices.h"
 #include "FileDialogs.h"
@@ -24,13 +25,13 @@
 #include <QStyle>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
 #include <QTabWidget>
+#include <QTimer>
 #include <QTableWidget>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -782,9 +783,12 @@ void SettingsDialog::fillShortcuts()
         auto* it = new QTreeWidgetItem(m_keyList, {c->label});
         it->setData(0, Qt::UserRole, c->id);
         if (!c->scope.isEmpty()) it->setToolTip(0, QStringLiteral("Works while its page is shown."));
-        auto* edit = new QKeySequenceEdit(c->keys);
-        edit->setMaximumSequenceLength(1);
-        edit->setClearButtonEnabled(true);
+        auto* edit = new KeysEdit(c->keys);
+        edit->onEscape = [this, edit, id = c->id] {          // the keys it had, and out of the field
+            const QSignalBlocker b(edit);
+            if (Command* back = m_shortcuts->find(id)) edit->setKeySequence(back->keys);
+            m_keyList->setFocus();
+        };
         edit->setProperty("commandId", c->id);
         it->setSizeHint(1, QSize(220, edit->sizeHint().height() + 6));
         m_keyList->setItemWidget(it, 1, edit);
@@ -801,8 +805,10 @@ void SettingsDialog::fillShortcuts()
                 edit->setKeySequence(back->keys);   // the keys it still has
             }
         });
-        connect(edit, &QKeySequenceEdit::keySequenceChanged, this, [this, id](const QKeySequence& k) {
-            if (k.isEmpty()) m_shortcuts->set(id, k);   // the clear button
+        connect(edit, &QKeySequenceEdit::keySequenceChanged, this, [this, edit, id](const QKeySequence& k) {
+            // The clear button. (A key pressed empties the field, too, just before it is in it: those keys may be refused.)
+            if (k.isEmpty())
+                QTimer::singleShot(0, edit, [this, edit, id] { if (edit->keySequence().isEmpty()) m_shortcuts->set(id, {}); });
         });
     }
     filterShortcuts();

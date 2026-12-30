@@ -29,7 +29,7 @@
 ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existingNames, QWidget* parent)
     : QDialog(parent), m_names(existingNames)
 {
-    setWindowTitle(p.name.isEmpty() ? QStringLiteral("Add Server") : QStringLiteral("Server Settings"));
+    setWindowTitle(p.name.isEmpty() ? QStringLiteral("Add a Server") : QStringLiteral("Server Settings"));
     auto* v = new QVBoxLayout(this);
     auto* form = new QFormLayout;
     form->setHorizontalSpacing(14);

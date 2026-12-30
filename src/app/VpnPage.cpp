@@ -175,22 +175,25 @@ VpnPage::VpnPage(Settings& s, QWidget* parent)
         const VpnClient* c = client(chosen());
         const Now n = now();
         const QString name = m_which->currentText().section(QStringLiteral(" ("), 0, 0);
+        // The view as far as there is one: building it here, while the menu opens, ended the program (the page not looked at yet).
+        const VpnView* v = !c ? nullptr : chosen() == kExpress ? m_expressView : m_windscribeView;
+        const OwnVpns::Vpn* one = m_ownView ? m_own->find(m_ownView->chosenKey()) : nullptr;
         QString why, notOff;
         if (c) {
             const VpnClient::State& s = c->state();
             why = !s.installed ? QStringLiteral("%1 isn't installed on this computer.").arg(name) : !s.running ? QStringLiteral("The %1 app isn't running.").arg(name) : !s.signedIn ? q("Sign in first.") : c->isBusy() ? q("The VPN is changing right now.") : n.on ? q("Already connected.") : QString();
             notOff = !n.on && !c->isBusy() ? q("Not connected.") : QString();
         } else {
-            why = !m_own->find(ownView()->chosenKey()) ? q("Choose one in the list first.") : m_own->find(ownView()->chosenKey())->phase != Phase::Off ? q("Already connected.") : QString();
-            notOff = !m_own->find(ownView()->chosenKey()) || m_own->find(ownView()->chosenKey())->phase == Phase::Off ? q("Not connected.") : QString();
+            why = !one ? q("Choose one in the list first.") : one->phase != Phase::Off ? q("Already connected.") : QString();
+            notOff = !one || one->phase == Phase::Off ? q("Not connected.") : QString();
         }
         menus::setAvailable(a.at(2), why.isEmpty(), why);
         menus::setAvailable(a.at(3), notOff.isEmpty(), notOff);
-        const bool on = c && view(chosen())->board()->customizing();
+        const bool on = v && v->board()->customizing();
         a.at(7)->setText(on ? q("Done C&ustomizing") : q("C&ustomize Cards"));
-        const bool cards = c && view(chosen())->hasCards();
+        const bool cards = c && (v ? v->hasCards() : c->state().installed);
         menus::setAvailable(a.at(7), cards, c ? QStringLiteral("There are no cards here until %1 is installed.").arg(name) : q("Its cards are dragged and folded, but there are no others."));
-        menus::setAvailable(a.at(8), !c || (cards && !view(chosen())->board()->grid()->isUsual()), c && !cards ? QStringLiteral("There are no cards here until %1 is installed.").arg(name) : q("The cards are as they were at the start."));
+        menus::setAvailable(a.at(8), !c || (cards && (!v || !v->board()->grid()->isUsual())), c && !cards ? QStringLiteral("There are no cards here until %1 is installed.").arg(name) : q("The cards are as they were at the start."));
     });
     menus::releaseOnHide(m_menu);
 

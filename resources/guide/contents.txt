@@ -52,8 +52,8 @@ problem: password-blank | Nothing shows when I type my password
 problem: jellyfin-wont | Jellyfin doesn't show a new film
 problem: video-fails | A video is skipped or fails
 problem: phone-wont | The phone app doesn't connect
-phone: problem: phone-wont#The code can't be scanned | The code can't be scanned
-phone: problem: phone-wont#Fingerprint doesn't work | Fingerprint doesn't work
+phone: problem: phone-wont#The Code Can't Be Scanned | The code can't be scanned
+phone: problem: phone-wont#Fingerprint Doesn't Work | Fingerprint doesn't work
 
 page: youtube | youtube
 page: torrents | qbittorrent

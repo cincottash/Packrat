@@ -1404,7 +1404,7 @@ void ServerPage::buildMenu()
     m_menu->setToolTipsVisible(true);
     QAction* connectAct = m_menu->addAction(QStringLiteral("&Connect"), this, &ServerPage::connectCurrent);
     QAction* disconnectAct = m_menu->addAction(QStringLiteral("&Disconnect"), this, [this] { if (leaveJobs(QStringLiteral("Disconnect"))) disconnect(); });
-    m_menu->addAction(QStringLiteral("&Add Server…"), this, &ServerPage::addServer);
+    m_menu->addAction(QStringLiteral("&Add a Server…"), this, &ServerPage::addServer);
     QAction* phoneAct = m_menu->addAction(QStringLiteral("Add to &Phone…"), this, &ServerPage::addToPhone);
     connect(m_menu, &QMenu::aboutToShow, this, [this, phoneAct] {
         menus::setAvailable(phoneAct, currentProfile() != nullptr, QStringLiteral("Add a server first."));
@@ -1575,7 +1575,7 @@ void ServerPage::buildMenu()
 
     // The commands' icons, in the colors of the theme there is when the menu opens.
     static const QHash<QString, QString> icon = {
-        {QStringLiteral("Connect"), QStringLiteral("plug")}, {QStringLiteral("Add Server…"), QStringLiteral("plus")}, {QStringLiteral("Add to Phone…"), QStringLiteral("phone")},
+        {QStringLiteral("Connect"), QStringLiteral("plug")}, {QStringLiteral("Add a Server…"), QStringLiteral("plus")}, {QStringLiteral("Add to Phone…"), QStringLiteral("phone")},
         {QStringLiteral("Cut"), QStringLiteral("cut")}, {QStringLiteral("Copy"), QStringLiteral("copy")}, {QStringLiteral("Paste"), QStringLiteral("paste")},
         {QStringLiteral("Duplicate"), QStringLiteral("duplicate")}, {QStringLiteral("Rename…"), QStringLiteral("rename")}, {QStringLiteral("Move to the Trash"), QStringLiteral("trash")},
         {QStringLiteral("Delete Permanently…"), QStringLiteral("trash")}, {QStringLiteral("Properties"), QStringLiteral("info")}, {QStringLiteral("Copy Path"), QStringLiteral("link")},
@@ -1625,7 +1625,7 @@ void ServerPage::fillServerMenu(PopMenu* m)
         m->add(QStringLiteral("phone"), QStringLiteral("Add to Phone…"), [this] { addToPhone(); })
             ->setToolTip(QStringLiteral("Shows a QR code: the phone app scans it and has this server's settings (never the password)."));
     }
-    m->add(QStringLiteral("plus"), QStringLiteral("Add Server…"), [this] { addServer(); });
+    m->add(QStringLiteral("plus"), QStringLiteral("Add a Server…"), [this] { addServer(); });
     if ((open || m_sample) && !m_statusLines.isEmpty()) {
         m->addSeparator();
         for (const QString& l : m_statusLines.split(QLatin1Char('\n'))) m->addAction(PopMenu::plain(l))->setEnabled(false);

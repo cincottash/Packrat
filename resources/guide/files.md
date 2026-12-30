@@ -4,23 +4,23 @@ intro: Everything happens on the server itself: copying a film there doesn't sen
 minutes: 4
 for: pc
 
-## Get around
+## Get Around
 Click a folder in the path at the top, or type one with Ctrl+L. The mouse's side buttons go back and forward. At the left are your home folder, every drive of the server with its free space, and what you pin there. A middle click opens a folder in a new tab.
 open: server
-## Change the view
+## Change the View
 Hold Ctrl and turn the mouse wheel: the pictures grow and shrink, then the list changes from tiles to details, as in Windows. The buttons at the top right do the same. Folders of films show their posters.
-## Find something
+## Find Something
 Ctrl+K goes to the search box. The folder is filtered while you type; Enter looks in every folder below.
-## Copy, move, rename
+## Copy, Move, Rename
 Use the buttons above the list, the usual keys (Ctrl+C, Ctrl+X, Ctrl+V, F2) or drag items onto a folder. Chosen several? F2 renames them all at once. Ctrl+Z takes the last step back.
-## To and from this computer
+## To and from This Computer
 Drag files from Explorer into the list to upload them. Drag items onto Explorer, or click **Download**, to get them.
-## Delete, and get it back
+## Delete, and Get It Back
 Delete moves items to the **Trash** of the drive they are on, so it takes no time and no room. Open **Trash** at the left and click **Restore** to put them back. It shows the Trash of all drives. Shift+Delete is for good, and asks first.
 If you may not make folders at the top of a drive, it can't have a Trash. Packrat then asks before it copies anything to the system drive.
-## See how big a folder is
+## See How Big a Folder Is
 Alt+Enter opens **Properties**: how much a folder holds, how many files, and who may read or change it.
-## Change how the page looks
+## Change How the Page Looks
 **View**, **Tabs and Commands** switches between the full look with tabs and buttons and a quiet one with just your files.
 Point at the top of the panel with the drives, or of the details: a grip and a padlock show up. Drag the panel by it to the folder's other side; the padlock keeps it there.
 

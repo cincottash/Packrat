@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include "KeysEdit.h"
 #include "AppData.h"
 #include "Asks.h"
 #include "Cards.h"
@@ -30,7 +31,6 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
-#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -930,9 +930,8 @@ void MainWindow::askShortcut(Command* c)
     auto* what = new QLabel(QStringLiteral("Press the new keys for %1.").arg(QString(c->label).remove(QStringLiteral("…"))));
     what->setWordWrap(true);
     lay->addWidget(what);
-    auto* edit = new QKeySequenceEdit(c->keys);
-    edit->setMaximumSequenceLength(1);
-    edit->setClearButtonEnabled(true);
+    auto* edit = new KeysEdit(c->keys);
+    edit->onEscape = [&d] { d.reject(); };
     lay->addWidget(edit);
     auto* error = new QLabel;
     error->setWordWrap(true);

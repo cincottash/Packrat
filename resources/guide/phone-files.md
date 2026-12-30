@@ -4,19 +4,19 @@ intro: Your server's folders, with posters. Copying and moving happens on the se
 minutes: 3
 for: phone
 
-## Get around
+## Get Around
 Tap a folder to open it, and Back to leave it. The buttons under the search box go to your home folder, the media folder and what you pin. A tap on the title shows the folders above.
 open: files
-## Change the view
+## Change the View
 Put two fingers on the list and spread them: the list becomes pictures, and the pictures grow. Pinch to go back. The button in the search box does the same.
-## Find something
+## Find Something
 The folder is filtered while you type. **Look in the Folders Below** searches everything under it.
-## Choose several
+## Choose Several
 Hold your finger on one item, then tap the others. The bar at the bottom downloads, copies, moves or renames them.
-## Get files onto this phone
+## Get Files Onto This Phone
 Choose them and tap **Download**. They go to the phone's Download folder, under Packrat. Whole folders work too.
 tip: Films are large. On mobile data, Packrat asks before it downloads more than 1 GB.
-## Put files on the server
+## Put Files on the Server
 Open the folder they belong in, tap the plus and choose **Upload Files From This Phone**.
 ## Delete
 Off at first, so that nothing is lost by a wrong tap. **Settings**, **Allow Deleting From This Phone** turns it on. Deleted items go to the server's Trash. Each drive has its own; an item on a drive that can't have one stays where it is, and the phone says so.

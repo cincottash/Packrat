@@ -451,7 +451,7 @@ void GuidePage::fillReader(const QString& part, int scroll)
     v->addSpacing(12);
 
     const int all = a->stepCount(), done = stepsDone(*a);
-    QStringList chips{minutes(*a), a->pc && a->phone ? QStringLiteral("PC and phone") : QStringLiteral("PC")};
+    QStringList chips{minutes(*a), a->pc && a->phone ? QStringLiteral("PC and phone") : a->id.startsWith(QLatin1String("phone")) ? QStringLiteral("Phone") : QStringLiteral("PC")};
     chips += a->chips;
     if (done > 0) chips << (done == all ? QStringLiteral("Done") : QStringLiteral("%1 of %2 steps done").arg(done).arg(all));
     auto* row = new QHBoxLayout;
