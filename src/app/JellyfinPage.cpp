@@ -641,8 +641,9 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
 JellyfinPage::~JellyfinPage()
 {
     qApp->removeEventFilter(this);
-    // Its places ask through the client: they go first.
-    for (JellyPlace* p : std::as_const(m_made)) p->disconnect();
+    // Its places ask through the client: they go first. (Only what is connected to the page: a bare disconnect() of a widget
+    // also cuts Qt's style sheets off from it, and the next change of the theme then crashes on the deleted widget.)
+    for (JellyPlace* p : std::as_const(m_made)) p->disconnect(this);
     m_c->disconnect();
 }
 
@@ -900,7 +901,7 @@ void JellyfinPage::showState()
             m_homeOf = now;
             if (JellyPlace* old = m_made.take(q("home"))) {
                 m_places->removeWidget(old);
-                old->disconnect();
+                old->disconnect(this);
                 old->deleteLater();
             }
         }
@@ -1006,7 +1007,7 @@ void JellyfinPage::signedOut()
     // What somebody else's sign-in showed isn't there for the next one.
     for (JellyPlace* p : std::as_const(m_made)) {
         m_places->removeWidget(p);
-        p->disconnect();
+        p->disconnect(this);
         p->deleteLater();
     }
     m_made.clear();

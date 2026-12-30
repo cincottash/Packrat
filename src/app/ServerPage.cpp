@@ -526,6 +526,8 @@ QWidget* ServerPage::buildTop()
     m_restoreBtn->setObjectName(QStringLiteral("primary"));
     m_restoreBtn->setToolTip(QStringLiteral("Puts the chosen items back where they were."));
     m_emptyTrashBtn = new QPushButton(QStringLiteral("Empty Trash…"));
+    // In the Trash these two stand where New and Upload stand in a folder, so the row doesn't move.
+    for (QPushButton* b : {m_restoreBtn, m_emptyTrashBtn}) b->setAttribute(Qt::WA_LayoutUsesWidgetRect);
     m_sortBtn = new ToolIcon(QStringLiteral("sort"), QStringLiteral("What the list is sorted by"));
     m_sortBtn->setTextBeside(true);
     m_sortBtn->setMenuArrow(true);
@@ -903,10 +905,10 @@ void ServerPage::arrange()
         m_navLay->addWidget(m_pathBar, 3);
         m_navLay->addSpacing(1);
         m_navLay->addWidget(m_filter, 1);
+        m_commandLay->addWidget(m_restoreBtn);
         m_commandLay->addWidget(m_newBtn);
         m_commandLay->addSpacing(2);
         m_commandLay->addWidget(m_uploadBtn);
-        m_commandLay->addWidget(m_restoreBtn);
         m_commandLay->addWidget(m_emptyTrashBtn);
         m_commandLay->addSpacing(5);
         m_commandLay->addWidget(upright());
@@ -2714,6 +2716,8 @@ void ServerPage::updateButtons()
     m_places->setEnabled(open);
     m_newBtn->setVisible(!trash);
     m_uploadBtn->setVisible(!trash);
+    m_restoreBtn->setMinimumSize(m_newBtn->sizeHint());
+    m_emptyTrashBtn->setMinimumSize(m_uploadBtn->sizeHint());
     m_restoreBtn->setVisible(trash);
     m_emptyTrashBtn->setVisible(trash);
     m_newBtn->setEnabled(ready);
