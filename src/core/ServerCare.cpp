@@ -5,6 +5,7 @@
 #include <QDate>
 #include <QHash>
 #include <QRegularExpression>
+#include <QTimeZone>
 #include <QUrl>
 #include <QUrlQuery>
 #include <algorithm>
@@ -82,7 +83,7 @@ QString servicesCommand()
         "echo DOCKER; if command -v docker >/dev/null 2>&1; then "
         "docker ps -a --format '{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Image}}' 2>&1; fi; "
         "echo SYSTEMD; if command -v systemctl >/dev/null 2>&1; then "
-        "systemctl show jellyfin nginx qbittorrent-nox smbd tailscaled docker "
+        "TZ=UTC systemctl show jellyfin nginx qbittorrent-nox smbd tailscaled docker "
         "-p Id -p LoadState -p ActiveState -p ActiveEnterTimestamp 2>/dev/null; fi; true");
 }
 
@@ -99,10 +100,14 @@ QList<Service> parseServices(const QString& output)
             const QString active = unit.value(QStringLiteral("ActiveState"));
             s.running = active == QLatin1String("active");
             if (s.running) {
-                // "Mon 2026-12-07 10:12:13 CST" -> since when
+                // "Mon 2026-12-07 10:12:13 UTC" -> since when, by this device's clock (the server's may be in another time zone)
                 const QStringList t = unit.value(QStringLiteral("ActiveEnterTimestamp")).split(QLatin1Char(' '), Qt::SkipEmptyParts);
-                const QDate since = t.size() >= 2 ? QDate::fromString(t.at(1), Qt::ISODate) : QDate();
-                if (since.isValid()) s.since = QDateTime(since, t.size() >= 3 ? QTime::fromString(t.at(2), Qt::ISODate) : QTime());
+                QDate since = t.size() >= 2 ? QDate::fromString(t.at(1), Qt::ISODate) : QDate();
+                const QTime at = t.size() >= 3 ? QTime::fromString(t.at(2), Qt::ISODate) : QTime();
+                if (since.isValid()) {
+                    s.since = t.value(3) == QLatin1String("UTC") ? QDateTime(since, at, QTimeZone::UTC).toLocalTime() : QDateTime(since, at);
+                    since = s.since.date();
+                }
                 s.state = since.isValid() ? QStringLiteral("Running since %1").arg(since.toString(QStringLiteral("M/d/yyyy"))) : QStringLiteral("Running");
             } else {
                 s.state = active == QLatin1String("failed") ? QStringLiteral("Failed")

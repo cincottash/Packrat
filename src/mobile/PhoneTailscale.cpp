@@ -1,5 +1,7 @@
 #include "PhoneTailscale.h"
 
+#include "AndroidSystem.h"
+
 #include "app/TailnetSample.h"
 #include "core/Format.h"
 #include "core/ServerCare.h"
@@ -696,7 +698,7 @@ void PhoneTailscale::once(const QString& title, const QString& text, const QStri
     m_ask(Question{title, text + QStringLiteral("\n\n") + secret, {}, {}, {QStringLiteral("Copy"), QStringLiteral("Close")}, false}, [this, secret](int button, const QString&) {
         if (button != 0) return;
         QGuiApplication::clipboard()->setText(secret);
-        emit said(QStringLiteral("Copied."));
+        if (!android_system::showsWhatWasCopied()) emit said(QStringLiteral("Copied."));
     });
 }
 

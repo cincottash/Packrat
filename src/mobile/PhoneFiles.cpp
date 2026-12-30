@@ -811,10 +811,11 @@ void PhoneFiles::transfer(const QString& text, std::function<QString(core::SshSe
         }
         return work(s, stop);
     }, [this, stop, done, then](QString error) {
+        const bool underWay = m_progress > 0 || !m_server.isOn();
         setWork(QString());
         if (error.isEmpty() && then) return then();
         // Broken off by itself, maybe with the phone in a pocket: that stays on the screen.
-        if (!error.isEmpty() && !*stop) setEnded(error);
+        if (!error.isEmpty() && !*stop && underWay) setEnded(error);
         else emit said(error.isEmpty() ? done : error);
         refresh();
     });

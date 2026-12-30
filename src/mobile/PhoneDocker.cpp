@@ -1,5 +1,7 @@
 #include "PhoneDocker.h"
 
+#include "AndroidSystem.h"
+
 #include "app/DockerSample.h"
 #include "core/Format.h"
 
@@ -303,7 +305,7 @@ void PhoneDocker::readVariables()
 void PhoneDocker::copy(const QString& text)
 {
     QGuiApplication::clipboard()->setText(text);
-    emit said(QStringLiteral("Copied."));
+    if (!android_system::showsWhatWasCopied()) emit said(QStringLiteral("Copied."));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
