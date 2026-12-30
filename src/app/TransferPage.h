@@ -71,6 +71,7 @@ private:
     QWidget* buildBottom();
     void buildMenu();
     void updateButtons();
+    QString problem(bool complete) const;   // why nothing can be sent now; complete: also what takes a look at the disks
     void startRsync(bool dryRun, const QString& host);
     void findRoute(bool dryRun);
     void startSftp();
@@ -79,6 +80,8 @@ private:
     void fileMenu(const QPoint& pos);       // the file list's right-click menu
     void showSummary();                     // "3 files, 1.2 GB, in D:\…"
     void done(bool ok, const QString& message, bool dryRun);
+    bool takesOut() const;                  // Take Sent Files Out is ticked
+    void dropGone();                        // takes files off the list that aren't in the folder any more
     const core::SshProfile* server() const;
     QString target() const;                 // the folder sent to, on the server or here
     void saveSettingsSoon();
@@ -97,6 +100,8 @@ private:
     std::shared_ptr<std::atomic_bool> m_stop;
     bool m_running = false;
     bool m_dryRun = false;
+    bool m_takesOut = false;                // the running transfer takes the sent files out of the folder
+    int m_kept = 0;                         // files that were there already: they stay in the folder
     QByteArray m_buf;
     QString m_lastError;
     QStringList m_wouldSend;
