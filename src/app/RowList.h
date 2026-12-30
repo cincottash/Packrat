@@ -148,7 +148,7 @@ protected:
             }
             // (On the selected row's strong color the dot's own color alone is hard to see.)
             p->setPen(chosen ? QPen(ink, 1.4) : QPen(Qt::NoPen));
-            p->setBrush(lit ? QColor(t.c(tone)) : chosen ? QColor(Qt::transparent) : faint);
+            p->setBrush(lit ? themes::mark(t, tone) : chosen ? QColor(Qt::transparent) : faint);
             p->drawEllipse(QPointF(r.left() + 4, line.center().y() + (under.isEmpty() ? 0.5 : 1.5)), 4, 4);
             p->setPen(ink);
             p->drawText(line, Qt::AlignVCenter | Qt::AlignLeft, o.fontMetrics.elidedText(text, Qt::ElideRight, line.width()));

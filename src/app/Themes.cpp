@@ -109,8 +109,7 @@ QComboBox::down-arrow { image: url(@down); width: 12px; height: 12px; }
 /* Date and time boxes (QDateEdit, QTimeEdit) are styled with the number boxes, arrows and buttons too. */
 QSpinBox::up-arrow, QDateTimeEdit::up-arrow { image: url(@up); width: 10px; height: 10px; }
 QSpinBox::down-arrow, QDateTimeEdit::down-arrow { image: url(@down); width: 10px; height: 10px; }
-QSpinBox::up-arrow:disabled, QSpinBox::down-arrow:disabled, QDateTimeEdit::up-arrow:disabled, QDateTimeEdit::down-arrow:disabled,
-QComboBox::down-arrow:disabled { image: none; }
+QSpinBox::up-arrow:disabled, QSpinBox::down-arrow:disabled, QDateTimeEdit::up-arrow:disabled, QDateTimeEdit::down-arrow:disabled { image: none; }
 QRadioButton::indicator { width: 12px; height: 12px; border: 2px solid @muted; border-radius: 8px; background: @input; }
 QRadioButton::indicator:hover { border-color: @accent; }
 QRadioButton::indicator:checked { width: 6px; height: 6px; border: 5px solid @accent; background: @accent_text; }
@@ -121,7 +120,7 @@ QComboBox QAbstractItemView { background: @card; border: 1px solid @border; sele
 QSpinBox::up-button, QSpinBox::down-button, QDateTimeEdit::up-button, QDateTimeEdit::down-button { width: 16px; border: none; }
 QPushButton, QToolButton#tool { background: @card; border: 1px solid @border; border-radius: 6px; padding: 6px 14px; }
 QPushButton:hover, QToolButton#tool:hover { border-color: @accent; }
-QPushButton:disabled, QToolButton#tool:disabled { color: @muted; border-color: @border; }
+QPushButton:disabled, QToolButton#tool:disabled { background: transparent; color: @muted; border-color: @border; }
 QToolButton#tool { padding: 4px 14px 5px 14px; }
 /* Buttons with a menu have the arrow of the drop-downs, at the same place. */
 QToolButton::menu-indicator, QPushButton::menu-indicator { image: url(@down); width: 12px; height: 12px;
@@ -129,12 +128,13 @@ QToolButton::menu-indicator, QPushButton::menu-indicator { image: url(@down); wi
 QToolButton#tool[popupMode="1"], QToolButton#tool[popupMode="2"] { padding-left: 8px; padding-right: 26px; }
 QPushButton#primary { background: @accent; color: @accent_text; border: none; font-weight: 600; padding: 7px 22px; }
 QPushButton#primary:hover { background: @accent_hover; }
-QPushButton#primary:disabled { background: @track; color: @muted; }
+QPushButton#primary:disabled { background: transparent; color: @muted; border: 1px solid @border; padding: 6px 21px; }   /* as all that are off */
 /* In the two rows of buttons of a narrow card (Docker's ButtonRows) there is less room around the words. */
 QPushButton[tight="true"] { padding-left: 10px; padding-right: 10px; }
 QPushButton#primary[tight="true"] { padding: 7px 12px; }
+QPushButton#primary[tight="true"]:disabled { padding: 6px 11px; }
 QPushButton#record { background: @err_bg; color: @err; border: 1px solid @err; font-weight: 600; padding: 6px 18px; }   /* (as high as the others) */
-QPushButton#record:disabled { background: @track; color: @muted; border-color: @border; }
+QPushButton#record:disabled { background: transparent; color: @muted; border-color: @border; }
 QToolButton#link { border: none; color: @accent; padding: 2px 0; background: transparent; }
 /* The header's flat button that folds the sidebar: no taller than the header's text, so the header doesn't grow. */
 QToolButton#headerButton { border: none; border-radius: 5px; padding: 2px 6px; background: transparent; color: @text; }
@@ -384,6 +384,33 @@ QPalette palette(const Theme& t)
     return pal;
 }
 
+QColor mark(const Theme& t, const QString& tone)
+{
+    const QColor c(t.c(tone));
+    if (tone != QLatin1String("warn") || QColor(t.c(QStringLiteral("bg"))).lightnessF() < 0.5) return c;
+    return QColor::fromHslF(0.108f, qBound(0.7f, float(c.hslSaturationF()), 0.95f), 0.45f);
+}
+
+void recolor(QWidget* only)
+{
+    if (!s_now) return;
+    const QPalette was = QApplication::palette(), pal = palette(*s_now);
+    const auto change = [&](QWidget* w) {
+        QPalette p = w->palette();
+        bool other = false;
+        for (const auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled})
+            for (int r = 0; r < QPalette::NColorRoles; ++r) {
+                const auto role = QPalette::ColorRole(r);
+                if (p.color(group, role) != was.color(group, role) || was.color(group, role) == pal.color(group, role)) continue;
+                p.setColor(group, role, pal.color(group, role));
+                other = true;
+            }
+        if (other) w->setPalette(p);
+    };
+    change(only);
+    for (QWidget* w : only->findChildren<QWidget*>()) change(w);
+}
+
 void apply(const Theme& t, QWidget* only)
 {
     s_now = &t;                            // what paints itself asks for it, in a preview too
@@ -394,6 +421,7 @@ void apply(const Theme& t, QWidget* only)
         only->setPalette(pal);
         for (QWidget* w : only->findChildren<QWidget*>()) w->setPalette(pal);
         only->setStyleSheet(QStringLiteral("QWidget { color: %1; }\n").arg(t.c(QStringLiteral("text"))) + styleSheet(t));
+        recolor(only);
     } else {
         QApplication::setPalette(pal);
         qApp->setStyleSheet(styleSheet(t));

@@ -105,7 +105,7 @@ public:
     bool mainLeft() const;                                         // the main card is in the left column
     int neededWidth() const;                                       // the page's width with both columns whole
     int goodWidth() const;                                         // ... and with room for the names in the main list
-    void setMain(const QString& title) { m_main = title; }         // whose column takes the page's width (else: the first tall one)
+    void setMain(const QString& title);          // whose column takes the page's width (else: the first tall one)
     void setEven(bool even) { m_even = even; }                     // both columns as wide until the edge is dragged
     void setCardShown(const QString& title, bool shown);           // by its page
     bool sideEmpty() const;                                        // no card in the side column: the main one has it all
@@ -136,6 +136,7 @@ private:
     int widthFor(int side, int main) const;                        // the page's width with at least this for each column
     int leastOf(bool left) const;                                  // the width that column's cards need
     int columnsRoom() const;                                       // both columns' widths together; 0: not laid out yet
+    QString named(const QString& title) const;
     QString widthKey() const;
 
     Settings& m_s;

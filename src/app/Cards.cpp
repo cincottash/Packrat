@@ -2,6 +2,7 @@
 
 #include "CardMover.h"
 #include "FileIcons.h"
+#include "Page.h"
 #include "PanelEdge.h"
 #include "Themes.h"
 
@@ -116,7 +117,7 @@ public:
     {
         ensurePolished();
         const QFontMetrics fm(font());
-        return QSize(qMax(fm.horizontalAdvance(QStringLiteral("Hide")), fm.horizontalAdvance(QStringLiteral("Show"))) + 17, 20);
+        return QSize(qMax(fm.horizontalAdvance(QStringLiteral("Hide")), fm.horizontalAdvance(QStringLiteral("Show"))) + 23, 20);
     }
     QSize minimumSizeHint() const override { return sizeHint(); }
 
@@ -126,8 +127,12 @@ protected:
         QPainter p(this);
         const QColor c = palette().color(!isEnabled() ? QPalette::PlaceholderText : underMouse() ? QPalette::WindowText : QPalette::Highlight);
         p.setPen(c);
-        p.drawText(QRect(0, 0, width() - 15, height()), Qt::AlignRight | Qt::AlignVCenter, text());
-        icons::paint(&p, text() == QLatin1String("Hide") ? QStringLiteral("fold") : QStringLiteral("down"), QRectF(width() - 12, height() / 2.0 - 5.5, 12, 12), c);
+        p.drawText(QRect(0, 0, width() - 18, height()), Qt::AlignRight | Qt::AlignVCenter, text());
+        icons::paint(&p, text() == QLatin1String("Hide") ? QStringLiteral("fold") : QStringLiteral("down"), QRectF(width() - 15, height() / 2.0 - 5.5, 12, 12), c);
+        if (!hasFocus() || !window()->testAttribute(Qt::WA_KeyboardFocusChange)) return;   // reached with the keyboard
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(palette().color(QPalette::Highlight), 1.5));
+        p.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 4, 4);
     }
 };
 
@@ -350,6 +355,7 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     // Sideways only in a page too narrow for what the cards need (see fit()).
     if (auto* area = qobject_cast<QAbstractScrollArea*>(leftArea)) area->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     m_mover = new CardMover(this);
+    m_mover->setMain(m_main);
     m_mover->addColumn(QStringLiteral("left"), left, leftWidget, leftArea);
     m_mover->addColumn(QStringLiteral("right"), right, rightWidget, rightArea);
     for (const QString& t : leftTitles) m_mover->addCard(QStringLiteral("left"), m_cards[t].frame, t, m_cards[t].head);
@@ -371,6 +377,15 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     // of them). While a card is held the columns are already as they will be when it is let go.
     connect(m_mover, &CardMover::arranging, this, &Cards::fit);
     connect(m_mover, &CardMover::ended, this, &Cards::fit);
+    connect(m_mover, &CardMover::refused, this, [this](const QString& title) {
+        QWidget* w = m_leftArea;
+        while (w && !qobject_cast<Page*>(w)) w = w->parentWidget();
+        auto* page = qobject_cast<Page*>(w);
+        if (!page) return;
+        const QString name = named(title);
+        page->tell(QStringLiteral("%1 is locked in place, so this card can't change sides.").arg(name), QStringLiteral("warn"),
+                   QStringLiteral("Unlock %1").arg(name), [this, title] { setCardLocked(title, false); });
+    });
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it)
         if (!isOpen(it.key())) setOpen(it.key(), false, false);
     updateStretch();
@@ -393,6 +408,25 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     leftWidget->installEventFilter(this);
     rightWidget->installEventFilter(this);
     fit();
+}
+
+// A card's name in a sentence: "Download Progress", from what its title shows.
+QString Cards::named(const QString& title) const
+{
+    const Card c = m_cards.value(title);
+    const QLabel* l = c.head ? c.head->findChild<QLabel*>(QStringLiteral("cardTitle")) : nullptr;
+    const QString shown = (l ? l->text() : title).section(QStringLiteral(" · "), 0, 0).trimmed();
+    if (shown != shown.toUpper()) return shown;
+    static const QHash<QString, QString> own = {{"DNS", "DNS"}, {"DUCKDNS", "DuckDNS"}, {"IMDB", "IMDb"}, {"VPN", "VPN"}, {"VPNS", "VPNs"}, {"SSH", "SSH"}, {"TO", "to"}};
+    QStringList words = shown.split(QLatin1Char(' '));
+    for (QString& w : words) w = own.value(w, w.left(1) + w.mid(1).toLower());
+    return words.join(QLatin1Char(' '));
+}
+
+void Cards::setMain(const QString& title)
+{
+    m_main = title;
+    if (m_mover) m_mover->setMain(title);
 }
 
 void Cards::setCardShown(const QString& title, bool shown)

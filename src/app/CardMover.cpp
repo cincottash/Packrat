@@ -359,6 +359,7 @@ void CardMover::cancel()
     m_pressCard = nullptr;
     if (!m_dragging) return;
     putSpot(m_origin);
+    m_refused.clear();
     finish();
 }
 
@@ -481,7 +482,26 @@ int CardMover::slot(int plan, const QPoint& global) const
     return int(p.free.size());
 }
 
+// A locked card keeps its column, and that keeps its side and its width: nothing is taken that would change them (columns
+// that change sides, the wide card in the other column, a column that comes or goes).
+QString CardMover::heldBy(const Spot& s) const
+{
+    if (s.column == m_origin.column && !s.turned) return {};
+    if (m_others < 0 && m_cards.value(m_dragging).title != m_main) return {};
+    for (const Plan& p : m_plans)
+        for (const auto& [place, card] : p.fixed)
+            if (!card->isHidden() || m_slides.contains(card)) return m_cards.value(static_cast<QFrame*>(card)).title;
+    return {};
+}
+
 CardMover::Spot CardMover::spotAt(const QPoint& g)
+{
+    const Spot s = wantedAt(g);
+    m_refused = heldBy(s);
+    return m_refused.isEmpty() ? s : m_origin;
+}
+
+CardMover::Spot CardMover::wantedAt(const QPoint& g)
 {
     const QRect all = page();
     // Outside the page: back where it came from. So it is for the only card of a page.
@@ -655,6 +675,8 @@ void CardMover::finish()
     const bool movedIt = spot != m_origin;
     m_at = {};
     m_plans.clear();
+    const QString refusedBy = movedIt ? QString() : m_refused;
+    m_refused.clear();
     if (movedIt) emit moved();
     emit ended();
     layOut();
@@ -665,6 +687,7 @@ void CardMover::finish()
         m_ghost->hide();
         m_ghost->deleteLater();
     }
+    if (!refusedBy.isEmpty()) emit refused(refusedBy);
 }
 
 void CardMover::autoScroll()

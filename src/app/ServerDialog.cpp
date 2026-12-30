@@ -1,5 +1,6 @@
 #include "ServerDialog.h"
 
+#include "core/Format.h"
 #include "FileDialogs.h"
 #include "FilesChrome.h"
 #include "Net.h"
@@ -83,7 +84,7 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     m_setUpKey->setToolTip(QStringLiteral("Signs in once with the password and adds this PC's key to the server, so no password is "
                                           "needed from then on. Makes the key (%1) if there's none; an existing key is used, never "
                                           "replaced. Also copies it into WSL for Transfer's rsync.")
-                               .arg(QDir::toNativeSeparators(core::sshkeys::defaultKeyPath())));
+                               .arg(core::fmt::breakable(QDir::toNativeSeparators(core::sshkeys::defaultKeyPath()))));
     // The button and the note on rows of their own: a wrapped note beside the button was cut off at the bottom.
     auto* setupRow = new QWidget;
     auto* sr = new QHBoxLayout(setupRow);
@@ -209,7 +210,7 @@ void ServerDialog::updateKeyNote()
     const QString typed = QDir::fromNativeSeparators(m_key->text().trimmed());
     const QString key = typed.isEmpty() ? core::SshSession::defaultKeyFile() : typed;
     if (m_auth->currentData().toString() != QLatin1String("key"))
-        m_keyNote->setText(QStringLiteral("Set Up Key Sign-In switches to the SSH key, so no password is needed."));
+        m_keyNote->setText(QStringLiteral("With a key, no password is needed."));
     else if (key.isEmpty() || !QFileInfo::exists(key))
         m_keyNote->setText(typed.isEmpty() ? QStringLiteral("No key on this PC yet: Set Up Key Sign-In makes one.") : QStringLiteral("There is no such file yet."));
     else   // (a file that was chosen stands in the field already)

@@ -252,7 +252,10 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     connect(&m_themePreviewTimer, &QTimer::timeout, this, [this] {
         if (m_themePreviewing.isEmpty()) return;
         themes::apply(themes::forChoice(m_themePreviewing), centralWidget());
-        if (auto* page = qobject_cast<Page*>(m_stack->currentWidget())) page->applyLook();
+        if (auto* page = qobject_cast<Page*>(m_stack->currentWidget())) {
+            page->applyLook();
+            themes::recolor(page);                         // (what it made anew)
+        }
         m_sidebar->viewport()->update();
     });
 

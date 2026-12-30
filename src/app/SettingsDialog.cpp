@@ -31,7 +31,6 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QTabWidget>
-#include <QTimer>
 #include <QTableWidget>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -794,6 +793,11 @@ void SettingsDialog::fillShortcuts()
         m_keyList->setItemWidget(it, 1, edit);
         const QString id = c->id;
         connect(edit, &QKeySequenceEdit::editingFinished, this, [this, edit, id] {
+            if (edit->keySequence().isEmpty()) {     // only Ctrl or Shift was pressed: the keys it had
+                const QSignalBlocker b(edit);
+                if (Command* back = m_shortcuts->find(id)) edit->setKeySequence(back->keys);
+                return;
+            }
             const QString err = m_shortcuts->set(id, edit->keySequence());
             if (err.isEmpty()) {
                 m_message->hide();
@@ -806,9 +810,7 @@ void SettingsDialog::fillShortcuts()
             }
         });
         connect(edit, &QKeySequenceEdit::keySequenceChanged, this, [this, edit, id](const QKeySequence& k) {
-            // The clear button. (A key pressed empties the field, too, just before it is in it: those keys may be refused.)
-            if (k.isEmpty())
-                QTimer::singleShot(0, edit, [this, edit, id] { if (edit->keySequence().isEmpty()) m_shortcuts->set(id, {}); });
+            if (k.isEmpty() && !edit->typing()) m_shortcuts->set(id, {});   // the clear button
         });
     }
     filterShortcuts();

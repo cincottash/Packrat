@@ -50,6 +50,7 @@ public:
     void setCardLocked(const QString& title, bool locked);     // this card alone
     bool cardLocked(const QString& title) const;
     bool canMove(const QString& title) const;                  // neither lock is on
+    void setMain(const QString& title) { m_main = title; }     // the card whose column is the wide one
 
     QStringList order(const QString& column) const;            // card titles, top to bottom
     QString columnOf(const QString& title) const;              // the column a card is in now
@@ -71,6 +72,8 @@ signals:
     void moved();                                              // a card was let go in another place (any column)
     void started();                                            // a card was picked up
     void ended();                                              // ... and let go, moved or not
+    // It was let go where it couldn't stay: the locked card of this title would have got another side or width.
+    void refused(const QString& locked);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* e) override;
@@ -117,6 +120,8 @@ private:
     void start(QFrame* card, const QPointF& pressGlobal);
     int slot(int plan, const QPoint& global) const;
     Spot spotAt(const QPoint& global);
+    Spot wantedAt(const QPoint& global);                       // without the locked cards
+    QString heldBy(const Spot& s) const;                       // the locked card that stands against it
     QRect page() const;                                        // both columns together, on the screen
     bool anyShown(const Plan& p) const;
     void track(const QPointF& global);
@@ -136,6 +141,8 @@ private:
     QPointF m_pressAt;
     QFrame* m_dragging = nullptr;
     bool m_locked = false;
+    QString m_main;
+    QString m_refused;                         // the locked card in the way of where the pointer is
     QList<Plan> m_plans;                       // one per column, made when the drag starts
     Spot m_origin, m_at;
     int m_originStretch = 0;
