@@ -1,5 +1,6 @@
 #include "DockerTabs.h"
 
+#include "DashParts.h"
 #include "CardBoard.h"
 #include "DockerDialogs.h"
 #include "MenuHelp.h"
@@ -380,7 +381,7 @@ void MemberList::paintEvent(QPaintEvent*)
             p.drawRoundedRect(r, 6, 6);
         }
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor(t->c(m.tone == QLatin1String("idle") ? QStringLiteral("muted") : m.tone)));
+        p.setBrush(dash::dot(palette(), m.tone == QLatin1String("idle") ? QStringLiteral("muted") : m.tone));
         p.drawEllipse(QPointF(r.left() + 10, r.center().y() + 1), 4, 4);
         // The state is as long as there's room for beside the whole name.
         const int left = r.left() + 22, right = r.right() - 6, name = fm.horizontalAdvance(m.name);
