@@ -1,5 +1,4 @@
 #include "DockerHost.h"
-#include "ReadOnly.h"
 
 #include "core/Format.h"
 #include "core/ServerJob.h"
@@ -315,7 +314,7 @@ void DockerHost::rest()
     }
 }
 
-QString DockerHost::locked() const { return ReadOnly::why(m_profile.name); }
+QString DockerHost::locked() const { return core::SshSession::isReadOnly(m_profile.name) ? core::SshSession::readOnlyText(m_profile.name) : QString(); }   // (without ReadOnly.h: the phone app has this file too)
 
 void DockerHost::change(const QString& key, const QString& doing, const QString& command, Done done)
 {
