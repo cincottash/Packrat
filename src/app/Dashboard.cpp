@@ -34,7 +34,7 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(Qt::NoPen);
         const bool dark = palette().color(QPalette::WindowText).lightness() > 128;
-        p.setBrush(QColor(0, 0, 0, dark ? 16 : 6));       // (on a dark page a thin one can't be seen)
+        p.setBrush(QColor(0, 0, 0, dark ? 16 : 3));       // (on a dark page a thin one can't be seen)
         const QRectF list = QRectF(rect()).adjusted(kWide, kWide, -kWide, -kWide);
         for (int i = 1; i < kWide - 2; ++i) p.drawRoundedRect(list.adjusted(-i, 2 - i, i, 2 + i), 8 + i, 8 + i);
     }
