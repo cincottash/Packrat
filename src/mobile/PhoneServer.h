@@ -130,6 +130,7 @@ private:
     int m_round = 0;                  // counts connections: an answer that belongs to an earlier one is left alone
     int m_busy = 0;
     bool m_again = false;             // connecting again by itself after the connection broke
+    bool m_failed = false;            // that it isn't connected was on the screen
     bool m_noAnswer = false;          // it failed because nothing answered, not because the server refused
     bool m_offline = false;
     int m_tried = 0;                  // how many of the pauses between the tries are over

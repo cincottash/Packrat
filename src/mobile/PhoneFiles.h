@@ -37,6 +37,7 @@ class PhoneFiles : public QAbstractListModel {
     Q_PROPERTY(QString clipboard READ clipboard NOTIFY clipboardChanged)
     Q_PROPERTY(QString work READ work NOTIFY workChanged)                // "Copying 3 items..."
     Q_PROPERTY(double progress READ progress NOTIFY workChanged)         // 0 to 1; below 0: unknown
+    Q_PROPERTY(QString ended READ ended NOTIFY endedChanged)             // why a transfer broke off by itself; stays until it's closed
     Q_PROPERTY(QString workInfo READ workInfo NOTIFY workChanged)        // "120 of 900 MB, ~4 min left"; empty: it isn't counted
     Q_PROPERTY(bool hiddenFiles READ hiddenFiles WRITE setHiddenFiles NOTIFY viewChanged)
     Q_PROPERTY(QString sortBy READ sortBy WRITE setSortBy NOTIFY viewChanged)
@@ -75,6 +76,8 @@ public:
     QString work() const { return m_work; }
     double progress() const { return m_progress; }
     QString workInfo() const { return m_workInfo; }
+    QString ended() const { return m_ended; }
+    Q_INVOKABLE void closeEnded() { setEnded(QString()); }
     bool hiddenFiles() const { return m_store.on(QStringLiteral("hidden_files"), false); }
     void setHiddenFiles(bool on);
     QString sortBy() const { return m_store.text(QStringLiteral("sort"), QStringLiteral("name")); }
@@ -136,6 +139,7 @@ signals:
     void selectionChanged();
     void clipboardChanged();
     void workChanged();
+    void endedChanged();
     void viewChanged();
     void said(const QString& text);
     void propertiesReady(const QVariantMap& p);
@@ -196,7 +200,10 @@ private:
     QStringList m_clip;
     bool m_cut = false;
     QHash<QString, bool> m_clipDirs;
-    QString m_work, m_workInfo;
+    void setEnded(const QString& why);
+    QString notConnected() const;
+    QString m_work, m_workInfo, m_ended;
+    std::function<void()> m_waiting;                          // a transfer that begins once the server is connected again
     double m_progress = -1;
     std::unique_ptr<SshConnection> m_side;                    // for transfers
     std::shared_ptr<std::atomic_bool> m_stop = std::make_shared<std::atomic_bool>(false);

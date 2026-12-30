@@ -8,6 +8,7 @@ AppPage {
     id: page
     readonly property PhoneFiles files: App.files
     readonly property bool choosing: files.selected > 0 && !oneOff
+    readonly property bool showsEnded: true   // why a transfer broke off (elsewhere the window says it)
     property bool oneOff: false               // what the open menu is about is the "selection"
     readonly property bool finding: findBox.text.length > 0 || findBox.activeFocus
     needsServer: true
@@ -533,6 +534,25 @@ AppPage {
                 iconColor: Theme.muted
                 text: "Don't Paste"
                 onClicked: page.files.forgetClipboard()
+            }
+        }
+        Bar {
+            id: endedBar
+            visible: page.files.ended.length > 0 && !page.files.work
+            height: visible ? Math.max(68, endedText.implicitHeight + 28) : 0
+            Words {
+                id: endedText
+                anchors { left: parent.left; leftMargin: 18; right: endedClose.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                text: page.files.ended
+                wrapMode: Text.Wrap
+                maximumLineCount: 5
+                elide: Text.ElideRight
+            }
+            PillButton {
+                id: endedClose
+                anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                text: "Close"
+                onClicked: page.files.closeEnded()
             }
         }
         Bar {

@@ -64,6 +64,7 @@ void PhoneServer::setState(State s, const QString& error)
 {
     m_state = s;
     m_error = error;
+    if (s == State::Failed) m_failed = true;
     emit changed();
 }
 
@@ -165,7 +166,7 @@ void PhoneServer::opened(const SshConnection::Opened& o, const QString& password
         m_tried = 0;
         setState(State::On);
         if (!password.isEmpty()) addKey();
-        if (again) emit said(QStringLiteral("Connected again."));
+        if (std::exchange(m_failed, false) && again) emit said(QStringLiteral("Connected again."));   // (not when nobody saw it break)
         refreshStatus();
         emit connected();
         return;

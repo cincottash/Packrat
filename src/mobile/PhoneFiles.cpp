@@ -162,6 +162,12 @@ PhoneFiles::PhoneFiles(PhoneStore& store, PhoneServer& server, std::function<voi
         if (!m_server.isOn()) m_thumbs.stop();
         // No network: a transfer ends now, not when its connection has waited long enough.
         if (m_server.offline() && m_server.state() == PhoneServer::State::Failed && !m_work.isEmpty() && m_side) m_side->cut();
+        if (m_waiting && m_server.state() != PhoneServer::State::Connecting) {
+            const std::function<void()> begin = std::exchange(m_waiting, nullptr);
+            setWork(QString());
+            if (m_server.isOn()) begin();
+            else setEnded(m_server.offline() || m_server.error().isEmpty() ? notConnected() : m_server.error());
+        }
         emit placeTextChanged();
     });
     connect(&server, &PhoneServer::disconnected, this, &PhoneFiles::stopWork);
@@ -176,6 +182,8 @@ PhoneFiles::PhoneFiles(PhoneStore& store, PhoneServer& server, std::function<voi
     connect(&store, &PhoneStore::currentChanged, this, [this] {
         cancelSearch();
         *m_stop = true;   // a transfer with the server before: it ends with its connection (m_side), and says nothing any more
+        m_waiting = nullptr;
+        setEnded(QString());
         if (!m_work.isEmpty()) setWork(QString());
         ++m_round;
         m_folder.clear();
@@ -732,6 +740,18 @@ void PhoneFiles::setWork(const QString& text, double progress, const QString& in
     emit workChanged();
 }
 
+void PhoneFiles::setEnded(const QString& why)
+{
+    if (why == m_ended) return;
+    m_ended = why;
+    emit endedChanged();
+}
+
+QString PhoneFiles::notConnected() const
+{
+    return m_server.offline() ? QStringLiteral("This phone has no network.") : QStringLiteral("Not connected.");
+}
+
 void PhoneFiles::job(const QString& text, const QString& command, const QString& done, std::function<void()> worked)
 {
     if (!m_work.isEmpty()) {
@@ -763,8 +783,15 @@ void PhoneFiles::transfer(const QString& text, std::function<QString(core::SshSe
         emit said(QStringLiteral("Something is still running. Wait for it, or stop it."));
         return;
     }
+    setEnded(QString());
+    if (m_server.state() == PhoneServer::State::Connecting) {
+        // Android closes the app's connections while its own file chooser is in front: what was chosen waits for the new one.
+        setWork(text, -1, QStringLiteral("Connecting…"));
+        m_waiting = [this, text, work, done, then, info] { transfer(text, work, done, then, info); };
+        return;
+    }
     if (!m_server.isOn()) {
-        emit said(m_server.offline() ? QStringLiteral("This phone has no network.") : QStringLiteral("Not connected."));
+        emit said(notConnected());
         return;
     }
     setWork(text, -1, info);
@@ -783,10 +810,12 @@ void PhoneFiles::transfer(const QString& text, std::function<QString(core::SshSe
             if (!s.connect(p, QString(), hosts, false, &error)) return error;
         }
         return work(s, stop);
-    }, [this, done, then](QString error) {
+    }, [this, stop, done, then](QString error) {
         setWork(QString());
         if (error.isEmpty() && then) return then();
-        emit said(error.isEmpty() ? done : error);
+        // Broken off by itself, maybe with the phone in a pocket: that stays on the screen.
+        if (!error.isEmpty() && !*stop) setEnded(error);
+        else emit said(error.isEmpty() ? done : error);
         refresh();
     });
 }
@@ -794,6 +823,10 @@ void PhoneFiles::transfer(const QString& text, std::function<QString(core::SshSe
 void PhoneFiles::stopWork()
 {
     if (m_work.isEmpty()) return;
+    if (m_waiting) {
+        m_waiting = nullptr;
+        return setWork(QString());
+    }
     *m_stop = true;
     setWork(QStringLiteral("Stopping…"), m_progress, m_workInfo);
 }
