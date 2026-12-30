@@ -125,6 +125,12 @@ void fields(Settings& s, F&& f)
     f("jellyfin_poster", s.jellyfinPoster);
     f("jellyfin_sort", s.jellyfinSort);
     f("jellyfin_player", s.jellyfinPlayer);
+    f("play_videos_in", s.playVideosIn);
+    f("player_volume", s.playerVolume);
+    f("player_muted", s.playerMuted);
+    f("player_text_size", s.playerTextSize);
+    f("player_subtitles", s.playerSubtitles);
+    f("player_corner", s.playerCorner);
     f("list_states", s.listStates);
     f("docker_server", s.dockerServer);
     f("docker_connects", s.dockerConnects);

@@ -1,5 +1,9 @@
 #include "JellyfinPage.h"
 
+#include "JellyFilm.h"
+#include "Player.h"
+#include "SettingsDialog.h"
+
 #include "AppData.h"
 #include "Asks.h"
 #include "DashParts.h"
@@ -560,7 +564,17 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     connect(m_do, &JellyActions::said, this, &JellyfinPage::say);
     connect(m_do, &JellyActions::openWanted, this, &JellyfinPage::open);
     connect(m_do, &JellyActions::fileWanted, this, &JellyfinPage::fileWanted);
-    connect(m_do, &JellyActions::settingsChanged, this, &JellyfinPage::saveSettingsSoon);
+    connect(m_do, &JellyActions::playHere, this, &JellyfinPage::playHere);
+    connect(m_do, &JellyActions::leftHere, this, [this](bool gone) {
+        if (!m_player || !m_player->film()) return;
+        if (gone) m_player->close();
+        else if (!m_player->paused()) m_player->toggle();
+    });
+    connect(m_do, &JellyActions::defaultWanted, this, [this] { emit settingsWanted(SettingsDialog::PlayingPage); });
+    m_do->whyNotHere = [this] {
+        QString why;
+        return PlayerLibrary::canFetch() || player().library().ready(&why) ? QString() : why;
+    };
     connect(m_do, &JellyActions::changed, this, [this](const Item& i) {
         for (JellyPlace* p : std::as_const(m_made))
             if (auto* m = qobject_cast<MediaPlace*>(p)) m->itemChanged(i);
@@ -661,6 +675,7 @@ JellyPlace* JellyfinPage::made(const QString& kind)
     else if (kind == QLatin1String("episode")) p = new EpisodePlace(*m_c, m_s, *m_do);
     else if (kind == QLatin1String("show")) p = new ShowPlace(*m_c, m_s, *m_do);
     else if (kind == QLatin1String("set") || kind == QLatin1String("person")) p = new SetPlace(*m_c, m_s, *m_do, kind == QLatin1String("person"));
+    else if (kind == QLatin1String("player")) p = new PlayerPlace(*m_c, m_s, *m_do, player());
     else p = jellyadmin::make(kind, *m_c, m_s, *m_do);
     if (!p) return nullptr;
     p->setProperty("kind", kind);
@@ -734,10 +749,12 @@ void JellyfinPage::showStop()
     const QString kind = s.place == QLatin1String("item") ? placeOf(s.item.type) : s.place.section(QLatin1Char('/'), 0, 0), rest = s.place.section(QLatin1Char('/'), 1);
     QString at = s.place;                                         // what the menu and the settings call it
     const QWidget* was = m_places->currentWidget();               // (asked first: the first one made is the current one by itself)
-    JellyPlace* p = made(kind);
-    if (!p) {                                                     // one that there is no more
+    const bool over = kind == QLatin1String("player") && (!player().film() || player().film()->page() != key());
+    JellyPlace* p = over ? nullptr : made(kind);
+    if (!p) {                                                     // one that there is no more, or a film that was closed
         m_way.removeAt(m_at--);
         if (m_at < 0) go(q("home"));
+        else if (over) showStop();
         return;
     }
     if (JellyPlace* last = shown(); last && last != p) last->board()->setCustomizing(false);
@@ -794,7 +811,7 @@ void JellyfinPage::showStop()
             p->open(rest);
         }
     }
-    if (const QString keep = s.place == QLatin1String("item") || kind == QLatin1String("search") ? QString() : at; !keep.isEmpty() && keep != m_s.jellyfinPlace) {
+    if (const QString keep = s.place == QLatin1String("item") || kind == QLatin1String("search") || kind == QLatin1String("player") ? QString() : at; !keep.isEmpty() && keep != m_s.jellyfinPlace) {
         m_s.jellyfinPlace = keep;
         saveSettingsSoon();
     }
@@ -819,7 +836,7 @@ void JellyfinPage::showStop()
 // "Back   TV Shows › Early Films › A Trip to the Moon": where a movie's or a show's page is, and the way back from it.
 void JellyfinPage::showPath()
 {
-    const bool item = m_at >= 0 && m_way.at(m_at).place == QLatin1String("item");
+    const bool item = m_at >= 0 && (m_way.at(m_at).place == QLatin1String("item") || m_way.at(m_at).place == QLatin1String("player"));
     m_path->setVisible(item);
     for (QShortcut* s : std::as_const(m_backKeys)) s->setEnabled(item && canGoBack());
     if (!item) return;
@@ -856,7 +873,7 @@ void JellyfinPage::showPath()
     // The last place that isn't a title: a library, a search, Home ...
     for (int k = m_at - 1; k >= 0; --k) {
         const QString from = m_way.at(k).place;
-        if (from == QLatin1String("item")) continue;
+        if (from == QLatin1String("item") || from == QLatin1String("player")) continue;
         QString name = from.startsWith(QLatin1String("search/")) ? QStringLiteral("“%1”").arg(from.section(QLatin1Char('/'), 1)) : QString();
         const QString entry = from.endsWith(QLatin1String("/new")) ? from.chopped(4) : from;
         for (int i = 0; i < m_list->count() && name.isEmpty(); ++i)
@@ -875,6 +892,49 @@ void JellyfinPage::showPath()
             open(show);
         });
     crumb(i.name, {});
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The film that plays
+
+void JellyfinPage::setPlayer(Player* p)
+{
+    if (m_player) disconnect(m_player, nullptr, this, nullptr);
+    m_player = p;
+    if (!p) return;
+    connect(p, &Player::filmChanged, this, &JellyfinPage::filmChanged);
+    connect(p, &Player::settingsChanged, this, &JellyfinPage::saveSettingsSoon);
+}
+
+Player& JellyfinPage::player()
+{
+    if (!m_player) setPlayer(new Player(m_s, this));
+    return *m_player;
+}
+
+void JellyfinPage::playHere(const QList<Item>& items, double at)
+{
+    if (items.isEmpty()) return;
+    player().open(new JellyFilm(*m_c, *m_do, items, at), at);
+    player().goBack();                                            // (the window comes to this page, wherever it was)
+    if (place() != QLatin1String("player")) showFilm();
+}
+
+void JellyfinPage::showFilm()
+{
+    if (!m_player || !m_player->film() || m_player->film()->page() != key()) return;
+    const Item now = static_cast<JellyFilm*>(m_player->film())->item();
+    if (place() != QLatin1String("player")) return to({q("player"), now});
+    m_way[m_at].item = now;
+    showPath();
+}
+
+void JellyfinPage::filmChanged()
+{
+    if (place() != QLatin1String("player")) return;
+    if (m_player && m_player->film() && m_player->film()->page() == key()) return showFilm();
+    if (canGoBack()) back();                                      // closed: there is nothing to see here any more
+    else showStop();
 }
 
 // ---------------------------------------------------------------------------------------------------------------

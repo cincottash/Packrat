@@ -21,6 +21,8 @@ class QListWidget;
 class QListWidgetItem;
 class QMenu;
 class QSlider;
+class FilmPage;
+class Player;
 class QStackedWidget;
 class QToolButton;
 class QVariantAnimation;
@@ -39,6 +41,8 @@ public:
     // more: the other pages (Server, Transfer, Console...), placed in the sidebar by their key.
     MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, const QList<Page*>& more = {}, QWidget* parent = nullptr);
     ~MainWindow() override;
+    Player* player() const { return m_player; }
+    void showFilm(const QString& key);                    // the film that plays, on the page it belongs to
 
     YouTubePage* youtube() const { return m_youtube; }
     StagingPage* staging() const { return m_staging; }
@@ -115,6 +119,8 @@ private:
     QListWidget* m_sidebar = nullptr;
     bool m_sidebarChanged = false;           // the page was changed by the click on the sidebar that is still going on
     QStackedWidget* m_stack = nullptr;
+    Player* m_player;
+    FilmPage* m_film = nullptr;                           // made with the first film of Files or Staging
     QLabel* m_pageTitle = nullptr;
     QLabel* m_pill = nullptr;
     QLabel* m_samplePill = nullptr;

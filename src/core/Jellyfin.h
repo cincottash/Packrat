@@ -27,6 +27,8 @@ struct Stream {
     qint64 bitRate = 0;
     bool text = false;                        // a subtitle that isn't pictures
     bool external = false, forced = false, first = false;
+    int index = -1;                           // Jellyfin's number for it: the file's own streams first
+    QString address;                          // where the server has these subtitles as a file: "/Videos/..."
 };
 
 struct Person {
@@ -165,6 +167,7 @@ struct Match {                                // what a film may be, by a name s
 
 // ---- reading ----
 Item parseItem(const QJsonObject& o);
+Stream parseStream(const QJsonObject& s);     // one of its "MediaStreams"
 Items parseItems(const QJsonDocument& d);     // {"Items": [...], "TotalRecordCount": n} or a plain list
 Session parseSession(const QJsonObject& o);
 QList<Session> parseSessions(const QJsonDocument& d);   // those that play something first, then by last use

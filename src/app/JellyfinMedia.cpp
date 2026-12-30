@@ -2,6 +2,7 @@
 
 #include "DashParts.h"
 #include "Dashboard.h"
+#include "PlayerCards.h"
 #include "MenuHelp.h"
 #include "WrapRow.h"
 #include "core/Format.h"
@@ -604,9 +605,6 @@ About::About(JellyfinClient& c, JellyActions& a, QWidget* parent) : QWidget(pare
     connect(menu, &QMenu::aboutToShow, this, [this, menu] {
         menu->clear();
         m_do.addTargets(menu, m_item);
-        if (m_item.at <= 0) return;
-        menu->addSeparator();
-        menu->addAction(q("Play From the &Start"), menu, [this] { m_do.play(m_item, {}, true); });
     });
     connect(m_play, &QToolButton::clicked, this, [this] { m_do.play(m_item); });
     row->addWidget(m_play);
@@ -790,7 +788,8 @@ void PlayOn::set(const Item& i)
 {
     m_item = i;
     const QList<JellyActions::Target> all = m_do.targets();
-    QStringList now;
+    const QString usual = m_do.usual();
+    QStringList now{usual};
     for (const JellyActions::Target& t : all) now << t.id + QLatin1Char('=') + t.name + QLatin1Char('=') + t.whyNot;
     if (now == m_shown) return;
     m_shown = now;
@@ -811,6 +810,7 @@ void PlayOn::set(const Item& i)
         h->addWidget(name, 1);
         const bool browser = t.id == QLatin1String("browser");
         QPushButton* b = jellyparts::button(h, browser ? q("Open") : q("Play"), [this, id = t.id] { m_do.play(m_item, id); });
+        if (t.id == usual) b->setObjectName(q("primary"));
         roomFor(b, {q("Open"), q("Play")});
         may(b, t.whyNot, browser ? q("Opens its page of Jellyfin.") : t.id == QLatin1String("vlc") ? q("The file as it is, from the server. Jellyfin doesn't learn how far you watched.") : QString());
         m_buttons.insert(t.id, b);
@@ -938,6 +938,13 @@ void ItemPlace::renewed(const QString& id)
 }
 
 void ItemPlace::askLike() { fill(m_like, QStringLiteral("/Items/%1/Similar").arg(m_item.id), Query{{q("userId"), m_c.userId()}} + usualFields(), 20); }
+
+// ---- the film that plays ----
+PlayerPlace::PlayerPlace(JellyfinClient& c, Settings& s, JellyActions& a, Player& p) : JellyPlace(c, s, a, q("jellyfin_player"), {})
+{
+    m_cards = new PlayerCards(m_board, p, q("jellyfin"));
+    start();
+}
 
 // ---- a movie ----
 TitlePlace::TitlePlace(JellyfinClient& c, Settings& s, JellyActions& a) : ItemPlace(c, s, a, q("jellyfin_title"), {{JellyfinClient::Sessions, 10}})

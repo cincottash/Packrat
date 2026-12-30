@@ -13,6 +13,7 @@
 #include "Notice.h"
 #include "PathBar.h"
 #include "PhoneCodeDialog.h"
+#include "Player.h"
 #include "RemotePreview.h"
 #include "ServerDialog.h"
 #include "SidePanels.h"
@@ -76,6 +77,12 @@ void repolish(QWidget* w)
     w->style()->unpolish(w);
     w->style()->polish(w);
 }
+bool isPlayed(const RemoteEntry& e)
+{
+    const auto k = e.isDir ? core::files::Kind::Folder : core::files::kindOf(e);
+    return k == core::files::Kind::Video || k == core::files::Kind::Music;
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -2394,6 +2401,9 @@ void ServerPage::openChosen(bool inNewTab)
         const FileView from = m_fileView;
         setFileView(FileView::Gallery, false);
         m_galleryFrom = from;   // Esc and Back return there
+    } else if (m_player && isPlayed(e)) {
+        m_player->open(new FileFilm(key(), RemoteFilm::Login{m_conn->profile(), m_conn->secret(), knownHostsFile()}, pathOf(e)), 0);
+        m_player->goBack();
     } else if (core::files::isText(e.name)) {
         showText(e);
     } else if (core::remote::isArchive(e.name)) {
@@ -2616,6 +2626,8 @@ void ServerPage::itemMenu(const QPoint& at, bool onItem)
                 add(&m, QStringLiteral("tab"), QStringLiteral("Open in New Tab"), [this, p] { newTab(p, true); }, true, {}, QKeySequence(Qt::CTRL | Qt::Key_Return));
             } else if (core::files::isPicture(sel.first().name) || core::files::isText(sel.first().name)) {
                 add(&m, QStringLiteral("eye"), QStringLiteral("Open"), [this] { openChosen(false); }, true, {}, QKeySequence(Qt::Key_Return));
+            } else if (isPlayed(sel.first())) {
+                add(&m, QStringLiteral("play"), QStringLiteral("Play"), [this] { openChosen(false); }, true, {}, QKeySequence(Qt::Key_Return));
             }
             if (m_view == View::Search)
                 add(&m, QStringLiteral("folder"), QStringLiteral("Open Containing Folder"), [this, p] {

@@ -135,7 +135,15 @@ struct Settings {
     QString jellyfinPlace;               // the place shown: "home", "dashboard", "library/<id>"...
     int jellyfinPoster = 150;            // a poster's width in a library (Ctrl + the wheel)
     std::map<QString, QStringList> jellyfinSort;   // of each library: what it's sorted by, "down", and its Show box
-    QString jellyfinPlayer;              // where Play plays: empty or "vlc", "browser"
+    QString jellyfinPlayer;              // where Play played until version 0.1.6: "vlc", "browser"
+
+    // Playing films and music (Settings > Playing)
+    QString playVideosIn;                // empty: here; "vlc", "browser"
+    int playerVolume = 100;              // percent
+    bool playerMuted = false;
+    int playerTextSize = 100;            // of the subtitles, percent
+    QString playerSubtitles;             // of files: empty as the file has it, "no", or a language ("eng")
+    QString playerCorner;                // the small player: its distance to the right and to the bottom, its width "16,60,320"
 
     std::map<QString, QByteArray> listStates;      // lists by their name: "jellyfin_users" (widths, order and sort)
 

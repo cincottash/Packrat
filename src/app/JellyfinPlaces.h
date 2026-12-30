@@ -23,13 +23,15 @@ public:
     JellyActions(JellyfinClient& c, Settings& s, QWidget* page);
 
     struct Target {
-        QString id, name, whyNot;                                 // "vlc", "browser" or a device's session
+        QString id, name, whyNot;                                 // "here", "vlc", "browser" or a device's session
     };
     QList<Target> targets() const;                                // where something can be played now
-    QString usual() const;                                        // where Play plays: the one used last, if it's there
+    QString usual() const;                                        // where Play plays: as in Settings, if it can
     void play(const core::jelly::Item& i, const QString& where = {}, bool fromStart = false);
     QMenu* menuFor(const core::jelly::Item& i);
-    void addTargets(QMenu* m, const core::jelly::Item& i);
+    void addTargets(QMenu* m, const core::jelly::Item& i);        // for this once, and where it can be changed for good
+    void addElsewhere(QMenu* m, const core::jelly::Item& i);      // all but here: the film leaves this program
+    std::function<QString()> whyNotHere;                          // empty: it can be played in this program
     void addOthers(QMenu* m, const core::jelly::Item& i);         // Fix Match, Refresh, Open in Browser
     void setPlayed(const core::jelly::Item& i, bool on);
     void setFavorite(const core::jelly::Item& i, bool on);
@@ -39,6 +41,7 @@ public:
     void openInBrowser(const QString& id);
     static bool canMatch(const core::jelly::Item& i);
     static QString playerName();                                  // VLC or mpv on this computer; empty: neither
+    static QString player(bool* mpv = nullptr);                   // ... the program
     // Starts a program; tests and pictures set their own.
     std::function<bool(const QString& program, const QStringList& arguments)> run;
     std::function<void(const QUrl& url)> browse;
@@ -49,12 +52,13 @@ signals:
     void renewed(const QString& id);                              // another match, or looked up again
     void openWanted(const core::jelly::Item& item);
     void fileWanted(const QString& path);
-    void settingsChanged();
+    void playHere(const QList<core::jelly::Item>& items, double at);   // seconds
+    void leftHere(bool gone);                                     // it goes on elsewhere; false: only its page was opened there
+    void defaultWanted();                                         // Settings > Playing
 
 private:
     void start(const QList<core::jelly::Item>& items, const QString& where, qint64 at);
     void inPlayer(const QList<core::jelly::Item>& items, qint64 at);
-    static QString player(bool* mpv = nullptr);
     JellyfinClient& m_c;
     Settings& m_s;
     QWidget* m_page;

@@ -7,7 +7,10 @@
 #include "FileDialogs.h"
 #include "FileDrop.h"
 #include "HalfFiles.h"
+#include "JellyfinPlaces.h"
 #include "ListTable.h"
+#include "Player.h"
+#include "SettingsDialog.h"
 #include "MatchDialog.h"
 #include "MenuHelp.h"
 #include "PageTable.h"
@@ -1553,6 +1556,36 @@ void StagingPage::setIncluded(const QList<int>& sourceRows, bool on)
     if (any) emit m_model->includedChanged();
 }
 
+void StagingPage::play(const QString& path)
+{
+    if (!QFileInfo::exists(path)) return fail(QStringLiteral("The file isn't there any more: click Refresh."));
+    const QString vlc = JellyActions::player(), name = JellyActions::playerName();
+    const auto elsewhere = [this, vlc, name](const QString& file) {
+        if (QProcess::startDetached(vlc, {QDir::toNativeSeparators(file)})) tell(QStringLiteral("It opens in %1.").arg(name));
+        else fail(QStringLiteral("%1 couldn't be started.").arg(name));
+    };
+    if (!m_player || (m_s.playVideosIn == QLatin1String("vlc") && !vlc.isEmpty())) return elsewhere(path);
+    auto* film = new FileFilm(key(), path);
+    const auto leave = [player = m_player] {
+        if (player) player->close();
+    };
+    film->actions = {{.id = QStringLiteral("folder"), .text = QStringLiteral("Show in Folder"), .run = [path] { showInFolder(path); }},
+                     {.id = QStringLiteral("elsewhere"), .text = QStringLiteral("Play With…"), .tip = QStringLiteral("Plays it in another program."), .fill = [this, path, vlc, name, elsewhere, leave](QMenu* m) {
+                          menus::setAvailable(m->addAction(vlc.isEmpty() ? QStringLiteral("VLC") : name, m, [elsewhere, path, leave] {
+                              leave();
+                              elsewhere(path);
+                          }), !vlc.isEmpty(), QStringLiteral("VLC isn't installed on this computer. It's free: videolan.org."));
+                          m->addAction(QStringLiteral("The Usual Program for It"), m, [path, leave] {
+                              leave();
+                              QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+                          });
+                          m->addSeparator();
+                          m->addAction(QStringLiteral("Change the Default…"), this, [this] { emit settingsWanted(SettingsDialog::PlayingPage); });
+                      }}};
+    m_player->open(film, 0);
+    m_player->goBack();
+}
+
 void StagingPage::rowMenu(const QPoint& pos)
 {
     const QModelIndex at = m_table->indexAt(pos);
@@ -1575,6 +1608,8 @@ void StagingPage::rowMenu(const QPoint& pos)
     const QString busy = QStringLiteral("Wait for the files being made, or stop them.");
     QMenu m(this);
     m.setToolTipsVisible(true);
+    menus::setAvailable(m.addAction(QStringLiteral("Play"), this, [this, path = first->file.path] { play(path); }), one, QStringLiteral("Choose one video to play it."));
+    m.addSeparator();
     QAction* choose = m.addAction(QStringLiteral("Choose Match…"), this, [this, rows] { chooseMatch(rows); });
     m.setDefaultAction(choose);
     menus::setAvailable(choose, !m_working, busy);

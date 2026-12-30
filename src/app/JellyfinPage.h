@@ -7,6 +7,7 @@
 
 #include "JellyfinClient.h"
 #include "Page.h"
+#include "Player.h"
 
 #include <QElapsedTimer>
 #include <QTimer>
@@ -90,6 +91,9 @@ public:
     std::optional<Unfinished> unfinished() override;
     void saveState() override;
     void log(const QString& text, bool detailed = false) override;
+    void setPlayer(Player* p) override;
+    void showFilm() override;
+    Player& player();                                             // the window's; its own while there is no window
 
     JellyfinClient& client() const { return *m_c; }
     JellyActions& actions() const { return *m_do; }
@@ -119,7 +123,7 @@ protected:
 private:
     struct Stop {
         QString place;
-        core::jelly::Item item;                                   // of "item"
+        core::jelly::Item item;                                   // of "item" and "player"
     };
     JellyPlace* made(const QString& kind);                        // made now if it wasn't yet; null: there is none
     void to(const Stop& s);                                       // a new stop on the way
@@ -138,6 +142,9 @@ private:
     QMenu* moreMenu();
 
     Settings& m_s;
+    void playHere(const QList<core::jelly::Item>& items, double at);
+    void filmChanged();
+    QPointer<Player> m_player;
     JellyfinClient* m_c;
     JellyActions* m_do;
     QMenu* m_menu;

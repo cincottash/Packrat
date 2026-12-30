@@ -20,6 +20,12 @@ void VideoView::setEngine(VideoEngine* engine)
     update();
 }
 
+void VideoView::setPicture(const QImage& i)
+{
+    m_still = i;
+    update();
+}
+
 void VideoView::tellSize()
 {
     if (m_engine && isVisible()) m_engine->setPictureSize(size() * devicePixelRatioF());
@@ -32,7 +38,13 @@ void VideoView::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
     const QImage now = m_engine ? m_engine->picture() : QImage();
-    if (now.isNull()) return p.fillRect(rect(), Qt::black);
+    if (now.isNull()) {
+        p.fillRect(rect(), Qt::black);
+        if (m_still.isNull()) return;
+        const QSizeF size = QSizeF(m_still.size()).scaled(this->size(), Qt::KeepAspectRatio);
+        p.setRenderHint(QPainter::SmoothPixmapTransform);
+        return p.drawImage(QRectF(QPointF((width() - size.width()) / 2, (height() - size.height()) / 2), size), m_still);
+    }
     // (while the window is being sized, the last picture is stretched until the next one has the new size)
     p.drawImage(QRectF(rect()), now);
 }

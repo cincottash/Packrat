@@ -124,7 +124,7 @@ QString JellyActions::playerName()
 QList<JellyActions::Target> JellyActions::targets() const
 {
     const QString name = playerName();
-    QList<Target> l{{q("vlc"), QStringLiteral("%1 on This Computer").arg(name.isEmpty() ? q("VLC") : name), name.isEmpty() ? q("VLC isn't installed on this computer. It's free: videolan.org.") : QString()}, {q("browser"), q("Browser"), {}}};
+    QList<Target> l{{q("here"), q(APP_NAME), whyNotHere ? whyNotHere() : QString()}, {q("vlc"), QStringLiteral("%1 on This Computer").arg(name.isEmpty() ? q("VLC") : name), name.isEmpty() ? q("VLC isn't installed on this computer. It's free: videolan.org.") : QString()}, {q("browser"), q("Browser"), {}}};
     for (const Session& s : m_c.sessions()) {
         if (!s.control || !s.playsVideo || s.deviceId == m_c.deviceId()) continue;
         l << Target{s.id, s.device.isEmpty() ? s.client : s.device, {}};
@@ -136,17 +136,15 @@ QString JellyActions::usual() const
 {
     const QList<Target> all = targets();
     for (const Target& t : all)
-        if (t.id == m_s.jellyfinPlayer && t.whyNot.isEmpty()) return t.id;
-    return all.first().whyNot.isEmpty() ? all.first().id : q("browser");
+        if (t.id == (m_s.playVideosIn.isEmpty() ? q("here") : m_s.playVideosIn) && t.whyNot.isEmpty()) return t.id;
+    for (const Target& t : all)
+        if (t.whyNot.isEmpty()) return t.id;
+    return q("browser");
 }
 
 void JellyActions::play(const Item& i, const QString& where, bool fromStart)
 {
     const QString to = where.isEmpty() ? usual() : where;
-    if (!where.isEmpty() && (where == QLatin1String("vlc") || where == QLatin1String("browser")) && m_s.jellyfinPlayer != where) {
-        m_s.jellyfinPlayer = where;                               // Play goes there from now on; a device isn't always there
-        emit settingsChanged();
-    }
     if (to == QLatin1String("browser")) return openInBrowser(i.id);
     if (!isSeries(i) && !isMany(i)) return start({i}, to, fromStart ? 0 : i.at);
 
@@ -184,6 +182,7 @@ void JellyActions::play(const Item& i, const QString& where, bool fromStart)
 void JellyActions::start(const QList<Item>& items, const QString& where, qint64 at)
 {
     const QString title = items.size() == 1 ? fullName(items.first()) : QStringLiteral("%1 and %2 more").arg(fullName(items.first())).arg(items.size() - 1);
+    if (where == QLatin1String("here")) return void(emit playHere(items, double(at) / kTicks));
     if (where == QLatin1String("vlc")) return inPlayer(items, at);
     QStringList ids;
     for (const Item& i : items) ids << plainId(i.id);
@@ -271,9 +270,27 @@ void JellyActions::addTargets(QMenu* m, const Item& i)
 {
     const QString last = usual();
     for (const Target& t : targets()) {
-        QAction* a = add(m, t.name, t.whyNot, [this, i, id = t.id] { play(i, id); });
+        const bool here = t.id == QLatin1String("here");
+        const QString name = here ? q("Play Here") : t.name;
+        QAction* a = add(m, t.id == last ? QStringLiteral("%1 (Default)").arg(name) : name, t.whyNot, [this, i, id = t.id] { play(i, id); });
         a->setCheckable(true);
-        a->setChecked(t.id == last && t.whyNot.isEmpty());
+        a->setChecked(t.id == last);
+        if (!here) continue;
+        if (i.at > 0) add(m, q("Play Here From the Start"), t.whyNot, [this, i] { play(i, q("here"), true); });
+        m->addSeparator();
+    }
+    m->addSeparator();
+    m->addAction(q("Change the Default…"), m, [this] { emit defaultWanted(); });
+}
+
+void JellyActions::addElsewhere(QMenu* m, const Item& i)
+{
+    for (const Target& t : targets()) {
+        if (t.id == QLatin1String("here")) continue;
+        add(m, t.name, t.whyNot, [this, i, id = t.id] {
+            play(i, id);
+            emit leftHere(id != QLatin1String("browser"));
+        });
     }
 }
 

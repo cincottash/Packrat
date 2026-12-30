@@ -17,6 +17,7 @@
 #include <mpv/client.h>
 #include <mpv/render.h>
 #include <mpv/render_gl.h>
+#include <mpv/stream_cb.h>
 
 #include <algorithm>
 #include <atomic>
@@ -30,7 +31,7 @@
     X(mpv_client_api_version) X(mpv_create) X(mpv_initialize) X(mpv_terminate_destroy) X(mpv_set_option_string) X(mpv_command_async) \
     X(mpv_set_property_async) X(mpv_get_property_string) X(mpv_observe_property) X(mpv_free) X(mpv_error_string) X(mpv_wait_event) \
     X(mpv_set_wakeup_callback) X(mpv_render_context_create) X(mpv_render_context_free) X(mpv_render_context_render) \
-    X(mpv_render_context_update) X(mpv_render_context_set_update_callback)
+    X(mpv_render_context_update) X(mpv_render_context_set_update_callback) X(mpv_stream_cb_add_ro)
 
 namespace {
 
@@ -327,6 +328,7 @@ VideoEngine::VideoEngine(QObject* parent) : QObject(parent)
     for (const char* name : {"pause", "mute", "paused-for-cache", "eof-reached"}) g_lib.mpv_observe_property(m_mpv, 0, name, MPV_FORMAT_FLAG);
     for (const char* name : {"dwidth", "dheight"}) g_lib.mpv_observe_property(m_mpv, 0, name, MPV_FORMAT_INT64);
     for (const char* name : {"track-list", "chapter-list"}) g_lib.mpv_observe_property(m_mpv, 0, name, MPV_FORMAT_STRING);
+    g_lib.mpv_stream_cb_add_ro(m_mpv, "packrat", this, &VideoEngine::openReader);
     m_painter = std::make_unique<VideoPainter>(this, m_mpv);
     m_painter->start();
     m_painter->waitUntilReady();
@@ -339,9 +341,42 @@ VideoEngine::VideoEngine(QObject* parent) : QObject(parent)
 VideoEngine::~VideoEngine()
 {
     if (!m_mpv) return;
+    letReaderGo();
     g_lib.mpv_set_wakeup_callback(m_mpv, nullptr, nullptr);
     m_painter.reset();                                        // (its part of the library ends before the library's own)
     g_lib.mpv_terminate_destroy(m_mpv);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A film that is read piece by piece
+
+int VideoEngine::openReader(void* self, char*, mpv_stream_cb_info* info)
+{
+    auto* e = static_cast<VideoEngine*>(self);
+    std::shared_ptr<Reader> r;
+    {
+        const QMutexLocker hold(&e->m_readerLock);
+        r = e->m_reader;
+    }
+    if (!r || r->size() < 0) return MPV_ERROR_LOADING_FAILED;
+    using Held = std::shared_ptr<Reader>;                     // (it stays until the library has closed it, whatever is opened next)
+    info->cookie = new Held(std::move(r));
+    info->read_fn = [](void* c, char* to, uint64_t most) -> int64_t { return (*static_cast<Held*>(c))->read(to, qint64(qMin<uint64_t>(most, 1u << 30))); };
+    info->seek_fn = [](void* c, int64_t at) -> int64_t { return (*static_cast<Held*>(c))->seek(at) ? at : int64_t(MPV_ERROR_GENERIC); };
+    info->size_fn = [](void* c) -> int64_t { return (*static_cast<Held*>(c))->size(); };
+    info->cancel_fn = [](void* c) { (*static_cast<Held*>(c))->cancel(); };
+    info->close_fn = [](void* c) { delete static_cast<Held*>(c); };
+    return 0;
+}
+
+void VideoEngine::letReaderGo()
+{
+    std::shared_ptr<Reader> last;
+    {
+        const QMutexLocker hold(&m_readerLock);
+        last = std::exchange(m_reader, nullptr);
+    }
+    if (last) last->cancel();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -369,8 +404,11 @@ void VideoEngine::set(const char* name, const QString& value)
 void VideoEngine::open(const Film& film)
 {
     if (!m_mpv) return;
+    letReaderGo();
     m_open = true;
-    m_shown = false;
+    m_shown = m_ended = false;
+    m_wantSound = film.soundIndex;
+    m_wantSubtitle = film.subtitleIndex;
     m_at = film.start;
     m_length = m_loadedTo = 0;
     m_filmSize = {};
@@ -385,13 +423,19 @@ void VideoEngine::open(const Film& film)
     for (const QString& s : film.subtitles) command({QStringLiteral("change-list"), QStringLiteral("sub-files"), QStringLiteral("append"), s});
     set("user-agent", QStringLiteral(APP_NAME "/" APP_VERSION));
     set("force-media-title", film.title);
+    set("sub-auto", film.besides ? QStringLiteral("fuzzy") : QStringLiteral("no"));
     set("start", film.start > 0 ? QString::number(film.start, 'f', 3) : QStringLiteral("none"));
     set("alang", film.sound);
     set("slang", film.subtitle == QLatin1String("no") ? QString() : film.subtitle);
     set("aid", QStringLiteral("auto"));
     set("sid", film.subtitle == QLatin1String("no") ? QStringLiteral("no") : QStringLiteral("auto"));
-    setPaused(false);
-    command({QStringLiteral("loadfile"), film.address, QStringLiteral("replace")});
+    setSubtitleDelay(0);
+    setPaused(film.paused);
+    if (film.reader) {
+        const QMutexLocker hold(&m_readerLock);
+        m_reader = film.reader;
+    }
+    command({QStringLiteral("loadfile"), film.reader ? QStringLiteral("packrat://film") : film.address, QStringLiteral("replace")});
     emit changed();
     emit moved();
 }
@@ -399,7 +443,8 @@ void VideoEngine::open(const Film& film)
 void VideoEngine::stop()
 {
     if (!m_open) return;
-    m_open = false;
+    m_open = m_ended = false;
+    letReaderGo();
     command({QStringLiteral("stop")});
     if (m_painter) m_painter->clear();
     emit ended(End::Stopped, {});
@@ -411,6 +456,7 @@ void VideoEngine::seek(double seconds, bool exact)
 {
     if (!m_open) return;
     m_at = m_length > 0 ? std::clamp(seconds, 0.0, m_length) : qMax(0.0, seconds);
+    if (std::exchange(m_ended, false)) setPaused(false);      // back into a film that was over: it goes on from there
     command({QStringLiteral("seek"), QString::number(m_at, 'f', 3), exact ? QStringLiteral("absolute+exact") : QStringLiteral("absolute+keyframes")});
     emit moved();
 }
@@ -422,8 +468,21 @@ void VideoEngine::setMuted(bool on) { set("mute", on ? QStringLiteral("yes") : Q
 void VideoEngine::setSpeed(double times) { set("speed", QString::number(std::clamp(times, 0.25, 4.0), 'f', 2)); }
 void VideoEngine::setSound(int track) { set("aid", QString::number(track)); }
 void VideoEngine::setSubtitle(int track) { set("sid", track > 0 ? QString::number(track) : QStringLiteral("no")); }
-void VideoEngine::setSubtitleSize(double times) { set("sub-scale", QString::number(std::clamp(times, 0.4, 3.0), 'f', 2)); }
-void VideoEngine::setSubtitleDelay(double seconds) { set("sub-delay", QString::number(seconds, 'f', 2)); }
+void VideoEngine::addSubtitle(const QString& address, const QString& title, const QString& language) { command({QStringLiteral("sub-add"), address, QStringLiteral("select"), title, language}); }
+
+void VideoEngine::setSubtitleSize(double times)
+{
+    m_subtitleSize = std::clamp(times, 0.4, 3.0);
+    set("sub-scale", QString::number(m_subtitleSize, 'f', 2));
+    emit changed();
+}
+
+void VideoEngine::setSubtitleDelay(double seconds)
+{
+    m_subtitleDelay = qBound(-600.0, seconds, 600.0);
+    set("sub-delay", QString::number(m_subtitleDelay, 'f', 2));
+    emit changed();
+}
 
 QString VideoEngine::decoder() const
 {
@@ -459,7 +518,10 @@ void VideoEngine::drain()
             if (end->reason != MPV_END_FILE_REASON_ERROR || !m_open) continue;   // (a film that is over stays on its last picture: eof-reached)
             m_open = false;
             const int code = end->error;
-            emit ended(End::Failed, code == MPV_ERROR_LOADING_FAILED      ? QStringLiteral("The film couldn't be opened.")
+            const QString its = m_reader ? m_reader->problem() : QString();
+            letReaderGo();
+            emit ended(End::Failed, !its.isEmpty()                         ? its
+                                    : code == MPV_ERROR_LOADING_FAILED      ? QStringLiteral("The film couldn't be opened.")
                                     : code == MPV_ERROR_UNKNOWN_FORMAT    ? QStringLiteral("This isn't a film or a sound the player knows.")
                                     : code == MPV_ERROR_NOTHING_TO_PLAY   ? QStringLiteral("There is no picture and no sound in it.")
                                                                           : QStringLiteral("It stopped: %1.").arg(QString::fromUtf8(g_lib.mpv_error_string(code))));
@@ -484,7 +546,10 @@ void VideoEngine::property(const mpv_event_property& p)
     } else if (p.format == MPV_FORMAT_FLAG) {
         const bool on = *static_cast<const int*>(p.data) != 0;
         if (name == QLatin1String("eof-reached")) {
-            if (on && m_open) emit ended(End::Finished, {});  // (it stays open: it can be gone back in)
+            if (!m_open || m_ended == on) return;
+            m_ended = on;
+            if (on) emit ended(End::Finished, {});            // (it stays open: it can be gone back in)
+            else emit changed();
             return;
         }
         (name == QLatin1String("pause") ? m_paused : name == QLatin1String("mute") ? m_muted : m_waiting) = on;
@@ -506,6 +571,7 @@ void VideoEngine::property(const mpv_event_property& p)
                 if (type != QLatin1String("audio") && type != QLatin1String("sub")) continue;
                 Track t;
                 t.id = v[QLatin1String("id")].toInt();
+                t.index = v[QLatin1String("external")].toBool() ? -1 : v[QLatin1String("ff-index")].toInt(-1);
                 t.title = v[QLatin1String("title")].toString();
                 t.language = v[QLatin1String("lang")].toString();
                 t.codec = v[QLatin1String("codec")].toString();
@@ -516,6 +582,12 @@ void VideoEngine::property(const mpv_event_property& p)
                 t.external = v[QLatin1String("external")].toBool();
                 (type == QLatin1String("audio") ? m_sounds : m_subtitles) << t;
             }
+            // The streams that were asked for, once: afterwards the user chooses.
+            for (const Track& t : std::as_const(m_sounds))
+                if (m_wantSound >= 0 && t.index == m_wantSound && !t.chosen) setSound(t.id);
+            for (const Track& t : std::as_const(m_subtitles))
+                if (m_wantSubtitle >= 0 && t.index == m_wantSubtitle && !t.chosen) setSubtitle(t.id);
+            if (!m_sounds.isEmpty()) m_wantSound = m_wantSubtitle = -1;
         }
         emit changed();
     }

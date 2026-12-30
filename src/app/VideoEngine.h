@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QImage>
+#include <QMutex>
 #include <QObject>
 #include <QPointer>
 #include <QSize>
@@ -15,6 +16,7 @@
 class VideoPainter;
 struct mpv_handle;
 struct mpv_event_property;
+struct mpv_stream_cb_info;
 
 class VideoEngine : public QObject {
     Q_OBJECT
@@ -22,6 +24,7 @@ class VideoEngine : public QObject {
 public:
     struct Track {
         int id = 0;
+        int index = -1;                                       // which stream of the file it is; -1: from a file of its own
         QString title, language, codec;                       // "Commentary", "eng", "ac3"
         int channels = 0;
         bool chosen = false, isDefault = false, forced = false, external = false;
@@ -30,13 +33,28 @@ public:
         double at = 0;                                        // seconds
         QString title;
     };
+    // Where a film is read from when it is neither a file here nor an address: the library's own thread asks for the next
+    // piece, and waits for it.
+    class Reader {
+    public:
+        virtual ~Reader() = default;
+        virtual qint64 size() = 0;                            // below 0: it can't be opened, problem() says why
+        virtual qint64 read(char* to, qint64 most) = 0;       // 0: the end; below 0: it broke
+        virtual bool seek(qint64 at) = 0;
+        virtual void cancel() = 0;                            // from another thread: whatever waits comes back at once
+        virtual QString problem() const = 0;
+    };
     struct Film {
-        QString address;                                      // http(s)://... or a file
+        QString address;                                      // http(s)://... or a file; with a reader: anything
+        std::shared_ptr<Reader> reader = {};
         QString title = {};
         QStringList headers = {};                             // "X-Emby-Token: ...": never part of the address
         double start = 0;                                     // seconds
         QStringList subtitles = {};                           // more of them, from files of their own
         QString sound = {}, subtitle = {};                    // languages wanted: "eng,en"; subtitle "no": none
+        int soundIndex = -1, subtitleIndex = -1;              // ... or which streams of the file; -1: by the languages
+        bool paused = false;
+        bool besides = false;                                 // subtitles in files of its name, beside it, are taken too
     };
     enum class End { Finished, Stopped, Failed };
     Q_ENUM(End)
@@ -62,6 +80,7 @@ public:
     void setSpeed(double times);
     void setSound(int track);
     void setSubtitle(int track);                              // 0: none
+    void addSubtitle(const QString& address, const QString& title, const QString& language);   // from a file of its own, and chosen
     void setSubtitleSize(double times);
     void setSubtitleDelay(double seconds);
 
@@ -70,6 +89,9 @@ public:
     bool muted() const { return m_muted; }
     int volume() const { return m_volume; }
     double speed() const { return m_speed; }
+    double subtitleSize() const { return m_subtitleSize; }
+    double subtitleDelay() const { return m_subtitleDelay; }
+    bool atEnd() const { return m_ended; }                    // over, on its last picture
     double at() const { return m_at; }
     double length() const { return m_length; }
     double loadedTo() const { return m_loadedTo; }            // how far it is read ahead
@@ -96,12 +118,19 @@ private:
     void drain();
     void property(const mpv_event_property& p);
     void command(const QStringList& words);
+    void letReaderGo();
     void set(const char* name, const QString& value);
+    static int openReader(void* self, char* address, mpv_stream_cb_info* info);   // on a thread of the library
 
     mpv_handle* m_mpv = nullptr;
     std::unique_ptr<VideoPainter> m_painter;
     bool m_open = false, m_shown = false, m_paused = false, m_waiting = false, m_muted = false;
     int m_volume = 100;
+    double m_subtitleSize = 1, m_subtitleDelay = 0;
+    bool m_ended = false;
+    int m_wantSound = -1, m_wantSubtitle = -1;                // of the film being opened, until its streams are known
+    QMutex m_readerLock;
+    std::shared_ptr<Reader> m_reader;
     double m_speed = 1, m_at = 0, m_length = 0, m_loadedTo = 0;
     QSize m_filmSize;
     QVector<Track> m_sounds, m_subtitles;

@@ -13,6 +13,7 @@
 
 #include "FileViews.h"
 #include "Page.h"
+#include "Player.h"
 #include "Settings.h"
 #include "core/FolderHistory.h"
 #include "core/RemoteOps.h"
@@ -91,6 +92,7 @@ public:
 
     QString key() const override { return QStringLiteral("server"); }
     QString title() const override { return QStringLiteral("Files"); }
+    void setPlayer(Player* p) override { m_player = p; }
     QMenu* toolsMenu() override { return m_menu; }
     QString statusText() const override;
     QString statusTone() const override;
@@ -350,6 +352,7 @@ private:
     core::SshProfile* editableProfile();
 
     Settings& m_s;
+    QPointer<Player> m_player;                            // the window's: films of the server
     SshConnection* m_conn = nullptr;
     Thumbs* m_thumbs = nullptr;
     QMenu* m_menu = nullptr;
