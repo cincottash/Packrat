@@ -131,7 +131,7 @@ endif()
 file(GLOB GUIDE CONFIGURE_DEPENDS resources/guide/*)   # the guide's texts (core/Guide.h)
 qt_add_resources(app resources PREFIX "/" BASE resources FILES ${GUIDE}
     resources/check.svg resources/check_dark.svg resources/icon.svg resources/icon_small.svg
-    resources/down_light.svg resources/down_dark.svg resources/up_light.svg resources/up_dark.svg
+    resources/down_light.svg resources/down_dark.svg resources/up_light.svg resources/up_dark.svg resources/right_light.svg resources/right_dark.svg
     resources/flags.png resources/world.txt)   # the VPN page's (both in the public domain: flagcdn.com, Natural Earth)
 
 if(WIN32)

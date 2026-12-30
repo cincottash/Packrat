@@ -15,6 +15,43 @@
 
 #include <numeric>
 
+namespace {
+constexpr int kArrow = 14;        // the sort arrow beside a heading's words, with its gap
+
+// The headings: which one the list is sorted by is shown right beside its words (after them; before them where they are
+// aligned to the right), in every width of the column.
+class ListHeader : public QHeaderView {
+public:
+    explicit ListHeader(QWidget* parent) : QHeaderView(Qt::Horizontal, parent) {}
+
+protected:
+    void paintSection(QPainter* p, const QRect& r, int i) const override
+    {
+        if (!isSortIndicatorShown() || sortIndicatorSection() != i || !model()) {
+            QHeaderView::paintSection(p, r, i);
+            return;
+        }
+        const QVariant set = model()->headerData(i, Qt::Horizontal, Qt::TextAlignmentRole);
+        const bool right = (set.isValid() ? Qt::Alignment(set.toInt()) : defaultAlignment()) & Qt::AlignRight;
+        int words = ListTable::headingWidth(this, i);
+        QRect in = r;                                     // too narrow for both: the words are shortened, not the arrow
+        if (words + 16 + kArrow > r.width()) right ? in.setLeft(r.left() + kArrow) : in.setRight(r.right() - kArrow);
+        words = qMin(words, in.width() - 16);
+        p->save();
+        QHeaderView::paintSection(p, in, i);
+        p->restore();
+        const qreal x = right ? in.right() - 6 - words - 12 : in.left() + 10 + words + 6;
+        const bool up = sortIndicatorOrder() == Qt::AscendingOrder;
+        const qreal y = r.center().y() + 2;
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setPen(QPen(palette().color(QPalette::PlaceholderText), 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p->drawPolyline(QPolygonF{{x, y + (up ? 2 : -2)}, {x + 4, y + (up ? -2 : 2)}, {x + 8, y + (up ? 2 : -2)}});
+        p->restore();
+    }
+};
+}  // namespace
+
 constexpr int kFillLeast = 140;   // the wide column in a narrow list: at least; below it the list scrolls sideways
 constexpr int kGrowMost = 420;    // a column widened for its values: at most (a double-click on its edge: any width)
 constexpr int kSteady = 24;       // values that need this much less than before leave the column as it is
@@ -53,6 +90,10 @@ ListTable::ListTable(QWidget* parent) : QTableView(parent)
     setAlternatingRowColors(true);
     setShowGrid(false);
     setWordWrap(false);
+    setHorizontalHeader(new ListHeader(this));
+    horizontalHeader()->setSortIndicatorShown(true);
+    horizontalHeader()->setSectionsClickable(true);
+    horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     verticalHeader()->hide();
     verticalHeader()->setDefaultSectionSize(30);
     horizontalHeader()->setHighlightSections(false);
@@ -166,6 +207,7 @@ void ListTable::setColumns(const ListColumns& columns, QByteArray* state, QStrin
         emit columnsChanged();
     });
     connect(hh, &QHeaderView::sortIndicatorChanged, this, [this] {
+        valuesChanged();   // the arrow is in another heading
         if (m_loading) return;
         keepState();
         emit columnsChanged();
@@ -223,10 +265,20 @@ void ListTable::fitToContents(int column)
     m_grown.remove(column);
     setDragged(column, false);
     if (column == m_cols.fill) {
+        // The room the other columns leave, as they are now. Only this column changes; when they leave too little, all
+        // are fitted again.
         setFit(true);
+        const int left = viewport()->width() - rightReserve() - (shownWidth() - horizontalHeader()->sectionSize(column));
         m_hold = false;
         m_slack = 0;
-        fitColumns();
+        if (left >= kFillLeast) {
+            m_fitting = true;
+            horizontalHeader()->resizeSection(column, left);
+            m_fitting = false;
+            settle();
+        } else {
+            fitColumns();
+        }
     } else {
         // More than the limit for a column widened by itself: a width of its own, as if dragged there.
         const int need = contentWidth(column);
@@ -358,15 +410,20 @@ void ListTable::takeWidths()
     for (int i = 0; i < hh->count(); ++i) m_want << hh->sectionSize(i);
 }
 
+int ListTable::headingWidth(const QHeaderView* header, int column)
+{
+    QFont f = header->font();
+    if (!header->parentWidget() || header->parentWidget()->objectName() != QLatin1String("files")) f.setWeight(QFont::DemiBold);   // (Themes.cpp)
+    return QFontMetrics(f).horizontalAdvance(header->model()->headerData(column, Qt::Horizontal).toString());
+}
+
 int ListTable::contentWidth(int column) const
 {
     auto it = m_need.constFind(column);
     if (it == m_need.constEnd()) {
-        // The heading's text and its padding (Themes.cpp). Its own size hint keeps room for a sort arrow beside the
-        // text, which is above it here: up to 25 px in every column that the names can have instead.
-        QFont f = horizontalHeader()->font();
-        f.setWeight(QFont::DemiBold);
-        const int heading = QFontMetrics(f).horizontalAdvance(model()->headerData(column, Qt::Horizontal).toString()) + 22;
+        // The heading's text and its padding (Themes.cpp), and the arrow in the column the list is sorted by: the
+        // heading's own size hint keeps up to 25 px for an arrow in every column, which the names can have instead.
+        const int heading = headingWidth(horizontalHeader(), column) + 22 + (horizontalHeader()->sortIndicatorSection() == column ? kArrow : 0);
         // Not less than a column can be: the header makes it that wide anyway, and the last one ended outside the list.
         it = m_need.insert(column, qMax(m_cols.minWidth, qMax(heading, sizeHintForColumn(column))));
     }
@@ -728,6 +785,13 @@ void ListTable::setHover(int row)
 
 // Rows reach across the whole list: right of the last column each row goes on with its own background, selection
 // and hover tint, so a list narrower than its window (or with room kept for a preview) still reads as rows.
+// The table repaints the cells that changed; a row's color goes on beside its last one.
+void ListTable::selectionChanged(const QItemSelection& now, const QItemSelection& before)
+{
+    QTableView::selectionChanged(now, before);
+    if (!m_ownRows && model()) viewport()->update(qMax(0, columnsRight()), 0, viewport()->width(), viewport()->height());
+}
+
 void ListTable::paintEvent(QPaintEvent* e)
 {
     QTableView::paintEvent(e);

@@ -15,6 +15,7 @@
 #include <QVariantAnimation>
 
 #include <functional>
+#include <map>
 
 class QAbstractButton;
 class QLabel;
@@ -66,6 +67,9 @@ public:
     void setCustomizing(bool on);                        // the corners are there without the pointer
     bool isUsual() const;                                // nothing was changed
     void reset();                                        // View > Reset View Options, Reset Layout
+    bool isLocked() const { return m_locked; }           // Lock Cards
+    bool canUndo() const { return !m_steps.isEmpty(); }
+    void undo();                                         // the last change of the cards: also a Reset Layout
     QMenu* menuFor(const QString& id, QWidget* parent);  // a card's right click and its three dots
     QMenu* partsMenu(const QString& id, QWidget* parent);   // What It Shows
     void setParts(const QString& id, const QList<QPair<QString, QString>>& parts);   // known only now: the drives there are
@@ -101,6 +105,14 @@ private:
         QToolButton *more = nullptr, *show = nullptr, *link = nullptr;
         QAbstractButton* lock = nullptr;
     };
+    struct Step {                                        // all there is of this grid in the settings
+        std::map<QString, QStringList> boards;
+        QStringList folded, locked;
+        bool operator==(const Step&) const = default;
+    };
+    Step step() const;
+    void remember();                                     // before a change
+    void forget();                                       // everything of this grid, out of the settings
     const Kind* kind(const QString& id) const;
     QString key(const QString& id) const { return m_key + QLatin1Char('/') + id; }
     QStringList& kept();                                 // the layout in the settings, of this width
@@ -117,6 +129,7 @@ private:
     QPoint cellAt(const QPointF& topLeft) const;
     void updateCard(const QString& id);
     void placeHead(const QString& id);
+    void placeDots(const QString& id);
     void press(const QString& id, const QPointF& global, bool corner);
     void move(const QPointF& global);
     void release(bool back);
@@ -148,4 +161,5 @@ private:
     core::grid::Layout m_before;                         // the layout when it was picked up
     QRect m_spot;                                        // where it lands
     QTimer m_scrollTimer;
+    QList<Step> m_steps;                                 // before each change, the last one at the end
 };

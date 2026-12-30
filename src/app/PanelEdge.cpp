@@ -37,6 +37,14 @@ void PanelEdge::setOff(bool off)
     place();
 }
 
+void PanelEdge::setHeld(bool held)
+{
+    m_held = held;
+    m_dragging = false;
+    setCursor(held ? Qt::ArrowCursor : Qt::SizeHorCursor);
+    setToolTip(held ? QStringLiteral("Lock Cards is on: the columns keep their widths.") : QStringLiteral("Drag to make the panel wider or narrower; double-click for its usual width"));
+}
+
 bool PanelEdge::eventFilter(QObject* o, QEvent* e)
 {
     const QEvent::Type t = e->type();
@@ -47,7 +55,7 @@ bool PanelEdge::eventFilter(QObject* o, QEvent* e)
 
 void PanelEdge::mousePressEvent(QMouseEvent* e)
 {
-    if (e->button() != Qt::LeftButton) return;
+    if (e->button() != Qt::LeftButton || m_held) return;
     m_startX = e->globalPosition().x();
     m_startWidth = m_panel->width();
     m_dragging = true;
@@ -88,7 +96,7 @@ void PanelEdge::mouseReleaseEvent(QMouseEvent* e)
 // Double-click: back to the usual width (Biblioglot: the owner's request, 2026-11-28).
 void PanelEdge::mouseDoubleClickEvent(QMouseEvent* e)
 {
-    if (e->button() != Qt::LeftButton) return;
+    if (e->button() != Qt::LeftButton || m_held) return;
     m_dragging = false;
     m_moveTimer.stop();
     m_pending = -1;
@@ -103,6 +111,8 @@ QMenu* PanelEdge::menu()
         if (reset) reset();
     });
     a->setProperty("testId", "panelResetWidth");
+    a->setEnabled(!m_held);
+    if (m_held) a->setToolTip(QStringLiteral("Lock Cards is on: the columns keep their widths."));
     return m;
 }
 

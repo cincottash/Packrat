@@ -67,6 +67,7 @@ namespace cardlock {
 QAbstractButton* make();
 void show(QAbstractButton* lock, bool own, bool all);
 QToolButton* dots();                                       // the three dots beside it, which open the card's menu
+QToolButton* fold();                                       // "Hide" or "Show" (its text), with an arrow to where the card goes
 }  // namespace cardlock
 
 class Cards : public QObject {

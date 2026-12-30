@@ -8,6 +8,7 @@
 #include <QWidget>
 
 class QMenu;
+class QPlainTextEdit;
 
 class Page : public QWidget {
     Q_OBJECT
@@ -24,6 +25,7 @@ public:
     virtual QString statusText() const { return QStringLiteral("● Ready"); }
     virtual QString statusTone() const { return QStringLiteral("ok"); }   // ok, warn, err, idle
     virtual void applyLook() {}                    // after a theme change
+    static void followEnd(QPlainTextEdit* log);    // an Activity list at its newest line stays there while its size changes
     virtual void setCardsLocked(bool locked);      // Lock Cards: every card of the page, on its tabs too
     // The width the page needs for its cards (-1: it has none), at least or with the names in its lists whole.
     virtual int cardsNeed(bool good) const;

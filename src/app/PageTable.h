@@ -2,11 +2,13 @@
 // they sort by, filling a list again without losing what's selected in it, and the text of an empty one.
 #pragma once
 
+#include "DashParts.h"
 #include "ListTable.h"
 
 #include <QEvent>
 #include <QHostAddress>
 #include <QLabel>
+#include <QPainter>
 #include <QSortFilterProxyModel>
 #include <QStandardItemModel>
 
@@ -20,6 +22,7 @@ constexpr int kMoreRole = Qt::UserRole + 3;   // what a cell's own delegate draw
 constexpr int kStateRole = Qt::UserRole + 4;  // the first cell, for the Show box: "online", "attention"
 constexpr int kTextRole = Qt::UserRole + 5;   // ... and all it can be found by
 constexpr int kUnderRole = Qt::UserRole + 6;  // the first cell's second line
+constexpr int kToneRole = Qt::UserRole + 7;   // a status: the color of the dot before it ("ok", "warn", "muted"...; dash::tone)
 
 inline QLabel* note(const QString& text)
 {
@@ -68,6 +71,34 @@ inline void setEmpty(QLabel* label, QAbstractItemView* view, const QString& text
     label->setVisible(empty);
     label->setGeometry(view->viewport()->rect().adjusted(20, 10, -20, -10));
 }
+
+// A status with a dot in its color before it (kToneRole).
+class DotDelegate : public HoverDelegate {
+public:
+    using HoverDelegate::HoverDelegate;
+
+protected:
+    void initStyleOption(QStyleOptionViewItem* o, const QModelIndex& i) const override
+    {
+        HoverDelegate::initStyleOption(o, i);
+        const QString tone = i.data(kToneRole).toString();
+        if (tone.isEmpty()) return;
+        const QWidget* w = m_table->window();
+        const qreal dpr = w->devicePixelRatioF();
+        QPixmap dot((QSizeF(9, 9) * dpr).toSize());
+        dot.setDevicePixelRatio(dpr);
+        dot.fill(Qt::transparent);
+        QPainter p(&dot);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(o->state & QStyle::State_Selected ? QPen(o->palette.color(QPalette::HighlightedText), 1.2) : QPen(Qt::NoPen));
+        p.setBrush(dash::tone(w->palette(), tone));
+        p.drawEllipse(QRectF(1, 1, 7, 7));
+        p.end();
+        o->features |= QStyleOptionViewItem::HasDecoration;
+        o->icon = QIcon(dot);
+        o->decorationSize = QSize(9, 9);
+    }
+};
 
 // The empty list's text, which stays in the middle of the list by itself.
 class EmptyText : public QLabel {

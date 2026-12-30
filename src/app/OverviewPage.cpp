@@ -5,6 +5,7 @@
 #include "Dashboard.h"
 #include "MenuHelp.h"
 #include "Net.h"
+#include "Notice.h"
 #include "PathCombo.h"
 #include "ServerDialog.h"
 #include "SshConnection.h"
@@ -144,26 +145,8 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     bh->addWidget(m_bannerText, 1);
     b->addWidget(m_banner);
 
-    m_notice = new QWidget;
-    auto* n = new QVBoxLayout(m_notice);
-    n->setSpacing(14);
-    n->addStretch(2);
-    m_noticeText = new QLabel;
-    m_noticeText->setObjectName(QStringLiteral("emptyText"));
-    m_noticeText->setAlignment(Qt::AlignCenter);
-    m_noticeText->setWordWrap(true);
-    m_noticeText->setTextFormat(Qt::PlainText);
-    m_noticeText->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    n->addWidget(m_noticeText);
-    m_noticeButton = new QPushButton;
-    m_noticeButton->setObjectName(QStringLiteral("primary"));
-    n->addWidget(m_noticeButton, 0, Qt::AlignHCenter);
-    n->addStretch(3);
+    m_notice = new Notice;
     b->addWidget(m_notice, 1);
-    connect(m_noticeButton, &QPushButton::clicked, this, [this] {
-        if (!server()) emit serversWanted();
-        else connectNow();
-    });
 
     m_board = new Dashboard(s, QStringLiteral("overview"));
     addCards();
@@ -361,10 +344,14 @@ void OverviewPage::connectNow(bool quiet)
     if (!chosen || m_connecting || m_sample) return;
     const core::SshProfile p = *chosen;
     m_connecting = true;
+    m_firstTime = false;
     m_error.clear();
     showAll();
     if (quiet) {
-        m_conn->open(p, secrets::load(serverSecretName(p)), knownHostsFile(), false, [this, p](const SshConnection::Opened& o) { connected(o.ok, o.error, p); });
+        m_conn->open(p, secrets::load(serverSecretName(p)), knownHostsFile(), false, [this, p](const SshConnection::Opened& o) {
+            m_firstTime = !o.ok && o.hostKey == core::SshSession::HostKey::Unknown;
+            connected(o.ok, o.error, p);
+        });
         return;
     }
     connectServer(m_conn, p, this, [this, p](bool ok, const QString& error) { connected(ok, error, p); }, [this](const core::SshProfile& changed) {
@@ -507,19 +494,19 @@ void OverviewPage::showAll()
     m_customize->setVisible(there);
     m_refresh->setVisible(there);
     if (!there) {
-        QString text, button;
-        if (!p) {
-            text = QStringLiteral("How your server is doing, at a glance: its drives, how busy it is, what is being copied and who is watching.\n\nAdd the server on the Files page first.");
-            button = QStringLiteral("Open the Files Page");
-        } else if (m_connecting || (m_connectedHere && m_error.isEmpty())) {
-            text = m_connecting ? QStringLiteral("Connecting to %1…").arg(p->name) : QStringLiteral("Asking %1…").arg(p->name);
-        } else {
-            text = !m_error.isEmpty() ? m_error : QStringLiteral("How %1 is doing, at a glance: its drives, how busy it is, what is being copied and who is watching.\n\nIt uses the SSH connection the Files page uses, and only reads.").arg(p->name);
-            button = m_error.isEmpty() ? QStringLiteral("Connect to %1").arg(p->name) : QStringLiteral("Try Again");
-        }
-        m_noticeText->setText(text);
-        m_noticeButton->setText(button);
-        m_noticeButton->setVisible(!button.isEmpty());
+        Notice::Server s;
+        s.server = p;
+        s.connecting = m_connecting;
+        s.firstTime = m_firstTime;
+        s.error = m_error;
+        s.what = QStringLiteral("How your server is doing, at a glance: its drives, how busy it is, what is being copied and who is watching.");
+        if (p) s.what += QStringLiteral(" It only reads there.");
+        s.connectNow = [this] { connectNow(); };
+        s.add = [this] { emit serversWanted(); };
+        s.edit = [this] { if (const core::SshProfile* q = server()) emit serverEditWanted(q->name); };
+        s.guide = [this] { emit guideWanted(QStringLiteral("server")); };
+        if (m_connectedHere && !m_connecting && m_error.isEmpty()) m_notice->say(QStringLiteral("Asking %1…").arg(p ? p->name : QString()), QString());
+        else m_notice->sayServer(s);
     }
     showHead();
     if (there) showCards();
@@ -762,7 +749,7 @@ void OverviewPage::log(const QString& text, bool)
 QString OverviewPage::statusText() const
 {
     if (m_connecting) return QStringLiteral("● Connecting");
-    if (!m_connectedHere && !m_sample) return QStringLiteral("● Not Connected");
+    if (!m_connectedHere && !m_sample) return server() ? QStringLiteral("● Not Connected") : QStringLiteral("● No Server");
     return QStringLiteral("● Connected");
 }
 

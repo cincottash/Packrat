@@ -6,6 +6,7 @@
 #include "Settings.h"
 #include "core/Ssh.h"
 
+class Notice;
 class QComboBox;
 class QLabel;
 class QPushButton;
@@ -23,6 +24,7 @@ public:
     QMenu* toolsMenu() override { return m_menu; }
     QString badge() const override;
     QString statusText() const override;
+    QString statusTone() const override;
     void applyLook() override;
     bool activityShown() const override { return false; }
     void focusSearch() override {}
@@ -36,12 +38,17 @@ public:
     void openTyped(const core::SshProfile& p, const QString& text);
     int sessionCount() const;
 
+signals:
+    void serversWanted();             // to add one
+    void guideWanted(const QString& page);
+
 private:
+    void showEmpty();
     struct First {                    // what a session starts with
         QString folder, command, typed;
     };
     void openTab(const core::SshProfile& p, const QString& title, const First& first);
-    void start(TerminalWidget* term, const core::SshProfile& p, const QString& secret, bool accept, const First& first, int round);
+    void start(TerminalWidget* term, const core::SshProfile& p, const QString& secret, bool accept, const First& first, int round, bool keep = false);
     void closeTab(int index);
 
     Settings& m_s;
@@ -49,6 +56,6 @@ private:
     QComboBox* m_servers = nullptr;
     QPushButton* m_openBtn = nullptr;
     QTabWidget* m_tabs = nullptr;
-    QLabel* m_empty = nullptr;
+    Notice* m_empty = nullptr;
     QLabel* m_note = nullptr;
 };

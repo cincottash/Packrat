@@ -1,31 +1,38 @@
 #include "RemoteProperties.h"
 
+#include "core/FileKinds.h"
 #include "core/Format.h"
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
-#include <QFileInfo>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
+#include <QPushButton>
+#include <QStyle>
 #include <QTabWidget>
 #include <QVBoxLayout>
 
 namespace {
 QString sizeText(qint64 bytes)
 {
-    return QStringLiteral("%1 (%2 bytes)").arg(core::fmt::size(bytes), QLocale::system().toString(bytes));
+    const QString exact = bytes == 1 ? QStringLiteral("1 byte") : QStringLiteral("%1 bytes").arg(QLocale::system().toString(bytes));
+    return bytes < 1000 ? exact : QStringLiteral("%1 (%2)").arg(core::fmt::size(bytes), exact);
 }
 
-QString dateText(const QDateTime& d) { return d.isValid() ? QLocale::system().toString(d, QLocale::LongFormat) : QString(); }
-
-QString kindOf(const core::RemoteEntry& e)
+QString dateText(const QDateTime& d)
 {
-    if (e.isDir) return e.isLink ? QStringLiteral("Folder (Link)") : QStringLiteral("Folder");
-    const QString ext = QFileInfo(e.name).suffix().toUpper();
-    return ext.isEmpty() ? QStringLiteral("File") : QStringLiteral("%1 File").arg(ext);
+    const QLocale l = QLocale::system();
+    return d.isValid() ? QStringLiteral("%1, %2").arg(l.toString(d.date(), QLocale::LongFormat), l.toString(d.time(), QLocale::ShortFormat)) : QString();
+}
+
+QLabel* muted(const QString& text)
+{
+    auto* l = new QLabel(text);
+    l->setObjectName(QStringLiteral("muted"));
+    return l;
 }
 }  // namespace
 
@@ -35,77 +42,98 @@ RemoteProperties::RemoteProperties(const QList<core::RemoteEntry>& items, const 
     const bool one = items.size() == 1;
     setWindowTitle(one ? QStringLiteral("%1 Properties").arg(items.first().name) : QStringLiteral("Properties of %1 Items").arg(items.size()));
     auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(14, 14, 14, 14);
+    v->setSpacing(12);
     m_tabs = new QTabWidget;
     v->addWidget(m_tabs, 1);
 
-    // General
+    // General: the words are the list's and the details pane's.
     auto* general = new QWidget;
     m_form = new QFormLayout(general);
-    m_form->setLabelAlignment(Qt::AlignLeft);
+    m_form->setContentsMargins(16, 16, 16, 16);
+    m_form->setLabelAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_form->setHorizontalSpacing(22);
+    m_form->setVerticalSpacing(9);
     int folders = 0;
     for (const core::RemoteEntry& e : items) folders += e.isDir;
+    const int plain = int(items.size()) - folders;
     setRow(QStringLiteral("Name"), one ? items.first().name : QStringLiteral("%1 items").arg(items.size()));
-    setRow(QStringLiteral("Kind"), one ? kindOf(items.first())
-                                       : folders == items.size() ? QStringLiteral("Folders")
-                                                                 : folders == 0 ? QStringLiteral("Files") : QStringLiteral("Files and Folders"));
-    setRow(QStringLiteral("Location"), folder);
+    setRow(QStringLiteral("Type"), one ? (items.first().isLink ? QStringLiteral("%1 (link)").arg(core::files::kindWord(items.first())) : core::files::kindWord(items.first()))
+                                       : plain == 0 ? QStringLiteral("Folders") : folders == 0 ? QStringLiteral("Files") : QStringLiteral("Files and Folders"));
+    setRow(QStringLiteral("Where"), folder);
     setRow(QStringLiteral("Size"), QStringLiteral("Counting…"));
     setRow(QStringLiteral("Size on Disk"), QStringLiteral("Counting…"));
-    if (folders > 0 || !one) setRow(QStringLiteral("Contains"), QStringLiteral("Counting…"));
+    if (folders > 0) setRow(QStringLiteral("Contains"), QStringLiteral("Counting…"));
     if (one) {
         setRow(QStringLiteral("Modified"), dateText(items.first().modified));
-        setRow(QStringLiteral("Accessed"), QString());
+        setRow(QStringLiteral("Last Opened"), QString());
     }
     setRow(QStringLiteral("Drive"), QString());
     m_tabs->addTab(general, QStringLiteral("General"));
 
-    // Permissions
+    // Permissions: who (and their name), and the three rights of each.
     auto* perm = new QWidget;
     auto* pv = new QVBoxLayout(perm);
-    auto* who = new QFormLayout;
+    pv->setContentsMargins(16, 16, 16, 16);
+    pv->setSpacing(12);
+    auto* grid = new QGridLayout;
+    grid->setHorizontalSpacing(14);
+    grid->setVerticalSpacing(8);
+    grid->setColumnStretch(1, 1);
     m_owner = new QLineEdit;
     m_group = new QLineEdit;
-    m_owner->setToolTip(QStringLiteral("The user the item belongs to. Changing it usually needs root (sudo) on the server."));
-    m_group->setToolTip(QStringLiteral("The group the item belongs to: its members get the Group rights below."));
-    who->addRow(QStringLiteral("Owner"), m_owner);
-    who->addRow(QStringLiteral("Group"), m_group);
-    pv->addLayout(who);
-    auto* grid = new QGridLayout;
-    grid->addWidget(new QLabel(QStringLiteral("Read")), 0, 1);
-    grid->addWidget(new QLabel(QStringLiteral("Write")), 0, 2);
-    grid->addWidget(new QLabel(folders > 0 && folders == items.size() ? QStringLiteral("Open") : QStringLiteral("Run")), 0, 3);
+    m_owner->setAccessibleName(QStringLiteral("Owner"));
+    m_group->setAccessibleName(QStringLiteral("Group"));
+    m_owner->setToolTip(QStringLiteral("The user the item belongs to. Another one can be given only with the administrator's rights on the server."));
+    m_group->setToolTip(QStringLiteral("The members of this group get the rights beside it."));
+    const QString run = plain == 0 ? QStringLiteral("Open") : folders == 0 ? QStringLiteral("Run") : QStringLiteral("Run or Open");
+    const QStringList heads{QStringLiteral("Read"), QStringLiteral("Write"), run};
+    for (int c = 0; c < 3; ++c) {
+        QLabel* head = muted(heads.at(c));
+        head->setMinimumWidth(46);
+        head->setAlignment(Qt::AlignCenter);
+        grid->addWidget(head, 0, c + 2);
+    }
     const QStringList rows = {QStringLiteral("Owner"), QStringLiteral("Group"), QStringLiteral("Others")};
     for (int r = 0; r < 3; ++r) {
-        grid->addWidget(new QLabel(rows.at(r)), r + 1, 0);
+        grid->addWidget(muted(rows.at(r)), r + 1, 0);
         for (int c = 0; c < 3; ++c) {
             auto* b = new QCheckBox;
+            b->setAccessibleName(QStringLiteral("%1: %2").arg(rows.at(r), heads.at(c)));
             m_bits[r * 3 + c] = b;
-            grid->addWidget(b, r + 1, c + 1, Qt::AlignCenter);
-            connect(b, &QCheckBox::toggled, this, &RemoteProperties::updateModeText);
+            grid->addWidget(b, r + 1, c + 2, Qt::AlignCenter);
+            connect(b, &QCheckBox::checkStateChanged, this, &RemoteProperties::updateModeText);
         }
     }
+    grid->addWidget(m_owner, 1, 1);
+    grid->addWidget(m_group, 2, 1);
+    grid->addWidget(new QLabel(QStringLiteral("Everyone else")), 3, 1);
+    grid->setRowMinimumHeight(3, m_owner->sizeHint().height());
     pv->addLayout(grid);
-    m_modeText = new QLabel;
-    m_modeText->setObjectName(QStringLiteral("muted"));
+    m_modeText = muted({});
+    m_modeText->setWordWrap(true);
     pv->addWidget(m_modeText);
     m_recursive = new QCheckBox(QStringLiteral("Apply to Everything Inside"));
-    m_recursive->setToolTip(QStringLiteral("The owner, group and rights go to every file and folder inside too (chmod -R, chown -R)."));
+    m_recursive->setToolTip(QStringLiteral("Every file and folder inside gets these rights too, and the owner and group if you change them. A file isn't made a program by a folder's Open."));
     m_recursive->setVisible(folders > 0);
     pv->addWidget(m_recursive);
-    if (!one) {
-        auto* note = new QLabel(QStringLiteral("Changes go to all %1 items.").arg(items.size()));
-        note->setObjectName(QStringLiteral("muted"));
-        pv->addWidget(note);
-    }
+    m_problem = new QLabel;
+    m_problem->setObjectName(QStringLiteral("value"));
+    m_problem->setProperty("tone", QStringLiteral("err"));
+    m_problem->setWordWrap(true);
+    m_problem->hide();
+    pv->addWidget(m_problem);
     pv->addStretch();
     m_tabs->addTab(perm, QStringLiteral("Permissions"));
     perm->setEnabled(false);   // until the server has said what they are
 
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    m_ok = buttons->button(QDialogButtonBox::Ok);
     v->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::accepted, this, &RemoteProperties::ok);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    resize(460, 420);
+    for (QLineEdit* e : {m_owner, m_group}) connect(e, &QLineEdit::textEdited, m_problem, &QWidget::hide);
+    resize(470, 420);
 }
 
 void RemoteProperties::setRow(const QString& field, const QString& value)
@@ -117,7 +145,7 @@ void RemoteProperties::setRow(const QString& field, const QString& value)
     auto* l = new QLabel(value);
     l->setWordWrap(true);
     l->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_form->addRow(field, l);
+    m_form->addRow(muted(field), l);
     m_values.insert(field, l);
 }
 
@@ -137,10 +165,21 @@ void RemoteProperties::setFailed(const QString& why)
 void RemoteProperties::setProps(const QList<core::remote::Props>& props)
 {
     qint64 bytes = 0, disk = 0, files = 0, folders = 0;
-    int ok = 0;
+    int ok = 0, closed = 0;
+    m_all = 0777;
+    m_none = 0777;
+    bool sameOwner = true, sameGroup = true;
     for (const core::remote::Props& p : props) {
         if (!p.ok) continue;
-        ++ok;
+        if (++ok == 1) {
+            m_startOwner = p.owner;
+            m_startGroup = p.group;
+        }
+        sameOwner = sameOwner && p.owner == m_startOwner;
+        sameGroup = sameGroup && p.group == m_startGroup;
+        m_all &= p.mode;
+        m_none &= ~p.mode;
+        closed += p.closed;
         bytes += p.bytes;
         disk += p.diskBytes;
         // A folder counts what's inside it; several items count themselves too.
@@ -151,53 +190,99 @@ void RemoteProperties::setProps(const QList<core::remote::Props>& props)
         setFailed(QStringLiteral("The server didn't say (the item may be gone)."));
         return;
     }
-    setRow(QStringLiteral("Size"), sizeText(bytes));
-    setRow(QStringLiteral("Size on Disk"), sizeText(disk));
+    const QString cant = QStringLiteral("Unknown: you may not look into it");
+    const bool unknown = closed > 0 && props.size() == 1;
+    setRow(QStringLiteral("Size"), unknown ? cant : sizeText(bytes));
+    setRow(QStringLiteral("Size on Disk"), unknown ? cant : sizeText(disk));
     if (m_values.contains(QStringLiteral("Contains")))
-        setRow(QStringLiteral("Contains"), QStringLiteral("%1, %2").arg(core::fmt::countOf(files, QStringLiteral("file"), QStringLiteral("files")),
-                                                                       core::fmt::countOf(folders, QStringLiteral("folder"), QStringLiteral("folders"))));
+        setRow(QStringLiteral("Contains"), unknown ? cant
+                                                   : QStringLiteral("%1, %2%3").arg(core::fmt::countOf(files, QStringLiteral("file"), QStringLiteral("files")),
+                                                                                    core::fmt::countOf(folders, QStringLiteral("folder"), QStringLiteral("folders")),
+                                                                                    closed > 0 ? QStringLiteral(" (without those you may not look into)") : QString()));
     const core::remote::Props& first = props.first();
     if (props.size() == 1) {
         setRow(QStringLiteral("Modified"), dateText(first.modified));
-        setRow(QStringLiteral("Accessed"), dateText(first.accessed));
+        setRow(QStringLiteral("Last Opened"), dateText(first.accessed));
         if (!first.linkTarget.isEmpty()) setRow(QStringLiteral("Link To"), first.linkTarget);
     }
     if (first.freeBytes >= 0)
         setRow(QStringLiteral("Drive"), QStringLiteral("%1 free of %2 (%3)").arg(core::fmt::size(first.freeBytes), core::fmt::size(first.diskTotal), first.mountPoint));
-    // Permissions: the first item's, as the starting point.
-    m_startMode = first.mode & 0777;
-    m_startOwner = first.owner;
-    m_startGroup = first.group;
-    m_owner->setText(first.owner);
-    m_group->setText(first.group);
+    m_owner->setText(sameOwner ? m_startOwner : QString());
+    m_group->setText(sameGroup ? m_startGroup : QString());
+    const QString differ = QStringLiteral("Not the same for all");
+    m_owner->setPlaceholderText(sameOwner ? QString() : differ);
+    m_group->setPlaceholderText(sameGroup ? QString() : differ);
+    if (!sameOwner) m_startOwner.clear();
+    if (!sameGroup) m_startGroup.clear();
     for (int i = 0; i < 9; ++i) {
         const QSignalBlocker b(m_bits[i]);
-        m_bits[i]->setChecked(m_startMode & (0400 >> i));
+        const int right = 0400 >> i;
+        const bool mixed = !(m_all & right) && !(m_none & right);
+        m_bits[i]->setTristate(mixed);
+        m_bits[i]->setCheckState(mixed ? Qt::PartiallyChecked : m_all & right ? Qt::Checked : Qt::Unchecked);
     }
     updateModeText();
     m_tabs->widget(1)->setEnabled(true);
     m_loaded = true;
 }
 
-int RemoteProperties::mode() const
+core::remote::Rights RemoteProperties::rights() const
 {
-    int m = 0;
-    for (int i = 0; i < 9; ++i)
-        if (m_bits[i]->isChecked()) m |= 0400 >> i;
-    return m;
+    core::remote::Rights r;
+    if (!m_loaded) return r;
+    for (int i = 0; i < 9; ++i) {
+        const int right = 0400 >> i;
+        const Qt::CheckState now = m_bits[i]->checkState();
+        if (now == Qt::PartiallyChecked) continue;   // they differ, and stay as they are
+        const bool on = now == Qt::Checked;
+        const bool before = on ? m_all & right : m_none & right;
+        if (before && !recursive()) continue;        // what is inside can have other rights
+        (on ? r.add : r.remove) |= right;
+    }
+    return r;
 }
 
 void RemoteProperties::updateModeText()
 {
+    int mode = 0;
+    bool mixed = false;
+    for (int i = 0; i < 9; ++i) {
+        mixed = mixed || m_bits[i]->checkState() == Qt::PartiallyChecked;
+        if (m_bits[i]->checkState() == Qt::Checked) mode |= 0400 >> i;
+    }
     const bool dir = !m_items.isEmpty() && m_items.first().isDir;
-    m_modeText->setText(QStringLiteral("%1 (%2)").arg(core::remote::modeText(mode(), dir), QString::number(mode(), 8).rightJustified(3, QLatin1Char('0'))));
+    m_modeText->setText(mixed ? QStringLiteral("A dash: the %1 items differ there. Only what you change is changed.").arg(m_items.size())
+                              : QStringLiteral("%1 (%2)%3").arg(core::remote::modeText(mode, dir), QString::number(mode, 8).rightJustified(3, QLatin1Char('0')),
+                                                                m_items.size() > 1 ? QStringLiteral(" for all %1 items").arg(m_items.size()) : QString()));
 }
 
-bool RemoteProperties::modeChanged() const { return m_loaded && mode() != m_startMode; }
+void RemoteProperties::ok()
+{
+    if (!m_save || (rights().isEmpty() && !ownerChanged())) {
+        accept();
+        return;
+    }
+    m_problem->hide();
+    m_ok->setEnabled(false);
+    m_ok->setText(QStringLiteral("Saving…"));
+    m_save();
+}
+
+void RemoteProperties::saved() { accept(); }
+
+void RemoteProperties::notSaved(const QString& why)
+{
+    m_ok->setEnabled(true);
+    m_ok->setText(QStringLiteral("OK"));
+    m_tabs->setCurrentIndex(1);
+    m_problem->setText(why);
+    m_problem->show();
+}
+
 bool RemoteProperties::ownerChanged() const
 {
-    return m_loaded && !m_owner->text().trimmed().isEmpty() && (m_owner->text().trimmed() != m_startOwner || m_group->text().trimmed() != m_startGroup);
+    return m_loaded && ((!owner().isEmpty() && owner() != m_startOwner) || (!group().isEmpty() && group() != m_startGroup));
 }
 QString RemoteProperties::owner() const { return m_owner->text().trimmed(); }
 QString RemoteProperties::group() const { return m_group->text().trimmed(); }
-bool RemoteProperties::recursive() const { return m_recursive->isChecked(); }
+bool RemoteProperties::recursive() const { return !m_recursive->isHidden() && m_recursive->isChecked(); }

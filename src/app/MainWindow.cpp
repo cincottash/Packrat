@@ -97,7 +97,8 @@ public:
     {
         p->save();
         p->setRenderHint(QPainter::Antialiasing);
-        const QPalette& pal = o.palette;
+        // The theme itself, not the option's palette: that one stays the app's while the pointer previews another theme.
+        const QPalette pal = themes::now() ? themes::palette(*themes::now()) : o.palette;
         const QRect r = o.rect.adjusted(6, 1, -6, -1);
         if (i.data(GroupRole).toBool()) {
             QFont f = o.font;
@@ -140,12 +141,12 @@ public:
             QRect b(0, 0, bw, bfm.height() + 2);
             b.moveCenter(QPoint(r.right() - 6 - bw / 2, r.center().y()));
             QColor bg = selected ? pal.color(QPalette::HighlightedText) : pal.color(QPalette::Highlight);
-            bg.setAlphaF(0.22);
+            if (!selected) bg.setAlphaF(0.22);
             p->setPen(Qt::NoPen);
             p->setBrush(bg);
             p->drawRoundedRect(b, b.height() / 2.0, b.height() / 2.0);
             p->setFont(bf);
-            p->setPen(text);
+            p->setPen(selected ? pal.color(QPalette::Highlight) : text);
             p->drawText(b, Qt::AlignCenter, badge);
         }
         p->restore();
@@ -213,7 +214,10 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     m_themePreviewTimer.setSingleShot(true);
     m_themePreviewTimer.setInterval(90);
     connect(&m_themePreviewTimer, &QTimer::timeout, this, [this] {
-        if (!m_themePreviewing.isEmpty()) themes::apply(themes::forChoice(m_themePreviewing), centralWidget());
+        if (m_themePreviewing.isEmpty()) return;
+        themes::apply(themes::forChoice(m_themePreviewing), centralWidget());
+        if (auto* page = qobject_cast<Page*>(m_stack->currentWidget())) page->applyLook();
+        m_sidebar->viewport()->update();
     });
 
     auto* central = new QWidget;
@@ -329,7 +333,6 @@ QWidget* MainWindow::buildHeader()
     connect(m_lockBox, &QCheckBox::toggled, this, [this](bool on) {
         if (m_lockAct) m_lockAct->setChecked(on);   // the menu item does the rest
     });
-    h->addWidget(m_lockBox);
     m_samplePill = new QLabel(QStringLiteral("● Sample Channels"));
     m_samplePill->setObjectName(QStringLiteral("pill"));
     m_samplePill->setProperty("tone", QStringLiteral("warn"));
@@ -339,6 +342,8 @@ QWidget* MainWindow::buildHeader()
     m_pill = new QLabel;
     m_pill->setObjectName(QStringLiteral("pill"));
     h->addWidget(m_pill);
+    h->addSpacing(4);
+    h->addWidget(m_lockBox);                        // last: the pill's words change, and the box stays where it is
     return header;
 }
 
@@ -721,6 +726,7 @@ void MainWindow::applyTheme()
     if (c && !c->styleSheet().isEmpty()) {
         c->setStyleSheet(QString());
         c->setPalette(QPalette());
+        for (QWidget* w : c->findChildren<QWidget*>()) w->setPalette(QPalette());
     }
     themes::apply(themes::forChoice(m_s.theme));
     for (Page* p : std::as_const(m_pages)) p->applyLook();

@@ -6,6 +6,7 @@
 #include "ListTable.h"
 #include "MenuHelp.h"
 #include "PathCombo.h"
+#include "PathField.h"
 #include "Themes.h"
 #include "WrapRow.h"
 #include "core/Format.h"
@@ -404,7 +405,7 @@ QWidget* StagingPage::buildLeft()
     });
     auto* readyLabel = new QLabel(QStringLiteral("Ready Folder"));
     b->addWidget(readyLabel);
-    m_readyEdit = new QLineEdit(QDir::toNativeSeparators(m_s.readyFolder));
+    m_readyEdit = new PathField(QDir::toNativeSeparators(m_s.readyFolder));
     m_readyEdit->setPlaceholderText(QDir::toNativeSeparators(readyFolder()));
     m_readyEdit->setToolTip(QStringLiteral("Where the Jellyfin names are made, ready to send to the server. Empty: "
                                            "\"Ready for Jellyfin\" beside the staging folder."));
@@ -549,6 +550,7 @@ QWidget* StagingPage::buildRight()
     m_log = new QPlainTextEdit;
     m_log->setReadOnly(true);
     m_log->setMaximumBlockCount(5000);
+    followEnd(m_log);
     m_log->setMinimumHeight(60);
     b->addWidget(m_log, 1);
     m_rightCol->addStretch(0);
@@ -737,7 +739,7 @@ void StagingPage::onScanned(int generation, const QList<StagingRow>& rows)
     for (const StagingRow& r : std::as_const(m_model->rows())) needs += r.state == StagingRow::NeedsMatch;
     log(QStringLiteral("%1 in %2%3.")
             .arg(core::fmt::countOf(rows.size(), QStringLiteral("video"), QStringLiteral("videos")), QDir::toNativeSeparators(stagingFolder()))
-            .arg(needs > 0 ? QStringLiteral(", %1 need a match").arg(core::fmt::count(needs)) : QString()));
+            .arg(needs == 1 ? QStringLiteral(", 1 needs a match") : needs > 0 ? QStringLiteral(", %1 need a match").arg(core::fmt::count(needs)) : QString()));
     emit refreshed();
 }
 
@@ -798,7 +800,7 @@ void StagingPage::updateSummary()
     parts << core::fmt::countOf(rows.size(), QStringLiteral("video"), QStringLiteral("videos"));
     if (m_filter->rowCount() != rows.size()) parts << QStringLiteral("%1 shown").arg(core::fmt::count(m_filter->rowCount()));
     parts << QStringLiteral("%1 to add (%2)").arg(core::fmt::count(ready), core::fmt::size(bytes));
-    if (needs) parts << QStringLiteral("%1 need a match").arg(core::fmt::count(needs));
+    if (needs) parts << (needs == 1 ? QStringLiteral("1 needs a match") : QStringLiteral("%1 need a match").arg(core::fmt::count(needs)));
     if (clash) parts << QStringLiteral("%1 with the same name as another").arg(core::fmt::count(clash));
     if (there) parts << QStringLiteral("%1 in the Ready folder").arg(core::fmt::count(there));
     m_summary->setText(parts.join(QStringLiteral(" · ")));

@@ -4,13 +4,36 @@
 #pragma once
 
 #include <QAction>
+#include <QKeyEvent>
 #include <QLayout>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QToolButton>
 
 #include <functional>
 
 namespace menus {
+
+// A menu of ticks that stays open while they are set; it closes with a click beside it, Escape, or a plain command.
+class StayOpenMenu : public QMenu {
+public:
+    using QMenu::QMenu;
+
+protected:
+    void mouseReleaseEvent(QMouseEvent* e) override
+    {
+        QAction* a = actionAt(e->position().toPoint());
+        if (a && a->isCheckable() && a->isEnabled()) { a->trigger(); return; }
+        QMenu::mouseReleaseEvent(e);
+    }
+    void keyPressEvent(QKeyEvent* e) override
+    {
+        QAction* a = activeAction();
+        const bool toggleKey = e->key() == Qt::Key_Space || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter;
+        if (toggleKey && a && a->isCheckable() && a->isEnabled()) { a->trigger(); return; }
+        QMenu::keyPressEvent(e);
+    }
+};
 
 // on: enabled, with its usual tooltip (if any); off: greyed out, the tooltip saying why ("Stop the download first.").
 inline void setAvailable(QAction* a, bool on, const QString& whyNot, const QString& usualTip = QString())

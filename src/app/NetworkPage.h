@@ -30,6 +30,7 @@ public:
     QString title() const override { return QStringLiteral("Network"); }
     QMenu* toolsMenu() override { return m_menu; }
     QString statusText() const override;
+    void applyLook() override;
     QString statusTone() const override;
     void setActivityShown(bool shown) override;
     bool activityShown() const override;
@@ -62,6 +63,7 @@ private:
     void useForServer(const QString& server, const core::TailscaleDevice& d);
     QMenu* deviceMenu(const core::TailscaleDevice& d, QWidget* parent);   // Use for Server: one line for each server
     void showServerLink();
+    void sayTailscale(const QString& text);
     void duckUpdate();
     void duckCheck();
     void npmLoad();
@@ -76,6 +78,8 @@ private:
 
     QScrollArea* m_leftScroll = nullptr;
     QLabel* m_tsState = nullptr;
+    QStringList m_tsLines;              // what it says when Tailscale answers, and the color of its dot
+    QString m_tsTone;
     QPushButton* m_tsUp = nullptr;
     QPushButton* m_tsDown = nullptr;
     QPushButton* m_tsService = nullptr;

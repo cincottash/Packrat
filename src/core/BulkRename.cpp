@@ -51,6 +51,15 @@ QString applyCase(const QString& s, CaseKind k)
 }
 }  // namespace
 
+QString patternProblem(const QString& pattern)
+{
+    const QRegularExpression re(pattern);
+    if (re.isValid()) return {};
+    QString why = re.errorString();
+    if (!why.isEmpty()) why[0] = why.at(0).toUpper();
+    return QStringLiteral("This pattern can't be used. %1, at character %2.").arg(why).arg(re.patternErrorOffset() + 1);
+}
+
 QList<Result> preview(const QStringList& names, const Rule& rule, const QStringList& others)
 {
     QList<Result> out;
@@ -59,6 +68,7 @@ QList<Result> preview(const QStringList& names, const Rule& rule, const QStringL
         re.setPattern(rule.find);
         if (!rule.matchCase) re.setPatternOptions(QRegularExpression::CaseInsensitiveOption);
     }
+    const QString wrong = rule.mode == Mode::Replace && rule.regex ? patternProblem(rule.find) : QString();
     int number = rule.start;
     for (const QString& name : names) {
         Result r;
@@ -69,11 +79,7 @@ QList<Result> preview(const QStringList& names, const Rule& rule, const QStringL
         case Mode::Replace:
             if (rule.find.isEmpty()) break;
             if (rule.regex) {
-                if (!re.isValid()) {
-                    r.problem = QStringLiteral("The pattern isn't valid: %1").arg(re.errorString());
-                    break;
-                }
-                base.replace(re, rule.replaceWith);
+                if (wrong.isEmpty()) base.replace(re, rule.replaceWith);
             } else {
                 base.replace(rule.find, rule.replaceWith, rule.matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive);
             }
@@ -99,7 +105,7 @@ QList<Result> preview(const QStringList& names, const Rule& rule, const QStringL
         }
         r.newName = base + ext;
         if (r.problem.isEmpty()) {
-            if (r.newName.trimmed().isEmpty()) r.problem = QStringLiteral("The new name would be empty.");
+            if (base.trimmed().isEmpty()) r.problem = QStringLiteral("Nothing of the name would be left.");
             else if (r.newName.contains(QLatin1Char('/'))) r.problem = QStringLiteral("A name can't contain /.");
             else if (r.newName == QLatin1String(".") || r.newName == QLatin1String("..")) r.problem = QStringLiteral("Not a name a file can have.");
         }

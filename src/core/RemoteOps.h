@@ -29,6 +29,7 @@ struct Props {
     QString modeText;           // "drwxr-xr-x"
     QDateTime modified, accessed;
     QString linkTarget;         // a symbolic link's target
+    bool closed = false;        // a folder this user may not look into: what it holds isn't known
     qint64 freeBytes = -1, diskTotal = -1;   // the drive it's on
     QString mountPoint;
 };
@@ -86,7 +87,13 @@ QString archiveBaseName(const QString& name);                     // "Show.S01.t
 QString extractCommand(const QString& archive, const QString& destFolder);
 
 // ---- Permissions and owner ----
-QString chmodCommand(const QStringList& paths, int mode, bool recursive);
+// The rights to give and to take away (0400: the owner reads, ... 0001: the others run); all others stay as they are.
+struct Rights {
+    int add = 0, remove = 0;
+    bool isEmpty() const { return add == 0 && remove == 0; }
+};
+// With everything inside (recursive), "run" is given to folders and programs only, never to a plain file.
+QString chmodCommand(const QStringList& paths, const Rights& r, bool recursive);
 QString chownCommand(const QStringList& paths, const QString& owner, const QString& group, bool recursive);
 QString modeText(int mode, bool isDir);                            // 0755 -> "rwxr-xr-x" (with d first for a folder)
 

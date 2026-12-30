@@ -14,6 +14,7 @@
 #include <functional>
 
 class Dashboard;
+class Notice;
 class PathCombo;
 class QFrame;
 class QLabel;
@@ -78,7 +79,9 @@ public:
 
 signals:
     void serverEdited();
-    void serversWanted();                     // the Files page, to add one
+    void serversWanted();                     // to add one
+    void serverEditWanted(const QString& name);
+    void guideWanted(const QString& page);
     void pageWanted(const QString& key);
     void consoleWanted(const QString& command);   // typed there, not run
     void vpnWanted(bool on);
@@ -107,7 +110,7 @@ private:
     QList<QPointer<Page>> m_pages;
     std::function<Side()> m_vpn, m_tailscale;
     std::function<Jellyfin()> m_jellyfin;
-    bool m_connecting = false, m_connectedHere = false, m_sample = false, m_askedFacts = false, m_askedSample = false;
+    bool m_firstTime = false, m_connecting = false, m_connectedHere = false, m_sample = false, m_askedFacts = false, m_askedSample = false;
     QString m_error;
     core::facts::Facts m_facts;
     core::facts::Meter m_meter;
@@ -118,9 +121,7 @@ private:
     QPushButton *m_customize, *m_refresh;
     QFrame* m_banner;
     QLabel* m_bannerText;
-    QWidget* m_notice;
-    QLabel* m_noticeText;
-    QPushButton* m_noticeButton;
+    Notice* m_notice;
     Dashboard* m_board;
 
     // Each card's parts; null until the card is shown for the first time.

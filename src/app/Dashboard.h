@@ -9,6 +9,7 @@
 
 class QCheckBox;
 class QFrame;
+class QLabel;
 class QPushButton;
 class QScrollArea;
 class QToolButton;
@@ -26,7 +27,12 @@ public:
     void resetView();
     QCheckBox* tick(const QString& id) const { return m_ticks.value(id); }
     QPushButton* resetButton() const { return m_reset; }
+    QPushButton* undoButton() const { return m_undo; }
+    void setLocked(bool locked);              // Lock Cards: no card comes or goes either
     QScrollArea* area() const { return m_area; }
+
+protected:
+    void resizeEvent(QResizeEvent* e) override;
 
 signals:
     void changed();                            // something to save
@@ -35,12 +41,14 @@ signals:
 private:
     void fillList();
     void showTicks();
+    void giveRoom();
 
     DashGrid* m_grid;
     QScrollArea* m_area;
     QFrame* m_list;
     QVBoxLayout* m_rows;
-    QPushButton* m_reset;
+    QLabel* m_held;                           // why nothing can be ticked
+    QPushButton *m_undo, *m_reset;
     QHash<QString, QCheckBox*> m_ticks;
     QHash<QString, QToolButton*> m_parts;
     bool m_customizing = false;

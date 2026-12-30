@@ -1,5 +1,6 @@
 #include "AppData.h"
 #include "FileDialogs.h"
+#include "PathField.h"
 
 #include <QCheckBox>
 #include <QDialog>
@@ -76,7 +77,7 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
     intro->setWordWrap(true);
     lay->addWidget(intro);
     auto* row = new QHBoxLayout;
-    auto* path = new QLineEdit(current.isEmpty() || current == kNone ? suggestedFolder() : current);
+    auto* path = new PathField(current.isEmpty() || current == kNone ? suggestedFolder() : current);
     auto* browse = new QPushButton(QStringLiteral("Browse…"));
     row->addWidget(path, 1);
     row->addWidget(browse);

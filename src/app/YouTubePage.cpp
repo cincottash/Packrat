@@ -6,6 +6,7 @@
 #include "FileDialogs.h"
 #include "MenuHelp.h"
 #include "Net.h"
+#include "PathField.h"
 #include "Tools.h"
 #include "core/Nfo.h"
 #include "core/YtDlpEngine.h"
@@ -88,26 +89,6 @@ enum ChannelRole { IdRole = Qt::UserRole + 1, LineRole, BadgeRole, ToneRole };
 
 // A menu of check marks that stays open when one is clicked (or toggled with Space or Enter), so several can be
 // changed in one go. Other items close it as usual.
-class StayOpenMenu : public QMenu {
-public:
-    using QMenu::QMenu;
-
-protected:
-    void mouseReleaseEvent(QMouseEvent* e) override
-    {
-        QAction* a = actionAt(e->position().toPoint());
-        if (a && a->isCheckable() && a->isEnabled()) { a->trigger(); return; }
-        QMenu::mouseReleaseEvent(e);
-    }
-    void keyPressEvent(QKeyEvent* e) override
-    {
-        QAction* a = activeAction();
-        const bool toggleKey = e->key() == Qt::Key_Space || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter;
-        if (toggleKey && a && a->isCheckable() && a->isEnabled()) { a->trigger(); return; }
-        QMenu::keyPressEvent(e);
-    }
-};
-
 // A channel in the list: its name, a line about its videos, and a badge at the right (what's left to download).
 class ChannelDelegate : public QStyledItemDelegate {
 public:
@@ -171,11 +152,12 @@ public:
         if (!badge.isEmpty()) {
             const QString tone = i.data(ToneRole).toString();
             QColor fg = i.data(Qt::ForegroundRole).value<QColor>();
-            if (!fg.isValid() || selected) fg = text;
+            if (!fg.isValid()) fg = text;
+            if (selected) fg = pal.color(QPalette::Highlight);   // on a chosen row: a light spot with the row's color as its text
             QRect b(0, 0, badgeW, bfm.height() + 4);
             b.moveCenter(QPoint(r.right() - 8 - badgeW / 2, r.center().y()));
-            QColor bg = fg;
-            bg.setAlphaF(selected ? 0.25 : 0.16);
+            QColor bg = selected ? pal.color(QPalette::HighlightedText) : fg;
+            if (!selected) bg.setAlphaF(0.16);
             p->setPen(Qt::NoPen);
             p->setBrush(bg);
             p->drawRoundedRect(b, b.height() / 2.0, b.height() / 2.0);
@@ -492,20 +474,22 @@ QWidget* YouTubePage::buildLeft()
     form->setHorizontalSpacing(10);
     form->setVerticalSpacing(8);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    m_csFolder = new QLineEdit;
+    m_csFolder = new PathField;
     m_csFolder->setPlaceholderText(QStringLiteral("Choose the Library Folder"));
     m_csFolder->setToolTip(QStringLiteral("The folder Jellyfin reads. The channel gets a folder of its own inside it."));
     auto* browse = new QPushButton(QStringLiteral("Browse…"));
-    auto* folderBox = new QWidget;
+    auto* folderBox = new QWidget;   // across the card, as the other pages' folders
     auto* fv = new QVBoxLayout(folderBox);
     fv->setContentsMargins(0, 0, 0, 0);
     fv->setSpacing(6);
-    fv->addWidget(m_csFolder);
+    auto* saveTo = new QLabel(QStringLiteral("Save To"));
+    saveTo->setBuddy(m_csFolder);
+    fv->addWidget(saveTo);
     auto* br = new QHBoxLayout;
-    br->addStretch();
+    br->addWidget(m_csFolder, 1);
     br->addWidget(browse);
     fv->addLayout(br);
-    form->addRow(QStringLiteral("Save To"), folderBox);
+    form->addRow(folderBox);
     connect(m_csFolder, &QLineEdit::textChanged, this, &YouTubePage::channelOptionsChanged);
     connect(browse, &QPushButton::clicked, this, [this] {
         const QString f = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose the Library Folder"), m_csFolder->text(),
@@ -622,7 +606,7 @@ QWidget* YouTubePage::buildRight()
     m_includeBtn->setPopupMode(QToolButton::InstantPopup);
     m_includeBtn->setToolTip(QStringLiteral("The kinds of uploads this channel includes: shown here and downloaded. Kinds "
                                             "left out are hidden and never downloaded; files already downloaded stay."));
-    auto* includeMenu = new StayOpenMenu(m_includeBtn);
+    auto* includeMenu = new menus::StayOpenMenu(m_includeBtn);
     for (const auto& [key, label] : {QPair<QString, QString>{QStringLiteral("video"), QStringLiteral("Videos")},
                                      {QStringLiteral("short"), QStringLiteral("Shorts")},
                                      {QStringLiteral("stream"), QStringLiteral("Live Streams")}}) {
@@ -760,6 +744,7 @@ QWidget* YouTubePage::buildRight()
     m_log = new QPlainTextEdit;
     m_log->setReadOnly(true);
     m_log->setMaximumBlockCount(5000);
+    followEnd(m_log);
     m_log->setMinimumHeight(60);
     b->addWidget(m_log, 1);
 
@@ -1796,7 +1781,7 @@ void YouTubePage::updateIncludeButton()
 {
     // Wide enough for its text plus the menu arrow and the style's padding (its own size hint leaves the arrow out,
     // and the text was cut short: "Include…Streams", 2026-12-20).
-    auto fit = [this] { m_includeBtn->setMinimumWidth(QFontMetrics(m_includeBtn->font()).horizontalAdvance(m_includeBtn->text()) + 48); };
+    auto fit = [this] { m_includeBtn->setMinimumWidth(QFontMetrics(m_includeBtn->font()).horizontalAdvance(m_includeBtn->text()) + 37); };
     const Channel* c = current();
     m_includeBtn->setEnabled(c != nullptr);
     if (!c) {

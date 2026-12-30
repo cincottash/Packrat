@@ -54,6 +54,7 @@ void fields(Settings& s, F&& f)
     f("transfer_target", s.transferTarget);
     f("transfer_server", s.transferServer);
     f("transfer_to", s.transferTo);
+    f("transfer_folder", s.transferFolder);
     f("transfer_method", s.transferMethod);
     f("transfer_remove_after", s.transferRemoveAfter);
     f("transfer_left_cards", s.transferLeftCards);

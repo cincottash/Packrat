@@ -3,6 +3,7 @@
 
 #include <QHash>
 #include <QList>
+#include <QPalette>
 #include <QString>
 #include <QStringList>
 
@@ -26,9 +27,11 @@ QStringList groups();          // menu order
 bool systemIsDark();
 const Theme& forChoice(const QString& key);  // "system" or unknown keys -> Light/Dark by the OS setting
 
-// The app's base look: Fusion, without the underlined shortcut letters in menus and on buttons (Alt+F and the
-// other Alt shortcuts still work). Called once, right after the QApplication is made: from main() and from every
-// test or screenshot program, instead of QApplication::setStyle("Fusion").
+QPalette palette(const Theme& t);           // its colors as Qt's own (what painted parts read)
+const Theme* now();                          // the whole app's theme; nullptr before the first apply()
+
+// The app's base look (BaseStyle.h): Fusion with the app's own ways. Called once, right after the QApplication is made:
+// from main() and from every test or screenshot program, instead of QApplication::setStyle("Fusion").
 void installStyle();
 
 // Style the whole application, or only `only` and its children (for previews).

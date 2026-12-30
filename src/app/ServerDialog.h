@@ -2,6 +2,7 @@
 // the questions a first connection asks: trust the server's key? the password?
 #pragma once
 
+#include "Asks.h"
 #include "SshConnection.h"
 #include "core/Ssh.h"
 
@@ -52,6 +53,12 @@ private:
 
 // The first-connection question: trust this server's key from now on?
 bool askTrust(QWidget* parent, const core::SshProfile& p, const QString& fingerprint);
+
+// The password (or the key's passphrase) of a server that has none saved, or that didn't accept `tried` (typed now, or
+// kept from before). keep: the box was ticked the last time.
+std::optional<asks::Typed> askSecret(QWidget* parent, const core::SshProfile& p, const QString& tried, bool typed, bool keep);
+// Is what went wrong something a password or a passphrase can help with?
+bool secretHelps(const core::SshProfile& p, const QString& error, const QString& tried);
 
 // Set Up Key Sign-In: signs in once with the password, makes the key if there's none (an existing key is used, never
 // replaced), adds it to the server's ~/.ssh/authorized_keys, signs in with the key alone to check, and copies it into

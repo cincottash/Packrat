@@ -5,6 +5,7 @@
 #include "FileDialogs.h"
 #include "LimitCombo.h"
 #include "Net.h"
+#include "PathField.h"
 #include "Shortcuts.h"
 #include "Tools.h"
 #include "core/Library.h"
@@ -233,7 +234,7 @@ QWidget* SettingsDialog::libraryPage()
     v->addWidget(note(QStringLiteral("The folder Jellyfin reads, for example a YouTube folder on the media drive. Each "
                                      "channel gets a folder of its own inside it. New channels start with this folder; "
                                      "each channel's own folder can be changed in its Channel Settings.")));
-    auto* folder = new QLineEdit(QDir::toNativeSeparators(m_s.defaults.folder));
+    auto* folder = new PathField(QDir::toNativeSeparators(m_s.defaults.folder));
     folder->setPlaceholderText(QStringLiteral("Choose the Library Folder"));
     auto* browse = new QPushButton(QStringLiteral("Browse…"));
     auto* fr = new QHBoxLayout;

@@ -127,9 +127,6 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(network, &NetworkPage::serverEdited, docker, &DockerPage::serversChanged);
     QObject::connect(tailscale, &TailscalePage::serverEdited, docker, &DockerPage::serversChanged);
     QObject::connect(docker, &DockerPage::serverEdited, server, &ServerPage::serversEdited);
-    QObject::connect(docker, &DockerPage::serversWanted, server, [window] {
-        if (*window) (*window)->showPage(QStringLiteral("server"));
-    });
     QObject::connect(docker, &DockerPage::openConsole, console, [console, window](const core::SshProfile& p, const QString& folder) {
         console->openSession(p, folder);
         if (*window) (*window)->showPage(QStringLiteral("console"));
@@ -145,9 +142,14 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(tailscale, &TailscalePage::serverEdited, overview, &OverviewPage::serversChanged);
     QObject::connect(docker, &DockerPage::serverEdited, overview, &OverviewPage::serversChanged);
     QObject::connect(overview, &OverviewPage::serverEdited, server, &ServerPage::serversEdited);
-    QObject::connect(overview, &OverviewPage::serversWanted, server, [window] {
-        if (*window) (*window)->showPage(QStringLiteral("server"));
-    });
+    // Adding or changing a server from any page: the Files page has the dialog; the page that asked stays open.
+    QObject::connect(overview, &OverviewPage::serversWanted, server, &ServerPage::addServer);
+    QObject::connect(docker, &DockerPage::serversWanted, server, &ServerPage::addServer);
+    QObject::connect(console, &ConsolePage::serversWanted, server, &ServerPage::addServer);
+    QObject::connect(transfer, &TransferPage::serversWanted, server, &ServerPage::addServer);
+    QObject::connect(overview, &OverviewPage::serverEditWanted, server, &ServerPage::editServer);
+    QObject::connect(docker, &DockerPage::serverEditWanted, server, &ServerPage::editServer);
+    docker->setInUse([server, &s](const QString& name) { return server->isConnected() && s.currentServer == name; });
     QObject::connect(overview, &OverviewPage::pageWanted, overview, [window](const QString& key) {
         if (*window) (*window)->showPage(key);
     });
@@ -207,10 +209,14 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(overview, &OverviewPage::consoleWanted, console, [&s, typed](const QString& command) {
         typed(s.overviewServer.isEmpty() ? s.currentServer : s.overviewServer, command);
     });
-    QObject::connect(server, &ServerPage::guideWanted, guide, [guide, window](const QString& topic) {
+    const auto showGuide = [guide, window](const QString& topic) {
         guide->showArticle(topic);
         if (*window) (*window)->showPage(QStringLiteral("guide"));
-    });
+    };
+    QObject::connect(server, &ServerPage::guideWanted, guide, showGuide);
+    QObject::connect(overview, &OverviewPage::guideWanted, guide, showGuide);
+    QObject::connect(docker, &DockerPage::guideWanted, guide, showGuide);
+    QObject::connect(console, &ConsolePage::guideWanted, guide, showGuide);
     overview->setPages({youtube, torrents, server, transfer, staging, docker});
     return {torrents, transfer, server, overview, console, network, vpn, tailscale, docker, jellyfin, guide};
 }

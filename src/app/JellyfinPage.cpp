@@ -135,8 +135,8 @@ JellySignIn::JellySignIn(JellyfinClient& c, Settings& s, QWidget* parent) : QWid
     v->setContentsMargins(0, 0, 0, 0);
     v->addWidget(m_board);
     m_board->grid()->setRowHeights(46, 46);
-    m_board->add(Kind{.id = q("signin"), .name = q("Sign In to Jellyfin"), .usual = QRect(2, 0, 4, 7), .least = QSize(3, 5), .fill = [this](QVBoxLayout* l) { makeForm(l); }});
-    m_board->add(Kind{.id = q("found"), .name = q("Found on Your Network"), .usual = QRect(6, 0, 4, 5), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) { makeFound(l); }});
+    m_board->add(Kind{.id = q("signin"), .name = q("Sign In to Jellyfin"), .usual = QRect(2, 0, 4, 6), .least = QSize(3, 5), .fill = [this](QVBoxLayout* l) { makeForm(l); }});
+    m_board->add(Kind{.id = q("found"), .name = q("Found on Your Network"), .usual = QRect(6, 0, 4, 6), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) { makeFound(l); }});
     m_board->start();
     connect(m_board, &Dashboard::changed, this, &JellySignIn::settingsChanged);
     connect(&c, &P::found, this, &JellySignIn::showFound);

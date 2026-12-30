@@ -6,6 +6,7 @@
 #include "DockerTabs.h"
 #include "MenuHelp.h"
 #include "Net.h"
+#include "Notice.h"
 #include "PathCombo.h"
 #include "ServerDialog.h"
 #include "core/Format.h"
@@ -103,36 +104,8 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     b->addWidget(m_banner);
 
     // Nothing to see yet, and what to do about it
-    m_notice = new QWidget;
-    auto* n = new QVBoxLayout(m_notice);
-    n->setSpacing(14);
-    n->addStretch(2);
-    m_noticeText = new QLabel;
-    m_noticeText->setObjectName(QStringLiteral("emptyText"));
-    m_noticeText->setAlignment(Qt::AlignCenter);
-    m_noticeText->setWordWrap(true);
-    m_noticeText->setTextFormat(Qt::PlainText);
-    m_noticeText->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    n->addWidget(m_noticeText);
-    auto* nb = new QHBoxLayout;
-    m_noticeButton = new QPushButton;
-    m_noticeButton->setObjectName(QStringLiteral("primary"));
-    m_noticeConsole = new QPushButton(QStringLiteral("Open Console"));
-    nb->addStretch();
-    nb->addWidget(m_noticeButton);
-    nb->addWidget(m_noticeConsole);
-    nb->addStretch();
-    n->addLayout(nb);
-    n->addStretch(3);
+    m_notice = new Notice;
     b->addWidget(m_notice, 1);
-    connect(m_noticeButton, &QPushButton::clicked, this, [this] {
-        if (!server()) emit serversWanted();
-        else if (m_connectedHere) m_docker->look();
-        else connectNow();
-    });
-    connect(m_noticeConsole, &QPushButton::clicked, this, [this] {
-        if (const core::SshProfile* p = server()) emit openConsole(*p, QString());
-    });
 
     m_work = new QWidget;
     auto* w = new QVBoxLayout(m_work);
@@ -306,10 +279,12 @@ void DockerPage::connectNow(bool quiet)
     if (!chosen || m_connecting || m_sample) return;
     const core::SshProfile p = *chosen;
     m_connecting = true;
+    m_firstTime = false;
     m_error.clear();
     showAll();
     if (quiet) {
         m_conn->open(p, secrets::load(serverSecretName(p)), knownHostsFile(), false, [this, p](const SshConnection::Opened& o) {
+            m_firstTime = !o.ok && o.hostKey == core::SshSession::HostKey::Unknown;
             connected(o.ok, o.error, p);
         });
         return;
@@ -439,7 +414,7 @@ void DockerPage::showAll()
     const core::SshProfile* p = server();
 
     m_state->setText(m_connecting ? QStringLiteral("Connecting…") : broken ? QStringLiteral("No Answer") : there ? QStringLiteral("Connected") : m_connectedHere && problem.isEmpty() ? QStringLiteral("Asking Docker…")
-                     : m_connectedHere ? QStringLiteral("No Docker") : QStringLiteral("Not Connected"));
+                     : m_connectedHere ? QStringLiteral("No Docker") : p ? QStringLiteral("Not Connected") : QStringLiteral("No Server"));
     setTone(m_dot, m_connecting ? QStringLiteral("warn") : broken || (m_connectedHere && !problem.isEmpty()) ? QStringLiteral("warn") : there ? QStringLiteral("ok") : QString());
     QStringList f;
     if (there) {
@@ -463,28 +438,26 @@ void DockerPage::showAll()
     m_work->setVisible(there);
     m_notice->setVisible(!there);
     if (!there) {
-        QString text, button;
-        const bool asking = m_connecting || (m_connectedHere && problem.isEmpty());
-        if (!p) {
-            text = QStringLiteral("Your server's containers, here: start, stop and update them, read their logs, change their files.\n\nAdd the server on the Files page first.");
-            button = QStringLiteral("Open the Files Page");
-        } else if (asking) {
-            text = m_connecting ? QStringLiteral("Connecting to %1…").arg(p->name) : QStringLiteral("Asking Docker on %1…").arg(p->name);
-        } else if (m_connectedHere) {
-            text = problem;
-            button = QStringLiteral("Try Again");
-        } else if (!m_error.isEmpty()) {
-            text = m_error;
-            button = QStringLiteral("Try Again");
+        if (m_connectedHere && !m_connecting && problem.isEmpty()) {
+            m_notice->say(QStringLiteral("Asking Docker on %1…").arg(p ? p->name : QString()), QString());
+        } else if (m_connectedHere && !m_connecting) {
+            // Docker itself says no (no rights, not running, not installed): what helps is typed in the console.
+            m_notice->say(QStringLiteral("Docker Doesn't Answer"), problem, {{QStringLiteral("Try Again"), [this] { m_docker->look(); }},
+                {QStringLiteral("Open Console"), [this] { if (const core::SshProfile* q = server()) emit openConsole(*q, QString()); }}}, true);
         } else {
-            text = QStringLiteral("The containers on %1, here: start, stop and update them, read their logs, change their files.\n\nIt works over the SSH connection the Files page uses, so nothing has to be opened or installed on the server.").arg(p->name);
-            button = QStringLiteral("Connect to %1").arg(p->name);
+            Notice::Server s;
+            s.server = p;
+            s.connecting = m_connecting;
+            s.firstTime = m_firstTime;
+            s.error = m_error;
+            s.what = QStringLiteral("Your server's containers, here: start, stop and update them, read their logs, change their files.");
+            if (p) s.what += QStringLiteral(" It works over SSH, so nothing has to be opened or installed on the server.");
+            s.connectNow = [this] { connectNow(); };
+            s.add = [this] { emit serversWanted(); };
+            s.edit = [this] { if (const core::SshProfile* q = server()) emit serverEditWanted(q->name); };
+            s.guide = [this] { emit guideWanted(QStringLiteral("server")); };
+            m_notice->sayServer(s);
         }
-        m_noticeText->setText(text);
-        m_noticeButton->setText(button);
-        m_noticeButton->setVisible(!button.isEmpty());
-        // Docker itself says no (no rights, not running, not installed): what helps is typed in the console.
-        m_noticeConsole->setVisible(m_connectedHere && !problem.isEmpty());
     }
     showBottom();
 }
@@ -528,7 +501,7 @@ void DockerPage::showEvent(QShowEvent* e)
     Page::showEvent(e);
     if (m_sample) return;
     if (m_connectedHere) refreshAll();
-    else if (m_s.dockerConnects && !m_connecting) connectNow(true);
+    else if (!m_connecting && (m_s.dockerConnects || (m_error.isEmpty() && server() && m_inUse && m_inUse(server()->name)))) connectNow(true);
     m_again.start();
     m_loadTimer.start();
 }
@@ -559,7 +532,7 @@ bool DockerPage::isConnected() const { return !m_docker->host().version.isEmpty(
 QString DockerPage::statusText() const
 {
     const Host& d = m_docker->host();
-    if (d.version.isEmpty()) return QStringLiteral("● Docker");
+    if (d.version.isEmpty()) return server() ? QStringLiteral("● Not Connected") : QStringLiteral("● No Server");
     return QStringLiteral("● %1 of %2 Running").arg(d.running()).arg(d.containers.size());
 }
 QString DockerPage::statusTone() const { return m_docker->host().version.isEmpty() ? QStringLiteral("idle") : badge().isEmpty() ? QStringLiteral("ok") : QStringLiteral("warn"); }

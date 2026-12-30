@@ -2,12 +2,14 @@
 
 #include "AppData.h"
 #include "Cards.h"
+#include "DashParts.h"
 #include "ListTable.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "PageTable.h"
 #include "RunTool.h"
 #include "core/Format.h"
+#include "core/Tailscale.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -232,6 +234,7 @@ QWidget* NetworkPage::buildRight()
                       &m_deviceModel);
     m_devices->setColumns({QStringLiteral("network_devices"), {240, 150, 100, 240}, 0, 200, 50, 0, Qt::AscendingOrder, {0, 0, 0, 130}},
                           &m_s.networkDevicesTableState, &m_s.tablesKeepWidths);
+    m_devices->setItemDelegateForColumn(3, new DotDelegate(m_devices));
     connect(m_devices, &ListTable::columnsChanged, this, &NetworkPage::saveSettingsSoon);
     m_devices->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_devices, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
@@ -315,6 +318,7 @@ QWidget* NetworkPage::buildRight()
     m_log = new QPlainTextEdit;
     m_log->setReadOnly(true);
     m_log->setMaximumBlockCount(5000);
+    followEnd(m_log);
     m_log->setMinimumHeight(60);
     b->addWidget(m_log, 1);
     lay->addStretch(0);
@@ -347,8 +351,8 @@ void NetworkPage::tailscaleStatus()
 {
     const QString tool = tailscaleTool();
     if (tool.isEmpty()) {
-        m_tsState->setText(QStringLiteral("Tailscale isn't installed on this computer. It makes the server reachable from anywhere, without opening "
-                                          "it to the internet: tailscale.com/download."));
+        sayTailscale(QStringLiteral("Tailscale isn't installed on this computer. It makes the server reachable from anywhere, without opening "
+                                    "it to the internet: tailscale.com/download."));
         m_tsUp->setEnabled(false);
         m_tsDown->setEnabled(false);
         showServerLink();
@@ -375,9 +379,9 @@ void NetworkPage::showTailscale(const core::TailscaleStatus& status)
         m_serviceTries = 0;
     }
     if (!m_ts.ok) {
-        m_tsState->setText(m_serviceTries > 0 ? QStringLiteral("Starting Tailscale's service…")
-                           : noService        ? QStringLiteral("Tailscale's service isn't running on this computer.")
-                                              : m_ts.error);
+        sayTailscale(m_serviceTries > 0 ? QStringLiteral("Starting Tailscale's service…")
+                     : noService        ? QStringLiteral("Tailscale's service isn't running on this computer.")
+                                        : m_ts.error);
         m_tsService->setEnabled(m_serviceTries == 0);
         m_tsUp->setEnabled(false);
         m_tsDown->setEnabled(false);
@@ -388,16 +392,20 @@ void NetworkPage::showTailscale(const core::TailscaleStatus& status)
     const bool running = m_ts.state == QLatin1String("Running");
     const bool signIn = m_ts.state == QLatin1String("NeedsLogin");
     QStringList lines;
-    lines << (running ? QStringLiteral("● Connected")
-              : signIn ? QStringLiteral("○ Not signed in: open the Tailscale app and sign in.")
-                       : QStringLiteral("○ %1").arg(m_ts.state == QLatin1String("Stopped") ? QStringLiteral("Disconnected") : m_ts.state));
+    m_tsTone = running ? QStringLiteral("ok") : signIn ? QStringLiteral("warn") : QStringLiteral("muted");
+    lines << (running ? QStringLiteral("Connected")
+              : signIn ? QStringLiteral("Not signed in: open the Tailscale app and sign in.")
+              : m_ts.state == QLatin1String("Stopped") ? QStringLiteral("Disconnected") : m_ts.state);
     if (!m_ts.self.ip.isEmpty()) lines << QStringLiteral("This computer: %1 (%2)").arg(m_ts.self.name, m_ts.self.ip);
     int online = 0;
     for (const core::TailscaleDevice& d : m_ts.peers) online += d.online;
     if (!signIn) lines << QStringLiteral("%1, %2 online").arg(core::fmt::countOf(m_ts.peers.size(), QStringLiteral("other device"), QStringLiteral("other devices"))).arg(online);
-    m_tsState->setText(lines.join(QLatin1Char('\n')));
+    m_tsLines = lines;
+    applyLook();
     m_tsUp->setEnabled(!running && !signIn);
+    m_tsUp->setToolTip(running ? QStringLiteral("Tailscale is connected already.") : signIn ? QStringLiteral("Sign in to the Tailscale app first.") : QString());
     m_tsDown->setEnabled(running);
+    m_tsDown->setToolTip(running ? QString() : QStringLiteral("Tailscale isn't connected."));
     QList<core::TailscaleDevice> all{m_ts.self};
     all << m_ts.peers;
     for (int i = 0; i < all.size(); ++i) {
@@ -405,17 +413,36 @@ void NetworkPage::showTailscale(const core::TailscaleStatus& status)
         // This computer first in A to Z order; the others by name.
         QStandardItem* name = cell(i == 0 ? d.name + QStringLiteral(" (This Computer)") : d.name, QStringLiteral("%1%2").arg(i == 0 ? 0 : 1).arg(d.name.toLower()));
         name->setToolTip(d.dnsName);
-        QString st = d.online ? QStringLiteral("● Online") : QStringLiteral("Offline");
+        QString st = d.online ? QStringLiteral("Online") : QStringLiteral("Offline");
         if (!d.online && d.lastSeen.isValid()) st += QStringLiteral(", seen %1").arg(QLocale::system().toString(d.lastSeen.toLocalTime(), QLocale::ShortFormat));
         // Online first, then the most recently seen.
         const QString seen = d.lastSeen.isValid() ? QStringLiteral("%1").arg(9999999999LL - d.lastSeen.toSecsSinceEpoch(), 10, 10, QLatin1Char('0'))
                                                   : QStringLiteral("9999999999");
-        m_deviceModel->appendRow({name, cell(d.ip, addressKey(d.ip)), cell(d.os), cell(st, (d.online ? QStringLiteral("0") : QStringLiteral("1")) + seen)});
+        QStandardItem* status = cell(st, (d.online ? QStringLiteral("0") : QStringLiteral("1")) + seen);
+        status->setData(d.online ? QStringLiteral("ok") : QStringLiteral("muted"), kToneRole);
+        m_deviceModel->appendRow({name, cell(d.ip, addressKey(d.ip)), cell(core::ts::systemName(d.os)), status});
     }
     m_devices->resortNow();
     setEmpty(m_devicesEmpty, m_devices, QStringLiteral("No Devices Found"), all.isEmpty());
     showServerLink();
     emit statusChanged();
+}
+
+void NetworkPage::sayTailscale(const QString& text)
+{
+    m_tsLines.clear();
+    m_tsState->setTextFormat(Qt::PlainText);
+    m_tsState->setText(text);
+}
+
+// Tailscale's state with a dot in its color, in the theme of the moment.
+void NetworkPage::applyLook()
+{
+    if (m_tsLines.isEmpty()) return;
+    QStringList lines;
+    for (const QString& l : std::as_const(m_tsLines)) lines << l.toHtmlEscaped();
+    m_tsState->setTextFormat(Qt::RichText);
+    m_tsState->setText(QStringLiteral("<span style=\"color:%1\">●</span> %2").arg(dash::tone(window()->palette(), m_tsTone).name(), lines.join(QStringLiteral("<br>"))));
 }
 
 // Which servers have a Tailscale address, under the card's buttons.
@@ -482,7 +509,7 @@ void NetworkPage::tailscaleStartService()
     log(QStringLiteral("Starting Tailscale's service…"));
     m_serviceTries = 10;
     m_tsService->setEnabled(false);
-    m_tsState->setText(QStringLiteral("Starting Tailscale's service…"));
+    sayTailscale(QStringLiteral("Starting Tailscale's service…"));
     QTimer::singleShot(1500, this, &NetworkPage::tailscaleStatus);
 }
 

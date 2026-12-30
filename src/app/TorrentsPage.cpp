@@ -519,6 +519,7 @@ QWidget* TorrentsPage::buildRight()
     m_log = new QPlainTextEdit;
     m_log->setReadOnly(true);
     m_log->setMaximumBlockCount(5000);
+    followEnd(m_log);
     m_log->setMinimumHeight(60);
     b->addWidget(m_log, 1);
     lay->addStretch(0);
@@ -1088,10 +1089,23 @@ void TorrentsPage::updateButtons()
     if (builtin) m_connectBtn->setText(m_connected ? QStringLiteral("Stop Engine") : m_connecting ? QStringLiteral("Starting…") : QStringLiteral("Start Engine"));
     else m_connectBtn->setText(m_connected ? QStringLiteral("Disconnect") : m_connecting ? QStringLiteral("Connecting…") : QStringLiteral("Connect"));
     m_connectBtn->setEnabled(!m_connecting);
-    m_pauseBtn->setEnabled(m_connected && paused < sel.size());
-    m_resumeBtn->setEnabled(m_connected && paused > 0);
-    m_removeBtn->setEnabled(m_connected && !sel.isEmpty());
-    m_stagingBtn->setEnabled(m_connected && sel.size() == 1);
+    // Stopping isn't what the page is for: the filled button is for starting.
+    const QString look = m_connected ? QString() : QStringLiteral("primary");
+    if (m_connectBtn->objectName() != look) {
+        m_connectBtn->setObjectName(look);
+        m_connectBtn->style()->unpolish(m_connectBtn);
+        m_connectBtn->style()->polish(m_connectBtn);
+    }
+    const QString off = builtin ? QStringLiteral("The built-in engine is stopped.") : QStringLiteral("qBittorrent isn't connected.");
+    const QString none = QStringLiteral("Choose a torrent in the list first.");
+    const auto can = [&](QPushButton* b, bool on, const QString& does, const QString& whyNot) {
+        b->setEnabled(m_connected && on);
+        b->setToolTip(b->isEnabled() ? does : !m_connected ? off : whyNot);
+    };
+    can(m_pauseBtn, paused < sel.size(), QString(), sel.isEmpty() ? none : QStringLiteral("Already paused."));
+    can(m_resumeBtn, paused > 0, QString(), sel.isEmpty() ? none : QStringLiteral("Not paused."));
+    can(m_removeBtn, !sel.isEmpty(), QString(), none);
+    can(m_stagingBtn, sel.size() == 1, QStringLiteral("Shows the chosen torrent's folder on the Staging page, to name it for Jellyfin."), sel.isEmpty() ? none : QStringLiteral("Choose one torrent only."));
     updateEmptyText();
     emit statusChanged();
 }

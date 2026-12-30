@@ -60,6 +60,7 @@ public:
 
 signals:
     void finished(bool ok);                 // a run (or a preview) ended (tests)
+    void serversWanted();                   // to add one
 
 protected:
     bool eventFilter(QObject* watched, QEvent* e) override;
@@ -79,6 +80,7 @@ private:
     void showSummary();                     // "3 files, 1.2 GB, in D:\…"
     void done(bool ok, const QString& message, bool dryRun);
     const core::SshProfile* server() const;
+    QString target() const;                 // the folder sent to, on the server or here
     void saveSettingsSoon();
     // The files' rows, by their place in the model (the folder's order), whatever order the list shows
     static QStandardItem* statusItem(const QString& text);
@@ -108,7 +110,10 @@ private:
     QRadioButton* m_toServer = nullptr;
     QRadioButton* m_toFolder = nullptr;
     QComboBox* m_serverCombo = nullptr;
-    QLineEdit* m_to = nullptr;
+    QPushButton* m_addServer = nullptr;     // instead of it while there is none
+    QLineEdit* m_onServer = nullptr;     // the folder on the server
+    QLineEdit* m_to = nullptr;           // the folder on this computer, or a mounted one
+    QWidget *m_serverPart = nullptr, *m_folderPart = nullptr;
     QPushButton* m_toBrowse = nullptr;
     QComboBox* m_method = nullptr;
     QCheckBox* m_remove = nullptr;

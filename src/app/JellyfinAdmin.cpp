@@ -3,6 +3,7 @@
 #include "DashParts.h"
 #include "Dashboard.h"
 #include "FileIcons.h"
+#include "PathField.h"
 #include "MenuHelp.h"
 #include "TailscaleDialogs.h"
 #include "VpnParts.h"
@@ -916,7 +917,7 @@ public:
         setObjectName(q("serverFolder"));
         setBusyText(q("Asking Jellyfin…"));
         auto* row = new QHBoxLayout;
-        m_path = new QLineEdit(at);
+        m_path = new PathField(at);
         m_path->setPlaceholderText(q("/media/Movies"));
         auto* up = button(row, q("Up"), [this] {
             QString p = m_path->text().trimmed();

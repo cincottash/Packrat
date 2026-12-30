@@ -2,6 +2,7 @@
 
 #include "FileDialogs.h"
 #include "Net.h"
+#include "PathField.h"
 #include "core/SshKeys.h"
 
 #include <QCheckBox>
@@ -63,7 +64,7 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     m_auth->addItem(QStringLiteral("Password"), QStringLiteral("password"));
     m_auth->addItem(QStringLiteral("SSH Agent (Pageant, OpenSSH Agent)"), QStringLiteral("agent"));
     m_auth->setCurrentIndex(qMax(0, m_auth->findData(p.auth)));
-    m_key = new QLineEdit(QDir::toNativeSeparators(p.keyFile));
+    m_key = new PathField(QDir::toNativeSeparators(p.keyFile));
     m_key->setPlaceholderText(QDir::toNativeSeparators(core::SshSession::defaultKeyFile().isEmpty() ? QStringLiteral("Choose the Key File")
                                                                                                     : core::SshSession::defaultKeyFile()));
     m_browse = new QPushButton(QStringLiteral("Browse…"));
@@ -343,12 +344,32 @@ bool askTrust(QWidget* parent, const core::SshProfile& p, const QString& fingerp
 {
     QMessageBox box(QMessageBox::Question, QStringLiteral("Trust This Server?"),
                     QStringLiteral("First connection to %1 (%2).").arg(p.name.isEmpty() ? p.address() : p.name, p.address()), QMessageBox::NoButton, parent);
-    box.setInformativeText(QStringLiteral("Its key is %1. Trust it from now on? If the key ever changes, the "
-                                          "app warns and won't connect.").arg(fingerprint));
+    box.setInformativeText(QStringLiteral("Its key:\n%1\n\nTrust it from now on? If the key ever changes, the app warns and won't connect.").arg(fingerprint));
     QPushButton* yes = box.addButton(QStringLiteral("Trust and Connect"), QMessageBox::AcceptRole);
     box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
     box.exec();
     return box.clickedButton() == yes;
+}
+
+std::optional<asks::Typed> askSecret(QWidget* parent, const core::SshProfile& p, const QString& tried, bool typed, bool keep)
+{
+    const bool password = p.auth == QLatin1String("password");
+    asks::Secret s;
+    s.title = QStringLiteral("Sign In to %1").arg(p.name.isEmpty() ? p.address() : p.name);
+    s.label = password ? QStringLiteral("Password") : QStringLiteral("Key Passphrase");
+    s.about = password ? QStringLiteral("Password of %1 on %2").arg(p.user, p.address()) : QStringLiteral("Passphrase of the SSH key");
+    if (!tried.isEmpty())
+        s.error = password ? QStringLiteral("The server didn't accept %1 password.").arg(typed ? QStringLiteral("that") : QStringLiteral("the kept"))
+                           : QStringLiteral("%1 passphrase doesn't open the key.").arg(typed ? QStringLiteral("That") : QStringLiteral("The kept"));
+    s.keep = keep;
+    return asks::secret(parent, s);
+}
+
+bool secretHelps(const core::SshProfile& p, const QString& error, const QString& tried)
+{
+    if (p.auth == QLatin1String("password")) return error.contains(QLatin1String("password"));
+    return p.auth == QLatin1String("key") && error.contains(QLatin1String("didn't accept the key")) &&
+           (tried.isEmpty() || error.contains(QLatin1String("passphrase"), Qt::CaseInsensitive));
 }
 
 QString ServerDialog::secret() const { return m_secret->text(); }
@@ -386,12 +407,14 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                    std::function<void(const core::SshProfile&)> updated)
 {
     struct Try {
+        // typed: the secret was typed now, not taken from the password store; keep: into the store once it has worked
         static void go(SshConnection* conn, core::SshProfile p, QWidget* parent, std::function<void(bool, QString)> done,
-                       std::function<void(const core::SshProfile&)> updated, QString secret, bool accept, int round)
+                       std::function<void(const core::SshProfile&)> updated, QString secret, bool accept, int round, bool typed = false, bool keep = false)
         {
             QPointer<QWidget> w(parent);
-            conn->open(p, secret, knownHostsFile(), accept, [conn, p, w, done, updated, secret, accept, round](SshConnection::Opened o) {
+            conn->open(p, secret, knownHostsFile(), accept, [conn, p, w, done, updated, secret, accept, round, typed, keep](SshConnection::Opened o) {
                 if (o.ok) {
+                    if (typed && keep) secrets::save(serverSecretName(p), secret);
                     done(true, QString());
                     return;
                 }
@@ -404,7 +427,7 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                         done(false, QStringLiteral("Not connected: the server's key wasn't trusted."));
                         return;
                     }
-                    go(conn, p, w, done, updated, secret, true, round + 1);
+                    go(conn, p, w, done, updated, secret, true, round + 1, typed, keep);
                     return;
                 }
                 // Key sign-in that can't work yet: no key on this PC, or the server doesn't know the key (libssh2's
@@ -436,21 +459,13 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                     });
                     return;
                 }
-                const bool askable = (p.auth == QLatin1String("password") && o.error.contains(QLatin1String("password"))) ||
-                                     (p.auth == QLatin1String("key") && o.error.contains(QLatin1String("didn't accept the key")) && secret.isEmpty());
-                if (askable) {
-                    bool ok = false;
-                    const QString what = p.auth == QLatin1String("password") ? QStringLiteral("Password") : QStringLiteral("Key Passphrase");
-                    const QString typed = QInputDialog::getText(w, what, QStringLiteral("%1 for %2@%3:").arg(what, p.user, p.address()),
-                                                                QLineEdit::Password, QString(), &ok);
-                    if (!ok || typed.isEmpty()) {
+                if (secretHelps(p, o.error, secret)) {
+                    const auto t = askSecret(w, p, secret, typed, keep);
+                    if (!t) {
                         done(false, o.error);
                         return;
                     }
-                    if (QMessageBox::question(w, QStringLiteral("Keep It?"), QStringLiteral("Keep the %1 in %2 for next time?").arg(what.toLower(), secrets::where()))
-                        == QMessageBox::Yes)
-                        secrets::save(serverSecretName(p), typed);
-                    go(conn, p, w, done, updated, typed, accept, round + 1);
+                    go(conn, p, w, done, updated, t->text, accept, round + 1, true, t->keep);
                     return;
                 }
                 done(false, o.error);

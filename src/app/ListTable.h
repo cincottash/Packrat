@@ -30,6 +30,7 @@
 #include <QTimer>
 #include <functional>
 
+class QHeaderView;
 class QMenu;
 class QRubberBand;
 class QSortFilterProxyModel;
@@ -63,6 +64,7 @@ public:
     bool isDragged(int column) const { return m_dragged.contains(column); }   // keeps the width it was given by hand
     QMenu* headerMenu();                      // the headings' right-click menu (built anew; the caller shows it)
     bool fitsWidth() const { return m_fit; }  // the wide column takes the spare width
+    static int headingWidth(const QHeaderView* header, int column);   // of the heading's words
     void fitColumns();
     int othersWidth() const;                  // the columns beside the wide one: their own widths together ...
     int othersLeast() const;                  // ... and as narrow as they get by themselves
@@ -95,6 +97,7 @@ protected:
     void scrollContentsBy(int dx, int dy) override;
     void paintEvent(QPaintEvent* e) override;
     void updateGeometries() override;
+    void selectionChanged(const QItemSelection& now, const QItemSelection& before) override;
     bool eventFilter(QObject* watched, QEvent* e) override;   // the headings: an edge held down
 
 private:

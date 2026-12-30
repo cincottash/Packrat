@@ -111,7 +111,8 @@ struct Settings {
     QString transferFrom;                // empty: the Ready folder
     QString transferTarget = QStringLiteral("server");   // server, folder
     QString transferServer;              // by name
-    QString transferTo;                  // the folder on the server, or a local / mounted folder
+    QString transferTo;                  // the folder on the server; empty: its media folder
+    QString transferFolder;              // the folder on this computer or a mounted share, when that's the target
     QString transferMethod = QStringLiteral("rsync");    // rsync (through WSL), sftp
     bool transferRemoveAfter = false;    // take the sent files out of the Ready folder
     QStringList transferLeftCards, transferRightCards;

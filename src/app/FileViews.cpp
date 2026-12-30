@@ -229,10 +229,12 @@ void RemoteModel::setEntries(const QList<RemoteEntry>& e, bool parentRow, const 
     endResetModel();
 }
 
-void RemoteModel::setKindHeader(const QString& h)
+void RemoteModel::setKindHeader(const QString& h, const QString& time)
 {
+    if (h == m_kindHeader && time == m_timeHeader) return;
     m_kindHeader = h;
-    emit headerDataChanged(Qt::Horizontal, Kind, Kind);
+    m_timeHeader = time;
+    emit headerDataChanged(Qt::Horizontal, Modified, Kind);
 }
 
 void RemoteModel::setCut(const QSet<QString>& paths)
@@ -316,7 +318,7 @@ QVariant RemoteModel::headerData(int section, Qt::Orientation o, int role) const
         switch (section) {
         case Name: return QStringLiteral("Name");
         case Size: return QStringLiteral("Size");
-        case Modified: return QStringLiteral("Modified");
+        case Modified: return m_timeHeader;
         case Kind: return m_kindHeader;
         }
     }

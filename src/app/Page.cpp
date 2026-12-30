@@ -2,11 +2,16 @@
 
 #include "Cards.h"
 #include "DashGrid.h"
+#include "Dashboard.h"
 
 #include <QAbstractItemView>
 #include <QLayout>
 #include <QNetworkReply>
+#include <QPlainTextEdit>
 #include <QProcess>
+#include <QScrollBar>
+
+#include <memory>
 
 void Page::unitsChanged()
 {
@@ -18,6 +23,19 @@ void Page::setCardsLocked(bool locked)
 {
     for (Cards* c : findChildren<Cards*>()) c->setLocked(locked);
     for (DashGrid* g : findChildren<DashGrid*>()) g->setLocked(locked);
+    for (Dashboard* d : findChildren<Dashboard*>()) d->setLocked(locked);
+}
+
+// Qt keeps the first line that is seen when the box gets smaller: the newest one went out of sight, and the lines after it too.
+void Page::followEnd(QPlainTextEdit* log)
+{
+    QScrollBar* bar = log->verticalScrollBar();
+    auto follows = std::make_shared<bool>(true);
+    QObject::connect(bar, &QScrollBar::valueChanged, log, [bar, follows](int v) { *follows = v >= bar->maximum() - 1; });
+    QObject::connect(bar, &QScrollBar::rangeChanged, log, [bar, follows](int, int most) {
+        if (*follows) bar->setValue(most);
+        *follows = bar->value() >= most - 1;
+    });
 }
 
 bool Page::hasCards() const { return cardsNeed(false) >= 0 || findChild<DashGrid*>(); }

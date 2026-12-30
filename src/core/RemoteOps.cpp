@@ -101,6 +101,7 @@ QString propsCommand(const QStringList& paths)
                "stat --printf='STAT\\t%F\\t%U\\t%G\\t%a\\t%A\\t%s\\t%Y\\t%X\\n' -- \"$p\" 2>/dev/null || { echo MISSING; continue; }; "
                "if [ -L \"$p\" ]; then printf 'LINK\\t%s\\n' \"$(readlink -- \"$p\")\"; fi; "
                "if [ -d \"$p\" ] && [ ! -L \"$p\" ]; then "
+               "{ [ -r \"$p\" ] && [ -x \"$p\" ]; } || echo CLOSED; "
                "find \"$p\" -printf '%y %s %k\\n' 2>/dev/null | awk '{ if ($1 == \"f\") { f++; b += $2 } else if ($1 == \"d\") d++; k += $3 } "
                "END { printf \"SIZE\\t%.0f\\t%.0f\\t%.0f\\t%.0f\\n\", b, k * 1024, f, (d > 0 ? d - 1 : 0) }'; "
                "else printf 'SIZE\\t%s\\t%s\\t0\\t0\\n' \"$(stat -c %s -- \"$p\")\" \"$(( $(du -sk -- \"$p\" 2>/dev/null | cut -f1) * 1024 ))\"; fi; "
@@ -135,6 +136,8 @@ QList<Props> parseProps(const QString& output)
             p.accessed = QDateTime::fromSecsSinceEpoch(f.at(8).toLongLong());
         } else if (tag == QLatin1String("LINK")) {
             p.linkTarget = f.value(1);
+        } else if (tag == QLatin1String("CLOSED")) {
+            p.closed = true;
         } else if (tag == QLatin1String("SIZE") && f.size() >= 5) {
             p.bytes = f.at(1).toLongLong();
             p.diskBytes = f.at(2).toLongLong();
@@ -260,7 +263,9 @@ QString trashListCommand()
         "n=$(basename -- \"$i\" .trashinfo); f=\"$t/files/$n\"; [ -e \"$f\" ] || [ -L \"$f\" ] || continue; "
         "o=$(sed -n 's/^Path=//p' \"$i\" | head -n 1); d=$(sed -n 's/^DeletionDate=//p' \"$i\" | head -n 1); "
         "if [ -d \"$f\" ] && [ ! -L \"$f\" ]; then k=d; s=$(du -sb -- \"$f\" 2>/dev/null | cut -f1); else k=f; s=$(stat -c %s -- \"$f\" 2>/dev/null); fi; "
-        "printf 'TRASH\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$t\" \"$n\" \"$o\" \"$d\" \"$s\" \"$k\"; done; done");
+        // (the date in the file is in the server's own time zone: as seconds, it is the same moment everywhere)
+        "w=$(date -d \"$d\" +%s 2>/dev/null || stat -c %Y -- \"$i\" 2>/dev/null); "
+        "printf 'TRASH\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$t\" \"$n\" \"$o\" \"$d\" \"$s\" \"$k\" \"$w\"; done; done");
 }
 
 QString trashCountCommand()
@@ -290,7 +295,9 @@ QList<TrashItem> parseTrashList(const QString& output)
             orig = joinRemote(top.isEmpty() ? QStringLiteral("/") : top, orig);
         }
         t.originalPath = orig;
-        t.deleted = QDateTime::fromString(f.at(4).trimmed(), Qt::ISODate);
+        bool known = false;
+        const qint64 when = f.value(7).trimmed().toLongLong(&known);
+        t.deleted = known ? QDateTime::fromSecsSinceEpoch(when) : QDateTime::fromString(f.at(4).trimmed(), Qt::ISODate);
         t.bytes = f.at(5).toLongLong();
         t.isDir = f.at(6).trimmed() == QLatin1String("d");
         out << t;
@@ -390,15 +397,27 @@ QString extractCommand(const QString& archive, const QString& destFolder)
 
 // ---- Permissions and owner ----
 
-QString chmodCommand(const QStringList& paths, int mode, bool recursive)
+QString chmodCommand(const QStringList& paths, const Rights& r, bool recursive)
 {
-    return QStringLiteral("chmod %1%2 -- %3").arg(recursive ? QStringLiteral("-R ") : QString())
-        .arg(QString::number(mode & 07777, 8).rightJustified(4, QLatin1Char('0')), quoted(paths));
+    QStringList says;
+    const char who[] = "ugo";
+    const char what[] = "rwx";
+    for (int w = 0; w < 3; ++w) {
+        QString one;
+        for (const bool give : {true, false}) {
+            QString letters;
+            for (int i = 0; i < 3; ++i)
+                if ((give ? r.add : r.remove) & (0400 >> (w * 3 + i))) letters += QLatin1Char(give && recursive && what[i] == 'x' ? 'X' : what[i]);
+            if (!letters.isEmpty()) one += (give ? QLatin1Char('+') : QLatin1Char('-')) + letters;
+        }
+        if (!one.isEmpty()) says << QLatin1Char(who[w]) + one;
+    }
+    return QStringLiteral("chmod %1%2 -- %3").arg(recursive ? QStringLiteral("-R ") : QString(), says.join(QLatin1Char(',')), quoted(paths));
 }
 
 QString chownCommand(const QStringList& paths, const QString& owner, const QString& group, bool recursive)
 {
-    const QString who = group.isEmpty() ? owner : owner + QLatin1Char(':') + group;
+    const QString who = group.isEmpty() ? owner : owner + QLatin1Char(':') + group;   // (":media": the group only)
     return QStringLiteral("chown %1%2 -- %3").arg(recursive ? QStringLiteral("-R ") : QString(), q(who), quoted(paths));
 }
 

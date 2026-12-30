@@ -610,8 +610,8 @@ const QPainterPath& land()
     return all;
 }
 
-// What is shown of it: without the empty ends of the Pacific and Antarctica.
-constexpr double kLeft = 60, kWide = 640, kHigh = 300;
+// What is shown of it: all the way round from the Bering Strait, where a map cuts no land, and down to Cape Horn.
+constexpr double kLeft = 22, kWide = 720, kTop = 8, kHigh = 288;
 constexpr double kDot = 9;                                // a dot's radius
 
 }  // namespace
@@ -644,7 +644,7 @@ QPointF WorldMap::at(double lat, double lon) const
 {
     const double s = scale();
     const QPointF origin((width() - kWide * s) / 2, (height() - kHigh * s) / 2);
-    const double x = qBound(8.0, (lon + 180) * 2 - kLeft, kWide - 8), y = qBound(8.0, (90 - lat) * 2, kHigh - 8);
+    const double x = qBound(8.0, std::fmod((lon + 180) * 2 - kLeft + 720, 720), kWide - 8), y = qBound(8.0, (90 - lat) * 2 - kTop, kHigh - 8);
     return origin + QPointF(x * s, y * s);
 }
 
@@ -681,7 +681,7 @@ void WorldMap::group() const
     } else {
         // The places with the most others near them come first, each with everything near it: the same dots on a small
         // map as on a large one, until they would be far apart.
-        const double reach = qBound(26.0, 0.107 * kWide * scale(), 75.0);
+        const double reach = qBound(26.0, 0.095 * kWide * scale(), 75.0);
         QList<int> left = all;
         while (!left.isEmpty()) {
             QList<int> best;
@@ -794,7 +794,9 @@ void WorldMap::paintEvent(QPaintEvent*)
         q.setClipRect(QRectF(origin, QSizeF(kWide * s, kHigh * s)));
         q.translate(origin);
         q.scale(s, s);
-        q.translate(-kLeft, 0);
+        q.translate(-kLeft, -kTop);
+        q.fillPath(land(), color);
+        q.translate(720, 0);                              // the end of Siberia, on the other side of the date line
         q.fillPath(land(), color);
     }
     p.drawPixmap(0, 0, m_land);

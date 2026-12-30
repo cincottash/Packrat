@@ -30,6 +30,7 @@
 class ChosenBar;
 class ElideLabel;
 class FileTabs;
+class Notice;
 class PathBar;
 class QActionGroup;
 class QBoxLayout;
@@ -62,6 +63,7 @@ public:
     std::function<void(const QStringList& folders)> onPin;
 
 protected:
+    void mousePressEvent(QMouseEvent* e) override;            // a right-click opens the menu and chooses nothing
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dragMoveEvent(QDragMoveEvent* e) override;
     void dragLeaveEvent(QDragLeaveEvent* e) override;
@@ -151,6 +153,8 @@ public:
     QList<core::RemoteEntry> selectedEntries() const;
     bool busy() const { return m_transferring; }
     void serversEdited();                                     // another page changed a server's settings (Network)
+    void addServer();                                         // the window with a new server's settings
+    void editServer(const QString& name = {});                // empty: the one shown here
     // A file or a folder by the name Jellyfin has for it: in Docker that is its container's. Connects first, if need be.
     void showJellyfinPath(const QString& path);
     // --screenshot --server-sample: the file manager as if connected, with made-up folders (README pictures; nothing
@@ -189,8 +193,6 @@ private:
     void fillServerMenu(QMenu* m);
     void addToPhone();
     QString wayText() const;
-    void addServer();
-    void editServer();
     void removeServer();
     void chooseServer(const QString& name);
     void connectCurrent();
@@ -247,6 +249,14 @@ private:
     QStringList downloadForDrag(const QStringList& paths, const QSet<QString>& folders);   // blocking: the drop on Windows waits for it
     void dropOnFolder(const QMimeData* data, Qt::DropAction action, const QString& folder);
     Conflict askConflict(int count, const QString& folder, bool canMerge);
+    // What's wrong with a new name in that folder, for the window that asks for it.
+    std::function<QString(const QString&)> takenHere(const QString& folder) const;
+    void problem(const QString& text);                        // something didn't work: said over the list, and in Activity
+    void sayOver(const QString& text, bool bad);
+    void openTyped(const QString& text);                      // the address bar: a path, "~", a name in this folder
+    QString typedPath(const QString& text) const;
+    void suggestFolders(const QString& typedFolder);
+    void nothingHere();                                       // the text of an empty folder, or of the empty Trash
     void listNames(const QString& folder, std::function<void(bool ok, const QStringList& names)> done);
     void listColumn(const QString& folder);                   // a folder beside the one shown (Columns)
     void fillPlaces();
@@ -371,12 +381,9 @@ private:
     QVBoxLayout* m_leftLay = nullptr;
     PlacesList* m_places = nullptr;
     QStackedWidget* m_pages = nullptr;                        // the notice, the folder
-    QWidget* m_notice = nullptr;
-    QLabel* m_noticeTitle = nullptr;
-    QLabel* m_noticeText = nullptr;
-    QPushButton* m_connectBtn = nullptr;
-    QPushButton* m_addBtn = nullptr;
-    QPushButton* m_guideBtn = nullptr;
+    Notice* m_notice = nullptr;
+    QString m_connectError;                // why the last connection didn't come about
+    QString m_typed;                       // the folder being opened was typed as this
     QStackedWidget* m_views = nullptr;
     RemoteTable* m_table = nullptr;
     RemoteGrid* m_grid = nullptr;

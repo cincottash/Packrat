@@ -55,6 +55,7 @@ const QHash<QString, QString>& all()
         {QStringLiteral("search"), QStringLiteral("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20.5 20.5L16 16")},
         {QStringLiteral("right"), QStringLiteral("M9 6l6 6-6 6")},
         {QStringLiteral("down"), QStringLiteral("M6 9l6 6 6-6")},
+        {QStringLiteral("fold"), QStringLiteral("M6 15l6-6 6 6")},
         // Commands
         {QStringLiteral("plus"), QStringLiteral("M12 5v14M5 12h14")},
         {QStringLiteral("close"), QStringLiteral("M6 6l12 12M18 6L6 18")},
@@ -70,6 +71,7 @@ const QHash<QString, QString>& all()
         {QStringLiteral("restore"), QStringLiteral("M4 9h10a5.500 5.500 0 0 1 0 11H8M8 5L4 9l4 4")},
         {QStringLiteral("pin"), QStringLiteral("M9 4h6l-1 6 3 3H7l3-3zM12 13v7")},
         {QStringLiteral("link"), QStringLiteral("M10 14a4 4 0 0 0 6 .5l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6-.5l-3 3a4 4 0 0 0 6 6l1-1")},
+        {QStringLiteral("question"), QStringLiteral("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.600 9.500a2.500 2.500 0 1 1 3.600 2.250c-.750.400-1.200.900-1.200 1.750M12 16.500h.01")},
         {QStringLiteral("info"), QStringLiteral("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01")},
         // Views
         {QStringLiteral("sort"), QStringLiteral("M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4")},

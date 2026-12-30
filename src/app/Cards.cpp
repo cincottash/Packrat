@@ -1,7 +1,9 @@
 #include "Cards.h"
 
 #include "CardMover.h"
+#include "FileIcons.h"
 #include "PanelEdge.h"
+#include "Themes.h"
 
 #include <QAbstractButton>
 #include <QAbstractScrollArea>
@@ -76,14 +78,55 @@ protected:
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(Qt::NoPen);
         const bool over = underMouse() || isDown();
+        if (property("over").toBool()) {                       // it lies over the end of the title: which fades away under it
+            const themes::Theme* t = themes::now();
+            QColor card = t ? QColor(t->c(QStringLiteral("card"))) : palette().color(QPalette::Window), none = card;
+            none.setAlpha(0);
+            QLinearGradient fade(0, 0, 14, 0);
+            fade.setColorAt(0, none);
+            fade.setColorAt(1, card);
+            p.fillRect(rect(), fade);
+            p.translate(width() - 22, 0);
+        }
+        const QRect box(0, 0, 22, height());
         if (over) {
             QColor back = palette().color(QPalette::WindowText);
             back.setAlphaF(0.12f);
             p.setBrush(back);
-            p.drawRoundedRect(rect(), 4, 4);
+            p.drawRoundedRect(box, 4, 4);
         }
         p.setBrush(palette().color(over ? QPalette::WindowText : QPalette::PlaceholderText));
-        for (const double x : {-5.0, 0.0, 5.0}) p.drawEllipse(QPointF(width() / 2.0 + x, height() / 2.0), 1.6, 1.6);
+        for (const double x : {-5.0, 0.0, 5.0}) p.drawEllipse(QPointF(box.width() / 2.0 + x, height() / 2.0), 1.6, 1.6);
+    }
+};
+
+// The word and a drawn arrow: up where a click folds the card, down where it opens it. (As letters the arrows were crooked,
+// and showed the opposite.) As wide for both words, so that the padlock beside it stays where it is.
+class Fold : public QToolButton {
+public:
+    Fold()
+    {
+        setObjectName(QStringLiteral("link"));
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_Hover);
+        setText(QStringLiteral("Hide"));
+    }
+    QSize sizeHint() const override
+    {
+        ensurePolished();
+        const QFontMetrics fm(font());
+        return QSize(qMax(fm.horizontalAdvance(QStringLiteral("Hide")), fm.horizontalAdvance(QStringLiteral("Show"))) + 17, 20);
+    }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        const QColor c = palette().color(!isEnabled() ? QPalette::PlaceholderText : underMouse() ? QPalette::WindowText : QPalette::Highlight);
+        p.setPen(c);
+        p.drawText(QRect(0, 0, width() - 15, height()), Qt::AlignRight | Qt::AlignVCenter, text());
+        icons::paint(&p, text() == QLatin1String("Hide") ? QStringLiteral("fold") : QStringLiteral("down"), QRectF(width() - 12, height() / 2.0 - 5.5, 12, 12), c);
     }
 };
 
@@ -117,6 +160,7 @@ void CardTitle::paintEvent(QPaintEvent* e)
 
 QAbstractButton* cardlock::make() { return new CardLock; }
 QToolButton* cardlock::dots() { return new Dots; }
+QToolButton* cardlock::fold() { return new Fold; }
 
 void cardlock::show(QAbstractButton* button, bool own, bool all)
 {
@@ -211,10 +255,7 @@ QFrame* Cards::make(const QString& title, QVBoxLayout** body, QLabel** titleLabe
     head->addWidget(t, 1);
     auto* lock = new CardLock;
     head->addWidget(lock);
-    auto* toggle = new QToolButton;
-    toggle->setObjectName(QStringLiteral("link"));
-    toggle->setText(QStringLiteral("Hide ▾"));
-    toggle->setCursor(Qt::PointingHandCursor);
+    QToolButton* toggle = cardlock::fold();
     head->addWidget(toggle);
     lay->addWidget(headRow);
     auto* b = new QWidget;
@@ -238,7 +279,7 @@ void Cards::setOpen(const QString& title, bool open, bool save)
     if (!m_cards.contains(title)) return;
     const Card& c = m_cards[title];
     c.body->setVisible(open);
-    c.toggle->setText(open ? QStringLiteral("Hide ▾") : QStringLiteral("Show ▴"));
+    c.toggle->setText(open ? QStringLiteral("Hide") : QStringLiteral("Show"));
     c.frame->setSizePolicy(QSizePolicy::Preferred, open ? QSizePolicy::Preferred : QSizePolicy::Maximum);
     m_s.foldedCards.removeAll(key(title));
     if (!open) m_s.foldedCards << key(title);
@@ -337,6 +378,7 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
             fit();
             emit changed();
         };
+        m_edge->setHeld(m_s.lockCards);
         parent->installEventFilter(this);
     }
     leftWidget->installEventFilter(this);
@@ -369,6 +411,7 @@ bool Cards::isCardLocked(const QString& title) const { return m_s.lockedCards.co
 void Cards::setLocked(bool locked)
 {
     if (m_mover) m_mover->setLocked(locked);
+    if (m_edge) m_edge->setHeld(locked);
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) updateLock(it.key());
 }
 
