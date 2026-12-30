@@ -567,7 +567,7 @@ void VpnView::showSpeed()
     if (m_figures) {
         const bool on = ex->isTesting();
         m_figures->set({{mbps(v.down), q("Download"), v.down >= 0 ? q("ok") : QString()}, {mbps(v.up), q("Upload"), v.up >= 0 ? q("accent") : QString()}, {ms(v.latency), q("Reaction Time")}, {ms(v.jitter), q("Jitter")},
-                        {v.loss < 0 ? q("–") : QStringLiteral("%1 %").arg(QLocale::system().toString(v.loss, 'g', 3)), q("Lost Packets")}});
+                        {v.loss < 0 ? q("–") : QStringLiteral("%1%").arg(QLocale::system().toString(v.loss, 'g', 3)), q("Lost Packets")}});
         m_test->setText(on ? q("Stop") : v.down >= 0 ? q("Test Again") : q("Start"));
         m_test->setEnabled(s.installed);
         const QString way = s.phase == Phase::On ? QStringLiteral("through the VPN (%1)").arg(s.hereName) : q("without the VPN, which is off");
@@ -634,7 +634,7 @@ void VpnView::addProtection()
                 option(l, q("blockTrackers"), q("Trackers"), {});
                 option(l, q("blockMalicious"), q("Malicious Sites"), {});
                 option(l, q("blockAdult"), q("Adult Sites"), {});
-                l->addWidget(muted(q("Works while the VPN is on.")));
+                l->addWidget(muted(q("These work while the VPN is on.")));
                 l->addStretch(1);
             }});
     d->add({.id = q("split"), .name = q("Split Tunnel"), .usual = QRect(0, 3, 6, 5), .least = QSize(3, 3), .fill = [this, ex](QVBoxLayout* l) {
@@ -1110,7 +1110,7 @@ void VpnView::refresh()
     for (SwitchLine* l : m_options.value(q("lightwayTurbo"))) {
         const QString protocol = s.values.value(q("protocol"));
         const bool fits = protocol.isEmpty() || protocol == QLatin1String("auto") || protocol == QLatin1String("lightwayudp");
-        l->setWhyNot(s.phase != Phase::Off ? q("Disconnect the VPN first.") : !fits ? q("It needs the protocol Automatic or Lightway UDP.") : QString());
+        l->setWhyNot(s.phase != Phase::Off ? q("Disconnect the VPN first to change it.") : !fits ? q("It needs the protocol Automatic or Lightway UDP.") : QString());
         l->setOn(l->isOn(), s.values.contains(q("lightwayTurbo")));
     }
     if (m_apps) {

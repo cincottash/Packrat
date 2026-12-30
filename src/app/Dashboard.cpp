@@ -13,6 +13,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalBlocker>
+#include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -32,7 +33,8 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0, 0, 0, 5));
+        const bool dark = palette().color(QPalette::Window).lightness() < 128;
+        p.setBrush(QColor(0, 0, 0, dark ? 16 : 6));       // (on a dark page a thin one can't be seen)
         const QRectF list = QRectF(rect()).adjusted(kWide, kWide, -kWide, -kWide);
         for (int i = 1; i < kWide - 2; ++i) p.drawRoundedRect(list.adjusted(-i, 2 - i, i, 2 + i), 8 + i, 8 + i);
     }
@@ -205,6 +207,9 @@ void Dashboard::giveRoom()
         } else {
             static_cast<QHBoxLayout*>(layout())->addWidget(m_list);
         }
+        m_list->setProperty("over", over);                // an edge brighter than the cards' own: it lies on top of them
+        m_list->style()->unpolish(m_list);
+        m_list->style()->polish(m_list);
         m_side->setVisible(over);
         m_shade->setVisible(over && !m_list->isHidden());
     }

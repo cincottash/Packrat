@@ -44,8 +44,8 @@ QString q(const char* s) { return QString::fromUtf8(s); }
 // Add a VPN: where it comes from.
 class AddDialog : public QDialog {
 public:
-    // files: known already, one or more.
-    explicit AddDialog(QWidget* parent, const QStringList& files = {}) : QDialog(parent)
+    // files: known already, one or more; kind: of the only one.
+    explicit AddDialog(QWidget* parent, const QStringList& files = {}, const QString& kind = {}) : QDialog(parent)
     {
         setWindowTitle(q("Add a VPN"));
         setObjectName(q("ask"));
@@ -57,7 +57,7 @@ public:
         if (files.isEmpty())
             file = line(v, q("From a File"), q("A WireGuard (.conf) or OpenVPN (.ovpn) file, as most VPN services and routers make them."), q("Choose the File…"));
         else if (files.size() == 1)
-            file = line(v, names.first(), QStringLiteral("A file for %1. It is in the list as “%2” then, and can be renamed there.").arg(OwnVpns::kindName(files.first().endsWith(QLatin1String(".conf"), Qt::CaseInsensitive) ? q("wireguard") : q("openvpn")), QFileInfo(files.first()).completeBaseName()), q("Add"));
+            file = line(v, names.first(), QStringLiteral("A file for %1. It is in the list as “%2” then, and can be renamed there.").arg(OwnVpns::kindName(kind), QFileInfo(files.first()).completeBaseName()), q("Add"));
         else
             file = line(v, QStringLiteral("%1 Files").arg(files.size()), names.join(QStringLiteral(", ")), q("Add All"));
         file->setObjectName(q("primary"));
@@ -622,14 +622,21 @@ QString VpnPage::addFile(const QString& file)
     return {};
 }
 
-void VpnPage::addVpn(const QStringList& files)
+void VpnPage::addVpn(const QStringList& dropped)
 {
-    auto* d = new AddDialog(this, files);
+    // What isn't a VPN's file is said at once, before anything is asked.
+    QStringList files, bad;
+    QString kind;
+    for (const QString& one : dropped)
+        if (const QString why = m_own->fileProblem(one, &kind); why.isEmpty()) files << one;
+        else bad << why;
+    if (files.isEmpty() && !bad.isEmpty()) return fail(bad.join(QLatin1Char('\n')));
+    auto* d = new AddDialog(this, files, kind);
     d->setAttribute(Qt::WA_DeleteOnClose);
-    connect(d->file, &QPushButton::clicked, this, [this, d, files] {
+    connect(d->file, &QPushButton::clicked, this, [this, d, files, bad] {
         d->accept();
         if (!files.isEmpty()) {
-            QStringList problems;
+            QStringList problems = bad;
             for (const QString& one : files)
                 if (const QString why = addFile(one); !why.isEmpty()) problems << why;
             if (!problems.isEmpty()) fail(problems.join(QLatin1Char('\n')));

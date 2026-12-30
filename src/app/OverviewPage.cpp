@@ -256,32 +256,32 @@ void OverviewPage::addCards()
     const auto page = [this](const char* key) { return [this, key = QString::fromLatin1(key)] { emit pageWanted(key); }; };
 
     // Server
-    m_board->add(Kind{.id = q("drives"), .name = q("Drives"), .group = server, .usual = QRect(0, 0, 7, 3), .least = QSize(3, 2), .fill = list(&m_drives, Rows::Bars),
+    m_board->add(Kind{.id = q("drives"), .name = q("Drives"), .group = server, .usual = QRect(0, 0, 6, 2), .least = QSize(3, 2), .fill = list(&m_drives, Rows::Bars),
                       .tip = q("Every drive in the server with its free space. A new one shows up by itself."), .opens = page("server"), .page = q("Files")});
-    m_board->add(Kind{.id = q("cpu"), .name = q("Processor"), .group = server, .usual = QRect(7, 0, 2, 3), .fill = [this](QVBoxLayout* l) {
+    m_board->add(Kind{.id = q("cpu"), .name = q("Processor"), .group = server, .usual = QRect(6, 0, 3, 2), .fill = [this](QVBoxLayout* l) {
                           l->addWidget(m_cpu = new Number, 1);
                           m_busiest = rowsCard(l, Rows::Facts);
                       },
                       .parts = {{q("past"), q("The Last Minutes")}, {q("load"), q("Load")}, {q("programs"), q("Busiest Programs")}}, .partsOff = {q("load"), q("programs")},
                       .tip = q("How busy the processor is.")});
-    m_board->add(Kind{.id = q("memory"), .name = q("Memory"), .group = server, .usual = QRect(9, 0, 3, 3), .fill = [this](QVBoxLayout* l) {
+    m_board->add(Kind{.id = q("memory"), .name = q("Memory"), .group = server, .usual = QRect(9, 0, 3, 2), .fill = [this](QVBoxLayout* l) {
                           l->addWidget(m_memory = new Number, 1);
                           m_largest = rowsCard(l, Rows::Facts);
                       },
                       .parts = {{q("past"), q("The Last Minutes")}, {q("swap"), q("Swap")}, {q("programs"), q("Largest Programs")}}, .partsOff = {q("swap"), q("programs")},
                       .tip = q("How much of the memory is in use.")});
-    m_board->add(Kind{.id = q("temperature"), .name = q("Temperature"), .group = server, .usual = QRect(7, 5, 2, 2), .fill = [this](QVBoxLayout* l) {
+    m_board->add(Kind{.id = q("temperature"), .name = q("Temperature"), .group = server, .usual = QRect(8, 4, 2, 2), .fill = [this](QVBoxLayout* l) {
                           l->addWidget(m_heat = new Number, 1);
                           m_heatRows = rowsCard(l, Rows::Facts);
                       },
                       .parts = {{q("others"), q("Every Sensor")}}, .partsOff = {q("others")}, .tip = q("The processor's temperature, and the other sensors'.")});
     m_board->add(Kind{.id = q("speed"), .name = q("Network Speed"), .group = server, .usual = QRect(0, 0, 4, 3), .atStart = false, .fill = number(&m_speed), .tip = q("What comes in and goes out, in one card.")});
-    m_board->add(Kind{.id = q("in"), .name = q("Coming In"), .group = server, .usual = QRect(7, 3, 2, 2), .fill = number(&m_in), .tip = q("How fast data arrives at the server.")});
-    m_board->add(Kind{.id = q("out"), .name = q("Going Out"), .group = server, .usual = QRect(9, 3, 3, 2), .fill = number(&m_out), .tip = q("How fast data leaves the server.")});
-    m_board->add(Kind{.id = q("hardware"), .name = q("Hardware"), .group = server, .usual = QRect(0, 5, 4, 2), .least = QSize(3, 2), .fill = list(&m_hardware, Rows::Facts),
+    m_board->add(Kind{.id = q("in"), .name = q("Coming In"), .group = server, .usual = QRect(4, 2, 4, 2), .fill = number(&m_in), .tip = q("How fast data arrives at the server.")});
+    m_board->add(Kind{.id = q("out"), .name = q("Going Out"), .group = server, .usual = QRect(8, 2, 4, 2), .fill = number(&m_out), .tip = q("How fast data leaves the server.")});
+    m_board->add(Kind{.id = q("hardware"), .name = q("Hardware"), .group = server, .usual = QRect(0, 4, 4, 2), .least = QSize(3, 2), .fill = list(&m_hardware, Rows::Facts),
                       .parts = {{q("processor"), q("Processor")}, {q("graphics"), q("Graphics")}, {q("memory"), q("Memory")}, {q("board"), q("Board")}, {q("system"), q("System")}, {q("kernel"), q("Kernel")}},
                       .tip = q("What is built in, and the system it runs.")});
-    m_board->add(Kind{.id = q("up"), .name = q("Up For"), .group = server, .usual = QRect(9, 5, 3, 2), .fill = number(&m_up), .tip = q("How long it has been running since its last restart.")});
+    m_board->add(Kind{.id = q("up"), .name = q("Up For"), .group = server, .usual = QRect(10, 4, 2, 2), .fill = number(&m_up), .tip = q("How long it has been running since its last restart.")});
     m_board->add(Kind{.id = q("updates"), .name = q("Updates"), .group = server, .usual = QRect(0, 0, 4, 3), .atStart = false, .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
                           l->addWidget(m_updateNumber = new Number);
                           m_updateNumber->setMaximumHeight(m_updateNumber->minimumSizeHint().height() + 4);   // the rest is for the rows under it
@@ -293,7 +293,7 @@ void OverviewPage::addCards()
                       },
                       .tip = q("Updates that are waiting for the server's system.")});
     // Activity
-    m_board->add(Kind{.id = q("now"), .name = q("Happening Now"), .group = activity, .usual = QRect(0, 3, 7, 2), .least = QSize(3, 2),
+    m_board->add(Kind{.id = q("now"), .name = q("Happening Now"), .group = activity, .usual = QRect(0, 2, 4, 2), .least = QSize(3, 2),
                       .fill = list(&m_now, Rows::Table, "Nothing is being downloaded, copied, watched or updated right now."),
                       .parts = {{q("app"), q("What Packrat Does")}, {q("server"), q("Copies on the Server")}, {q("watching"), q("Who Is Watching")}, {q("upkeep"), q("Updates and Backups")}},
                       .tip = q("Downloads, uploads, copies, updates, and what is being watched.")});
@@ -306,7 +306,7 @@ void OverviewPage::addCards()
     m_board->add(Kind{.id = q("people"), .name = q("Signed In"), .group = activity, .usual = QRect(0, 0, 4, 3), .atStart = false, .least = QSize(3, 2),
                       .fill = list(&m_people, Rows::Table, "Nobody is signed in on the server's console."), .tip = q("Who has a console open on the server, and from where.")});
     // Services
-    m_board->add(Kind{.id = q("connections"), .name = q("Connections"), .group = services, .usual = QRect(4, 5, 3, 2), .least = QSize(3, 2), .fill = list(&m_connections, Rows::Facts),
+    m_board->add(Kind{.id = q("connections"), .name = q("Connections"), .group = services, .usual = QRect(4, 4, 4, 2), .least = QSize(3, 2), .fill = list(&m_connections, Rows::Facts),
                       .parts = {{q("way"), q("Reached By")}, {q("tailscale"), q("Tailscale")}, {q("internet"), q("Internet")}, {q("jellyfin"), q("Jellyfin")}, {q("docker"), q("Docker")}, {q("sharing"), q("File Sharing")}},
                       .tip = q("How this PC reaches the server, and which of its services run.")});
     m_board->add(Kind{.id = q("containers"), .name = q("Docker Containers"), .group = services, .usual = QRect(0, 0, 6, 3), .atStart = false, .least = QSize(3, 2),
@@ -586,9 +586,23 @@ void OverviewPage::failedMenu()
     m->popup(m_failed->mapToGlobal(QPoint(0, m_failed->height() + 4)));
 }
 
+// At the start the first row is as high as the server's drives need: two or three of them left it half empty before.
+void OverviewPage::fitDrives()
+{
+    const int n = int(m_facts.drives.size()), more = n <= 3 ? 0 : n <= 6 ? 1 : 2;
+    const int by = more - std::exchange(m_driveRows, more);
+    if (by == 0) return;
+    DashGrid* g = m_board->grid();
+    for (const DashGrid::Kind& k : QList<DashGrid::Kind>(g->kinds())) {
+        if (!k.atStart) continue;
+        g->setUsual(k.id, k.usual.y() == 0 ? k.usual.adjusted(0, 0, 0, by) : k.usual.translated(0, by));
+    }
+}
+
 void OverviewPage::showCards()
 {
     if (!m_facts.ok) return;
+    fitDrives();
     const DashGrid* g = m_board->grid();
     const auto part = [g](const char* card, const QString& p) { return g->partShown(QString::fromLatin1(card), p); };
     const auto q = [](const char* t) { return QString::fromUtf8(t); };

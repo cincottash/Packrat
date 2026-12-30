@@ -16,6 +16,7 @@ class QLineEdit;
 class QNetworkAccessManager;
 class ActivityLog;
 class QPushButton;
+class QToolButton;
 class QScrollArea;
 class QStandardItemModel;
 class Cards;
@@ -93,7 +94,7 @@ private:
     QPushButton* m_tsUp = nullptr;
     QPushButton* m_tsDown = nullptr;
     QPushButton* m_tsService = nullptr;
-    QPushButton* m_tsUse = nullptr;
+    QToolButton* m_tsUse = nullptr;
     QLabel* m_tsServer = nullptr;
     int m_serviceTries = 0;             // after Start the Tailscale Service: looks again until it answers
     ListTable* m_devices = nullptr;

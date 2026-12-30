@@ -68,7 +68,10 @@ QFont sized(QFont f, double points, int weight = QFont::Normal)
 
 double pointsOf(const QWidget* w) { return w->font().pointSizeF() > 0 ? w->font().pointSizeF() : 10; }
 
-void ring(QPainter& p, const QWidget* w, const QRectF& r, double radius)   // the keyboard is here
+// The keyboard is here, and is used: after a click on a tab its first control has the focus too, and nobody asked for a ring.
+bool reached(const QWidget* w) { return w->hasFocus() && w->window()->testAttribute(Qt::WA_KeyboardFocusChange); }
+
+void ring(QPainter& p, const QWidget* w, const QRectF& r, double radius)
 {
     p.setPen(QPen(w->palette().color(QPalette::Highlight), 1.5));
     p.setBrush(Qt::NoBrush);
@@ -180,7 +183,7 @@ void Switch::paintEvent(QPaintEvent*)
     const bool light = palette().color(QPalette::Window).lightness() > 140;
     p.setBrush(on ? onAccent(palette()) : light ? QColor(Qt::white) : palette().color(QPalette::WindowText));
     p.drawEllipse(QRectF(on ? r.right() - d - 2.5 : r.left() + 2.5, r.top() + 2.5, d, d));
-    if (hasFocus()) ring(p, this, QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), height() / 2.0);
+    if (reached(this)) ring(p, this, QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), height() / 2.0);
 }
 
 SwitchLine::SwitchLine(const QString& title, const QString& note, QWidget* parent) : QWidget(parent)
@@ -224,7 +227,7 @@ void SwitchLine::setWhyNot(const QString& why)
 {
     m_switch->setToolTip(why);
     if (!why.isEmpty()) m_switch->setEnabled(false);
-    const QString& note = why.isEmpty() ? m_usual : why;
+    const QString note = m_usual.isEmpty() ? why : why.isEmpty() ? m_usual : m_usual + QLatin1Char(' ') + why;
     if (m_note->text() != note) m_note->setText(note);
     m_note->setVisible(!note.isEmpty());
 }
@@ -256,7 +259,7 @@ void RailButton::paintEvent(QPaintEvent*)
         p.setBrush(back);
         p.drawRoundedRect(box, 8, 8);
     }
-    if (hasFocus()) ring(p, this, box, 8);
+    if (reached(this)) ring(p, this, box, 8);
     icons::paint(&p, m_icon, QRectF(width() / 2.0 - 11, 7, 22, 22), c);
     p.setPen(c);
     p.setFont(sized(font(), pointsOf(this) - 1));
@@ -339,7 +342,7 @@ void PowerButton::paintEvent(QPaintEvent*)
         p.setPen(QPen(m_color, 3, Qt::SolidLine, Qt::RoundCap));
         p.drawArc(line, int((90 - m_run->currentValue().toDouble()) * 16), -80 * 16);
     }
-    if (hasFocus()) {
+    if (reached(this)) {
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(palette().color(QPalette::Highlight), 1.5));
         p.drawEllipse(r.adjusted(4, 4, -4, -4));
@@ -562,7 +565,7 @@ void PlaceCard::paintEvent(QPaintEvent*)
         p.drawLine(QPointF(line.left(), line.bottom() + 0.5), QPointF(line.left() + w, line.bottom() + 0.5));
     }
     if (m_arrow) icons::paint(&p, QStringLiteral("right"), QRectF(width() - 30, (height() - 18) / 2.0, 18, 18), palette().color(over ? QPalette::Highlight : QPalette::WindowText));
-    if (hasFocus()) ring(p, this, QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), 4);
+    if (reached(this)) ring(p, this, QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), 4);
 }
 
 WeekCard::WeekCard(QWidget* parent) : QWidget(parent) { setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding); }

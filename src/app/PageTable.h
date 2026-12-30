@@ -97,6 +97,7 @@ protected:
         p.end();
         o->features |= QStyleOptionViewItem::HasDecoration;
         o->icon = QIcon(dot);
+        o->icon.addPixmap(dot, QIcon::Selected);          // a chosen row doesn't tint it
         o->decorationSize = QSize(9, 9);
     }
 };

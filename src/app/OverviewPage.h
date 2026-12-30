@@ -101,6 +101,8 @@ private:
     void failedMenu();                        // why a service stopped, and starting it again
     void showHead();
     void showCards();
+    void fitDrives();
+    int m_driveRows = 0;                                 // more rows than the two at the start
     void showParts(const QString& id);
     void saveSettingsSoon();
     dash::Rows* rowsCard(QVBoxLayout* into, int look, const QString& empty = {});

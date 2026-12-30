@@ -142,13 +142,21 @@ Layout removed(const Layout& l, const QString& id, int columns)
 Layout closed(const Layout& l, int columns, const QString& stays)
 {
     Layout out = tidy(l, columns);
-    for (bool other = true; other;) {                   // (cards only go up: this ends)
+    for (bool other = true; other;) {                   // (cards only go up, or left in their rows: this ends)
         other = false;
         Layout order = out;
         sortByPlace(order);
         for (const Cell& c : std::as_const(order)) {
             if (c.fixed || c.id == stays) continue;
             bool found = false;
+            Cell left = c;
+            while (left.x > 0) {
+                --left.x;
+                if (!free(out, left)) {
+                    ++left.x;
+                    break;
+                }
+            }
             for (int y = 0; y < c.y && !found; ++y)
                 for (int x = 0; x + c.w <= columns && !found; ++x) {
                     Cell to = c;
@@ -158,6 +166,10 @@ Layout closed(const Layout& l, int columns, const QString& stays)
                     out[indexOf(out, c.id)] = to;
                     found = other = true;
                 }
+            if (!found && left.x != c.x) {
+                out[indexOf(out, c.id)] = left;
+                other = true;
+            }
         }
         out = tidy(out, columns);
     }

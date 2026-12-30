@@ -4,6 +4,7 @@
 
 #include <QEvent>
 #include <QLocale>
+#include <QPainter>
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QTextBlockFormat>
@@ -18,7 +19,7 @@ const QString kGap = QStringLiteral("  ");
 
 ActivityLog::ActivityLog(QWidget* parent) : QTextEdit(parent)
 {
-    setPlaceholderText(QStringLiteral("Nothing has happened yet. What this page does is written down here."));
+    setAccessibleDescription(nothingYet());
     setObjectName(QStringLiteral("activity"));
     setReadOnly(true);
     setUndoRedoEnabled(false);
@@ -32,6 +33,18 @@ ActivityLog::ActivityLog(QWidget* parent) : QTextEdit(parent)
         if (m_follow) bar->setValue(most);
         m_follow = bar->value() >= most - 2;
     });
+}
+
+QString ActivityLog::nothingYet() { return QStringLiteral("Nothing has happened yet. What this page does is written down here."); }
+
+// (QTextEdit's own placeholder is one line, and cut in a narrow card)
+void ActivityLog::paintEvent(QPaintEvent* e)
+{
+    QTextEdit::paintEvent(e);
+    if (!document()->isEmpty()) return;
+    QPainter p(viewport());
+    p.setPen(palette().color(QPalette::PlaceholderText));
+    p.drawText(viewport()->rect().adjusted(2, 2, -2, -2), Qt::AlignTop | Qt::AlignLeft | Qt::TextWordWrap, nothingYet());
 }
 
 void ActivityLog::add(const QString& text, const QString& tone)

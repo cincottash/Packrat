@@ -3,6 +3,7 @@
 #include "Cards.h"
 #include "HeldCard.h"
 #include "MenuHelp.h"
+#include "Page.h"
 #include "SidePanels.h"
 
 #include <QAbstractScrollArea>
@@ -44,7 +45,7 @@ protected:
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
         p.setPen(QPen(palette().color(underMouse() ? QPalette::Highlight : QPalette::PlaceholderText), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        const QPointF line[3] = {QPointF(14, 4.5), QPointF(14, 14), QPointF(4.5, 14)};
+        const QPointF line[3] = {QPointF(16, 8.5), QPointF(16, 16), QPointF(8.5, 16)};   // (in the card's margin, not over what it shows)
         p.drawPolyline(line, 3);
     }
 };
@@ -372,13 +373,8 @@ void DashGrid::placeDots(const QString& id)
 {
     const Card c = m_cards.value(id);
     if (kind(id)->plain) return;
-    // Where a narrow card's title has no room beside them, they come with the pointer as always.
-    int free = c.head->width() - 4;
-    for (const QWidget* w : QList<QWidget*>{c.lock, c.show, c.link})
-        if (w && !w->isHidden()) free -= w->sizeHint().expandedTo(w->minimumSize()).width() + 4;
-    const bool fits = c.title->fontMetrics().horizontalAdvance(c.title->text()) + 30 <= free;
-    c.more->setVisible(c.frame->underMouse() || m_held == id || (m_customizing && fits));
-    const int room = m_customizing && fits ? 26 : 0;
+    c.more->setVisible(c.frame->underMouse() || m_held == id || m_customizing);
+    const int room = m_customizing ? 26 : 0;
     if (c.title->contentsMargins().right() != room) c.title->setContentsMargins(0, 0, room, 0);
     c.head->layout()->activate();
     int right = c.head->width();
@@ -430,6 +426,7 @@ void DashGrid::setShown(const QString& id, bool shown)
 {
     const Kind* k = kind(id);
     if (!k || shown == isShown(id)) return;
+    m_gaps |= m_locked;
     if (!m_held.isEmpty()) release(true);
     remember();
     if (shown) {
@@ -483,6 +480,7 @@ bool DashGrid::isFolded(const QString& id) const { return m_s.foldedCards.contai
 void DashGrid::setFolded(const QString& id, bool folded)
 {
     if (folded == isFolded(id)) return;
+    m_gaps |= m_locked;
     remember();
     m_s.foldedCards.removeAll(key(id));
     if (folded) m_s.foldedCards << key(id);
@@ -496,14 +494,23 @@ void DashGrid::setFolded(const QString& id, bool folded)
             keep();
             return;
         }
-    } else {
-        if (const Folding f = m_folding.take(id); !f.after.isEmpty() && f.after == m_layout) {   // nothing was changed since: as it was
-            m_layout = f.before;
-            kept() = f.text;
-        }
+    } else if (const Folding f = m_folding.take(id); !f.after.isEmpty() && f.after == m_layout) {   // nothing was changed since: as it was
+        m_layout = f.before;
+        kept() = f.text;
         arrange(true);
+    } else {
+        settle();
+        return;
     }
     emit changed();
+}
+
+void DashGrid::settle()
+{
+    const Layout was = m_layout;
+    arrange(true, true);
+    if (m_layout != was) keep();
+    else emit changed();
 }
 
 bool DashGrid::isCardLocked(const QString& id) const { return m_s.lockedCards.contains(key(id)); }
@@ -522,7 +529,7 @@ void DashGrid::setCardLocked(const QString& id, bool locked)
             c.y = m_now.at(i).y;
         }
     updateCard(id);
-    arrange(true);
+    arrange(true, true);
     keep();
 }
 
@@ -532,7 +539,13 @@ void DashGrid::setLocked(bool locked)
     const bool other = locked != m_locked;
     m_locked = locked;
     for (const Cell& c : std::as_const(m_layout)) updateCard(c.id);
-    if (other && !locked && m_started) arrange(true);     // the gap of a card that was folded meanwhile closes now
+    if (!other || locked || !m_started) return;
+    if (!std::exchange(m_gaps, false)) return arrange(true);
+    const Layout was = m_layout;                          // the gap of a card that was folded or taken away meanwhile closes now
+    arrange(true, true);
+    if (m_layout == was) return;
+    remember();
+    keep();
 }
 
 void DashGrid::setCustomizing(bool on)
@@ -807,7 +820,7 @@ void DashGrid::press(const QString& id, const QPointF& global, bool corner)
     m_startRect = f->geometry();
     m_startCells = cellRect(m_now.at(indexOf(m_now, id)));
     m_spot = m_startRect;
-    m_out = false;
+    m_out = m_tooSmall = false;
     if (!corner) {
         // What is in the hand is a picture, over the whole window; the card itself waits out of sight (not hidden: the
         // cursor stays in its field, and what asks whether it is shown gets the right answer).
@@ -864,6 +877,7 @@ void DashGrid::move(const QPointF& global)
         // Not smaller than it can get: it would jump back when it is let go.
         const int w = qBound(qMin(most, qRound(lw * column) - kGap), int(m_startRect.width() + by.x()), most);
         const int h = qMax(qRound(least.height() * row) - kGap, int(m_startRect.height() + by.y()));
+        m_tooSmall = m_startRect.width() + by.x() < w - 8 || m_startRect.height() + by.y() < h - 8;
         f->resize(w, h);
         const int cells = h - m_startRect.height() + m_startCells.height();   // (one under a folded card is higher than its cells)
         l = resized(m_before, m_held, qBound(lw, qRound((w + kGap) / column), m_columns - m_before.at(i).x), qBound(least.height(), qRound((cells + kGap) / row), 40), m_columns);
@@ -930,7 +944,26 @@ void DashGrid::release(bool back)
         else land();
     }
     if (other) keep();
+    pointerLeft(id);
     emit heldChanged(false);
+    if (m_corner && m_tooSmall && !other && !back)
+        for (QWidget* w = parentWidget(); w; w = w->parentWidget())
+            if (auto* page = qobject_cast<Page*>(w)) {
+                page->tell(QStringLiteral("%1 can't get any smaller.").arg(kind(id)->name));
+                break;
+            }
+}
+
+// While the mouse was the grid's, what was under the pointer before wasn't told that it left.
+void DashGrid::pointerLeft(const QString& id)
+{
+    const Card c = m_cards.value(id);
+    for (QWidget* w : QList<QWidget*>{c.corner, c.frame}) {
+        if (!w->testAttribute(Qt::WA_UnderMouse) || w->rect().contains(w->mapFromGlobal(m_last.toPoint()))) continue;
+        w->setAttribute(Qt::WA_UnderMouse, false);
+        w->update();
+    }
+    updateCard(id);
 }
 
 // While a card is held the scroll bar stays as it is, there or not: the room added below would show it, and every card

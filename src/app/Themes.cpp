@@ -91,6 +91,7 @@ QFrame#header { border-bottom: 1px solid @border; }
 QFrame#bottomBar { border-top: 1px solid @border; }
 QFrame#card { background: @card; border: 1px solid @border; border-radius: 8px; }
 QFrame#card[held="true"] { border: 1px solid @accent; }
+QFrame#card[over="true"] { border-color: @muted; }   /* the list of cards, lying over them */
 QFrame#card QLabel, QFrame#card QCheckBox, QFrame#card QRadioButton { background: transparent; }
 QLabel#appTitle { font-size: 13pt; font-weight: 600; }
 QLabel#cardTitle { color: @muted; font-size: 8.5pt; font-weight: 700; letter-spacing: 0.6px; }
@@ -333,7 +334,15 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
 )");
     // Cards as dark as the page (High Contrast): the chosen tab is told by its outline.
     const bool flat = t.c(QStringLiteral("bg")) == t.c(QStringLiteral("card"));
-    if (flat) s += QStringLiteral("QTabBar#fileTabs::tab:selected { border: 1px solid @border; border-bottom: none; }\n");
+    if (flat) {
+        s += QStringLiteral("QTabBar#fileTabs::tab:selected { border: 1px solid @border; border-bottom: none; }\n");
+        // ... and what can't be used now by a dashed line and grey letters (7 to 1): white ones a little less white looked alike.
+        s += QStringLiteral("QPushButton:disabled, QToolButton#tool:disabled, QPushButton#primary:disabled, QPushButton#record:disabled, QToolButton#primary:disabled"
+                            " { background: transparent; color: #949494; border: 1px dashed #949494; }\n"
+                            "QToolButton#link:disabled, QToolButton#fileTool:disabled, QMenu::item:disabled, QCheckBox:disabled, QRadioButton:disabled,"
+                            " QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled { color: #949494; }\n"
+                            "QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled { border: 1px dashed #949494; }\n");
+    }
     else if (t.c(QStringLiteral("log_bg")) == t.c(QStringLiteral("card")))
         s += QStringLiteral("QTabBar#fileTabs[over=\"terminal\"]::tab:selected { border: 1px solid @border; border-bottom: none; }\n");
     // The accent and the text, faint, over the background: a chosen button, a tab under the pointer.

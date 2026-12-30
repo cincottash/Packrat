@@ -130,6 +130,7 @@ private:
     core::grid::Layout asShown(core::grid::Layout l) const;   // folded cards one row high
     void arrange(bool slide, bool close = false);        // shows the kept layout: without what is away, folded cards low; close: the user has just changed it
     void closeUp();                                      // no holes left where another card fits: also in the kept layout
+    void settle();                                       // arrange() after a change by the user, and keeps what it gave
     void keep();
     void addParts(QMenu* m, const QString& id);
     int fitting() const;                                 // columns, for the width there is
@@ -140,6 +141,7 @@ private:
     void updateCard(const QString& id);
     void placeHead(const QString& id);
     void placeDots(const QString& id);
+    void pointerLeft(const QString& id);                 // after a drag: nothing stays lit up where the pointer isn't any more
     void press(const QString& id, const QPointF& global, bool corner);
     void move(const QPointF& global);
     void release(bool back);
@@ -160,6 +162,7 @@ private:
     int m_foldedRows = 1;
     bool m_locked = false, m_customizing = false, m_started = false;
     QSet<QString> m_away;
+    bool m_gaps = false;                                 // a card was folded or taken away while Lock Cards was on
     bool m_later = false;                                // one went away or came while a card was held
     int m_slideMs = 180;
     QVariantAnimation m_slide;
@@ -174,6 +177,7 @@ private:
     bool m_corner = false;
     QPointF m_pressAt, m_last;
     QRect m_startRect, m_startCells;
+    bool m_tooSmall = false;                             // the corner is held where the card can't get smaller
     core::grid::Layout m_before;                         // the layout when it was picked up
     QRect m_spot;                                        // where it lands
     QTimer m_scrollTimer;

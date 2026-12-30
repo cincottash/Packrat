@@ -37,7 +37,7 @@ public:
     void setOn(bool on, bool known = true);         // not known: greyed out
     bool isOn() const { return m_switch->isChecked(); }
     void dropTitle();                               // the card it is in has the same one: the note alone says what it does
-    void setWhyNot(const QString& why);             // can't be changed now (said in place of the note); empty: it can
+    void setWhyNot(const QString& why);             // can't be changed now (said behind the note); empty: it can
     QString note() const { return m_note->text(); }
     Switch* button() const { return m_switch; }
 

@@ -40,6 +40,7 @@
 #include <QStandardPaths>
 #include <QStyle>
 #include <QTime>
+#include <QToolButton>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QVBoxLayout>
@@ -175,7 +176,12 @@ QWidget* NetworkPage::buildLeft()
     b->addWidget(m_tsService, 0, Qt::AlignLeft);
     m_tsServer = note(QString());
     b->addWidget(m_tsServer);
-    m_tsUse = new QPushButton(QStringLiteral("Use for Server…"));
+    m_tsUse = new QToolButton;
+    m_tsUse->setObjectName(QStringLiteral("tool"));
+    m_tsUse->setText(QStringLiteral("Use for Server"));
+    m_tsUse->setPopupMode(QToolButton::InstantPopup);
+    m_tsUse->setMenu(new QMenu(m_tsUse));
+    m_tsUse->menu()->setToolTipsVisible(true);
     m_tsUse->setToolTip(QStringLiteral("Says which of the Tailscale machines is the server. Its Tailscale address is then used whenever the "
                                        "home address doesn't answer: by the Files page, the Console, Transfer and the phone app."));
     auto* r3b = new QHBoxLayout;
@@ -183,12 +189,12 @@ QWidget* NetworkPage::buildLeft()
     r3b->addStretch();
     b->addLayout(r3b);
     connect(m_tsService, &QPushButton::clicked, this, &NetworkPage::tailscaleStartService);
-    connect(m_tsUse, &QPushButton::clicked, this, [this] {
-        QMenu m(this);
-        if (m_s.servers.size() == 1) fillMachines(&m, m_s.servers.first());
+    connect(m_tsUse->menu(), &QMenu::aboutToShow, this, [this, m = m_tsUse->menu()] {
+        m->clear();
+        for (QMenu* old : m->findChildren<QMenu*>(Qt::FindDirectChildrenOnly)) old->deleteLater();
+        if (m_s.servers.size() == 1) fillMachines(m, m_s.servers.first());
         else
-            for (const core::SshProfile& p : std::as_const(m_s.servers)) fillMachines(m.addMenu(p.name), p);
-        m.exec(m_tsUse->mapToGlobal(QPoint(0, m_tsUse->height())));
+            for (const core::SshProfile& p : std::as_const(m_s.servers)) fillMachines(m->addMenu(p.name), p);
     });
     connect(m_tsUp, &QPushButton::clicked, this, [this] { tailscaleUpDown(true); });
     connect(m_tsDown, &QPushButton::clicked, this, [this] { tailscaleUpDown(false); });
@@ -435,7 +441,7 @@ void NetworkPage::showAsking()
 {
     if (m_refreshing && m_asking == 0) {
         m_refreshing = false;
-        if (std::exchange(m_refreshWanted, false) && isVisible()) tell(QStringLiteral("Everything is asked again."), QStringLiteral("ok"));
+        if (std::exchange(m_refreshWanted, false) && isVisible()) tell(QStringLiteral("Everything is refreshed."), QStringLiteral("ok"));
     }
     m_refresh->setText(m_refreshing ? QStringLiteral("Refreshing…") : QStringLiteral("Refresh"));
     m_refresh->setEnabled(!m_refreshing);
@@ -575,7 +581,7 @@ void NetworkPage::showServerLink()
     m_tsServer->setVisible(!lines.isEmpty());
     const bool can = !m_s.servers.isEmpty() && !couldBeServers().isEmpty();
     m_tsUse->setVisible(can);
-    m_tsUse->setObjectName(can && missing ? QStringLiteral("primary") : QString());
+    m_tsUse->setObjectName(can && missing ? QStringLiteral("primary") : QStringLiteral("tool"));
     m_tsUse->style()->unpolish(m_tsUse);
     m_tsUse->style()->polish(m_tsUse);
 }
