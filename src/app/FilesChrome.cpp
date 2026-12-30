@@ -2,15 +2,55 @@
 
 #include "FileIcons.h"
 #include "FileViews.h"
+#include "Themes.h"
 #include "core/Format.h"
 
 #include <QAction>
+#include <QApplication>
+#include <QContextMenuEvent>
 #include <QEnterEvent>
 #include <QHBoxLayout>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QStyle>
+#include <QStyleOptionTab>
 #include <QTimer>
+
+// ---------------------------------------------------------------------------------------------------------------
+
+QIcon PopMenu::picture(const QString& name, bool danger)
+{
+    const QPalette pal = QApplication::palette();
+    const themes::Theme* t = themes::now();
+    return icons::icon(name, danger && t ? QColor(t->c(QStringLiteral("err"))) : t ? QColor(t->c(QStringLiteral("text"))) : pal.color(QPalette::Text), 16);
+}
+
+PopMenu* PopMenu::sub(const QString& title, const QString& icon)
+{
+    auto* m = new PopMenu(this);
+    m->setTitle(title);
+    if (!icon.isEmpty()) m->setIcon(picture(icon));
+    addMenu(m);
+    return m;
+}
+
+QAction* PopMenu::add(const QString& icon, const QString& text, std::function<void()> run, const QKeySequence& keys, bool danger)
+{
+    QAction* a = addAction(text, this, [run = std::move(run)] { run(); });
+    if (!icon.isEmpty()) a->setIcon(picture(icon, danger));
+    if (!keys.isEmpty()) a->setShortcut(keys);   // shown; the page's own command has it
+    return a;
+}
+
+void PopMenu::mousePressEvent(QMouseEvent* e)
+{
+    if (e->button() == Qt::LeftButton || !rect().contains(e->position().toPoint())) QMenu::mousePressEvent(e);
+}
+
+void PopMenu::mouseReleaseEvent(QMouseEvent* e)
+{
+    if (e->button() == Qt::LeftButton) QMenu::mouseReleaseEvent(e);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -261,17 +301,23 @@ void SearchBox::resizeEvent(QResizeEvent* e)
 // ---------------------------------------------------------------------------------------------------------------
 
 namespace {
-class FolderTabs : public QTabBar {   // each tab between 96 and 190 wide, narrower before any is out of sight
+// Tabs of one width, as in a browser: opening a folder doesn't move the × and the + about. They get narrower before any
+// is out of sight.
+class FolderTabs : public QTabBar {
 public:
     using QTabBar::QTabBar;
 
 protected:
-    QSize tabSizeHint(int i) const override
-    {
-        const QSize s = QTabBar::tabSizeHint(i);
-        return QSize(qBound(96, s.width(), 190), s.height());
-    }
+    QSize tabSizeHint(int i) const override { return QSize(210, QTabBar::tabSizeHint(i).height()); }
     QSize minimumTabSizeHint(int i) const override { return QSize(72, QTabBar::tabSizeHint(i).height()); }
+    // The name right after the icon. The style centres it in what is left of the tab, so it is made as wide as that.
+    void initStyleOption(QStyleOptionTab* o, int i) const override
+    {
+        QTabBar::initStyleOption(o, i);
+        const int room = style()->subElementRect(QStyle::SE_TabBarTabText, o, this).width() - fontMetrics().size(Qt::TextShowMnemonic, o->text).width();
+        const int blank = fontMetrics().horizontalAdvance(QChar(0x00A0));
+        if (blank > 0 && room > blank) o->text += QString(room / blank, QChar(0x00A0));
+    }
 };
 }  // namespace
 
@@ -311,7 +357,7 @@ int FileTabs::add(const QString& text, const QString& tip)
     m_icons << QStringLiteral("folder");
     const int i = m_bar->addTab(text);
     m_bar->setTabToolTip(i, tip);
-    auto* close = new ToolIcon(QStringLiteral("close"), QStringLiteral("Close This Tab (Ctrl+W)"));
+    auto* close = new ToolIcon(QStringLiteral("close"), m_closeTip);
     close->setObjectName(QStringLiteral("tabClose"));
     close->setSize(13);
     close->setFocusPolicy(Qt::NoFocus);
@@ -351,13 +397,21 @@ void FileTabs::remove(int i)
 void FileTabs::fitCloseButtons()
 {
     for (int i = 0; i < m_bar->count(); ++i)
-        if (QWidget* b = m_bar->tabButton(i, QTabBar::RightSide)) b->setVisible(m_bar->count() > 1);
+        if (QWidget* b = m_bar->tabButton(i, QTabBar::RightSide)) b->setVisible(m_always || m_bar->count() > 1);
+}
+
+void FileTabs::setFaint(int i, bool on)
+{
+    if (i < 0 || i >= m_bar->count() || m_bar->tabData(i).toBool() == on) return;
+    m_bar->setTabData(i, on);
+    m_bar->setTabTextColor(i, on ? window()->palette().color(QPalette::PlaceholderText) : QColor());
+    redrawIcons();
 }
 
 void FileTabs::redrawIcons()
 {
     const QColor on = icons::colorOf(core::files::Kind::Folder, window()->palette()), off = window()->palette().color(QPalette::PlaceholderText);
-    for (int i = 0; i < m_bar->count(); ++i) m_bar->setTabIcon(i, icons::icon(m_icons.value(i), i == m_bar->currentIndex() ? on : off, 16));
+    for (int i = 0; i < m_bar->count(); ++i) m_bar->setTabIcon(i, icons::icon(m_icons.value(i), i == m_bar->currentIndex() && !m_bar->tabData(i).toBool() ? on : off, 16));
 }
 
 void FileTabs::changeEvent(QEvent* e)
@@ -384,9 +438,14 @@ bool FileTabs::eventFilter(QObject* o, QEvent* e)
         const auto* me = static_cast<QMouseEvent*>(e);
         if (me->button() == Qt::MiddleButton) {
             const int i = m_bar->tabAt(me->position().toPoint());
-            if (i >= 0 && m_bar->count() > 1) emit closeWanted(i);
+            if (i >= 0 && (m_always || m_bar->count() > 1)) emit closeWanted(i);
             return true;
         }
+    }
+    if (o == m_bar && e->type() == QEvent::ContextMenu) {
+        const auto* ce = static_cast<QContextMenuEvent*>(e);
+        if (const int i = m_bar->tabAt(ce->pos()); i >= 0) emit menuWanted(i, ce->globalPos());
+        return true;
     }
     return QWidget::eventFilter(o, e);
 }

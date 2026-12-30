@@ -53,6 +53,25 @@ bool parseFolderSize(const QString& output, qint64* bytes);
 // that name is merged into it. Prints "FAIL\t<from>" for each that didn't work; exit code 1 then.
 QString copyPairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over = {});
 QString movePairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over = {});
+// What a copy or a move comes to, looked up before it starts: whether it stays on the same drive (a move is only a new
+// name then), how much the items hold, and the room where they go. -1: not known.
+struct Room {
+    bool sameDrive = false;
+    qint64 bytes = -1;          // of all files; how far the copy is goes by it
+    qint64 needed = -1;         // on the disk: less for a file with holes in it
+    qint64 free = -1;
+    QString mount;              // of the drive they go to
+    bool enough() const { return sameDrive || needed < 0 || free < 0 || needed <= free; }
+};
+QString sameDriveCommand(const QStringList& sources, const QString& destFolder);   // quick; its answer is in parseRoom()
+QString roomCommand(const QStringList& sources, const QString& destFolder, bool patient = false);   // patient: adds up for as long as it takes
+QString freeRoomCommand(const QString& folder);            // only free and mount
+Room parseRoom(const QString& output);
+// The same command, with a line "AT\t<bytes>" every second: how much of the new items is there by now. It only looks:
+// what the command does stays as it is.
+QString watched(const QString& command, const QString& destFolder, const QStringList& targets);
+// The last of those lines after `from` (moved on to the end): -1: none came.
+qint64 lastAt(const QByteArray& output, qsizetype* from);
 // Which of these names are already in the folder: prints each one found on its own line.
 QString existingCommand(const QString& folder, const QStringList& names);
 // "Movie.mkv" -> "Movie (Copy).mkv", then "Movie (Copy 2).mkv" ...; or "Movie (2).mkv" ... (keepBoth): the first
@@ -60,8 +79,6 @@ QString existingCommand(const QString& folder, const QStringList& names);
 QString freeName(const QString& name, const QStringList& taken, bool isDir, bool copyWording);
 
 // ---- Trash (the freedesktop.org Trash, as Ubuntu's own file manager keeps it) ----
-// To the Trash: gio when the server has it (it picks the right Trash for each drive), else the home Trash by hand.
-QString trashCommand(const QStringList& paths);
 struct TrashItem {
     QString trashDir;           // ~/.local/share/Trash, or <drive>/.Trash-<uid>
     QString name;               // its name in files/
@@ -70,6 +87,19 @@ struct TrashItem {
     qint64 bytes = 0;
     bool isDir = false;
 };
+// To the Trash of the drive each item is on: only a new name there. Prints for each item one of
+//   MOVED <name in the Trash> <Trash> <path>, FAIL <path>,
+//   NOTRASH <the server's words> <path>: its drive has no Trash and gets none, so it stayed (exit code NoTrash when nothing
+//   else was wrong). copying: that was agreed to. Then all of them go to the home Trash, copied whole before the original
+//   goes: roomCommand first.
+QString trashCommand(const QStringList& paths, bool copying = false);
+inline constexpr int NoTrash = 3;
+struct Trashed {
+    QList<TrashItem> moved;     // trashDir, name and originalPath: enough for restoreCommand
+    QStringList stayed;
+    QString why;                // of the first one that stayed: "mkdir: ... Permission denied"
+};
+Trashed parseTrashed(const QString& output);
 QString trashListCommand();
 QString trashCountCommand();                                      // prints how many there are (quick: no sizes)
 QList<TrashItem> parseTrashList(const QString& output);
@@ -105,8 +135,17 @@ struct Found {
     qint64 size = 0;
     QDateTime modified;
 };
+// What was typed as patterns, one for each word: "*.mkv", "part" (anywhere in the name: "*part*"), "two words" in
+// quotation marks as one. A name has to match all of them, in any order; large and small letters are the same.
+QStringList searchPatterns(const QString& text);
+bool matchesAll(const QStringList& patterns, const QString& name);
+// The letters of a name that the words were found in: (start, length), for marking them.
+QList<QPair<int, int>> foundIn(const QStringList& patterns, const QString& name);
 QString searchCommand(const QString& folder, const QString& text, bool hidden, int limit);
 QList<Found> parseSearch(const QString& output);
+
+// The server's own words ("mv: cannot move ...: Permission denied") as a sentence; what isn't known stays as it is.
+QString plainWhy(const QString& raw);
 
 // ---- Free space where the folder is ----
 QString freeSpaceCommand(const QString& folder);

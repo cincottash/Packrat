@@ -23,7 +23,7 @@ command: sudo reboot
 ## phone: Keep commands you use often
 **Saved Commands** in the menu types them in for you. They run when you tap Enter.
 ## A command that won't end
-Ctrl+C stops it. If a page of text stays on the screen, Q closes it.
+Ctrl+C stops it. When a session has ended, Enter connects it again. If a page of text stays on the screen, Q closes it.
 
 ## Next Steps
 - docker

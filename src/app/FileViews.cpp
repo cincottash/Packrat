@@ -4,6 +4,8 @@
 #include "Thumbs.h"
 #include "core/FileKinds.h"
 #include "core/Format.h"
+#include "core/NaturalOrder.h"
+#include "core/RemoteOps.h"
 
 #include <QApplication>
 #include <QDrag>
@@ -18,6 +20,7 @@
 #include <QPainterPath>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
+#include <QTextLayout>
 #include <QTimer>
 #include <QToolTip>
 #include <QUrl>
@@ -41,7 +44,7 @@ struct Named {
     const char* title;
 };
 const Named kViews[] = {
-    {FileView::Details, "details", "Details"},        {FileView::List, "list", "List"},
+    {FileView::Details, "details", "List"},           {FileView::List, "list", "Names Only"},
     {FileView::Small, "small", "Small Icons"},        {FileView::Medium, "medium", "Medium Icons"},
     {FileView::Large, "large", "Large Icons"},        {FileView::ExtraLarge, "extralarge", "Extra Large Icons"},
     {FileView::Columns, "columns", "Columns"},        {FileView::Gallery, "gallery", "Gallery"},
@@ -81,11 +84,11 @@ bool isIcons(FileView v) { return v == FileView::Small || v == FileView::Medium 
 FileView stepped(FileView from, int steps)
 {
     if (steps == 0) return from;
-    static const QList<FileView> line = {FileView::Details, FileView::List, FileView::Small, FileView::Medium, FileView::Large, FileView::ExtraLarge};
+    static const QList<FileView> line = {FileView::Details, FileView::Small, FileView::Medium, FileView::Large, FileView::ExtraLarge};
     if (from == FileView::Gallery && steps > 0) return from;   // nothing larger
-    int at = int(line.indexOf(from));
-    if (from == FileView::Columns) at = 1;
-    if (from == FileView::Gallery) at = int(line.size());
+    // Names Only and Columns are beside the list: one step larger is the small icons, one smaller the list itself.
+    if (from == FileView::List || from == FileView::Columns) return steps < 0 ? line.first() : line.at(qMin(steps, int(line.size()) - 1));
+    const int at = from == FileView::Gallery ? int(line.size()) : int(line.indexOf(from));
     return line.at(qBound(0, at + steps, int(line.size()) - 1));
 }
 
@@ -172,6 +175,62 @@ void drawPicture(QPainter* p, const QRectF& box, const QPixmap& pm, double radiu
     }
     const QSizeF s = QSizeF(pm.size()).scaled(box.size(), Qt::KeepAspectRatio);
     drawCover(p, QRectF(box.center().x() - s.width() / 2, box.center().y() - s.height() / 2, s.width(), s.height()), pm, qMin(radius, 6.0));
+}
+
+// A small sign at the corner of an icon: a lock (this user can't look into the folder), a link without a target.
+void paintSign(QPainter* p, const RemoteEntry& e, const QRectF& icon, const QPalette& pal)
+{
+    if (!e.closed && !e.broken) return;
+    const double d = qBound(11.0, icon.width() * 0.5, 28.0);
+    const QRectF b(icon.right() - d * 0.7, icon.bottom() - d * 0.75, d, d);
+    p->setPen(Qt::NoPen);
+    p->setBrush(pal.color(QPalette::Window));
+    p->drawEllipse(b.adjusted(-1.5, -1.5, 1.5, 1.5));
+    icons::paint(p, e.closed ? QStringLiteral("lock") : QStringLiteral("unlink"), b, pal.color(QPalette::Text));
+}
+
+// A name in one line, the letters that were searched for in the accent color.
+void drawName(QPainter* p, const QRect& t, const QFont& f, const QString& name, Qt::TextElideMode mode, const QStringList& marks, const QColor& mark)
+{
+    const QString shown = QFontMetrics(f).elidedText(name, mode, t.width());
+    const QList<QPair<int, int>> found = marks.isEmpty() ? QList<QPair<int, int>>() : core::remote::foundIn(marks, shown);
+    if (found.isEmpty()) {
+        p->drawText(t, Qt::AlignVCenter | Qt::AlignLeft, shown);
+        return;
+    }
+    QList<QTextLayout::FormatRange> parts;
+    for (const auto& [at, n] : found) {
+        QTextLayout::FormatRange r;
+        r.start = at;
+        r.length = n;
+        r.format.setForeground(mark);
+        r.format.setFontUnderline(true);
+        r.format.setUnderlineColor(mark);
+        parts << r;
+    }
+    QTextLayout l(shown, f);
+    QTextOption o;
+    o.setWrapMode(QTextOption::NoWrap);
+    l.setTextOption(o);
+    l.setFormats(parts);
+    l.beginLayout();
+    QTextLine line = l.createLine();
+    line.setLineWidth(t.width() + 100);
+    l.endLayout();
+    l.draw(p, QPointF(t.left(), t.top() + (t.height() - line.height()) / 2.0));
+}
+
+// Nothing is chosen yet: the first press of an arrow key chooses the item one is at, the next goes on from there.
+bool choosesFirst(QAbstractItemView* v, const QKeyEvent* e, bool sideways)
+{
+    if ((e->modifiers() & ~Qt::KeypadModifier) || !v->selectionModel() || v->selectionModel()->hasSelection()) return false;
+    const int k = e->key();
+    if (k != Qt::Key_Down && k != Qt::Key_Up && !(sideways && (k == Qt::Key_Left || k == Qt::Key_Right))) return false;
+    const QModelIndex i = v->currentIndex().isValid() ? v->currentIndex().siblingAtColumn(0) : v->model() ? v->model()->index(0, 0) : QModelIndex();
+    if (!i.isValid()) return false;
+    v->selectionModel()->setCurrentIndex(i, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    v->scrollTo(i);
+    return true;
 }
 
 int picturePixels(double height, const QPainter* p) { return int(height * p->device()->devicePixelRatioF() + 0.5); }
@@ -280,8 +339,8 @@ QVariant RemoteModel::data(const QModelIndex& index, int role) const
     switch (role) {
     case Qt::DisplayRole:
         switch (index.column()) {
-        case Name: return e->name;
-        case Size: return e->isDir ? QString() : core::fmt::size(e->size);
+        case Name: return baseName(e->name);   // (of what a search found: its folder has a column of its own)
+        case Size: return e->isDir || e->broken ? QString() : core::fmt::size(e->size);
         case Modified: return core::fmt::when(e->modified);
         case Kind: return i < m_kinds.size() && !m_kinds.at(i).isEmpty() ? m_kinds.at(i) : files::kindWord(*e);
         }
@@ -290,6 +349,8 @@ QVariant RemoteModel::data(const QModelIndex& index, int role) const
         if (index.column() == Name) return icons::forEntry(*e);
         break;
     case Qt::ToolTipRole:
+        if (e->broken) return e->target.isEmpty() ? QStringLiteral("A link to something that isn't there any more.") : QStringLiteral("A link to %1, which isn't there any more.").arg(e->target);
+        if (e->closed) return QStringLiteral("%1: this user isn't allowed to look inside.").arg(baseName(e->name));
         if (index.column() == Name && e->name.contains(QLatin1Char('/'))) return e->name;   // a search result's path
         if (index.column() == Modified && e->modified.isValid()) return QLocale::system().toString(e->modified, QLocale::LongFormat);
         break;
@@ -305,10 +366,16 @@ QVariant RemoteModel::data(const QModelIndex& index, int role) const
         break;
     case IsDirRole: return e->isDir;
     case IsParentRole: return false;
-    case IsHiddenRole: return e->name.section(QLatin1Char('/'), -1).startsWith(QLatin1Char('.'));
+    case IsHiddenRole: return isHidden(index.row());
     case PathRole: return pathAt(index.row());
     }
     return {};
+}
+
+bool RemoteModel::isHidden(int row) const
+{
+    const RemoteEntry* e = at(row);
+    return e && QStringView(e->name).mid(e->name.lastIndexOf(QLatin1Char('/')) + 1).startsWith(QLatin1Char('.'));
 }
 
 QVariant RemoteModel::headerData(int section, Qt::Orientation o, int role) const
@@ -335,7 +402,18 @@ bool RemoteSort::lessThan(const QModelIndex& a, const QModelIndex& b) const
     if (pa != pb) return sortOrder() == Qt::AscendingOrder ? pa : pb;
     const bool da = a.data(RemoteModel::IsDirRole).toBool(), db = b.data(RemoteModel::IsDirRole).toBool();
     if (da != db) return sortOrder() == Qt::AscendingOrder ? da : db;   // folders stay on top either way
-    return QSortFilterProxyModel::lessThan(a, b);
+    const RemoteEntry *x = files()->at(a.row()), *y = files()->at(b.row());
+    if (!x || !y) return QSortFilterProxyModel::lessThan(a, b);
+    const int byName = core::naturalCompare(baseName(x->name), baseName(y->name));
+    if (a.column() == RemoteModel::Name) return byName < 0;
+    const bool less = QSortFilterProxyModel::lessThan(a, b);
+    if (less || QSortFilterProxyModel::lessThan(b, a)) return less;
+    return sortOrder() == Qt::AscendingOrder ? byName < 0 : byName > 0;   // the same type, size or time: A to Z either way
+}
+
+void RemoteSort::resort()
+{
+    if (sortColumn() >= 0) sort(sortColumn(), sortOrder());
 }
 
 void RemoteSort::refilter()
@@ -346,12 +424,14 @@ void RemoteSort::refilter()
 #else
     invalidateFilter();
 #endif
+    resort();   // the rows that came back are among the others, not behind them
 }
 
 void RemoteSort::setFilterText(const QString& text)
 {
     if (text == m_text) return;
     m_text = text;
+    m_patterns = core::remote::searchPatterns(text);
     refilter();
 }
 
@@ -374,7 +454,7 @@ bool RemoteSort::filterAcceptsRow(int row, const QModelIndex& parent) const
     const QModelIndex i = sourceModel()->index(row, RemoteModel::Name, parent);
     if (i.data(RemoteModel::IsParentRole).toBool()) return m_parent;
     if (!m_hidden && i.data(RemoteModel::IsHiddenRole).toBool()) return false;
-    if (!m_text.isEmpty() && !i.data(Qt::DisplayRole).toString().contains(m_text, Qt::CaseInsensitive)) return false;
+    if (!m_patterns.isEmpty() && !core::remote::matchesAll(m_patterns, i.data(Qt::DisplayRole).toString())) return false;
     return true;
 }
 
@@ -476,8 +556,9 @@ public:
         const QPalette pal = m_table->window()->palette();   // (the table's own has no selection color: the rows are painted here)
         p->save();
         p->setRenderHint(QPainter::Antialiasing);
-        const bool cut = static_cast<const RemoteSort*>(i.model())->files()->isCut(source);
-        if (cut) p->setOpacity(0.45);
+        const RemoteModel* model = static_cast<const RemoteSort*>(i.model())->files();
+        if (model->isCut(source)) p->setOpacity(0.45);
+        else if (model->isHidden(source)) p->setOpacity(0.62);
         QRect r = o.rect;
         if (i.column() != RemoteModel::Name) {
             const int right = i.column() == RemoteModel::Size ? 10 : 6;
@@ -493,13 +574,15 @@ public:
         QPixmap pm;
         if (e && m_table->thumbs()) pm = m_table->thumbs()->picture(path, picturePixels(box.height(), p));
         if (!pm.isNull()) {
-            if (pm.height() > pm.width()) drawCover(p, QRectF(box.center().x() - 12, box.top(), 24, 32), pm, 4);
+            if (pm.height() > pm.width()) drawCover(p, QRectF(box.center().x() - 11, box.top() - 0.5, 22, 33), pm, 4);   // a poster's own shape
             else drawPicture(p, box.adjusted(0, 4, 0, -4), pm, 4);
         } else if (e) {
             const files::Kind k = files::kindOf(*e);
-            icons::paint(p, icons::nameOf(k), QRectF(box.center().x() - 11, box.center().y() - 11, 22, 22), icons::colorOf(k, pal), k == files::Kind::Folder);
+            const QRectF icon(box.center().x() - 11, box.center().y() - 10, 22, 22);   // in line with the middle of the small letters
+            icons::paint(p, icons::nameOf(k), icon, icons::colorOf(k, pal), k == files::Kind::Folder);
+            paintSign(p, *e, icon, pal);
         } else {
-            icons::paint(p, QStringLiteral("up"), QRectF(box.center().x() - 9, box.center().y() - 9, 18, 18), pal.color(QPalette::PlaceholderText));
+            icons::paint(p, QStringLiteral("up"), QRectF(box.center().x() - 9, box.center().y() - 8, 18, 18), pal.color(QPalette::PlaceholderText));
         }
         int right = 8;
         if (m_table->hoverRow() == i.row() && !m_table->selecting() && e && m_table->rowActions) {
@@ -524,7 +607,7 @@ public:
         p->setFont(f);
         p->setPen(pal.color(QPalette::Text));
         const QRect t(int(box.right()) + 9, r.top(), r.right() - right - int(box.right()) - 9, r.height());
-        p->drawText(t, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(f).elidedText(i.data().toString(), Qt::ElideMiddle, t.width()));
+        drawName(p, t, f, i.data().toString(), Qt::ElideMiddle, model->marks(), icons::colorOf(files::Kind::Folder, pal));
         p->restore();
     }
 
@@ -568,7 +651,30 @@ void RemoteTable::updateGeometries()
 
 void RemoteTable::keyPressEvent(QKeyEvent* e)
 {
-    if (!key(e)) ListTable::keyPressEvent(e);
+    if (!key(e) && !choosesFirst(this, e, false)) ListTable::keyPressEvent(e);
+}
+
+QRect RemoteTable::handleRect(int row) const
+{
+    const QModelIndex name = model() ? model()->index(row, RemoteModel::Name) : QModelIndex();
+    if (!name.isValid()) return {};
+    const QRect cell = visualRect(name);
+    QFont f = font();
+    if (selectionModel()->isRowSelected(row, {})) f.setWeight(QFont::DemiBold);
+    const int wide = kRowPad + 28 + 9 + QFontMetrics(f).horizontalAdvance(name.data().toString()) + 6;
+    return QRect(cell.left(), cell.top(), qMin(cell.width(), wide), cell.height());
+}
+
+bool RemoteTable::viewportEvent(QEvent* e)
+{
+    if (e->type() == QEvent::ToolTip && rowActions && rowActionTip) {   // a button of the row says what it does
+        auto* help = static_cast<QHelpEvent*>(e);
+        if (const int a = actionAt(help->pos()); a >= 0) {
+            QToolTip::showText(help->globalPos(), rowActionTip(rowActions().value(a)), viewport(), actionRect(hoverRow(), a));
+            return true;
+        }
+    }
+    return ListTable::viewportEvent(e);
 }
 
 int RemoteTable::folderRowAt(const QPoint& pos) const
@@ -617,9 +723,13 @@ void RemoteTable::mousePressEvent(QMouseEvent* e)
             return;
         }
     }
-    ListTable::mousePressEvent(e);
     const QModelIndex i = indexAt(pos);
-    if (e->button() == Qt::LeftButton && i.isValid() && makeDrag) {
+    const bool chosen = i.isValid() && selectionModel()->isRowSelected(i.row(), {}) && !(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier));
+    // The picture and the name drag the item, and so does any part of a chosen row; the rest of a row begins a
+    // selection box: a folder with more items than fit has no other empty place for one.
+    const bool grip = chosen || (i.isValid() && handleRect(i.row()).contains(pos));
+    ListTable::mousePressEvent(e);
+    if (e->button() == Qt::LeftButton && grip && makeDrag) {
         auto* proxy = qobject_cast<QSortFilterProxyModel*>(model());
         const QModelIndex src = proxy ? proxy->mapToSource(i) : i;
         m_armed = !src.data(RemoteModel::IsParentRole).toBool();
@@ -795,6 +905,7 @@ void RemoteGrid::setShape(Shape s)
     setAcceptDrops(m_hooks != nullptr);
     viewport()->setAcceptDrops(m_hooks != nullptr);
     setDropIndicatorShown(false);
+    setViewportMargins(s == Shape::Strip ? 12 : 0, 0, s == Shape::Strip ? 12 : 0, 0);
     setHorizontalScrollBarPolicy(s == Shape::List || s == Shape::Strip ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
     setVerticalScrollBarPolicy(s == Shape::List || s == Shape::Strip ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
     fitGrid();
@@ -815,7 +926,7 @@ void RemoteGrid::setTall(bool on)
 
 QSize RemoteGrid::pictureBox() const
 {
-    if (m_shape == Shape::Strip) return m_tall ? QSize(56, 80) : QSize(92, 68);
+    if (m_shape == Shape::Strip) return m_tall ? QSize(56, 84) : QSize(92, 68);
     int w = 176;
     switch (m_level) {
     case FileView::Small: w = 74; break;
@@ -823,7 +934,7 @@ QSize RemoteGrid::pictureBox() const
     case FileView::ExtraLarge: w = 248; break;
     default: break;
     }
-    return QSize(w, m_tall ? qRound(w * 1.42) : qRound(w * 0.78));
+    return QSize(w, m_tall ? qRound(w * 1.5) : qRound(w * 0.78));   // posters are 2:3
 }
 
 QSize RemoteGrid::tile() const
@@ -845,7 +956,7 @@ QSize RemoteGrid::tile() const
     case Shape::Icons: break;
     }
     const QSize b = pictureBox();
-    const int texts = m_level == FileView::Small ? fm.height() + 6 : 2 * fm.height() + 10;
+    const int texts = 2 * fm.height() + (m_level == FileView::Small ? 6 : 10);
     return QSize(b.width() + 2 * kTilePad, b.height() + 2 * kTilePad + texts);
 }
 
@@ -938,7 +1049,7 @@ void RemoteGrid::setHover(const QModelIndex& i)
 
 void RemoteGrid::keyPressEvent(QKeyEvent* e)
 {
-    if (m_hooks && m_hooks->key(e)) return;
+    if (m_hooks && (m_hooks->key(e) || choosesFirst(this, e, true))) return;
     QListView::keyPressEvent(e);
 }
 
@@ -1069,6 +1180,7 @@ void RemoteGrid::paintItem(QPainter* p, const QStyleOptionViewItem& o, const QMo
     p->save();
     p->setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
     if (static_cast<const RemoteSort*>(i.model())->files()->isCut(source)) p->setOpacity(0.45);
+    else if (static_cast<const RemoteSort*>(i.model())->files()->isHidden(source)) p->setOpacity(0.62);
     if (m_shape == Shape::List || m_shape == Shape::Column) paintRow(p, o, i, e, path);
     else paintTile(p, o, i, e, path);
     p->restore();
@@ -1087,10 +1199,11 @@ void RemoteGrid::paintRow(QPainter* p, const QStyleOptionViewItem& o, const QMod
         p->drawRoundedRect(band, 7, 7);
     }
     const QColor text = pal.color(solid ? QPalette::HighlightedText : QPalette::Text);
-    const QRectF icon(band.left() + 10, band.center().y() - 9, 18, 18);
+    const QRectF icon(band.left() + 10, band.center().y() - 8, 18, 18);
     if (e) {
         const files::Kind k = files::kindOf(*e);
         icons::paint(p, icons::nameOf(k), icon, solid ? text : icons::colorOf(k, pal), k == files::Kind::Folder && !solid);
+        paintSign(p, *e, icon, pal);
     } else {
         icons::paint(p, QStringLiteral("up"), icon, pal.color(QPalette::PlaceholderText));
     }
@@ -1102,7 +1215,7 @@ void RemoteGrid::paintRow(QPainter* p, const QStyleOptionViewItem& o, const QMod
     p->setPen(text);
     p->setFont(font());
     const QRectF t(icon.right() + 9, band.top(), right - icon.right() - 9, band.height());
-    p->drawText(t, Qt::AlignVCenter | Qt::AlignLeft, QFontMetrics(font()).elidedText(i.data().toString(), Qt::ElideMiddle, int(t.width())));
+    drawName(p, t.toRect(), font(), i.data().toString(), Qt::ElideMiddle, static_cast<const RemoteSort*>(i.model())->files()->marks(), solid ? text : icons::colorOf(files::Kind::Folder, pal));
 }
 
 void RemoteGrid::paintTile(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i, const RemoteEntry* e, const QString& path) const
@@ -1142,7 +1255,9 @@ void RemoteGrid::paintTile(QPainter* p, const QStyleOptionViewItem& o, const QMo
         p->drawRoundedRect(pic, radius, radius);
         const files::Kind k = e ? files::kindOf(*e) : files::Kind::Folder;
         const double s = qBound(24.0, qMin(pic.width(), pic.height()) * 0.36, 72.0);
-        icons::paint(p, e ? icons::nameOf(k) : QStringLiteral("up"), QRectF(pic.center().x() - s / 2 + 0.5, pic.center().y() - s / 2 + 0.5, s, s), icons::colorOf(k, pal), k == files::Kind::Folder);
+        const QRectF icon(pic.center().x() - s / 2 + 0.5, pic.center().y() - s / 2 + 0.5, s, s);
+        icons::paint(p, e ? icons::nameOf(k) : QStringLiteral("up"), icon, icons::colorOf(k, pal), k == files::Kind::Folder);
+        if (e) paintSign(p, *e, icon, pal);
     }
     if (strip) return;
 
@@ -1165,17 +1280,41 @@ void RemoteGrid::paintTile(QPainter* p, const QStyleOptionViewItem& o, const QMo
             under = year;
         } else {
             name = baseName(e->name);
-            under = e->isDir ? core::fmt::when(e->modified) : core::fmt::size(e->size);
+            under = e->broken ? QStringLiteral("Broken Link") : e->isDir ? core::fmt::when(e->modified) : core::fmt::size(e->size);
         }
     }
+    const QStringList& marks = static_cast<const RemoteSort*>(i.model())->files()->marks();
+    const QColor mark = icons::colorOf(files::Kind::Folder, pal);
     QFont bold = font();
     bold.setWeight(QFont::DemiBold);
-    const QFontMetrics fm(font()), bm(bold);
+    const QFontMetrics fm(font());
     const QRect t(pic.left() + 2, pic.bottom() + 7, pic.width() - 4, fm.height());
-    p->setFont(m_level == FileView::Small ? font() : bold);
     p->setPen(pal.color(QPalette::Text));
-    p->drawText(t, Qt::AlignVCenter | Qt::AlignLeft, (m_level == FileView::Small ? fm : bm).elidedText(name, e && !e->isDir ? Qt::ElideMiddle : Qt::ElideRight, t.width()));
-    if (m_level == FileView::Small) return;
+    if (m_level == FileView::Small) {
+        // Two lines for the name under a small picture: the second one keeps its end, the part names differ in.
+        p->setFont(font());
+        const QRect wide = t.adjusted(-5, 0, 5, 0);
+        qsizetype cut = name.size();
+        if (fm.horizontalAdvance(name) > wide.width()) {
+            cut = 1;
+            while (cut < name.size() && fm.horizontalAdvance(name.left(cut + 1)) <= wide.width()) ++cut;
+            for (qsizetype c = cut; c > cut / 2; --c)   // between two words, if one ends there
+                if (name.at(c - 1) == QLatin1Char(' ') || QStringLiteral("._-").contains(name.at(c - 1))) {
+                    cut = c;
+                    break;
+                }
+        }
+        const auto line = [&](const QString& part, const QRect& r, Qt::TextElideMode mode) {
+            const QString text = part.trimmed();
+            const int left = r.left() + qMax(0, (r.width() - fm.horizontalAdvance(text)) / 2);
+            drawName(p, QRect(left, r.top(), r.right() - left + 1, r.height()), font(), text, mode, marks, mark);
+        };
+        line(name.left(cut), wide, Qt::ElideNone);
+        if (cut < name.size()) line(name.mid(cut), wide.translated(0, fm.height()), e && !e->isDir ? Qt::ElideLeft : Qt::ElideRight);
+        return;
+    }
+    p->setFont(bold);
+    drawName(p, t, bold, name, e && !e->isDir ? Qt::ElideMiddle : Qt::ElideRight, marks, mark);
     QFont small = font();
     small.setPointSizeF(font().pointSizeF() * 0.92);
     p->setFont(small);

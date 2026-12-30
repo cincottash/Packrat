@@ -845,18 +845,29 @@ bool SshSession::list(const QString& path, QList<RemoteEntry>* entries, QString*
     }
     char name[1024], longEntry[1024];
     LIBSSH2_SFTP_ATTRIBUTES a;
-    int n;
+    int n, looked = 0;
     while ((n = libssh2_sftp_readdir_ex(h, name, sizeof name, longEntry, sizeof longEntry, &a)) > 0) {
         const QString nm = QString::fromUtf8(name, n);
         if (nm == QLatin1String(".") || nm == QLatin1String("..")) continue;
         RemoteEntry e = entryFrom(nm, a);
+        const QByteArray full = joinRemote(path, nm).toUtf8();
+        quint32 rights = e.permissions;
         if (e.isLink) {   // where a link points decides whether it opens like a folder
             LIBSSH2_SFTP_ATTRIBUTES t;
-            const QByteArray full = joinRemote(path, nm).toUtf8();
             if (libssh2_sftp_stat(s, full.constData(), &t) == 0) {
                 e.isDir = LIBSSH2_SFTP_S_ISDIR(t.permissions);
+                rights = quint32(t.permissions);
                 if (!e.isDir) e.size = qint64(t.filesize);
+            } else if (libssh2_sftp_last_error(s) == LIBSSH2_FX_NO_SUCH_FILE) {
+                e.broken = true;
+                const int len = libssh2_sftp_readlink(s, full.constData(), longEntry, sizeof longEntry - 1);
+                if (len > 0) e.target = QString::fromUtf8(longEntry, len);
             }
+        }
+        // Can this user look into it? Asked only of folders that aren't open to everyone, and not of hundreds.
+        if (e.isDir && (rights & 0555) != 0555 && looked++ < 40) {
+            if (LIBSSH2_SFTP_HANDLE* inside = libssh2_sftp_opendir(s, full.constData())) libssh2_sftp_closedir(inside);
+            else e.closed = libssh2_sftp_last_error(s) == LIBSSH2_FX_PERMISSION_DENIED;
         }
         entries->append(e);
     }

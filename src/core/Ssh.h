@@ -56,6 +56,9 @@ struct RemoteEntry {
     bool isDir = false;
     bool isLink = false;
     quint32 permissions = 0;
+    bool broken = false;        // a link whose target isn't there
+    QString target;             // where a broken link points
+    bool closed = false;        // a folder this user can't look into
 };
 
 class SshSession {

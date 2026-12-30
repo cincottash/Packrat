@@ -16,7 +16,8 @@ Use the buttons above the list, the usual keys (Ctrl+C, Ctrl+X, Ctrl+V, F2) or d
 ## To and from this computer
 Drag files from Explorer into the list to upload them. Drag items onto Explorer, or click **Download**, to get them.
 ## Delete, and get it back
-Delete moves items to the server's **Trash**. Open it at the left and click **Restore** to put them back. Shift+Delete is for good, and asks first.
+Delete moves items to the **Trash** of the drive they are on, so it takes no time and no room. Open **Trash** at the left and click **Restore** to put them back. It shows the Trash of all drives. Shift+Delete is for good, and asks first.
+If you may not make folders at the top of a drive, it can't have a Trash. Packrat then asks before it copies anything to the system drive.
 ## See how big a folder is
 Alt+Enter opens **Properties**: how much a folder holds, how many files, and who may read or change it.
 ## Change how the page looks

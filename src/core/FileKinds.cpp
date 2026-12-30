@@ -67,6 +67,7 @@ Kind kindOf(const QString& name, bool isDir)
 
 QString kindWord(const RemoteEntry& e)
 {
+    if (e.broken) return QStringLiteral("Broken Link");
     switch (kindOf(e)) {
     case Kind::Folder: return e.isLink ? QStringLiteral("Folder (Link)") : QStringLiteral("Folder");
     case Kind::Video: return QStringLiteral("Video");

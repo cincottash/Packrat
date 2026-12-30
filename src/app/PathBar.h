@@ -37,6 +37,7 @@ public:
 signals:
     void openPath(const QString& path);
     void typed(const QString& text);               // Enter in the text box: a path, "~", a folder's name...
+    void left();                                   // Esc in it: the keys belong to the list again
     void suggestionsWanted(const QString& typedFolder);
     void childrenWanted(const QString& folder);    // a "›" was clicked: list its folders, then showChildren()
     // A drop on a part (files dragged from the list): moved (or copied, with Ctrl) into that folder.
@@ -50,6 +51,7 @@ protected:
 
 private:
     void rebuild();
+    void setBad(bool on);                          // the red edge of a path that can't be opened
     void dressRoot(QToolButton* b);
     bool m_quiet = false;
     QString m_server;

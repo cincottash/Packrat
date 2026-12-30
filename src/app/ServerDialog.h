@@ -7,14 +7,14 @@
 #include "core/Ssh.h"
 
 #include <QDialog>
+#include <QHash>
 #include <functional>
 
-class QCheckBox;
+class ElideLabel;
 class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
-class QSpinBox;
 
 class ServerDialog : public QDialog {
     Q_OBJECT
@@ -27,6 +27,9 @@ public:
     void accept() override;
 
 private:
+    QWidget* withError(QWidget* row, QLineEdit* field);     // the row with a line under it for what is wrong there
+    void refuse(QLineEdit* field, const QString& why);      // says it there, and the keys go to the field
+    void allRight();                                        // no line any more
     void updateAuth();
     void updateKeyNote();
     void setUpKey();   // Set Up Key Sign-In (setUpKeySignIn below)
@@ -34,7 +37,7 @@ private:
     QLineEdit* m_host;
     QLineEdit* m_tailscale;
     QComboBox* m_through;
-    QSpinBox* m_port;
+    QLineEdit* m_port;
     QLineEdit* m_user;
     QComboBox* m_auth;
     QLineEdit* m_key;
@@ -44,7 +47,8 @@ private:
     QLineEdit* m_media;
     QLabel* m_error;
     QPushButton* m_setUpKey;
-    QLabel* m_keyNote;
+    ElideLabel* m_keyNote;
+    QHash<QLineEdit*, QLabel*> m_errors;
     bool m_setupRunning = false;   // Set Up Key Sign-In is running
     QStringList m_names;
     bool m_typed = false;
@@ -81,6 +85,9 @@ void setUpKeySignIn(QWidget* parent, const core::SshProfile& p, const QString& p
 // saved (and offers to keep it), offers Set Up Key Sign-In when key sign-in can't work yet (no key on this PC, or the
 // server doesn't know it), and tries again. updated(p) when the setup changed the server's settings (save them).
 // done(ok, error) on the window's thread.
+// Cancel in one of the questions: done() gets one of these as its error.
+QString notSignedIn();                  // "Not signed in."
+bool wasCancelled(const QString& error);
 // The server of that name in the list replaced by p (added if there's none).
 void storeServer(QList<core::SshProfile>& servers, const core::SshProfile& p);
 void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* parent, std::function<void(bool, QString)> done,

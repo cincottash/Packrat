@@ -29,6 +29,7 @@ protected:
     void resizeEvent(QResizeEvent* e) override;
     void keyPressEvent(QKeyEvent* e) override;
     void wheelEvent(QWheelEvent* e) override;
+    void mouseDoubleClickEvent(QMouseEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent* e) override;
@@ -39,5 +40,6 @@ protected:
 private:
     TerminalScreen m_term;
     bool m_selecting = false;
+    int m_wheel = 0;                  // parts of a line
     QPoint m_selA{-1, -1}, m_selB{-1, -1};       // the cells the mouse went down on and is on now
 };

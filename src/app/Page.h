@@ -36,6 +36,7 @@ public:
     virtual void resetView() {}                    // its part of View > Reset View Options
     virtual void unitsChanged();                   // View > Units changed (core::fmt has them): sizes and speeds again
     virtual void focusSearch() {}
+    virtual void takeKeyboard() {}                 // opened by a click in the sidebar or by its shortcut: what is typed goes to it
     virtual void selectAll() {}
     virtual bool canClose() { return true; }       // false: something would be lost; the page has asked
     virtual void saveState() {}                    // before the app closes

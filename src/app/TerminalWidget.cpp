@@ -9,6 +9,8 @@
 #include <QPainter>
 #include <QWheelEvent>
 
+#include <utility>
+
 TerminalWidget::TerminalWidget(QWidget* parent) : QWidget(parent)
 {
     setFocusPolicy(Qt::StrongFocus);
@@ -42,6 +44,10 @@ bool TerminalWidget::event(QEvent* e)
     // Tab and Shift+Tab belong to the terminal (completion in the shell), not to moving between controls.
     if (e->type() == QEvent::KeyPress) {
         auto* k = static_cast<QKeyEvent*>(e);
+        if ((k->key() == Qt::Key_Tab || k->key() == Qt::Key_Backtab) && (k->modifiers() & Qt::ControlModifier)) {   // the next session's tab
+            e->ignore();
+            return false;
+        }
         if (k->key() == Qt::Key_Tab || k->key() == Qt::Key_Backtab) {
             keyPressEvent(k);
             return true;
@@ -74,7 +80,20 @@ void TerminalWidget::keyPressEvent(QKeyEvent* e)
     m_term.key(e->key(), m, e->text());
 }
 
-void TerminalWidget::wheelEvent(QWheelEvent* e) { m_term.scrollBy(e->angleDelta().y() / 40); }
+void TerminalWidget::wheelEvent(QWheelEvent* e)
+{
+    m_wheel += e->angleDelta().y();
+    const int lines = m_wheel / 40;
+    m_wheel -= lines * 40;
+    // nano, htop, less have the whole screen: the wheel moves in them, as the arrow keys do.
+    if (!m_term.usesWholeScreen()) return m_term.scrollBy(lines);
+    for (int i = 0; i < qAbs(lines); ++i) m_term.key(lines > 0 ? Qt::Key_Up : Qt::Key_Down, Qt::NoModifier, QString());
+}
+
+void TerminalWidget::mouseDoubleClickEvent(QMouseEvent* e)
+{
+    if (e->button() == Qt::LeftButton) m_term.selectWord(m_term.cellAtPoint(e->position()));
+}
 
 void TerminalWidget::mousePressEvent(QMouseEvent* e)
 {
@@ -95,7 +114,7 @@ void TerminalWidget::mouseMoveEvent(QMouseEvent* e)
 void TerminalWidget::mouseReleaseEvent(QMouseEvent* e)
 {
     if (e->button() != Qt::LeftButton) return;
-    m_selecting = false;
+    if (!std::exchange(m_selecting, false)) return;   // (the second click of two has chosen a word)
     if (m_selA == m_selB) m_term.selectNothing();   // a plain click selects nothing
 }
 

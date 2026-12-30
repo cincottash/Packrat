@@ -103,6 +103,9 @@ struct Settings {
     QStringList filesTabs;               // the folders open in tabs, of the server below
     int filesTab = 0;
     QString filesTabsServer;
+    QStringList filesServerTabs;         // "server<tab>number of the tab shown<tab>folder<tab>folder...": of every server
+    bool filesParentRow = false;         // a ".." row for the folder above in the lists
+    QString filesDownloadTo, filesUploadFrom;   // the folders of this PC used last; empty: Downloads
     bool filesActivity = false;          // the page's log (View > Activity)
     QByteArray filesSplit;               // Places | the rest
     QByteArray filesInnerSplit;          // the folder | its details

@@ -132,14 +132,15 @@ bool sure(QWidget* parent, const Sure& s)
 
 std::optional<Typed> secret(QWidget* parent, const Secret& s)
 {
-    Parts p = make(parent, s.title, s.about, QStringLiteral("Sign In"));
+    Parts p = make(parent, s.title, s.about, s.yes.isEmpty() ? QStringLiteral("Sign In") : s.yes);
     p.field->setEchoMode(QLineEdit::Password);
     p.field->setPlaceholderText(s.label);
     say(p.line, s.error, true);
     p.line->setVisible(!s.error.isEmpty());
     auto* keep = new QCheckBox(QStringLiteral("Keep It in %1").arg(secrets::where()));
     keep->setToolTip(QStringLiteral("Kept once it has worked, so it isn't asked for again."));
-    keep->setChecked(s.keep);
+    keep->setChecked(s.keep && !s.once);
+    keep->setVisible(!s.once);
     p.v->addSpacing(2);
     p.v->addWidget(keep);
     const auto check = [p, s] {

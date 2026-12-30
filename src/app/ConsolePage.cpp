@@ -48,7 +48,9 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     auto* fl = new QStackedLayout(frame);
     m_tabs = new QTabWidget;
     m_tabs->setTabsClosable(true);
+    m_tabs->setMovable(true);
     m_tabs->setDocumentMode(true);
+    m_tabs->tabBar()->setDrawBase(false);   // (a line across the whole card)
     m_empty = new Notice;
     fl->addWidget(m_tabs);
     fl->addWidget(m_empty);
@@ -111,7 +113,7 @@ void ConsolePage::showEmpty()
     static_cast<QStackedLayout*>(m_empty->parentWidget()->layout())->setCurrentWidget(m_tabs->count() ? static_cast<QWidget*>(m_tabs) : m_empty);
     if (m_tabs->count()) return;
     if (!m_s.servers.isEmpty()) {
-        m_empty->say(QStringLiteral("No Session Open"), QStringLiteral("A session is a terminal on the server: what's typed runs there. Several can be open at once, each in its own tab."),
+        m_empty->say(QStringLiteral("No Session Open"), QStringLiteral("A session is a terminal on your server. Open several at once, each in its own tab."),
                      {{QStringLiteral("Open Session"), [this] { m_openBtn->click(); }}});
         return;
     }
@@ -123,10 +125,18 @@ void ConsolePage::showEmpty()
 }
 
 int ConsolePage::sessionCount() const { return m_tabs->count(); }
-QString ConsolePage::badge() const { return m_tabs->count() > 0 ? core::fmt::count(m_tabs->count()) : QString(); }
+
+int ConsolePage::running() const
+{
+    int n = 0;
+    for (int i = 0; i < m_tabs->count(); ++i) n += m_tabs->widget(i)->property("ended").toBool() ? 0 : 1;
+    return n;
+}
+
+QString ConsolePage::badge() const { return running() > 0 ? core::fmt::count(running()) : QString(); }
 QString ConsolePage::statusText() const
 {
-    return m_tabs->count() > 0 ? QStringLiteral("● %1 Open").arg(core::fmt::countOf(m_tabs->count(), QStringLiteral("Session"), QStringLiteral("Sessions")))
+    return running() > 0 ? QStringLiteral("● %1 Open").arg(core::fmt::countOf(running(), QStringLiteral("Session"), QStringLiteral("Sessions")))
                                : m_s.servers.isEmpty() ? QStringLiteral("● No Server") : QStringLiteral("● Ready");
 }
 QString ConsolePage::statusTone() const { return m_s.servers.isEmpty() ? QStringLiteral("idle") : QStringLiteral("ok"); }
@@ -138,6 +148,12 @@ void ConsolePage::applyLook()
     sel.setAlpha(120);
     for (TerminalWidget* term : findChildren<TerminalWidget*>())
         term->setColors(QColor(t.c(QStringLiteral("text"))), QColor(t.c(QStringLiteral("log_bg"))), sel);
+}
+
+void ConsolePage::takeKeyboard()
+{
+    if (QWidget* w = m_tabs->currentWidget()) w->setFocus(Qt::OtherFocusReason);
+    else if (m_openBtn->isEnabled()) m_openBtn->setFocus(Qt::OtherFocusReason);
 }
 
 void ConsolePage::log(const QString& text, bool) { m_note->setText(text); }
@@ -154,9 +170,15 @@ void ConsolePage::openCommand(const core::SshProfile& p, const QString& title, c
 void ConsolePage::openTab(const core::SshProfile& p, const QString& title, const First& first)
 {
     auto* term = new TerminalWidget;
-    const int i = m_tabs->addTab(term, title);
+    QStringList taken;                // several on one server: "Media Server", "Media Server (2)"
+    for (int t = 0; t < m_tabs->count(); ++t) taken << m_tabs->widget(t)->property("title").toString();
+    QString name = title;
+    for (int n = 2; taken.contains(name); ++n) name = QStringLiteral("%1 (%2)").arg(title).arg(n);
+    term->setProperty("title", name);
+    const int i = m_tabs->addTab(term, name.replace(QLatin1Char('&'), QLatin1String("&&")));   // a name's & is no shortcut
     m_tabs->setCurrentIndex(i);
     showEmpty();
+    term->setFocus();   // what is typed while it connects isn't lost: the session keeps it
     applyLook();
     term->feed(QStringLiteral("Connecting to %1 (%2@%3)…\r\n").arg(p.name, p.user, p.address()).toUtf8());
     start(term, p, secrets::load(serverSecretName(p)), false, first, 0);
@@ -194,26 +216,52 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
         if (t) t->setFocus();
         log(QString());
     });
-    connect(session, &ShellSession::closed, this, [t] {
-        if (t) t->feed(QByteArrayLiteral("\r\n[The session has ended. Close the tab, or open a new one.]\r\n"));
+    connect(session, &ShellSession::closed, this, [this, session, t, p, secret, first] {
+        if (t) ended(t, session->wasCut() ? QStringLiteral("The connection broke off.") : QStringLiteral("The session has ended."), p, secret, true, first);
     });
     connect(session, &ShellSession::failed, this, [this, t, p, secret, first, round, keep](const QString& error, int hostKey, const QString& fp) {
         if (!t) return;
         if (hostKey == int(core::SshSession::HostKey::Unknown) && round < 3) {
             if (askTrust(this, p, fp)) {
-                start(t, p, secret, true, first, round + 1, keep);
+                if (t) start(t, p, secret, true, first, round + 1, keep);
                 return;
             }
+            if (t) ended(t, QStringLiteral("Not connected."), p, secret, false, first);
+            return;
         } else if (round < 4 && secretHelps(p, error, secret)) {
             if (const auto typed = askSecret(this, p, secret, round > 0, keep)) {
-                start(t, p, typed->text, true, first, round + 1, typed->keep);
+                if (t) start(t, p, typed->text, true, first, round + 1, typed->keep);
                 return;
             }
+            if (t) ended(t, QStringLiteral("Not signed in."), p, secret, false, first);
+            return;
         }
-        t->feed((QStringLiteral("Couldn't connect: %1\r\n").arg(error)).toUtf8());
+        ended(t, QStringLiteral("Couldn't connect: %1").arg(error), p, secret, false, first);
     });
     connect(session, &QThread::finished, session, &QObject::deleteLater);
     session->start();
+}
+
+void ConsolePage::ended(TerminalWidget* term, const QString& why, const core::SshProfile& p, const QString& secret, bool accept, First first)
+{
+    const auto show = [this, term](bool over) {
+        term->setProperty("ended", over);
+        m_tabs->tabBar()->setTabTextColor(m_tabs->indexOf(term), over ? m_tabs->palette().color(QPalette::PlaceholderText) : QColor());
+        emit badgeChanged();
+        emit statusChanged();
+    };
+    show(true);
+    term->feed(QStringLiteral("\r\n[%1 Press Enter to connect again.]\r\n").arg(why).toUtf8());
+    first.typed.clear();
+    auto* once = new QObject(term);
+    connect(term, &TerminalWidget::send, once, [this, term, once, show, p, secret, accept, first](const QByteArray& typed) {
+        if (!typed.contains('\r')) return;
+        once->deleteLater();
+        QObject::disconnect(term, nullptr, once, nullptr);
+        show(false);
+        term->feed(QStringLiteral("Connecting to %1 (%2@%3)…\r\n").arg(p.name, p.user, p.address()).toUtf8());
+        start(term, p, secret, accept, first, 0);
+    });
 }
 
 void ConsolePage::closeTab(int index)

@@ -47,6 +47,10 @@ void fields(Settings& s, F&& f)
     f("files_tabs", s.filesTabs);
     f("files_tab", s.filesTab);
     f("files_tabs_server", s.filesTabsServer);
+    f("files_server_tabs", s.filesServerTabs);
+    f("files_parent_row", s.filesParentRow);
+    f("files_download_to", s.filesDownloadTo);
+    f("files_upload_from", s.filesUploadFrom);
     f("files_activity", s.filesActivity);
     f("files_split", s.filesSplit);
     f("files_inner_split", s.filesInnerSplit);
@@ -270,6 +274,7 @@ void Settings::resetView()
     filesIconView = d.filesIconView;
     filesListView = d.filesListView;
     filesFolderViews.clear();
+    filesParentRow = d.filesParentRow;
     filesActivity = d.filesActivity;
     lockCards = d.lockCards;
     lockedCards = d.lockedCards;

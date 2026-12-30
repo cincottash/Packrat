@@ -413,6 +413,7 @@ QWidget* MainWindow::buildSidebar()
     }
     // The open page clicked once more: the guide goes back to its first view.
     connect(m_sidebar, &QListWidget::itemClicked, this, [this] {
+        if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->takeKeyboard();
         if (std::exchange(m_sidebarChanged, false)) return;      // this click opened it
         if (auto* g = qobject_cast<GuidePage*>(m_stack->currentWidget())) g->showHome();
     });
@@ -635,7 +636,10 @@ void MainWindow::buildMenus()
         for (Page* pg : std::as_const(m_pages)) exists = exists || pg->key() == key;
         a->setEnabled(exists);
         if (!exists) a->setToolTip(QStringLiteral("Comes in a later build."));
-        connect(a, &QAction::triggered, this, [this, key] { showPage(key); });
+        connect(a, &QAction::triggered, this, [this, key] {
+            showPage(key);
+            if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->takeKeyboard();
+        });
         m_goActions.insert(key, a);
     }
     go->setToolTipsVisible(true);

@@ -261,7 +261,10 @@ void TerminalScreen::paint(QPainter& p, const QRectF& area, bool focused) const
             const bool sel = selected(line, col);
             QColor fg = color(first.fg, true), bg = color(first.bg, false);
             if (first.attrs.reverse) std::swap(fg, bg);
-            if (sel) bg = m_sel;
+            if (sel) {   // as it is seen: the color laid over the ground, so the letters are made readable on that
+                const double a = m_sel.alphaF();
+                bg = QColor::fromRgbF(float(m_sel.redF() * a + bg.redF() * (1 - a)), float(m_sel.greenF() * a + bg.greenF() * (1 - a)), float(m_sel.blueF() * a + bg.blueF() * (1 - a)));
+            }
             QString text;
             const int start = col;
             while (col < m_cols) {
@@ -308,6 +311,10 @@ void TerminalScreen::paint(QPainter& p, const QRectF& area, bool focused) const
 
 bool TerminalScreen::key(int k, Qt::KeyboardModifiers m, const QString& text)
 {
+    // Ctrl, Shift, Alt... alone type nothing: what is chosen stays chosen (Ctrl+Shift+C begins with them), and so does
+    // the place scrolled back to.
+    if (k == Qt::Key_Control || k == Qt::Key_Shift || k == Qt::Key_Alt || k == Qt::Key_AltGr || k == Qt::Key_Meta || k == Qt::Key_CapsLock || k == Qt::Key_NumLock || k == Qt::Key_ScrollLock)
+        return false;
     int mod = VTERM_MOD_NONE;
     if (m & Qt::ShiftModifier) mod |= VTERM_MOD_SHIFT;
     if (m & Qt::AltModifier) mod |= VTERM_MOD_ALT;
@@ -331,14 +338,14 @@ bool TerminalScreen::key(int k, Qt::KeyboardModifiers m, const QString& text)
     case Qt::Key_End: key = VTERM_KEY_END; break;
     case Qt::Key_PageUp:
         if (m & Qt::ShiftModifier) {   // Shift+Page Up scrolls back, as in most terminals
-            scrollBy(m_rows / 2);
+            scrollBy(qMax(1, m_rows - 1));
             return true;
         }
         key = VTERM_KEY_PAGEUP;
         break;
     case Qt::Key_PageDown:
         if (m & Qt::ShiftModifier) {
-            scrollBy(-m_rows / 2);
+            scrollBy(-qMax(1, m_rows - 1));
             return true;
         }
         key = VTERM_KEY_PAGEDOWN;

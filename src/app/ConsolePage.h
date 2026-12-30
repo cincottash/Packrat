@@ -28,6 +28,7 @@ public:
     void applyLook() override;
     bool activityShown() const override { return false; }
     void focusSearch() override {}
+    void takeKeyboard() override;     // to the terminal of the tab shown
     void log(const QString& text, bool detailed = false) override;
 
     void serversChanged();
@@ -36,7 +37,7 @@ public:
     void openCommand(const core::SshProfile& p, const QString& title, const QString& command);
     // A session with this typed in after its prompt, for the user to press Enter (the guide's commands).
     void openTyped(const core::SshProfile& p, const QString& text);
-    int sessionCount() const;
+    int sessionCount() const;         // tabs, ended ones too
 
 signals:
     void serversWanted();             // to add one
@@ -48,6 +49,9 @@ private:
         QString folder, command, typed;
     };
     void openTab(const core::SshProfile& p, const QString& title, const First& first);
+    int running() const;              // sessions that haven't ended
+    // It has ended, or didn't come about: said there and shown on the tab; Enter connects again.
+    void ended(TerminalWidget* term, const QString& why, const core::SshProfile& p, const QString& secret, bool accept, First first);
     void start(TerminalWidget* term, const core::SshProfile& p, const QString& secret, bool accept, const First& first, int round, bool keep = false);
     void closeTab(int index);
 
