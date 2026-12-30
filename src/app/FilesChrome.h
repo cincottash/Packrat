@@ -9,10 +9,12 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QTabBar>
+#include <QTimer>
 #include <QToolButton>
 #include <functional>
 
 class QHBoxLayout;
+class QMimeData;
 
 // A menu that comes up at a click. A right-click in it does nothing (else it would run the command under the pointer).
 class PopMenu : public QMenu {
@@ -121,6 +123,9 @@ public:
     void setCurrent(int i) { m_bar->setCurrentIndex(i); }
     QTabBar* bar() const { return m_bar; }
     ToolIcon* plus() const { return m_plus; }
+    // Things can be let go on a tab, and one held over a tab for a moment brings it to the front.
+    void setDrops(std::function<bool(int i, const QMimeData* d)> takes, std::function<void(int i, const QMimeData* d, Qt::DropAction a)> onDrop,
+                  std::function<Qt::DropAction(const QMimeData* d, Qt::KeyboardModifiers keys)> action);
 
 signals:
     void currentChanged(int i);
@@ -137,7 +142,14 @@ protected:
 private:
     void fitCloseButtons();
     void redrawIcons();
+    bool dragEvent(QEvent* e);
+    void setOver(int i);                          // the tab something is held over; -1: none
     QTabBar* m_bar;
+    std::function<bool(int, const QMimeData*)> m_takes;
+    std::function<void(int, const QMimeData*, Qt::DropAction)> m_onDrop;
+    std::function<Qt::DropAction(const QMimeData*, Qt::KeyboardModifiers)> m_action;
+    QTimer m_wait;
+    int m_over = -1;
     ToolIcon* m_plus;
     QStringList m_icons;
     QString m_closeTip = QStringLiteral("Close This Tab (Ctrl+W)");

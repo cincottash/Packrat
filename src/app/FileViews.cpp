@@ -118,7 +118,8 @@ QColor chosenColor(const QPalette& pal)
     kept.insert(key, c);
     return c;
 }
-QColor hoverColor(const QPalette& pal) { return mixed(pal.color(QPalette::Window), pal.color(QPalette::Text), 0.075); }
+QColor hoverColor(const QPalette& pal) { return raised(pal.color(QPalette::Window), pal); }
+QColor raised(const QColor& c, const QPalette& pal) { return mixed(c, pal.color(QPalette::Text), 0.075); }
 
 }  // namespace fileviews
 
@@ -1191,31 +1192,31 @@ void RemoteGrid::paintRow(QPainter* p, const QStyleOptionViewItem& o, const QMod
     const QPalette pal = window()->palette();
     const bool selected = o.state & QStyle::State_Selected, column = m_shape == Shape::Column;
     const bool open = column && !m_chosen.isEmpty() && path == m_chosen;   // the folder open beside this column
-    const bool solid = column && m_hooks && selected;                      // the column in use: the accent itself
     const QRectF band = QRectF(o.rect).adjusted(column ? 8 : 2, 1, column ? -8 : -6, -1);
     if (selected || open || i.row() == m_dropRow || (i == m_hover && state() != DragSelectingState)) {
         p->setPen(i.row() == m_dropRow ? QPen(pal.color(QPalette::Highlight), 2) : QPen(Qt::NoPen));
-        p->setBrush(solid ? pal.color(QPalette::Highlight) : selected || open || i.row() == m_dropRow ? fileviews::chosenColor(pal) : fileviews::hoverColor(pal));
+        // (Chosen in the column in use, as in every other view; the folders on the way to it are grey.)
+        p->setBrush((selected && !(column && !m_hooks)) || i.row() == m_dropRow ? fileviews::chosenColor(pal) : fileviews::hoverColor(pal));
         p->drawRoundedRect(band, 7, 7);
     }
-    const QColor text = pal.color(solid ? QPalette::HighlightedText : QPalette::Text);
+    const QColor text = pal.color(QPalette::Text);
     const QRectF icon(band.left() + 10, band.center().y() - 8, 18, 18);
     if (e) {
         const files::Kind k = files::kindOf(*e);
-        icons::paint(p, icons::nameOf(k), icon, solid ? text : icons::colorOf(k, pal), k == files::Kind::Folder && !solid);
+        icons::paint(p, icons::nameOf(k), icon, icons::colorOf(k, pal), k == files::Kind::Folder);
         paintSign(p, *e, icon, pal);
     } else {
         icons::paint(p, QStringLiteral("up"), icon, pal.color(QPalette::PlaceholderText));
     }
     double right = band.right() - 10;
     if (column && e && e->isDir) {
-        icons::paint(p, QStringLiteral("right"), QRectF(right - 13, band.center().y() - 7, 14, 14), solid ? text : pal.color(QPalette::PlaceholderText));
+        icons::paint(p, QStringLiteral("right"), QRectF(right - 13, band.center().y() - 7, 14, 14), pal.color(QPalette::PlaceholderText));
         right -= 18;
     }
     p->setPen(text);
     p->setFont(font());
     const QRectF t(icon.right() + 9, band.top(), right - icon.right() - 9, band.height());
-    drawName(p, t.toRect(), font(), i.data().toString(), Qt::ElideMiddle, static_cast<const RemoteSort*>(i.model())->files()->marks(), solid ? text : icons::colorOf(files::Kind::Folder, pal));
+    drawName(p, t.toRect(), font(), i.data().toString(), Qt::ElideMiddle, static_cast<const RemoteSort*>(i.model())->files()->marks(), icons::colorOf(files::Kind::Folder, pal));
 }
 
 void RemoteGrid::paintTile(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i, const RemoteEntry* e, const QString& path) const
@@ -1251,7 +1252,8 @@ void RemoteGrid::paintTile(QPainter* p, const QStyleOptionViewItem& o, const QMo
         drawPicture(p, pic, pm, radius);
     } else {
         p->setPen(Qt::NoPen);
-        p->setBrush(selected || over ? pal.color(QPalette::Window) : fileviews::hoverColor(pal));
+        // Lighter than what it lies on: the tile under the pointer, or the chosen one.
+        p->setBrush(fileviews::raised(selected ? fileviews::chosenColor(pal) : over ? fileviews::hoverColor(pal) : pal.color(QPalette::Window), pal));
         p->drawRoundedRect(pic, radius, radius);
         const files::Kind k = e ? files::kindOf(*e) : files::Kind::Folder;
         const double s = qBound(24.0, qMin(pic.width(), pic.height()) * 0.36, 72.0);

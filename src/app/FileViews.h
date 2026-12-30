@@ -34,6 +34,7 @@ FileView stepped(FileView from, int steps);
 // The colors of a chosen row or tile, and of the one under the pointer.
 QColor chosenColor(const QPalette& pal);
 QColor hoverColor(const QPalette& pal);
+QColor raised(const QColor& c, const QPalette& pal);   // what lies on it: a little nearer to the text
 }  // namespace fileviews
 
 class RemoteModel : public QAbstractTableModel {

@@ -6,6 +6,7 @@
 #include "FileDialogs.h"
 #include "FileIcons.h"
 #include "FileJobs.h"
+#include "Bubble.h"
 #include "FilesChrome.h"
 #include "MenuHelp.h"
 #include "Net.h"
@@ -123,12 +124,15 @@ public:
         const QVariant used = i.data(PlacesList::UsedRole);
         const QRectF line = used.isValid() ? r.adjusted(0, 3, 0, -10) : r;   // the name's; a drive's bar is under it, in the same highlight
         icons::paint(p, i.data(PlacesList::IconRole).toString(), QRectF(r.left() + 10, line.center().y() - 7.5, 17, 17), icon);
-        QString count = i.data(PlacesList::CountRole).toString();
-        if (used.isValid() && r.width() - 46 - fm.horizontalAdvance(count) - 12 < fm.horizontalAdvance(i.data().toString()))
-            count = count.section(QLatin1Char(' '), 0, 1);   // "93.7 MB free" in a narrow column: "93.7 MB"
-        // A narrow column: the name counts more than the free space, which is in the tooltip too.
+        const QString count = i.data(PlacesList::CountRole).toString();
+        // A narrow column: the name counts more than the free space, which is in the tooltip too. All drives show it, or none.
         const int full = fm.horizontalAdvance(count) + 12;
-        const bool room = !used.isValid() || r.width() - 46 - full >= qMin(70, fm.horizontalAdvance(i.data().toString()));
+        bool room = true;
+        for (int d = 0; room && used.isValid() && d < m_list->count(); ++d) {
+            const QListWidgetItem* it = m_list->item(d);
+            if (it->data(PlacesList::UsedRole).isValid())
+                room = r.width() - 46 - fm.horizontalAdvance(it->data(PlacesList::CountRole).toString()) - 12 >= qMin(60, fm.horizontalAdvance(it->text()));
+        }
         const int cw = count.isEmpty() || !room ? 0 : full;
         p->setFont(o.font);
         p->setPen(pal.color(QPalette::PlaceholderText));
@@ -213,7 +217,8 @@ void PlacesList::dragMoveEvent(QDragMoveEvent* e)
         e->accept();
         return;
     }
-    if (!onDrop || !RemoteMime::droppable(e->mimeData()) || place.isEmpty()) {
+    const bool toTrash = place == QLatin1String("trash:");   // (what is on this PC isn't put into the server's Trash)
+    if (!onDrop || !RemoteMime::droppable(e->mimeData()) || place.isEmpty() || (toTrash && !e->mimeData()->hasFormat(RemoteMime::internalFormat()))) {
         setTarget(nullptr);
         e->ignore();
         return;
@@ -398,6 +403,12 @@ QWidget* ServerPage::buildTop()
         keepTabs();
     });
     connect(m_tabBar, &FileTabs::menuWanted, this, &ServerPage::tabMenu);
+    const auto placeOf = [this](int i) { return i < 0 || i >= m_tabs.size() ? QString() : m_tabs.at(i).trash ? QStringLiteral("trash:") : m_tabs.at(i).path; };
+    m_tabBar->setDrops([this, placeOf](int i, const QMimeData* d) {
+        const QString place = placeOf(i);
+        if (blocked() || !m_conn->isOpen() || place.isEmpty() || !RemoteMime::droppable(d)) return false;
+        return place != QLatin1String("trash:") || d->hasFormat(RemoteMime::internalFormat());
+    }, [this, placeOf](int i, const QMimeData* d, Qt::DropAction a) { dropOnPlace(d, a, placeOf(i)); }, &RemoteMime::actionFor);
 
     // The path and the search
     m_navRow = new QWidget;
@@ -570,19 +581,7 @@ QWidget* ServerPage::buildLeft()
             m.exec(b->mapToGlobal(QPoint(0, b->height() + 3)));
         });
     m_places = new PlacesList;
-    m_places->onDrop = [this](const QMimeData* d, Qt::DropAction a, const QString& place) {
-        if (place == QLatin1String("trash:")) {   // dropped on the Trash: to the Trash
-            if (!d->hasFormat(RemoteMime::internalFormat())) return;
-            QStringList paths;
-            for (const QString& line : QString::fromUtf8(d->data(RemoteMime::internalFormat())).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
-                if (line.size() > 2) paths << line.mid(2);   // "D\t<path>" or "F\t<path>"
-            trashPaths(paths);
-            return;
-        }
-        QString folder = place;
-        if (place == QLatin1String("home:")) folder = m_home;
-        if (!folder.isEmpty()) dropOnFolder(d, a, folder);
-    };
+    m_places->onDrop = [this](const QMimeData* d, Qt::DropAction a, const QString& place) { dropOnPlace(d, a, place); };
     m_places->onPin = [this](const QStringList& folders) {
         for (const QString& f : folders) pinFolder(f, true);
     };
@@ -593,6 +592,20 @@ QWidget* ServerPage::buildLeft()
     connect(&m_driveTimer, &QTimer::timeout, this, [this] { if (isVisible()) lookAtDrives(); });
     m_driveTimer.start();
     return m_left;
+}
+
+void ServerPage::dropOnPlace(const QMimeData* d, Qt::DropAction a, const QString& place)
+{
+    if (place == QLatin1String("trash:")) {   // dropped on the Trash: to the Trash
+        if (!d->hasFormat(RemoteMime::internalFormat())) return;
+        QStringList paths;
+        for (const QString& line : QString::fromUtf8(d->data(RemoteMime::internalFormat())).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+            if (line.size() > 2) paths << line.mid(2);   // "D\t<path>" or "F\t<path>"
+        trashPaths(paths);
+        return;
+    }
+    const QString folder = place == QLatin1String("home:") ? m_home : place;
+    if (!folder.isEmpty()) dropOnFolder(d, a, folder);
 }
 
 QWidget* ServerPage::buildMiddle()
@@ -682,6 +695,7 @@ QWidget* ServerPage::buildMiddle()
     m_views->installEventFilter(this);
 
     m_chosen = new ChosenBar(m_views);
+    setProperty("bubbleOver", QVariant::fromValue<QObject*>(m_views));   // messages stand in the middle of the same place
     m_chosen->add(QStringLiteral("download"), QStringLiteral("Download"), [this] { downloadSelected(); });
     m_chosen->add(QStringLiteral("copy"), QStringLiteral("Copy"), [this] { copySelection(false); });
     m_chosen->add(QStringLiteral("cut"), QStringLiteral("Move"), [this] { copySelection(true); });
@@ -2119,6 +2133,7 @@ void ServerPage::openFolder(const QString& path, Nav nav)
     const QStringList select = std::exchange(m_selectAfter, {});
     if (!m_conn->isOpen() || path.isEmpty()) return;
     const bool again = nav == Nav::Again;
+    if (const Bubble* b = Bubble::of(this); !again && b && b->tone() == QLatin1String("err")) untell();   // it was about the last step
     if (again && m_opening != 0) return;   // the user is on the way to another folder
     // Read again in the background: whatever is asked for meanwhile counts, not this.
     const int seq = again ? m_listSeq : ++m_listSeq;
@@ -2237,7 +2252,10 @@ void ServerPage::openFolder(const QString& path, Nav nav)
         showRightPage();
         nothingHere();
         // The view chosen in this folder before, or the usual one. (The same folder again keeps what it has.)
-        const FileView v = changed ? fileviews::fromKey(viewFor(m_path), usualView()) : m_fileView;
+        // Columns stay while one walks up and down in them: the folders beside each other are one view.
+        const auto below = [](const QString& a, const QString& b) { return b == QLatin1String("/") || a.startsWith(b + QLatin1Char('/')); };
+        const bool walking = changed && m_fileView == FileView::Columns && !from.isEmpty() && (below(from, m_path) || below(m_path, from));
+        const FileView v = changed && !walking ? fileviews::fromKey(viewFor(m_path), usualView()) : m_fileView;
         if (v != m_fileView || v == FileView::Columns) setFileView(v, false);
         else shapeTiles();
         m_columns->setListing(m_path, l.entries);

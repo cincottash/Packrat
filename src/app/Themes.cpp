@@ -196,6 +196,7 @@ QCheckBox, QRadioButton { spacing: 8px; }
 QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid @muted; border-radius: 4px; background: @input; }
 QCheckBox::indicator:hover { border-color: @accent; }
 QCheckBox::indicator:checked { background: @accent; border-color: @accent; image: url(@tick); }
+QCheckBox::indicator:indeterminate { background: @accent; border-color: @accent; image: url(@dash); }
 QCheckBox::indicator:disabled { background: @track; border-color: @border; }
 QCheckBox::indicator:checked:disabled { background: @muted; border-color: @muted; }
 /* Sliders. The :disabled rules need the three rules above them: Fusion's own slider looks the same disabled. */
@@ -347,6 +348,7 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     std::sort(keys.begin(), keys.end(), [](const QString& a, const QString& b) { return a.size() > b.size(); });
     for (const QString& k : keys) s.replace(QLatin1Char('@') + k, t.colors.value(k));
     s.replace(QStringLiteral("@tick"), tick);
+    s.replace(QStringLiteral("@dash"), isLight(t.c("accent_text")) ? QStringLiteral(":/dash.svg") : QStringLiteral(":/dash_dark.svg"));
     s.replace(QStringLiteral("@mark"), isLight(t.c("text")) ? QStringLiteral(":/check.svg") : QStringLiteral(":/check_dark.svg"));
     s.replace(QStringLiteral("@family"), QApplication::font().family());
     s.replace(QStringLiteral("@size"), QString::number(QApplication::font().pointSizeF()));

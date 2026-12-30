@@ -408,6 +408,20 @@ public:
         if ((metric == PM_IndicatorWidth || metric == PM_IndicatorHeight) && qobject_cast<const QAbstractItemView*>(widget)) return 16;
         return QProxyStyle::pixelMetric(metric, option, widget);
     }
+    void drawControl(ControlElement what, const QStyleOption* option, QPainter* p, const QWidget* widget) const override
+    {
+        if (what != CE_RubberBand) return QProxyStyle::drawControl(what, option, p, widget);
+        const QColor accent = themeColor("accent", option->palette.color(QPalette::Highlight));   // thin, and clear enough to read through
+        QColor inside = accent;
+        inside.setAlpha(34);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setPen(QPen(accent, 1));
+        p->setBrush(inside);
+        p->drawRoundedRect(QRectF(option->rect).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+        p->restore();
+    }
+
     int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override
     {
         if (hint == QStyle::SH_UnderlineShortcut) return 0;   // Fusion underlines every shortcut letter all the time

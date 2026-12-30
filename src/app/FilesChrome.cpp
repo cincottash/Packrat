@@ -5,6 +5,8 @@
 #include "Themes.h"
 #include "core/Format.h"
 
+#include <QDropEvent>
+#include <QMimeData>
 #include <QAction>
 #include <QApplication>
 #include <QContextMenuEvent>
@@ -306,10 +308,21 @@ namespace {
 class FolderTabs : public QTabBar {
 public:
     using QTabBar::QTabBar;
+    int over = -1;                                // what is dragged would be let go on this one
 
 protected:
-    QSize tabSizeHint(int i) const override { return QSize(210, QTabBar::tabSizeHint(i).height()); }
-    QSize minimumTabSizeHint(int i) const override { return QSize(72, QTabBar::tabSizeHint(i).height()); }
+    void paintEvent(QPaintEvent* e) override
+    {
+        QTabBar::paintEvent(e);
+        if (over < 0 || over >= count()) return;
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(window()->palette().color(QPalette::Highlight), 2));
+        p.drawRoundedRect(QRectF(tabRect(over)).adjusted(2, 2, -3, -2), 7, 7);
+    }
+    QSize tabSizeHint(int) const override { return QSize(210, tabHeight()); }
+    QSize minimumTabSizeHint(int) const override { return QSize(72, tabHeight()); }
+    int tabHeight() const { return fontMetrics().height() + 22; }   // with a × in the tab and without one
     // The name right after the icon. The style centres it in what is left of the tab, so it is made as wide as that.
     void initStyleOption(QStyleOptionTab* o, int i) const override
     {
@@ -393,6 +406,61 @@ void FileTabs::remove(int i)
     fitCloseButtons();
 }
 
+void FileTabs::setDrops(std::function<bool(int, const QMimeData*)> takes, std::function<void(int, const QMimeData*, Qt::DropAction)> onDrop,
+                        std::function<Qt::DropAction(const QMimeData*, Qt::KeyboardModifiers)> action)
+{
+    m_takes = std::move(takes);
+    m_onDrop = std::move(onDrop);
+    m_action = std::move(action);
+    m_bar->setAcceptDrops(true);
+    m_wait.setSingleShot(true);
+    m_wait.setInterval(700);
+    connect(&m_wait, &QTimer::timeout, this, [this] { if (m_over >= 0) m_bar->setCurrentIndex(m_over); });
+}
+
+void FileTabs::setOver(int i)
+{
+    if (i == m_over) return;
+    m_over = i;
+    static_cast<FolderTabs*>(m_bar)->over = i;
+    m_bar->update();
+    if (i >= 0 && i != m_bar->currentIndex()) m_wait.start();
+    else m_wait.stop();
+}
+
+bool FileTabs::dragEvent(QEvent* e)
+{
+    if (e->type() == QEvent::DragLeave) {
+        setOver(-1);
+        return true;
+    }
+    auto* d = static_cast<QDropEvent*>(e);        // (enter and move are drops, too)
+    const int i = m_bar->tabAt(d->position().toPoint());
+    const bool takes = i >= 0 && m_takes(i, d->mimeData());
+    if (e->type() == QEvent::Drop) {
+        setOver(-1);
+        if (!takes) {
+            e->ignore();
+            return true;
+        }
+        const Qt::DropAction a = m_action(d->mimeData(), d->modifiers());
+        d->setDropAction(a);
+        d->accept();
+        m_onDrop(i, d->mimeData(), a);
+        return true;
+    }
+    setOver(takes ? i : -1);
+    if (e->type() == QEvent::DragEnter) {         // the first tab under the pointer may refuse it, the next one not
+        d->acceptProposedAction();
+    } else if (takes) {
+        d->setDropAction(m_action(d->mimeData(), d->modifiers()));
+        d->accept();
+    } else {
+        d->ignore();
+    }
+    return true;
+}
+
 // The only tab can't be closed: it has no ×.
 void FileTabs::fitCloseButtons()
 {
@@ -434,6 +502,7 @@ void FileTabs::showEvent(QShowEvent* e)
 
 bool FileTabs::eventFilter(QObject* o, QEvent* e)
 {
+    if (o == m_bar && m_onDrop && (e->type() == QEvent::DragEnter || e->type() == QEvent::DragMove || e->type() == QEvent::DragLeave || e->type() == QEvent::Drop)) return dragEvent(e);
     if (o == m_bar && e->type() == QEvent::MouseButtonRelease) {
         const auto* me = static_cast<QMouseEvent*>(e);
         if (me->button() == Qt::MiddleButton) {

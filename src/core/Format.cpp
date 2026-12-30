@@ -113,8 +113,8 @@ QString moment(const QDateTime& t, const QDateTime& nowIn)
     const QDateTime local = t.toLocalTime();
     const qint64 ago = local.date().daysTo((nowIn.isValid() ? nowIn : QDateTime::currentDateTime()).toLocalTime().date());
     const QString format = l.dateFormat(QLocale::ShortFormat), time = l.toString(local.time(), QLocale::ShortFormat);
-    if (ago == 0) return QStringLiteral("Today, ") + time;
-    if (ago == 1) return QStringLiteral("Yesterday, ") + time;
+    if (ago == 0) return QStringLiteral("Today ") + time;
+    if (ago == 1) return QStringLiteral("Yesterday ") + time;
     const bool dayFirst = format.indexOf(QLatin1Char('d')) < format.indexOf(QLatin1Char('M')) && !format.startsWith(QLatin1Char('y'));
     const bool year = !(ago > 0 && ago < 300);
     const QString day = en.toString(local.date(), dayFirst ? (year ? QStringLiteral("d MMMM yyyy") : QStringLiteral("d MMMM"))

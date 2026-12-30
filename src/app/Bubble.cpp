@@ -130,7 +130,9 @@ void Bubble::place()
     int floor = m_page->height();
     for (const QWidget* b : m_page->findChildren<QWidget*>())
         if (atTheBottom(b) && b->isVisible()) floor = qMin(floor, b->mapTo(m_page, QPoint(0, 0)).y());
-    move((m_page->width() - width()) / 2, qMax(8, floor - height() - 14));
+    const auto* over = qobject_cast<QWidget*>(m_page->property("bubbleOver").value<QObject*>());   // a part of the page it belongs to
+    const int middle = over && over->isVisible() ? over->mapTo(m_page, QPoint(over->width() / 2, 0)).x() : m_page->width() / 2;
+    move(qBound(8, middle - width() / 2, qMax(8, m_page->width() - width() - 8)), qMax(8, floor - height() - 14));
 }
 
 bool Bubble::eventFilter(QObject* o, QEvent* e)

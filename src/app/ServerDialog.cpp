@@ -32,6 +32,7 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     setWindowTitle(p.name.isEmpty() ? QStringLiteral("Add Server") : QStringLiteral("Server Settings"));
     auto* v = new QVBoxLayout(this);
     auto* form = new QFormLayout;
+    form->setHorizontalSpacing(14);
     m_name = new QLineEdit(p.name);
     m_name->setPlaceholderText(QStringLiteral("Media Server"));
     m_host = new QLineEdit(p.host);

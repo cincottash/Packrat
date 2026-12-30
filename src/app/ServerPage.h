@@ -243,6 +243,7 @@ private:
         bool trash = false;
     };
     void showTab(int i);
+    void dropOnPlace(const QMimeData* d, Qt::DropAction a, const QString& place);   // a folder, "home:" or "trash:"
     void keepTabs();                                          // into the settings
     void nameTab();                                           // the current tab, after the folder shown
     void resetTabs();

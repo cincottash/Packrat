@@ -289,7 +289,7 @@ void SidePanels::drag(const QString& id, const QPoint& from, const QPoint& now)
         seen.setDevicePixelRatio(whole.devicePixelRatio());
         seen.fill(Qt::transparent);
         QPainter t(&seen);
-        t.setOpacity(0.7);
+        t.setOpacity(0.94);   // as a card in the hand (HeldCard): slightly see-through, its text can be read
         t.drawPixmap(0, 0, whole);
         t.end();
         m_spot = new Spot(m_page);

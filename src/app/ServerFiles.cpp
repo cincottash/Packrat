@@ -148,9 +148,10 @@ void ServerPage::changedOnServer(const QStringList& folders, const QStringList& 
     } else if (m_view == View::Search) {
         const bool below = std::any_of(all.cbegin(), all.cend(), [this](const QString& f) { return m_path == QLatin1String("/") || f == m_path || f.startsWith(m_path + QLatin1Char('/')); });
         if (below) lookForAgain();
-    } else if (all.contains(m_path)) {
+    } else if (all.contains(m_path) || std::any_of(all.cbegin(), all.cend(), [this](const QString& f) { return core::parentRemote(f) == m_path; })) {
+        // (Something came into a folder of this one: that folder's date is another one now.)
         const Picked is = picked();
-        if (is.names.isEmpty() || (is.folder == was.folder && is.names == was.names)) m_selectAfter = namesIn(m_path, now);
+        if (all.contains(m_path) && (is.names.isEmpty() || (is.folder == was.folder && is.names == was.names))) m_selectAfter = namesIn(m_path, now);
         openFolder(m_path, Nav::Again);
     }
     if (m_fileView == FileView::Columns)
@@ -1731,11 +1732,15 @@ void ServerPage::loadPreview()
             qint64 bytes = 0;
             int dirs = 0;
             for (const RemoteEntry& e : sel) {
-                bytes += e.isDir ? 0 : e.size;
+                bytes += e.isDir || e.broken ? 0 : e.size;
                 dirs += e.isDir;
             }
-            m_preview->showMessage(QStringLiteral("%1 chosen\n%2%3").arg(items(sel.size()), core::fmt::size(bytes),
-                                                                         dirs > 0 ? QStringLiteral(" in files (Properties counts the folders too)") : QString()));
+            const int single = int(sel.size()) - dirs;
+            QStringList what;
+            if (dirs > 0) what << core::fmt::countOf(dirs, QStringLiteral("folder"), QStringLiteral("folders"));
+            if (single > 0) what << QStringLiteral("%1 (%2)").arg(core::fmt::countOf(single, QStringLiteral("file"), QStringLiteral("files")), core::fmt::size(bytes));
+            m_preview->showMessage(QStringLiteral("%1 chosen\n%2%3").arg(items(sel.size()), what.join(QStringLiteral(", ")),
+                                                                         dirs > 0 ? QStringLiteral("\n\nProperties (Alt+Enter) counts what is in the folders.") : QString()));
         }
         emit previewReady();
         return;
@@ -1855,7 +1860,7 @@ void ServerPage::updateStatusLine()
         const RemoteEntry* e = m_model->at(m_sort->mapToSource(m_sort->index(r, 0)).row());
         if (!e) continue;
         ++shown;
-        bytes += e->isDir ? 0 : e->size;
+        bytes += e->isDir || e->broken ? 0 : e->size;   // (a broken link's own few letters aren't shown as its size either)
     }
     for (const RemoteEntry& e : m_model->entries()) {
         const bool h = baseName(e.name).startsWith(QLatin1Char('.'));
@@ -1865,7 +1870,7 @@ void ServerPage::updateStatusLine()
     const QList<RemoteEntry> sel = selectedEntries();
     QStringList parts;
     if (m_view == View::Search)
-        parts << QStringLiteral("%1 found for \"%2\" below %3").arg(core::fmt::count(shown), m_searchText, m_path);
+        parts << QStringLiteral("%1 found for “%2” below %3").arg(core::fmt::count(shown), m_searchText, m_path);
     else if (m_view == View::Trash) parts << QStringLiteral("Trash: %1").arg(items(shown));
     else if (shown < all) parts << QStringLiteral("%1 of %2").arg(core::fmt::count(shown), items(all));   // the search box holds some back
     else parts << items(shown);
