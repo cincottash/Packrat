@@ -455,7 +455,7 @@ void LibraryPlace::look()
 
 FavoritesPlace::FavoritesPlace(JellyfinClient& c, Settings& s, JellyActions& a) : MediaPlace(c, s, a, q("jellyfin_favorites"), {})
 {
-    m_board->grid()->setRowHeights(46, 76);
+    m_board->grid()->setRowHeights(46, 54);      // (posters about as wide as a library's)
     const auto add = [this](const char* id, const char* name, const char* type, Posters::Shape shape, const QRect& usual, bool atStart) {
         m_board->add(Kind{.id = q(id), .name = q(name), .usual = usual, .atStart = atStart, .least = QSize(3, 3), .fill = [this, type = q(type), shape, id = q(id)](QVBoxLayout* l) {
             m_rows << qMakePair(type, shelf(l, shape, Posters::Row, q("No favorites here yet. A right-click on something adds it.")));
@@ -488,7 +488,7 @@ void FavoritesPlace::itemChanged(const Item& i)
 
 SearchPlace::SearchPlace(JellyfinClient& c, Settings& s, JellyActions& a) : MediaPlace(c, s, a, q("jellyfin_search"), {})
 {
-    m_board->grid()->setRowHeights(46, 76);
+    m_board->grid()->setRowHeights(46, 54);
     const auto add = [this](const char* id, const char* name, const char* type, Posters::Shape shape, const QRect& usual, bool atStart) {
         m_board->add(Kind{.id = q(id), .name = q(name), .usual = usual, .atStart = atStart, .least = QSize(3, 3), .fill = [this, type = q(type), shape, id = q(id)](QVBoxLayout* l) {
             m_rows << qMakePair(type, shelf(l, shape, Posters::Row, q("Nothing has that name.")));
