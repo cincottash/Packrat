@@ -54,7 +54,7 @@ MachinesTab::MachinesTab(Tailnet& net, Settings& s, QWidget* parent) : TailTab(n
 
     auto* top = new QHBoxLayout;
     m_search = new QLineEdit;
-    m_search->setPlaceholderText(QStringLiteral("Search by name, address, system"));
+    m_search->setPlaceholderText(QStringLiteral("Search by Name, Address, System"));
     m_search->setClearButtonEnabled(true);
     m_search->setMinimumWidth(220);
     m_search->setMaximumWidth(560);

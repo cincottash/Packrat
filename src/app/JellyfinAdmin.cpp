@@ -1511,7 +1511,7 @@ public:
         m_board->grid()->setRowHeights(42, 72);
         m_board->add(Kind{.id = q("activity"), .name = q("Activity"), .usual = QRect(0, 0, 12, 12), .least = QSize(5, 3), .fill = [this](QVBoxLayout* l) {
             m_list = list(l, {.key = q("jellyfin_activity"), .headers = {q("What"), q("User"), q("When"), q("Kind")}, .kinds = {RowKind::TwoLines, RowKind::Text, RowKind::Text, RowKind::State},
-                              .columns = {.widths = {420, 120, 150, 130}, .sortColumn = 2, .sortOrder = Qt::DescendingOrder, .least = {0, 70, 0, 0}}, .search = q("Search the activity"),
+                              .columns = {.widths = {420, 120, 150, 130}, .sortColumn = 2, .sortOrder = Qt::DescendingOrder, .least = {0, 70, 0, 0}}, .search = q("Search the Activity"),
                               .shows = {{q("Everything"), q("all")}, {q("Problems"), q("problem")}, {q("What Users Did"), q("user")}, {q("What the Server Did"), q("!user")}}});
             m_more = button(m_list->top(), q("Show More"), [this] { m_c.setActivityCount(int(m_c.activity().size()) + 300); }, "", q("Older ones."));
             connect(m_list, &List::opened, this, [this](const QString& id) {
@@ -1566,7 +1566,7 @@ public:
         m_board->grid()->setRowHeights(42, 72);
         m_board->add(Kind{.id = q("tasks"), .name = q("Tasks"), .usual = QRect(0, 0, 8, 12), .least = QSize(5, 3), .fill = [this](QVBoxLayout* l) {
             m_list = list(l, {.key = q("jellyfin_tasks"), .headers = {q("Task"), q("State"), q("When"), QString()}, .kinds = {RowKind::Name, RowKind::State, RowKind::Text, RowKind::Button},
-                              .columns = {.widths = {300, 190, 160, 90}, .fillMin = 170, .sortColumn = 0, .least = {0, 110, 90, 0}}, .search = q("Search for a task"),
+                              .columns = {.widths = {300, 190, 160, 90}, .fillMin = 170, .sortColumn = 0, .least = {0, 110, 90, 0}}, .search = q("Search for a Task"),
                               .shows = {{q("All"), q("all")}, {q("Running"), q("running")}, {q("Failed"), q("failed")}}, .sentence = true});
             connect(m_list, &List::clicked, this, [this](const QString& id, int column) { if (column == 3) toggle(id); });
             connect(m_list, &List::chosenChanged, this, [this] { showTask(); });

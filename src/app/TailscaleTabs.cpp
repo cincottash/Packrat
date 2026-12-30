@@ -618,7 +618,7 @@ public:
         cards->add(CardBoard::Left, QStringLiteral("USERS"), &v);
         auto* top = new QHBoxLayout;
         auto* filter = new TextFilter(this);
-        m_search = searchField(QStringLiteral("Search by name, email, role"));
+        m_search = searchField(QStringLiteral("Search by Name, Email, Role"));
         top->addWidget(m_search, 10);
         top->addStretch(1);
         m_invite = new QPushButton(QStringLiteral("Invite Someone…"));
@@ -920,7 +920,7 @@ public:
         cards->add(CardBoard::Left, QStringLiteral("CHANGE LOG"), &v);
         auto* top = new QHBoxLayout;
         auto* filter = new TextFilter(this);
-        m_search = searchField(QStringLiteral("Search the changes"));
+        m_search = searchField(QStringLiteral("Search the Changes"));
         m_days = new QComboBox;
         for (const auto& d : {qMakePair(1, "The Last Day"), qMakePair(7, "The Last 7 Days"), qMakePair(30, "The Last 30 Days"), qMakePair(90, "The Last 90 Days")})
             m_days->addItem(QLatin1String(d.second), d.first);
