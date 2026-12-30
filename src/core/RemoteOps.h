@@ -101,6 +101,9 @@ struct Trashed {
 };
 Trashed parseTrashed(const QString& output);
 QString trashListCommand();
+// Which drives are mounted at or below a folder: one line "MOUNT<tab><where>" each. (Links in its path are followed.)
+QString mountedInCommand(const QString& folder);
+QStringList parseMountedIn(const QString& output);
 QString trashCountCommand();                                      // prints how many there are (quick: no sizes)
 QList<TrashItem> parseTrashList(const QString& output);
 // Back where it was (not over a file that's there now: the restore then fails and says so).

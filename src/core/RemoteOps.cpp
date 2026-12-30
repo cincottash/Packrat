@@ -430,6 +430,20 @@ QString trashListCommand()
         "printf 'TRASH\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$t\" \"$n\" \"$o\" \"$d\" \"$s\" \"$k\" \"$w\"; done; done");
 }
 
+QString mountedInCommand(const QString& folder)
+{
+    return bins() + QStringLiteral("k_p=$(cd -- %1 && pwd -P) || exit 1; k_p=${k_p%/}; [ -r /proc/self/mounts ] || exit 1; "
+                                   "k_mounts | while IFS= read -r m; do case \"${m%/}\" in \"$k_p\"|\"$k_p\"/*) printf 'MOUNT\\t%s\\n' \"$m\";; esac; done").replace(QLatin1String("%1"), q(folder));
+}
+
+QStringList parseMountedIn(const QString& output)
+{
+    QStringList out;
+    for (const QString& line : output.split(QLatin1Char('\n')))
+        if (line.startsWith(QLatin1String("MOUNT\t"))) out << line.mid(6);
+    return out;
+}
+
 QString trashCountCommand()
 {
     return bins() + QStringLiteral("k_bins | while IFS= read -r t; do k_infos \"$t\"; done | wc -l");

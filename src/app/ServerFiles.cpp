@@ -965,7 +965,18 @@ void ServerPage::deleteSelectedForever()
         for (const QString& p : paths) {
             if (c.stopped()) break;
             QString err;
-            const bool ok = dirs.contains(p) ? s.removeTree(p, &err) : s.removeFile(p, &err);
+            bool ok = true;
+            if (dirs.contains(p)) {
+                // Never into another drive that is mounted in the folder. Not known: nothing is deleted.
+                QByteArray out;
+                int code = -1;
+                const bool looked = s.exec(remote::mountedInCommand(p), &out, nullptr, &code, nullptr) && code == 0;
+                const QStringList drives = remote::parseMountedIn(QString::fromUtf8(out));
+                if (!looked) err = QStringLiteral("The app couldn't look whether another drive is mounted in it.");
+                else if (!drives.isEmpty()) err = QStringLiteral("The drive %1 is mounted in it.").arg(drives.first());
+                ok = looked && drives.isEmpty();
+            }
+            if (ok) ok = dirs.contains(p) ? s.removeTree(p, &err) : s.removeFile(p, &err);
             if (ok) {
                 r.gone << p;
                 continue;
