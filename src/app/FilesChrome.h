@@ -29,6 +29,7 @@ public:
 protected:
     void mousePressEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent* e) override;
+    void paintEvent(QPaintEvent* e) override;                 // the padlock of a server that is read only (ReadOnly::mark)
 };
 
 // A flat button with a line icon (and a text beside it); checked: tinted, its icon in the accent color.

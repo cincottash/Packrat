@@ -27,6 +27,7 @@ public:
     RemoteProperties(const QList<core::RemoteEntry>& items, const QString& folder, QWidget* parent = nullptr);
     void setProps(const QList<core::remote::Props>& props);
     void setFailed(const QString& why);
+    void setReadOnly(const QString& why);   // the rights and the owner are only shown, with the reason below them
     // OK with something changed calls this instead of closing: then saved() closes, notSaved() says why it didn't work.
     void onSave(std::function<void()> f) { m_save = std::move(f); }
     void saved();
@@ -53,6 +54,7 @@ private:
     QCheckBox* m_bits[9] = {};
     QLabel* m_modeText = nullptr;
     QLabel* m_problem = nullptr;
+    QLabel* m_locked = nullptr;
     QLineEdit* m_owner = nullptr;
     QLineEdit* m_group = nullptr;
     QCheckBox* m_recursive = nullptr;

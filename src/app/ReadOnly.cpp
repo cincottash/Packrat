@@ -10,6 +10,8 @@
 #include <QIconEngine>
 #include <QPainter>
 
+#include <cmath>
+
 namespace {
 // Drawn anew each time, so it has the colors of the theme there is.
 class Padlock : public QIconEngine {
@@ -71,6 +73,30 @@ QIcon ReadOnly::padlock() { return QIcon(new Padlock); }
 
 QColor ReadOnly::color() { return themes::now() ? QColor(themes::now()->c(QStringLiteral("warn"))) : QColor(Qt::darkYellow); }
 
+static QColor mixed(const QColor& a, const QColor& b, double part)
+{
+    const auto mix = [part](int x, int y) { return int(x * part + y * (1 - part)); };
+    return QColor(mix(a.red(), b.red()), mix(a.green(), b.green()), mix(a.blue(), b.blue()));
+}
+
+QColor ReadOnly::ground()
+{
+    const themes::Theme* t = themes::now();
+    if (!t) return QColor(0xfe, 0xf3, 0xc7);
+    const QColor card(t->c(QStringLiteral("card")));
+    // (In a light theme the amber for words is a dark brown: thinned out it would be pink.)
+    return card.lightnessF() > 0.5 ? QColor(t->c(QStringLiteral("warn_bg"))) : mixed(color(), card, 0.11);
+}
+
+QColor ReadOnly::edge()
+{
+    const themes::Theme* t = themes::now();
+    if (!t) return color();
+    const QColor card(t->c(QStringLiteral("card")));
+    if (std::abs(QColor(t->c(QStringLiteral("border"))).lightnessF() - card.lightnessF()) > 0.6) return color();   // a theme with strong lines
+    return card.lightnessF() > 0.5 ? mixed(themes::mark(*t, QStringLiteral("warn")), card, 0.7) : mixed(color(), card, 0.5);
+}
+
 void ReadOnly::mark(QComboBox* servers)
 {
     const auto show = [servers] {
@@ -84,5 +110,7 @@ void ReadOnly::mark(QComboBox* servers)
 
 void ReadOnly::mark(QAction* entry, const QString& server)
 {
-    if (core::SshSession::isReadOnly(server)) entry->setIcon(padlock());
+    if (!core::SshSession::isReadOnly(server)) return;
+    if (entry->isCheckable()) entry->setProperty("padlock", true);   // (its tick stands where an icon would: PopMenu draws it at the right end)
+    else entry->setIcon(padlock());
 }

@@ -34,6 +34,8 @@ public:
     // The padlock beside a server's name. In a list of servers (their names are the entries' data) it comes and goes by itself.
     static QIcon padlock();
     static QColor color();                                    // amber, as the theme has it for what needs a look
+    static QColor ground();                                   // and, soft, behind the words and around them
+    static QColor edge();
     static void mark(QComboBox* servers);
     static void mark(QAction* entry, const QString& server);
 

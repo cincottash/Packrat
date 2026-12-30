@@ -46,6 +46,20 @@ QAction* PopMenu::add(const QString& icon, const QString& text, std::function<vo
     return a;
 }
 
+void PopMenu::paintEvent(QPaintEvent* e)
+{
+    QMenu::paintEvent(e);
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QList<QAction*> all = actions();
+    for (QAction* a : all) {
+        if (!a->property("padlock").toBool()) continue;
+        const QRect r = actionGeometry(a);
+        const bool chosen = a == activeAction() && a->isEnabled();       // (on the blue of the row pointed at)
+        icons::paint(&p, QStringLiteral("lock"), QRectF(r.right() - 24, r.center().y() - 7, 15, 15), chosen ? palette().color(QPalette::HighlightedText) : ReadOnly::color());
+    }
+}
+
 void PopMenu::mousePressEvent(QMouseEvent* e)
 {
     if (e->button() == Qt::LeftButton || !rect().contains(e->position().toPoint())) QMenu::mousePressEvent(e);
@@ -239,10 +253,9 @@ void ServerButton::paintEvent(QPaintEvent*)
     p.setRenderHint(QPainter::Antialiasing);
     const QPalette pal = window()->palette();
     const bool over = underMouse() || isDown();
-    const themes::Theme* t = m_locked ? themes::now() : nullptr;
     const QColor amber = ReadOnly::color();
-    p.setPen(QPen(hasFocus() ? pal.color(QPalette::Highlight) : t ? (over ? amber : QColor(t->c(QStringLiteral("warn_border")))) : over ? pal.color(QPalette::PlaceholderText) : pal.color(QPalette::Mid), 1));
-    p.setBrush(t ? QColor(t->c(QStringLiteral("warn_bg"))) : m_card ? fileviews::hoverColor(pal) : pal.color(QPalette::Button));
+    p.setPen(QPen(hasFocus() ? pal.color(QPalette::Highlight) : m_locked ? (over ? amber : ReadOnly::edge()) : over ? pal.color(QPalette::PlaceholderText) : pal.color(QPalette::Mid), 1));
+    p.setBrush(m_locked ? ReadOnly::ground() : m_card ? fileviews::hoverColor(pal) : pal.color(QPalette::Button));
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const double radius = m_card ? 10 : r.height() / 2;
     p.drawRoundedRect(r, radius, radius);

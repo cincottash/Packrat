@@ -1,6 +1,7 @@
 #include "NetworkPage.h"
 
 #include "ActivityLog.h"
+#include "FilesChrome.h"
 #include "ReadOnly.h"
 #include "AppData.h"
 #include "Cards.h"
@@ -329,7 +330,12 @@ QWidget* NetworkPage::buildRight()
             if (d.ip != ip || m_s.servers.isEmpty()) continue;
             m.addSeparator();
             const bool one = m_s.servers.size() == 1;
-            QMenu* in = one ? &m : m.addMenu(QStringLiteral("Use for Server"));
+            QMenu* in = &m;
+            if (!one) {
+                in = new PopMenu(&m);
+                in->setTitle(QStringLiteral("Use for Server"));
+                m.addMenu(in);
+            }
             for (const core::SshProfile& p : std::as_const(m_s.servers)) {
                 const bool now = p.tailscaleHost == d.ip;
                 QAction* a = in->addAction(one ? QStringLiteral("Use for %1").arg(p.name) : p.name, this, [this, now, server = p.name, d] {

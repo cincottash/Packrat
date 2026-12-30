@@ -1511,6 +1511,7 @@ void ServerPage::buildMenu()
     changes(pageAct(m_menu, QStringLiteral("Upload &Folder…"), [this] { uploadFolder(); }));
     pageAct(m_menu, QStringLiteral("D&ownload…"), [this] { downloadSelected(); });
     QMenu* archive = m_menu->addMenu(QStringLiteral("Co&mpress"));
+    connect(m_menu, &QMenu::aboutToShow, this, [this, zip = archive->menuAction()] { menus::setAvailable(zip, lockedWhy().isEmpty(), lockedWhy()); });
     changes(pageAct(archive, QStringLiteral("To a .&zip File"), [this] { compressSelection(core::remote::ArchiveKind::Zip); }));
     changes(pageAct(archive, QStringLiteral("To a .&tar.gz File"), [this] { compressSelection(core::remote::ArchiveKind::TarGz); }));
     changes(pageAct(m_menu, QStringLiteral("&Extract Here"), [this] { extractSelection(false); }));
@@ -1683,12 +1684,12 @@ void ServerPage::fillServerMenu(PopMenu* m)
         if (open) m->add(QStringLiteral("unlink"), QStringLiteral("Disconnect"), [this] { if (leaveJobs(QStringLiteral("Disconnect"))) disconnect(); });
         else menus::setAvailable(m->add(QStringLiteral("plug"), QStringLiteral("Connect"), [this] { connectCurrent(); }), !m_connecting, now);
         menus::setAvailable(m->add(QStringLiteral("rename"), QStringLiteral("Edit…"), [this] { editServer(); }), !m_connecting, now);
-        menus::setAvailable(m->add(QStringLiteral("close"), QStringLiteral("Remove…"), [this] { removeServer(); }), !m_connecting, now);
         QAction* lock = m->add({}, QStringLiteral("Read Only"), [this, on = !cur->readOnly] { setReadOnly(on); });
         lock->setCheckable(true);
         lock->setChecked(cur->readOnly);
         const QString wait = cur->readOnly ? QString() : ReadOnly::all().whyNotOn(cur->name);
         menus::setAvailable(lock, wait.isEmpty(), wait, kReadOnlyTip);
+        menus::setAvailable(m->add(QStringLiteral("close"), QStringLiteral("Remove…"), [this] { removeServer(); }), !m_connecting, now);
         m->add(QStringLiteral("phone"), QStringLiteral("Add to Phone…"), [this] { addToPhone(); })
             ->setToolTip(QStringLiteral("Shows a QR code: the phone app scans it and has this server's settings (never the password)."));
     }

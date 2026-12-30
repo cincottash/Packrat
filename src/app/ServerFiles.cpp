@@ -1493,6 +1493,7 @@ void ServerPage::showProperties()
         if (dlg) dlg->setProps(remote::parseProps(out));
     });
     // The changes are made while the window is open: what the server says against them is read where they were asked for.
+    d.setReadOnly(lockedWhy());
     if (!inTrash)
         d.onSave([this, dlg, paths] {
             const remote::Rights rights = dlg->rights();

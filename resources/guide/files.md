@@ -18,6 +18,8 @@ Drag files from Explorer into the list to upload them. Drag items onto Explorer,
 ## Delete, and Get It Back
 Delete moves items to the **Trash** of the drive they are on, so it takes no time and no room. Open **Trash** at the left and click **Restore** to put them back. It shows the Trash of all drives. Shift+Delete is for good, and asks first.
 If you may not make folders at the top of a drive, it can't have a Trash. Packrat then asks before it copies anything to the system drive.
+## Make Sure Nothing Gets Changed
+Click the server's name at the top right and choose **Read Only**. Nothing on that server can be changed or deleted from Packrat then; you can still open, search and download. The same entry turns it off again.
 ## See How Big a Folder Is
 Alt+Enter opens **Properties**: how much a folder holds, how many files, and who may read or change it.
 ## Change How the Page Looks

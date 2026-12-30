@@ -237,9 +237,6 @@ QTabBar QToolButton::left-arrow { image: url(@left); width: 12px; height: 12px; 
 QTabBar QToolButton::right-arrow:disabled, QTabBar QToolButton::left-arrow:disabled { image: none; }
 QTabWidget > QWidget > QWidget QLabel, QTabWidget QCheckBox { background: transparent; }
 QLabel#banner { background: @warn_bg; color: @warn; border: 1px solid @warn_border; border-radius: 6px; padding: 6px 10px; }
-QFrame#lockStrip { background: transparent; border: 1px solid @border; border-radius: 8px; }
-QFrame#lockStrip[on="true"] { background: @warn_bg; border-color: @warn_border; }
-QFrame#lockStrip QLabel { background: transparent; }
 QLabel#emptyText { color: @muted; font-size: 11pt; background: transparent; }
 QListWidget#sidebar { background: @card; border: none; border-right: 1px solid @border; border-radius: 0; padding: 8px 0; }
 QFrame#dropSpot { background: transparent; border: none; }

@@ -1,6 +1,7 @@
 #include "TailscaleTabs.h"
 
 #include "CardBoard.h"
+#include "FilesChrome.h"
 #include "ReadOnly.h"
 
 #include "FileDialogs.h"
@@ -376,7 +377,9 @@ QMenu* MachinesTab::machineMenu(const Machine& m, QWidget* parent)
     const core::SshProfile* p = serverOf(m);
     add(QStringLiteral("Open in Console"), p ? QString() : QStringLiteral("It isn't one of your servers yet: Use for Server connects it with one."),
         [this, m] { if (const core::SshProfile* s = serverOf(m)) emit openConsole(*s); });
-    QMenu* use = menu->addMenu(QStringLiteral("Use for Server"));
+    auto* use = new PopMenu(menu);
+    use->setTitle(QStringLiteral("Use for Server"));
+    menu->addMenu(use);
     for (const core::SshProfile& s : m_s.servers) {
         QAction* a = use->addAction(s.name, this, [this, name = s.name, m] { useForServer(name, m); });
         a->setCheckable(true);

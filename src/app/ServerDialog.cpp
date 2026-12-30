@@ -191,9 +191,8 @@ void ServerDialog::lockMoved(bool on)
 void ServerDialog::showLock()
 {
     const bool on = m_readOnly->isChecked();
-    m_lock->setProperty("on", on);
-    m_lock->style()->unpolish(m_lock);
-    m_lock->style()->polish(m_lock);
+    m_lock->setStyleSheet(QStringLiteral("QFrame#lockStrip { background: %1; border: 1px solid %2; border-radius: 8px; }")
+                              .arg(on ? ReadOnly::ground().name() : QStringLiteral("transparent"), (on ? ReadOnly::edge() : palette().color(QPalette::Mid)).name()));
     m_padlock->setPixmap(icons::pixmap(QStringLiteral("lock"), on ? ReadOnly::color() : palette().color(QPalette::PlaceholderText), 18, devicePixelRatioF()));
     if (m_setupRunning) return;
     menus::setAvailable(m_setUpKey, !on && ReadOnly::why(m_lockName).isEmpty(),
