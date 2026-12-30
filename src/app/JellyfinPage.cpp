@@ -906,7 +906,9 @@ void JellyfinPage::showState()
         }
         showMenu();
         // (until it is sized by hand, a library's longer name makes it a little wider)
-        const int usual = qBound(kMenuWidth, m_list->sizeHintForColumn(0) + 26, 220);
+        int longest = 0;
+        for (int i = 0; i < m_list->count(); ++i) longest = qMax(longest, m_list->fontMetrics().horizontalAdvance(m_list->item(i)->text()));
+        const int usual = qBound(kMenuWidth, longest + 66, 220);
         const int width = qBound(kMenuLeast, m_s.panelWidth(q("jellyfin_menu"), usual), kMenuMost);
         const bool right = m_sides->onRight(q("menu"));
         if (m_side->width() != width && !m_split->property("sized").toBool()) {

@@ -127,6 +127,10 @@ protected:
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(palette().color(QPalette::Window));     // (what is under it doesn't shine through the words)
+        p.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 8, 8);
         cardlock::paintPlace(p, rect(), palette(), true);  // as for a card
     }
 };

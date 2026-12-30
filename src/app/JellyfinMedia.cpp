@@ -686,7 +686,7 @@ void About::fit()
 {
     // As high as the card, unless that takes the words their room.
     const bool wide = m_picture->shape > 1.2;
-    int w = qBound(84, qRound(width() * (wide ? 0.38 : 0.36)), wide ? 560 : 320);      // (an episode's buttons fit into one row beside it)
+    int w = qBound(84, qRound(width() * 0.36), wide ? 560 : 320);
     int h = qRound(w / m_picture->shape);
     const int most = qMax(120, height());
     if (h > most) {
@@ -956,11 +956,11 @@ void TitlePlace::related() { askLike(); }
 // ---- an episode ----
 EpisodePlace::EpisodePlace(JellyfinClient& c, Settings& s, JellyActions& a) : ItemPlace(c, s, a, q("jellyfin_episode"), {{JellyfinClient::Sessions, 10}})
 {
-    m_board->grid()->setRowHeights(46, 64);
+    m_board->grid()->setRowHeights(46, 70);
     addAbout(QRect(0, 0, 8, 6));
     addChecks(QRect(8, 0, 4, 4), q("Check"));
     addPlayOn(QRect(8, 4, 4, 2));
-    m_board->add(Kind{.id = q("season"), .name = q("More of This Season"), .usual = QRect(0, 6, 12, 5), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
+    m_board->add(Kind{.id = q("season"), .name = q("More of This Season"), .usual = QRect(0, 6, 12, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
         m_others = shelf(l, Posters::Wide, Posters::Row, q("This season has no other episodes."));
         m_others->words = [](const Item& i) { return qMakePair(i.episode >= 0 ? QStringLiteral("%1. %2").arg(i.episode).arg(i.name) : i.name, left(i).isEmpty() ? length(i.ticks) : left(i)); };
         connect(m_others, &Posters::filled, this, [this] { m_others->reveal(m_item.id); });

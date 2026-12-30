@@ -129,7 +129,7 @@ public:
             m_libraries = new Rows(Rows::Table);
             l->addWidget(dash::scrolled(m_libraries), 1);
             connect(m_libraries, &Rows::opened, this, [this](const QString& id) { emit placeWanted(q("library/") + id); });
-        }, .tip = q("What is in each library, its folder, and when it was looked through last."), .link = q("Add Library…"), .linked = [this] { emit placeWanted(q("libraries/add")); }});
+        }, .tip = q("What is in each library, its folder, and when it was looked through last."), .link = q("Add Library…"), .linked = [this] { emit placeWanted(q("libraries/add")); }, .low = 3});
         m_board->add(Kind{.id = q("tasks"), .name = q("Running Tasks"), .usual = QRect(8, 3, 4, 2), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
             QVBoxLayout* v = inside(l, 8);
             m_tasks = new Rows(Rows::Bars);
@@ -863,7 +863,7 @@ public:
                 if (const QString x = v.toString().trimmed(); !x.isEmpty() && !good(x)) return {QLatin1String(key), QStringLiteral("“%1” isn't an address. Type one such as %2.").arg(x, QLatin1String(like))};
             return {};
         };
-        m_board->add(Kind{.id = q("server"), .name = q("Address and Ports"), .usual = QRect(0, 0, 6, 11), .least = QSize(4, 4), .fill = [this, later, place, lines](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("server"), .name = q("Address and Ports"), .usual = QRect(0, 0, 6, 10), .least = QSize(4, 4), .fill = [this, later, place, lines](QVBoxLayout* l) {
             Form* f = form(l, P::Networking, {
                 {.type = Field::Number, .key = q("InternalHttpPort"), .title = q("Port"), .least = 1, .most = 65535},
                 {.type = Field::Text, .key = q("BaseUrl"), .title = q("Path"), .note = q("Only when Jellyfin is behind a proxy under a path."), .hint = q("/jellyfin")},
@@ -884,7 +884,7 @@ public:
                 return {};
             };
         }});
-        m_board->add(Kind{.id = q("outside"), .name = q("From Outside"), .usual = QRect(6, 0, 6, 14), .least = QSize(4, 4), .fill = [this, later, place, range, lines](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("outside"), .name = q("From Outside"), .usual = QRect(6, 0, 6, 13), .least = QSize(4, 4), .fill = [this, later, place, range, lines](QVBoxLayout* l) {
             Form* f = form(l, P::Networking, {
                 {.type = Field::Switch, .key = q("EnableRemoteAccess"), .title = q("Can Be Reached From Outside"), .note = q("Off: only from your home network. Tailscale counts as outside unless it is in the list under Home Network.")},
                 {.type = Field::Lines, .key = q("KnownProxies"), .title = q("Your Proxy's Address"), .note = q("So that Jellyfin sees who really connects. For Nginx Proxy Manager in Docker: its container's address or network."), .hint = q("172.18.0.0/16")},
@@ -902,7 +902,7 @@ public:
                 return {};
             };
         }});
-        m_board->add(Kind{.id = q("home"), .name = q("Home Network"), .usual = QRect(0, 11, 6, 8), .least = QSize(4, 3), .fill = [this, later, range, lines](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("home"), .name = q("Home Network"), .usual = QRect(0, 10, 6, 7), .least = QSize(4, 3), .fill = [this, later, range, lines](QVBoxLayout* l) {
             Form* f = form(l, P::Networking, {
                 {.type = Field::Lines, .key = q("LocalNetworkSubnets"), .title = q("What Counts as Home"), .note = q("One in each line. Empty: all private addresses. With 100.64.0.0/10 Tailscale counts as home."), .hint = q("192.168.1.0/24")},
                 {.type = Field::Switch, .key = q("AutoDiscovery"), .title = q("Apps Find It by Themselves"), .note = q("On the home network, without typing its address.")},
@@ -1063,7 +1063,7 @@ public:
             connect(m_list, &List::clicked, this, [this](const QString&, int column) { if (column < 3) reveal(q("library")); });
             connect(m_list, &List::opened, this, [this](const QString& id) { emit placeWanted(q("library/") + id); });
         }, .link = q("Add Library…"), .linked = [this] { addLibrary(); }, .low = 5});
-        m_board->add(Kind{.id = q("library"), .name = q("The Chosen Library"), .usual = QRect(7, 0, 5, 11), .least = QSize(4, 4), .fill = [this](QVBoxLayout* l) { makeDetails(l); }, .low = 10});
+        m_board->add(Kind{.id = q("library"), .name = q("The Chosen Library"), .usual = QRect(7, 0, 5, 11), .least = QSize(4, 4), .fill = [this](QVBoxLayout* l) { makeDetails(l); }, .low = 12});
         start();
     }
 
