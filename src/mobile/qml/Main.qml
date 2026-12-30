@@ -221,7 +221,7 @@ ApplicationWindow {
             docker: "DockerPage", container: "DockerContainer", stack: "DockerStack", variables: "DockerVariables", clean: "DockerClean"
         }
         const part = name.split(":")
-        if (part[0] === "lock") { App.setReadOnly(App.server.name, true); return true }
+        if (part[0] === "lock" || part[0] === "unlock") { App.setReadOnly(App.server.name, part[0] === "lock"); return true }
         sheet.close()
         if (part[0] !== "same") stack.pop(null, StackView.Immediate)
         if (part[0] === "services" || part[0] === "log") App.services.refresh()

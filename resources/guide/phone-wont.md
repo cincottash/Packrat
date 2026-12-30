@@ -1,5 +1,5 @@
 title: The Phone App Doesn't Connect
-intro: Five things that get in the way, and how to get past them.
+intro: Six things that get in the way, and how to get past them.
 minutes: 2
 for: pc, phone
 
@@ -13,6 +13,9 @@ phone: open: add-server
 It's the password of your user on the server, not Jellyfin's and not the phone's.
 ## Fingerprint Doesn't Work
 The phone needs a screen lock first: Android's **Settings**, **Security**. Then turn on **Unlock With Fingerprint or PIN** in the app's settings.
+## Everything That Changes Something Is Grey
+**Read Only** is on for this server. Tap the padlock at the top and turn it off. An upload that waited goes on then.
+phone: open: servers
 ## It Disconnects When I Leave the App
 Android does that to save battery. Turn on **Stay Connected in the Background** in the app's settings.
 phone: open: settings

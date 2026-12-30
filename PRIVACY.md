@@ -9,7 +9,8 @@ accounts, no ads, no analytics and no tracking, and its developer receives none 
 
 ## What the phone app keeps on your phone
 
-- The servers you add (name, addresses, port, user name, media folder), the commands you save, and your settings.
+- The servers you add (name, addresses, port, user name, media folder, and whether Read Only is on), the commands you save,
+  and your settings.
 - The app's own SSH key, and, if you enter them, your Tailscale key, your DuckDNS token and your Nginx Proxy Manager
   email and password. These are encrypted with a key that Android's Keystore holds and never gives out.
 - This phone's own address in your Tailscale network, to mark it in the list of your machines.

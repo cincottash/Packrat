@@ -20,7 +20,8 @@ QString pageButton(const QString& page)
         {QStringLiteral("files"), QStringLiteral("Open Files")},         {QStringLiteral("configs"), QStringLiteral("Open Config Files")},
         {QStringLiteral("console"), QStringLiteral("Open the Console")}, {QStringLiteral("network"), QStringLiteral("Open Network")},
         {QStringLiteral("tailscale"), QStringLiteral("Open Tailscale")}, {QStringLiteral("docker"), QStringLiteral("Open Docker")},
-        {QStringLiteral("settings"), QStringLiteral("Open Settings")},   {QStringLiteral("add-server"), QStringLiteral("Add a Server")}};
+        {QStringLiteral("settings"), QStringLiteral("Open Settings")},   {QStringLiteral("servers"), QStringLiteral("Open Your Servers")},
+        {QStringLiteral("add-server"), QStringLiteral("Add a Server")}};
     return names.value(page);
 }
 

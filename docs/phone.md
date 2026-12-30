@@ -37,6 +37,10 @@ A newer version installs over the one you have; its servers and settings stay.
 - **Guide:** the book at the top of the first screen. How things are set up, and what to do when something doesn't work, step by
   step and without the internet. Steps that are done already have their tick.
 - **Settings:** themes, text size, and a lock with fingerprint or PIN.
+- **Read Only:** a switch in each server's settings (tap a server in the list, or the padlock). The phone can then look at
+  that server and copy from it, but not change or delete anything on it: what changes something is grey and says why, and an
+  upload that isn't finished waits. It is this phone's own switch; the PC has its own. What you type into the Console isn't
+  covered.
 - **Scrolling screenshots:** the phone's own (**Capture more**, or Samsung's **Scroll capture**) take in a whole list, log
   or file, not just what's on the screen.
 
