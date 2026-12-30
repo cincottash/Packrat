@@ -22,6 +22,8 @@ class QLabel;
 class QMenu;
 class QToolButton;
 class QVBoxLayout;
+class HeldCard;
+class SidePanels;
 
 class DashGrid : public QWidget {
     Q_OBJECT
@@ -95,6 +97,7 @@ signals:
 protected:
     bool eventFilter(QObject* o, QEvent* e) override;
     void resizeEvent(QResizeEvent* e) override;
+    void hideEvent(QHideEvent* e) override;
     void paintEvent(QPaintEvent* e) override;
 
 private:
@@ -136,6 +139,7 @@ private:
     void scroll();
     void grow();
     void keepBar(bool keep);
+    void land();                                         // the dragged card is at its place at once
     QWidget* view() const { return parentWidget(); }     // the scroll area's viewport
 
     Settings& m_s;
@@ -155,6 +159,11 @@ private:
     QHash<QString, QPair<QRect, QRect>> m_way;           // from, to
 
     QString m_pressed, m_held;                           // the card under the pressed button; dragged or resized
+    QString m_landing;                                   // let go, on its way to its place
+    QPointer<HeldCard> m_hand;                           // the picture of the dragged card, over the whole window
+    QPointer<SidePanels> m_beside;                       // the panels beside this page: they make room for a card
+    bool m_out = false;                                  // held outside the page
+    bool m_makingWay = false;
     bool m_corner = false;
     QPointF m_pressAt, m_last;
     QRect m_startRect;

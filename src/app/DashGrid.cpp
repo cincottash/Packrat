@@ -1,7 +1,9 @@
 #include "DashGrid.h"
 
 #include "Cards.h"
+#include "HeldCard.h"
 #include "MenuHelp.h"
+#include "SidePanels.h"
 
 #include <QAbstractScrollArea>
 #include <QApplication>
@@ -71,6 +73,7 @@ DashGrid::DashGrid(Settings& s, const QString& key, QWidget* parent) : QWidget(p
 DashGrid::~DashGrid()
 {
     if (!m_held.isEmpty()) releaseMouse();
+    delete m_hand;                                        // (it is the window's)
 }
 
 void DashGrid::add(const Kind& k) { m_kinds << k; }
@@ -588,7 +591,7 @@ void DashGrid::take(const Layout& l, bool slide)
         QFrame* f = card(c.id);
         if (!f) continue;
         const QRect to = place(c);
-        if (c.id == m_held) {
+        if (c.id == m_held || c.id == m_landing) {
             m_spot = to;
             continue;
         }
@@ -606,7 +609,8 @@ void DashGrid::take(const Layout& l, bool slide)
 void DashGrid::resizeEvent(QResizeEvent* e)
 {
     QWidget::resizeEvent(e);
-    if (!m_started) return;
+    if (!m_started || m_makingWay) return;
+    land();
     if (!m_held.isEmpty()) {
         if (e->size().width() == e->oldSize().width()) return;    // (room added below, for the drop)
         if (fitting() == m_columns) {                             // a scroll bar came or went: the card stays in the hand
@@ -623,10 +627,17 @@ void DashGrid::resizeEvent(QResizeEvent* e)
     take(m_now, false);
 }
 
+void DashGrid::hideEvent(QHideEvent* e)
+{
+    QWidget::hideEvent(e);
+    if (!m_held.isEmpty()) release(true);                 // another page: nothing stays in the hand over it
+    land();
+}
+
 void DashGrid::paintEvent(QPaintEvent* e)
 {
     QWidget::paintEvent(e);
-    if (m_held.isEmpty()) return;
+    if (m_held.isEmpty() && m_landing.isEmpty()) return;
     QPainter p(this);
     cardlock::paintPlace(p, m_spot, palette(), !m_corner);
 }
@@ -686,8 +697,23 @@ bool DashGrid::eventFilter(QObject* o, QEvent* e)
     return QWidget::eventFilter(o, e);
 }
 
+void DashGrid::land()
+{
+    if (m_landing.isEmpty()) return;
+    const QString id = std::exchange(m_landing, {});
+    if (QFrame* f = card(id)) f->setGeometry(m_spot);
+    if (m_hand) {
+        m_hand->hide();
+        m_hand->deleteLater();
+        m_hand = nullptr;
+    }
+    updateCard(id);
+    update();
+}
+
 void DashGrid::press(const QString& id, const QPointF& global, bool corner)
 {
+    land();
     if (m_slide.state() == QAbstractAnimation::Running) {   // everything at its place first
         m_slide.stop();
         for (auto it = m_way.cbegin(); it != m_way.cend(); ++it) card(it.key())->setGeometry(it.value().second);
@@ -700,6 +726,18 @@ void DashGrid::press(const QString& id, const QPointF& global, bool corner)
     m_before = m_now;
     m_startRect = f->geometry();
     m_spot = m_startRect;
+    m_out = false;
+    if (!corner) {
+        // What is in the hand is a picture, over the whole window; the card itself waits out of sight (not hidden: the
+        // cursor stays in its field, and what asks whether it is shown gets the right answer).
+        m_hand = new HeldCard(window(), f->grab(), f->size(), f->mapFromGlobal(m_pressAt.toPoint()), false);
+        m_hand->put(window()->mapFromGlobal(global));
+        m_hand->show();
+        m_hand->raise();
+        f->move(-20000, -20000);
+        m_beside = nullptr;
+        for (const QWidget* w = parentWidget(); w && !m_beside; w = w->parentWidget()) m_beside = w->findChild<SidePanels*>(Qt::FindDirectChildrenOnly);
+    }
     f->setProperty("held", true);
     f->style()->unpolish(f);
     f->style()->polish(f);
@@ -720,6 +758,19 @@ void DashGrid::move(const QPointF& global)
     m_last = global;
     QFrame* f = card(m_held);
     if (!f) return;
+    if (!m_corner && m_hand) {
+        m_hand->put(m_hand->parentWidget()->mapFromGlobal(global));
+        // Over the menu beside the page: it goes to the other side, and the page with its cards to this one.
+        const QPoint was = mapToGlobal(QPoint(0, 0));
+        m_makingWay = true;
+        const bool made = m_beside && m_beside->makeWay(global.toPoint());
+        m_makingWay = false;
+        if (made) {
+            m_hand->raise();
+            m_pressAt += mapToGlobal(QPoint(0, 0)) - was;  // the grid is elsewhere now, the hand isn't
+            take(m_now, false);
+        }
+    }
     const QPointF by = QPointF(mapFromGlobal(global.toPoint()) - mapFromGlobal(m_pressAt.toPoint()));
     Layout l;
     if (m_corner) {
@@ -734,16 +785,14 @@ void DashGrid::move(const QPointF& global)
         f->resize(w, h);
         l = resized(m_before, m_held, qBound(lw, qRound((w + kGap) / column), m_columns - m_before.at(i).x), qBound(least.height(), qRound((h + kGap) / row), 40), m_columns);
     } else {
-        // Near the page's edges at most: a part of it can always be seen.
         QPointF at = m_startRect.topLeft() + by;
         at.setX(qBound(-m_startRect.width() / 2.0, at.x(), width() - m_startRect.width() / 2.0));
         at.setY(qMax(-20.0, at.y()));
-        f->move(at.toPoint());
         const QPoint cell = cellAt(at);
         // Outside the page: back where it came from.
         const QWidget* v = view();
-        const bool out = v && !v->rect().adjusted(-40, -60, 40, 60).contains(v->mapFromGlobal(global.toPoint()));
-        l = out ? m_before : moved(m_before, m_held, cell.x(), cell.y(), m_columns);
+        m_out = v && !v->rect().adjusted(-40, -60, 40, 60).contains(v->mapFromGlobal(global.toPoint())) && !(m_beside && m_beside->isOver(global.toPoint()));
+        l = m_out ? m_before : moved(m_before, m_held, cell.x(), cell.y(), m_columns);
     }
     if (l == m_now) return;
     take(l, true);
@@ -760,7 +809,15 @@ void DashGrid::release(bool back)
     qApp->removeEventFilter(this);
     m_pressed.clear();
     m_held.clear();
+    if (!m_corner) m_landing = id;
     if (back) m_now = m_before;
+    if (m_beside) {
+        m_makingWay = true;
+        if (back || m_out) m_beside->takeBack();
+        else m_beside->settleWay();
+        m_makingWay = false;
+        m_beside = nullptr;
+    }
     const bool other = m_now != m_before;
     if (other) {
         remember();
@@ -784,6 +841,10 @@ void DashGrid::release(bool back)
     }
     keepBar(false);
     updateCard(id);
+    if (m_landing == id) {
+        if (m_hand && m_slideMs > 0 && isVisible()) m_hand->flyTo(QRect(mapToGlobal(m_spot.topLeft()), m_spot.size()), m_slideMs, [this] { land(); });
+        else land();
+    }
     if (other) keep();
 }
 

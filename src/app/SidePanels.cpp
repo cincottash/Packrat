@@ -15,6 +15,7 @@
 #include <QToolButton>
 
 #include <algorithm>
+#include <utility>
 
 // The strip at a panel's top: it is dragged by it. Its grip, dots and padlock are there while the pointer is over the panel.
 class SideStrip : public QWidget {
@@ -168,6 +169,35 @@ void SidePanels::place(const Panel& p, bool right)
     p.split->insertWidget(right ? 1 : 0, p.widget);
     std::reverse(sizes.begin(), sizes.end());
     p.split->setSizes(sizes);                              // each keeps its width
+}
+
+bool SidePanels::makeWay(const QPoint& global)
+{
+    for (auto it = m_panels.cbegin(); it != m_panels.cend(); ++it) {
+        const QWidget* w = it->widget;
+        if (!canMove(it.key()) || !w->isVisible()) continue;
+        const QRect r(w->mapToGlobal(QPoint(0, 0)), w->size());
+        const bool right = onRight(it.key());
+        if (!r.contains(global) || (right ? global.x() < r.center().x() : global.x() > r.center().x())) continue;
+        const QString id = it.key();                       // (the panels may be told of the move)
+        if (!m_gaveWay.contains(id)) m_gaveWay.insert(id, right);
+        setOnRight(id, !right);
+        return true;
+    }
+    return false;
+}
+
+bool SidePanels::isOver(const QPoint& global) const
+{
+    for (const Panel& p : m_panels)
+        if (p.widget->isVisible() && p.widget->rect().contains(p.widget->mapFromGlobal(global))) return true;
+    return false;
+}
+
+void SidePanels::takeBack()
+{
+    const QHash<QString, bool> all = std::exchange(m_gaveWay, {});
+    for (auto it = all.cbegin(); it != all.cend(); ++it) setOnRight(it.key(), it.value());
 }
 
 void SidePanels::setOnRight(const QString& id, bool right)

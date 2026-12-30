@@ -4,6 +4,7 @@
 
 #include <QCoreApplication>
 #include <QHostAddress>
+#include <QImageReader>
 #include <QJsonArray>
 #include <QNetworkAccessManager>
 #include <QNetworkDatagram>
@@ -664,6 +665,14 @@ void JellyfinClient::streamAddress(const Item& i, std::function<void(const QStri
 // ---------------------------------------------------------------------------------------------------------------
 // Pictures
 
+// Jellyfin sends the best kind of those it is offered. Until 2026-12-30 WebP was always among them, and the finished program
+// has no part that opens it: the posters stayed empty.
+QByteArray JellyfinClient::pictureKinds()
+{
+    static const QByteArray kinds = (QImageReader::supportedImageFormats().contains("webp") ? "image/webp," : "") + QByteArray("image/jpeg,image/png");
+    return kinds;
+}
+
 QPixmap JellyfinClient::picture(const Picture& p, QSize px)
 {
     if (p.isNull() || px.isEmpty() || m_state == SignedOut) return {};
@@ -694,7 +703,7 @@ void JellyfinClient::nextPictures()
         const QSize px = asked.px;
         QNetworkRequest req = request(m_address, QStringLiteral("/Items/%1/Images/%2").arg(asked.picture.item, asked.picture.kind),
                                       {{q("fillWidth"), QString::number(px.width())}, {q("fillHeight"), QString::number(px.height())}, {q("quality"), q("90")}, {q("tag"), asked.picture.tag}}, true, 20000);
-        req.setRawHeader("Accept", "image/webp,image/jpeg,image/png");
+        req.setRawHeader("Accept", pictureKinds());
         QNetworkReply* r = m_net->get(req);
         connect(r, &QNetworkReply::finished, this, [this, r, key, px, round = m_round] {
             r->deleteLater();

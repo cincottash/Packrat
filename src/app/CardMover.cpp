@@ -1,6 +1,7 @@
 #include "CardMover.h"
 
 #include "Cards.h"
+#include "HeldCard.h"
 
 #include <QAbstractScrollArea>
 #include <QApplication>
@@ -37,74 +38,6 @@ protected:
         QPainter p(this);
         cardlock::paintPlace(p, rect(), palette());
     }
-};
-
-// The card in the hand: drawn once, into a picture (the live card would draw everything in it at every move), slightly
-// see-through (the user, 2026-12-20, of Biblioglot's cards: "it turns slightly translucent. And it slides very nicely"),
-// with the accent color around it and a shadow. A big card gets smaller: one sees where it goes.
-class Held : public QWidget {
-public:
-    static constexpr int kShadow = 12;
-    Held(QWidget* window, const QPixmap& picture, const QSize& card, const QPoint& grabbed)
-        : QWidget(window), m_picture(picture), m_card(card), m_grabbed(grabbed)
-    {
-        setObjectName(QStringLiteral("heldCard"));
-        setAttribute(Qt::WA_TransparentForMouseEvents);
-        if (card.height() > 120) m_least = qBound(0.5, qMin(560.0 / card.width(), 420.0 / card.height()), 1.0);
-        if (m_least < 1) {
-            const qreal dpr = picture.devicePixelRatio();
-            m_small = picture.scaled((QSizeF(card) * m_least * dpr).toSize(), Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
-            m_small.setDevicePixelRatio(dpr);
-        }
-        m_shrink.setStartValue(1.0);
-        m_shrink.setEndValue(m_least);
-        m_shrink.setEasingCurve(QEasingCurve::OutCubic);
-        connect(&m_shrink, &QVariantAnimation::valueChanged, this, [this](const QVariant& v) {
-            m_factor = v.toDouble();
-            put(m_at);
-            update();
-        });
-    }
-    void start(int ms)
-    {
-        m_shrink.setDuration(ms);
-        if (ms > 0 && m_least < 1) m_shrink.start();
-        else m_factor = m_least;
-    }
-    void put(const QPointF& pointer)                      // in the window
-    {
-        m_at = pointer;
-        const QPointF topLeft = pointer - QPointF(m_grabbed) * m_factor - QPointF(kShadow, kShadow);
-        setGeometry(QRect(topLeft.toPoint(), (QSizeF(m_card) * m_factor).toSize() + QSize(2 * kShadow, 2 * kShadow)));
-    }
-    QRect card() const { return QRect(mapToGlobal(QPoint(kShadow, kShadow)), (QSizeF(m_card) * m_factor).toSize()); }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.setRenderHints(QPainter::Antialiasing | QPainter::SmoothPixmapTransform);
-        const QRectF card = QRectF(rect()).adjusted(kShadow, kShadow, -kShadow, -kShadow);
-        p.setPen(Qt::NoPen);
-        p.setBrush(QColor(0, 0, 0, 9));
-        for (int i = 1; i < kShadow - 2; ++i) p.drawRoundedRect(card.adjusted(-i, 3 - i, i, 3 + i), 8 + i, 8 + i);
-        p.setOpacity(0.94);
-        const bool small = m_least < 1 && m_factor == m_least;
-        if (small) p.drawPixmap(card.topLeft(), m_small);
-        else p.drawPixmap(card, m_picture, m_picture.rect());
-        p.setOpacity(1);
-        p.setPen(QPen(palette().color(QPalette::Highlight), 1.5));
-        p.setBrush(Qt::NoBrush);
-        p.drawRoundedRect(card.adjusted(0.75, 0.75, -0.75, -0.75), 8, 8);
-    }
-
-private:
-    QPixmap m_picture, m_small;
-    QSize m_card;
-    QPoint m_grabbed;
-    QPointF m_at;
-    double m_factor = 1, m_least = 1;
-    QVariantAnimation m_shrink;
 };
 
 // A picture of a card, on its way to its place.
@@ -480,7 +413,7 @@ void CardMover::start(QFrame* card, const QPointF& pressGlobal)
     m_dragging = card;
     m_at = m_origin;
     QWidget* window = card->window();
-    auto* held = new Held(window, card->grab(), card->size(), card->mapFromGlobal(pressGlobal.toPoint()));
+    auto* held = new HeldCard(window, card->grab(), card->size(), card->mapFromGlobal(pressGlobal.toPoint()), true);
     m_ghost = held;
     // The place it lands takes the card's place.
     const int at = col.layout->indexOf(card);
@@ -580,7 +513,7 @@ CardMover::Spot CardMover::spotAt(const QPoint& g)
 void CardMover::track(const QPointF& global)
 {
     m_lastGlobal = global;
-    if (m_ghost) static_cast<Held*>(m_ghost.data())->put(m_ghost->parentWidget()->mapFromGlobal(global));
+    if (m_ghost) static_cast<HeldCard*>(m_ghost.data())->put(m_ghost->parentWidget()->mapFromGlobal(global));
     putSpot(spotAt(global.toPoint()));
 }
 
@@ -706,7 +639,7 @@ void CardMover::finish()
     const Spot spot = m_at;
     const Column& col = m_columns.at(spot.column);
     QHash<QWidget*, QPoint> before = places();
-    const QRect inHand = m_ghost ? static_cast<Held*>(m_ghost.data())->card() : QRect(card->mapToGlobal(QPoint(0, 0)), card->size());
+    const QRect inHand = m_ghost ? static_cast<HeldCard*>(m_ghost.data())->card() : QRect(card->mapToGlobal(QPoint(0, 0)), card->size());
     if (m_grabber) {
         m_grabber->releaseMouse();
         m_grabber->hide();

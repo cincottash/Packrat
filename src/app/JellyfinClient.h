@@ -102,6 +102,7 @@ public:
     const QList<core::jelly::Backup>& backups() const { return m_backups; }
     const QList<core::jelly::Drive>& storage() const { return m_storage; }
     QJsonObject settingsOf(Part p) const { return m_config.value(p); }   // Config, Encoding, Networking, Branding
+    static QByteArray pictureKinds();                              // the kinds of picture this program can open: a server is asked for no other
     static QString deviceName();                                   // this computer, as Jellyfin's lists show it
     QString deviceId() const { return m_s.jellyfinDevice; }
 

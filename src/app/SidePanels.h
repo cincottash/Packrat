@@ -37,6 +37,12 @@ public:
     bool isPanelLocked(const QString& id) const;
     bool canMove(const QString& id) const { return !m_all && !isPanelLocked(id); }
     bool dragging() const { return m_ghost; }
+    // A card of the page beside is held over a panel, past its middle: the panel goes to the other side, so that the card can
+    // take its place there. True: one did.
+    bool makeWay(const QPoint& global);
+    bool isOver(const QPoint& global) const;               // this point is over a panel
+    void takeBack();                                       // the card was put back: so are they
+    void settleWay() { m_gaveWay.clear(); }                // the card was let go: they stay
     QMenu* menuFor(const QString& id, QWidget* parent);    // the strip's right click and its three dots
     QWidget* strip(const QString& id) const;               // tests
     bool locksShown = false;                               // the padlocks are there without the pointer, as on the cards beside them
@@ -71,4 +77,5 @@ private:
     QPointer<QLabel> m_ghost;
     QPointer<QWidget> m_spot;
     QPoint m_grab;
+    QHash<QString, bool> m_gaveWay;                        // the side they were on
 };
