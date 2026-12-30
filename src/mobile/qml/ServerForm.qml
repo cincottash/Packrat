@@ -8,6 +8,7 @@ AppPage {
     property var fields: ({})
     property bool fromCode: false
     property string trouble
+    property bool saving: false
     title: old ? "Edit " + old : "Add a Server"
 
     Component.onCompleted: {
@@ -53,7 +54,9 @@ AppPage {
             if (wrong[k] && !first) first = boxes[k]
         }
         if (first) return first.focusBox()
+        saving = true                         // with another name it isn't there under the old one: that's no reason to leave twice
         trouble = App.saveServer(f, old)
+        saving = false
         if (trouble) return
         password.text = ""
         if (old) win.goBack()
@@ -125,6 +128,6 @@ AppPage {
     Connections {
         target: App
         // Removed: there's nothing left to edit.
-        function onServersChanged() { if (page.old && page.StackView.status === StackView.Active && !App.servers.some(s => s.name === page.old)) page.win.goBack() }
+        function onServersChanged() { if (page.old && !page.saving && page.StackView.status === StackView.Active && !App.servers.some(s => s.name === page.old)) page.win.goBack() }
     }
 }
