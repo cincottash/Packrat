@@ -180,7 +180,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         j.version = c.info().version;
         if (c.has(JellyfinClient::Counts)) j.libraries = countsText(c.counts());
         for (const Session& one : c.sessions())
-            if (one.on) j.watching << OverviewPage::Watcher{fullName(one.item), QStringList{one.user, one.device}.join(QStringLiteral(", ")), QStringLiteral("%1 of %2\n%3").arg(clock(one.at), clock(one.item.ticks), how(one)), one.item.ticks > 0 ? double(one.at) / double(one.item.ticks) : -1, one.paused};
+            if (one.on) j.watching << OverviewPage::Watcher{fullName(one.item), QStringList{one.user, one.device}.join(one.user.isEmpty() || one.device.isEmpty() ? QString() : QStringLiteral(" on ")), QStringLiteral("%1 of %2\n%3").arg(clock(one.at), clock(one.item.ticks), how(one)), one.item.ticks > 0 ? double(one.at) / double(one.item.ticks) : -1, one.paused};
         return j;
     });
     QObject::connect(overview, &OverviewPage::watchingWanted, jellyfin, &JellyfinPage::lookForOverview);

@@ -532,8 +532,12 @@ void DashGrid::resizeEvent(QResizeEvent* e)
     QWidget::resizeEvent(e);
     if (!m_started) return;
     if (!m_held.isEmpty()) {
-        if (e->size().width() != e->oldSize().width()) release(true);
-        else return;                                      // (room added below, for the drop)
+        if (e->size().width() == e->oldSize().width()) return;    // (room added below, for the drop)
+        if (fitting() == m_columns) {                             // a scroll bar came or went: the card stays in the hand
+            take(m_now, false);
+            return;
+        }
+        release(true);
     }
     if (fitting() != m_columns) {
         start();
@@ -616,6 +620,7 @@ void DashGrid::press(const QString& id, const QPointF& global, bool corner)
         for (auto it = m_way.cbegin(); it != m_way.cend(); ++it) card(it.key())->setGeometry(it.value().second);
         m_way.clear();
     }
+    keepBar(true);                                        // (before it is held: a bar that still had to come or go does so now)
     QFrame* f = card(id);
     m_held = id;
     m_corner = corner;
@@ -628,6 +633,7 @@ void DashGrid::press(const QString& id, const QPointF& global, bool corner)
     f->raise();
     updateCard(id);
     grow();
+    if (m_held.isEmpty()) return;
     grabMouse(corner ? Qt::SizeFDiagCursor : Qt::ClosedHandCursor);
     installEventFilter(this);                             // the grid's own moves now
     qApp->installEventFilter(this);
@@ -640,6 +646,7 @@ void DashGrid::move(const QPointF& global)
 {
     m_last = global;
     QFrame* f = card(m_held);
+    if (!f) return;
     const QPointF by = QPointF(mapFromGlobal(global.toPoint()) - mapFromGlobal(m_pressAt.toPoint()));
     Layout l;
     if (m_corner) {
@@ -699,8 +706,18 @@ void DashGrid::release(bool back)
         shape();
         take(m_now, true);
     }
+    keepBar(false);
     updateCard(id);
     if (other) keep();
+}
+
+// While a card is held the scroll bar stays as it is, there or not: the room added below would show it, and every card
+// would change its width under the hand.
+void DashGrid::keepBar(bool keep)
+{
+    auto* area = view() ? qobject_cast<QAbstractScrollArea*>(view()->parentWidget()) : nullptr;
+    if (!area) return;
+    area->setVerticalScrollBarPolicy(!keep ? Qt::ScrollBarAsNeeded : area->verticalScrollBar()->isVisible() ? Qt::ScrollBarAlwaysOn : Qt::ScrollBarAlwaysOff);
 }
 
 void DashGrid::scroll()

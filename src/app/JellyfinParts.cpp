@@ -618,7 +618,7 @@ public:
         m_shot->set(s.item);
         m_title->setText(fullName(s.item));
         m_title->setToolTip(fullName(s.item));
-        m_who->setText(s.device.isEmpty() ? s.user : QStringLiteral("%1, %2").arg(s.user, s.device));
+        m_who->setText(QStringList{s.user, s.device}.join(s.user.isEmpty() || s.device.isEmpty() ? QString() : QStringLiteral(" on ")));
         m_who->setToolTip(QStringLiteral("%1 %2%3").arg(s.client, s.version, s.address.isEmpty() ? QString() : QStringLiteral(", from %1").arg(s.address)));
         m_time->setText(s.item.ticks > 0 ? QStringLiteral("%1 of %2").arg(clock(s.at), clock(s.item.ticks)) : clock(s.at));
         m_bar->set(s.item.ticks > 0 ? double(s.at) / double(s.item.ticks) : 0, s.converted);

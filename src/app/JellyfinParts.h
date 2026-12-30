@@ -132,7 +132,7 @@ class Watching : public QWidget {
 public:
     explicit Watching(JellyfinClient& c, QWidget* parent = nullptr);
     void refresh();
-    QStringList texts() const;                                    // tests: "The General | sam, Living Room TV | 26:10 of 1:18:00 | Plays directly | ..."
+    QStringList texts() const;                                    // tests: "The General | sam on Living Room TV | 26:10 of 1:18:00 | Plays directly | ..."
     QToolButton* button(const QString& session, const QString& what) const;   // "pause", "stop", "message"
 
 signals:

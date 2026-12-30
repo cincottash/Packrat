@@ -863,7 +863,7 @@ void OverviewPage::showSampleForScreenshot()
         j.known = true;
         j.version = QStringLiteral("10.11.0");
         j.libraries = QStringLiteral("1,204 movies, 86 shows");
-        j.watching = {{QStringLiteral("The General"), QStringLiteral("sam, Living Room TV"), QStringLiteral("26:10 of 1:18:00"), 0.34, false}};
+        j.watching = {{QStringLiteral("The General"), QStringLiteral("sam on Living Room TV"), QStringLiteral("26:10 of 1:18:00"), 0.34, false}};
         return j;
     };
     m_servers->clear();

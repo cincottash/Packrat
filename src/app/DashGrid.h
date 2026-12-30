@@ -122,6 +122,7 @@ private:
     void release(bool back);
     void scroll();
     void grow();
+    void keepBar(bool keep);
     QWidget* view() const { return parentWidget(); }     // the scroll area's viewport
 
     Settings& m_s;

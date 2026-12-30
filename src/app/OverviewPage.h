@@ -51,7 +51,7 @@ public:
     void setVpn(std::function<Side()> f) { m_vpn = std::move(f); }
     void setTailscale(std::function<Side()> f) { m_tailscale = std::move(f); }
     struct Watcher {
-        QString title, who, detail;           // "The General", "sam, Living Room TV", "26:10 of 1:18:00"
+        QString title, who, detail;           // "The General", "sam on Living Room TV", "26:10 of 1:18:00"
         double share = -1;
         bool paused = false;
     };
