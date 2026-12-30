@@ -20,6 +20,7 @@
 
 namespace {
 
+constexpr int kReach = 40;                   // so near the bottom of a column, the pointer can't go much further
 constexpr int kFar = 40;                     // moved so far, the card has left the place it was picked up at
 
 // Where the card lands. (Until 2026-12-30 the card itself, faint, as in Biblioglot; in another column it was cut off, and
@@ -489,7 +490,16 @@ int CardMover::slot(int plan, const QPoint& global) const
         const int in = columnOf(c);                        // (they may have changed sides)
         if (in < 0 || !(c->isVisible() || m_slides.contains(c))) continue;   // a sliding card is hidden behind its picture
         const Column& col = m_columns.at(in);
-        if (col.widget->mapFromGlobal(global).y() < col.layout->itemAt(col.layout->indexOf(c))->geometry().center().y()) return qMax(i, p.least);
+        const QRect at = col.layout->itemAt(col.layout->indexOf(c))->geometry();
+        int middle = at.center().y();
+        if (const int place = col.layout->indexOf(m_spot); place >= 0 && place < col.layout->indexOf(c)) {
+            // The place above it pushes it down. A tall one pushes it out of sight, where the pointer can't follow: near the
+            // bottom of the column its middle counts as it is without the place (which is where it goes then: no flipping).
+            const int bottom = col.widget->mapFromGlobal(col.area->mapToGlobal(QPoint(0, col.area->height()))).y() - kReach;
+            const int pushed = m_spot->height() + col.layout->spacing();
+            middle = qMin(middle, qMax(middle - pushed, bottom));
+        }
+        if (col.widget->mapFromGlobal(global).y() < middle) return qMax(i, p.least);
     }
     return int(p.cards.size());
 }

@@ -763,6 +763,8 @@ void TransferPage::setStatus(int row, const QString& text, const QString& tip)
     const QString color = hasArrived(text) ? QStringLiteral("ok") : text == kFailed ? QStringLiteral("err") : text == kSending ? QStringLiteral("accent")
                         : text == kWaiting || isHalf(text) ? QStringLiteral("muted") : QString();
     st->setData(color.isEmpty() ? QVariant() : QVariant(QColor(t.c(color))), Qt::ForegroundRole);
+    for (int c : {0, 1})                                       // (what isn't sent is quiet as a whole, as on Staging)
+        if (QStandardItem* it = m_fileModel->item(row, c)) it->setData(isHalf(text) ? QVariant(QColor(t.c(QStringLiteral("muted")))) : QVariant(), Qt::ForegroundRole);
 }
 
 QString TransferPage::statusOf(int row) const

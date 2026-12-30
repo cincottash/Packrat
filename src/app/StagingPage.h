@@ -174,6 +174,7 @@ private:
     void useFolder(const QString& clean);                 // as the staging folder
     void takenIn(const core::ReadyResult& res, int files);
     void halvesChanged();                                 // a torrent's file is complete now, or a new one has begun
+    QSet<QString> m_wereHalf;                             // before that: the ones that are complete now are said once it is read
     bool m_readAgain = false;                             // ... while files were made: read once that is done
     bool m_copying = false;                               // m_working: files are copied into the staging folder
     void computeTargets();

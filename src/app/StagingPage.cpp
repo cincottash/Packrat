@@ -1067,7 +1067,7 @@ void StagingPage::onScanned(int generation, const QList<StagingRow>& rows)
     m_scanning = false;
     m_read.start();
     // The files chosen in the list stay chosen, and the list stays where it was scrolled to.
-    QSet<QString> chosen, before, half;
+    QSet<QString> chosen, before, half = std::exchange(m_wereHalf, {});
     for (int i : selectedSourceRows()) chosen.insert(m_model->at(i)->file.path);
     for (const StagingRow& r : std::as_const(m_model->rows())) {
         before.insert(r.file.path);
@@ -1228,6 +1228,8 @@ void StagingPage::halvesChanged()
 {
     m_readAgain = m_working;
     if (m_working || (!m_read.isValid() && !m_scanning) || !QFileInfo(stagingFolder()).isDir()) return;
+    for (const StagingRow& r : std::as_const(m_model->rows()))
+        if (r.state == StagingRow::Half) m_wereHalf.insert(wholeName(r.file.path));
     if (!m_scanning) computeTargets();                         // what is half now isn't offered for another moment
     read(m_quiet || !m_scanning);
 }
