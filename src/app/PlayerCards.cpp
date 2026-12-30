@@ -265,8 +265,8 @@ void PlayerCards::showFilm()
     if (m_about->text() != cut) {
         m_about->setText(cut);
         m_about->setToolTip(cut == about ? QString() : about);
-        m_about->setVisible(!about.isEmpty());
     }
+    m_about->setVisible(!about.isEmpty());
     const QList<FilmSource::Act> acts = f->acts();
     QStringList ids;
     for (const FilmSource::Act& a : acts) ids << a.id;
@@ -385,6 +385,7 @@ FilmPage::FilmPage(Settings& s, Player& p, QWidget* parent) : Page(parent), m_p(
     QFont bold = m_name->font();
     bold.setWeight(QFont::DemiBold);
     m_name->setFont(bold);
+    m_name->setContentsMargins(6, 0, 0, 0);
     row->addWidget(m_name, 1);
     v->addLayout(row);
     m_board = new Dashboard(s, q("player"));

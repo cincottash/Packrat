@@ -96,6 +96,7 @@ protected:
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
+        if (m_box->says()) p.fillRect(rect(), QColor(0, 0, 0, 140));   // words in the middle can be read on any picture
         p.setOpacity(m_box->fade());
         const auto shade = [&](const QRect& r, bool down) {
             QLinearGradient g(r.topLeft(), r.bottomLeft());
@@ -264,6 +265,7 @@ PlayerBox::PlayerBox(Player& p) : m_p(p)
 
 void PlayerBox::engineCame() { m_view->setEngine(m_p.engine()); }
 void PlayerBox::setPicture(const QImage& i) { m_view->setPicture(i); }
+bool PlayerBox::says() const { return !m_middle->isHidden(); }
 QAbstractButton* PlayerBox::button(const QString& id) const { return m_buttons.value(id); }
 
 QString PlayerBox::clock(double seconds)
@@ -432,7 +434,10 @@ void PlayerBox::showState()
     m_first->setVisible(!first.isEmpty());
     m_second->setText(second);
     m_second->setVisible(!second.isEmpty());
-    m_middle->setVisible(!words.isEmpty() || !first.isEmpty() || !second.isEmpty());
+    if (const bool says = !words.isEmpty() || !first.isEmpty() || !second.isEmpty(); says == m_middle->isHidden()) {
+        m_middle->setVisible(says);
+        m_chrome->update();
+    }
     if (m_shape == Corner && !m_middle->isHidden())           // (the small one has no room for both)
         for (const char* id : {"play", "rewind", "skip"}) button(q(id))->setVisible(false);
     else if (m_shape == Corner)

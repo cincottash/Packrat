@@ -24,6 +24,7 @@ public:
     Shape shape() const { return m_shape; }
     void engineCame();
     double fade() const { return m_fade; }                    // of the controls: 0 to 1
+    bool says() const;                                        // words or buttons in its middle
     void wake();                                              // the controls are there again
     QAbstractButton* button(const QString& id) const;         // play, rewind, skip, volume, captions, sound, settings, corner, full, close
     SeekLine* seekLine() const { return m_seek; }
@@ -60,7 +61,7 @@ private:
     Player& m_p;
     Shape m_shape = Card;
     VideoView* m_view;
-    QWidget *m_chrome, *m_middle;
+    QWidget *m_chrome, *m_middle = nullptr;
     SeekLine *m_seek, *m_volume;
     QHash<QString, QAbstractButton*> m_buttons;
     QLabel *m_time, *m_title, *m_words, *m_small, *m_cover;
