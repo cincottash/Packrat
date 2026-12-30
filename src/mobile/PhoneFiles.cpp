@@ -382,6 +382,8 @@ void PhoneFiles::load(const QString& path, How how)
         if (round != m_round) return;
         m_loading = false;
         m_error = l.error.isEmpty() ? QString() : QStringLiteral("%1 can't be opened: %2").arg(path, l.error);   // which folder
+        const bool noMedia = l.error == QLatin1String("No such file or folder.") && path == m_server.profile().mediaFolder;
+        if (noMedia) m_error = QStringLiteral("The media folder %1 isn't on the server. Another one can be set under Servers, Edit.").arg(path);
         if (l.error.isEmpty()) {
             const bool other = path != m_folder;
             if (other) {
@@ -413,7 +415,7 @@ void PhoneFiles::load(const QString& path, How how)
             emit placesChanged();
             lookForSpace();
         } else if (path != m_folder && !m_folder.isEmpty()) {
-            emit said(QStringLiteral("%1 can't be opened: %2").arg(path.section(QLatin1Char('/'), -1), l.error));
+            emit said(noMedia ? m_error : QStringLiteral("%1 can't be opened: %2").arg(path.section(QLatin1Char('/'), -1), l.error));
             m_error.clear();
         }
         emit loadingChanged();
@@ -1274,7 +1276,7 @@ void PhoneFiles::upload(const QList<QUrl>& files)
     u.server = m_store.current();
     u.folder = m_folder;
     for (const QUrl& f : files) u.files << UnfinishedUpload::File{f.toString(QUrl::FullyEncoded), nameOf(f), -1};
-    if (m_work.isEmpty()) u.id = m_store.rememberUpload(u);   // (something else runs: it's said, and nothing begins)
+    u.id = m_store.rememberUpload(u);
     send(u, false);
 }
 

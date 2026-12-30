@@ -235,7 +235,16 @@ void PhoneApp::watchNetwork()
     if (!QNetworkInformation::loadBackendByFeatures(QNetworkInformation::Feature::Reachability)) return;
     QNetworkInformation* net = QNetworkInformation::instance();
     // Only "there is none" counts: a home network without the internet is one too.
-    const auto look = [this, net] { m_server.networkIs(net->reachability() != QNetworkInformation::Reachability::Disconnected); };
+    // Qt can miss the new network when the phone goes from the Wi-Fi to the mobile one, or back: without one, Android itself
+    // is asked until it has one.
+    m_noNetwork.setInterval(2000);
+    const auto look = [this, net] {
+        const bool there = net->reachability() != QNetworkInformation::Reachability::Disconnected || android_system::hasNetwork();
+        m_server.networkIs(there);
+        if (there) m_noNetwork.stop();
+        else if (!m_noNetwork.isActive()) m_noNetwork.start();
+    };
+    connect(&m_noNetwork, &QTimer::timeout, this, look);
     connect(net, &QNetworkInformation::reachabilityChanged, this, look);
     connect(net, &QNetworkInformation::transportMediumChanged, &m_server, &PhoneServer::networkChanged);
     look();

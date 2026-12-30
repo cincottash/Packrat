@@ -61,6 +61,10 @@ void PhoneStore::load()
             u.files << UnfinishedUpload::File{f[QLatin1String("address")].toString(), f[QLatin1String("name")].toString(), f[QLatin1String("size")].toInteger(-1)};
         if (indexOf(u.server) >= 0 && !u.folder.isEmpty() && !u.files.isEmpty()) m_uploads << u;
     }
+    QStringList needed;
+    for (const UnfinishedUpload& u : std::as_const(m_uploads))
+        for (const UnfinishedUpload::File& f : u.files) needed << f.address;
+    android_system::letGoOfFilesBut(needed);
     m_settings = o.value(QLatin1String("settings")).toObject();
     if (o.contains(QLatin1String("commands"))) {
         for (const QJsonValue& v : o.value(QLatin1String("commands")).toArray())

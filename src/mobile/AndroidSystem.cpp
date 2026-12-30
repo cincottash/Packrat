@@ -220,9 +220,36 @@ void letGoOfFile(const QString& address)
     const QJniObject uri = QJniObject::callStaticObjectMethod("android/net/Uri", "parse", "(Ljava/lang/String;)Landroid/net/Uri;",
                                                               QJniObject::fromString(address).object<jstring>());
     const QJniObject resolver = a.callObjectMethod("getContentResolver", "()Landroid/content/ContentResolver;");
-    constexpr jint kRead = 1;   // Intent.FLAG_GRANT_READ_URI_PERMISSION
-    if (uri.isValid() && resolver.isValid()) resolver.callMethod<void>("releasePersistableUriPermission", "(Landroid/net/Uri;I)V", uri.object(), kRead);
+    constexpr jint kReadAndWrite = 3;   // Intent.FLAG_GRANT_READ_URI_PERMISSION, ..._WRITE_...
+    if (uri.isValid() && resolver.isValid()) resolver.callMethod<void>("releasePersistableUriPermission", "(Landroid/net/Uri;I)V", uri.object(), kReadAndWrite);
     failed();   // (there may have been none)
+}
+
+bool hasNetwork()
+{
+    const QJniObject a = activity();
+    if (!a.isValid()) return false;
+    const QJniObject manager = a.callObjectMethod("getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", QJniObject::fromString(QStringLiteral("connectivity")).object<jstring>());
+    const QJniObject network = manager.isValid() ? manager.callObjectMethod("getActiveNetwork", "()Landroid/net/Network;") : QJniObject();
+    return !failed() && network.isValid();
+}
+
+void letGoOfFilesBut(const QStringList& needed)
+{
+    const QJniObject a = activity();
+    if (!a.isValid()) return;
+    const QJniObject resolver = a.callObjectMethod("getContentResolver", "()Landroid/content/ContentResolver;");
+    const QJniObject all = resolver.isValid() ? resolver.callObjectMethod("getPersistedUriPermissions", "()Ljava/util/List;") : QJniObject();
+    const jint n = !failed() && all.isValid() ? all.callMethod<jint>("size", "()I") : 0;
+    QStringList files;
+    for (jint i = 0; i < n; ++i) {
+        const QJniObject one = all.callObjectMethod("get", "(I)Ljava/lang/Object;", i);
+        const QJniObject uri = one.isValid() ? one.callObjectMethod("getUri", "()Landroid/net/Uri;") : QJniObject();
+        if (uri.isValid()) files << uri.toString();
+    }
+    failed();
+    for (const QString& f : std::as_const(files))
+        if (!needed.contains(f)) letGoOfFile(f);
 }
 
 bool mayNotify()
@@ -366,6 +393,8 @@ void endStayForTests()
 }
 void onStayEnded(std::function<void()> ended) { g_stayEnded = std::move(ended); }
 void letGoOfFile(const QString&) {}
+void letGoOfFilesBut(const QStringList&) {}
+bool hasNetwork() { return false; }
 bool mayNotify() { return true; }
 void askToNotify(bool) {}
 
