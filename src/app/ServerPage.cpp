@@ -1460,7 +1460,11 @@ void ServerPage::buildMenu()
     QAction* phoneAct = m_menu->addAction(QStringLiteral("Add to &Phone…"), this, &ServerPage::addToPhone);
     m_lockAct = m_menu->addAction(QStringLiteral("Read Onl&y"));
     m_lockAct->setCheckable(true);
-    connect(m_lockAct, &QAction::triggered, this, [this](bool on) { setReadOnly(on); });
+    connect(m_lockAct, &QAction::triggered, this, [this](bool on) {
+        setReadOnly(on);
+        const core::SshProfile* p = currentProfile();
+        m_lockAct->setChecked(p && p->readOnly);             // Cancel: as it was
+    });
     connect(m_menu, &QMenu::aboutToShow, this, [this, phoneAct] {
         const core::SshProfile* p = currentProfile();
         menus::setAvailable(phoneAct, p != nullptr, QStringLiteral("Add a server first."));

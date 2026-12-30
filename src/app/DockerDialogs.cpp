@@ -604,6 +604,7 @@ void ComposeEditor::check()
 void ComposeEditor::save(bool start)
 {
     if (!m_busy.isEmpty() || !m_read) return;
+    if (const QString locked = m_d.locked(); !locked.isEmpty()) return tell(locked, "warn");
     if (knownBad()) {
         // It was said what's wrong. Kept as it is only when that's wanted; Docker couldn't start it.
         tsdialogs::sure({m_new ? QStringLiteral("Create It With the Mistake?") : QStringLiteral("Save It With the Mistake?"),
