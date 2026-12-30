@@ -6,6 +6,7 @@
 #include "Settings.h"
 #include "Themes.h"
 
+#include <QCursor>
 #include <QPainter>
 
 namespace pagetable {
@@ -51,8 +52,9 @@ private:
 class RowDelegate : public HoverDelegate {
 public:
     // What a column shows: plain text; a name with labels (kMoreRole: "tone|text" each) and a second line (kUnderRole);
-    // two lines (kMoreRole: the second); a state with its dot (kMoreRole: ok, warn, err, idle); the three dots.
-    enum Kind { Text, Name, TwoLines, State, Menu };
+    // two lines (kMoreRole: the second); a state with its dot (kMoreRole: ok, warn, err, idle); the three dots; a state
+    // in its colored pill (kMoreRole: likewise); a button with the cell's text (the page acts when the cell is clicked).
+    enum Kind { Text, Name, TwoLines, State, Menu, Pill, Button };
     static constexpr int kRowHeight = 48;
 
     RowDelegate(ListTable* t, const Settings& s, const QList<Kind>& kinds) : HoverDelegate(t), m_s(s), m_kinds(kinds) {}
@@ -65,9 +67,17 @@ public:
         case TwoLines: z.setWidth(qMax(fm.horizontalAdvance(i.data().toString()), small.horizontalAdvance(i.data(kMoreRole).toString())) + 24); break;
         case State: z.setWidth(fm.horizontalAdvance(i.data().toString()) + 40); break;
         case Menu: z.setWidth(44); break;
+        case Pill: z.setWidth(small.horizontalAdvance(i.data().toString()) + 40); break;
+        case Button: z.setWidth(fm.horizontalAdvance(i.data().toString()) + 46); break;
         default: break;
         }
         return z;
+    }
+    // Where the button of a cell is, in the list's viewport.
+    static QRect buttonRect(const QRect& cell, const QFontMetrics& fm, const QString& text)
+    {
+        const int w = qMin(fm.horizontalAdvance(text) + 28, cell.width() - 8), h = qMin(fm.height() + 12, cell.height() - 6);
+        return QRect(cell.left() + 6, cell.top() + (cell.height() - h) / 2, w, h);
     }
 
 protected:
@@ -144,6 +154,22 @@ protected:
                 p->setBrush(QColor(t.c(QStringLiteral("text"))));
             }
             for (int d = -1; d <= 1; ++d) p->drawEllipse(QPointF(c.x() + d * 6, c.y()), 1.7, 1.7);
+            break;
+        }
+        case Pill: {
+            const QString tone = i.data(kMoreRole).toString();
+            labels(p, t, QFontMetrics(smaller(o.font)), smaller(o.font), r, {(tone.isEmpty() ? QStringLiteral("idle") : tone) + QLatin1Char('|') + text}, faint, QColor());
+            break;
+        }
+        case Button: {
+            if (text.isEmpty()) break;
+            const QRect b = buttonRect(o.rect, o.fontMetrics, text);
+            const bool over = b.contains(m_table->viewport()->mapFromGlobal(QCursor::pos())) && i.row() == m_table->hoverRow();
+            p->setPen(QPen(QColor(t.c(over ? QStringLiteral("accent") : QStringLiteral("border"))), 1));
+            p->setBrush(QColor(t.c(QStringLiteral("card"))));
+            p->drawRoundedRect(QRectF(b).adjusted(0.5, 0.5, -0.5, -0.5), 6, 6);
+            p->setPen(QColor(t.c(QStringLiteral("text"))));
+            p->drawText(b, Qt::AlignCenter, o.fontMetrics.elidedText(text, Qt::ElideRight, b.width() - 8));
             break;
         }
         case Text: p->drawText(r, Qt::AlignVCenter | Qt::AlignLeft, o.fontMetrics.elidedText(text, Qt::ElideRight, r.width()));

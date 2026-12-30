@@ -175,8 +175,8 @@ struct Planned {
 const Planned kPages[] = {   // the icon of each has its key's name (FileIcons.cpp)
     {"SOURCES", "youtube", "YouTube"},    {"SOURCES", "torrents", "Torrents"}, {"LIBRARY", "staging", "Staging"},
     {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},      {"SYSTEM", "overview", "Overview"},
-    {"SYSTEM", "console", "Console"},     {"SYSTEM", "network", "Network"},    {"SYSTEM", "tailscale", "Tailscale"},
-    {"SYSTEM", "docker", "Docker"},       {"SYSTEM", "guide", "Guide"},
+    {"SYSTEM", "console", "Console"},     {"SYSTEM", "network", "Network"},    {"SYSTEM", "vpn", "VPN"},
+    {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},      {"SYSTEM", "guide", "Guide"},
 };
 
 // The app's icon at `px` device pixels. It's drawn twice: up to 24 px without the whiskers and teeth.

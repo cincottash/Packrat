@@ -16,6 +16,8 @@
 #include "TailscalePage.h"
 #include "Themes.h"
 #include "Tools.h"
+#include "VpnPage.h"
+#include "VpnView.h"
 #include "YouTubePage.h"
 #include "core/SampleEngine.h"
 #include "core/Ssh.h"
@@ -134,6 +136,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         console->openCommand(p, container, command);
         if (*window) (*window)->showPage(QStringLiteral("console"));
     });
+    auto* vpn = new VpnPage(s);
     auto* overview = new OverviewPage(s);
     QObject::connect(server, &ServerPage::serversChanged, overview, &OverviewPage::serversChanged);
     QObject::connect(network, &NetworkPage::serverEdited, overview, &OverviewPage::serversChanged);
@@ -156,6 +159,17 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         if (side.on) side.detail = QStringLiteral("%1 of %2 online").arg(online + 1).arg(now.peers.size() + 1);   // (this PC is one)
         return side;
     });
+    overview->setVpn([vpn] {
+        const VpnPage::Now now = vpn->now();
+        return OverviewPage::Side{now.known, now.on, now.busy, now.state, now.place.isEmpty() ? now.name : QStringLiteral("%1, %2").arg(now.name, now.place)};
+    });
+    QObject::connect(overview, &OverviewPage::vpnWanted, vpn, &VpnPage::power);
+    // Asked only for a card that is there.
+    QObject::connect(overview, &OverviewPage::lookWanted, overview, [overview, vpn, tailscale] {
+        const DashGrid* cards = overview->board()->grid();
+        if (cards->isShown(QStringLiteral("vpn"))) vpn->look();
+        if (cards->isShown(QStringLiteral("tailscale")) || cards->isShown(QStringLiteral("connections"))) tailscale->lookForGuide();
+    });
     auto* guide = new GuidePage(s);
     guide->setState([&s, guide, server, torrents, tailscale, docker](const QString& name) { return guideState(name, guide->isVisible(), s, server, torrents, tailscale, docker); });
     QObject::connect(guide, &GuidePage::pageWanted, guide, [window](const QString& key) {
@@ -177,7 +191,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         if (*window) (*window)->showPage(QStringLiteral("guide"));
     });
     overview->setPages({youtube, torrents, server, transfer, staging, docker});
-    return {torrents, transfer, server, overview, console, network, tailscale, docker, guide};
+    return {torrents, transfer, server, overview, console, network, vpn, tailscale, docker, guide};
 }
 
 // The made-up channels are saved to the library folder of the settings, or to the system's Videos folder.
@@ -285,6 +299,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
         if (auto* tp = qobject_cast<TailscalePage*>(p)) tp->showSampleForScreenshot(cli.value(QStringLiteral("tailscale-tab")).toInt());
         if (auto* dp = qobject_cast<DockerPage*>(p)) dp->showSampleForScreenshot(cli.value(QStringLiteral("docker-tab")).toInt());
         if (auto* op = qobject_cast<OverviewPage*>(p)) op->showSampleForScreenshot();
+        if (auto* vp = qobject_cast<VpnPage*>(p)) vp->showSampleForScreenshot(cli.value(QStringLiteral("vpn")), cli.value(QStringLiteral("vpn-tab")), cli.value(QStringLiteral("vpn-state")));
         if (auto* gp = qobject_cast<GuidePage*>(p); gp && cli.isSet(QStringLiteral("guide-article"))) gp->showArticle(cli.value(QStringLiteral("guide-article")));
     }
     w.show();
@@ -297,6 +312,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
             if (auto* sp = qobject_cast<ServerPage*>(p); sp && cli.isSet(QStringLiteral("server-sample"))) sp->showSampleForScreenshot();
             if (auto* tp = qobject_cast<TorrentsPage*>(p); tp && cli.isSet(QStringLiteral("search-sample"))) tp->showSearchSampleForScreenshot();
             if (auto* op = qobject_cast<OverviewPage*>(p); op && cli.isSet(QStringLiteral("customize"))) op->board()->setCustomizing(true);
+            if (auto* vp = qobject_cast<VpnPage*>(p); vp && cli.isSet(QStringLiteral("customize")) && s.page == vp->key() && vp->chosen() != QLatin1String("own")) vp->view(vp->chosen())->board()->setCustomizing(true);
         }
         QWidget* target = &w;
         SettingsDialog* dlg = nullptr;
@@ -432,7 +448,10 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("files-quiet"), QStringLiteral("With --server-sample: the look without tabs and commands.")});
     cli.addOption({QStringLiteral("server-sample"), QStringLiteral("With --screenshot: the Files page with made-up folders.")});
     cli.addOption({QStringLiteral("search-sample"), QStringLiteral("With --screenshot: the Torrents page's search with made-up results.")});
-    cli.addOption({QStringLiteral("customize"), QStringLiteral("With --screenshot: the Overview page while its cards are customized.")});
+    cli.addOption({QStringLiteral("customize"), QStringLiteral("With --screenshot: the Overview or the VPN page while its cards are customized.")});
+    cli.addOption({QStringLiteral("vpn"), QStringLiteral("With --screenshot --page vpn: express, windscribe or own."), QStringLiteral("key"), QStringLiteral("express")});
+    cli.addOption({QStringLiteral("vpn-tab"), QStringLiteral("With --screenshot --page vpn: vpn, locations, speed, protection, account or settings."), QStringLiteral("id"), QStringLiteral("vpn")});
+    cli.addOption({QStringLiteral("vpn-state"), QStringLiteral("With --screenshot --page vpn: on, off, signin or missing."), QStringLiteral("state"), QStringLiteral("on")});
     cli.addOption({QStringLiteral("docker-tab"), QStringLiteral("With --screenshot: the Docker page's tab (0: Containers ... 4: Networks)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("tailscale-tab"), QStringLiteral("With --screenshot: the Tailscale page's tab (0: Machines ... 6: Settings)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("guide-article"), QStringLiteral("With --screenshot --page guide: the article shown (server, anywhere ...)."), QStringLiteral("id")});

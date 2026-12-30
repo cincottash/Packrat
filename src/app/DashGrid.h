@@ -30,7 +30,7 @@ public:
     struct Kind {
         QString id;                                      // in the settings: "drives"
         QString name;                                    // "Drives"
-        QString group;                                   // in the list of cards: "Server"
+        QString group = {};                              // in the list of cards: "Server"
         QRect usual;                                     // its cells in the layout at the start
         bool atStart = true;                             // among the cards at the start
         QSize least = QSize(2, 2);                       // cells
@@ -44,6 +44,7 @@ public:
     DashGrid(Settings& s, const QString& key, QWidget* parent = nullptr);
     ~DashGrid() override;
     void add(const Kind& k);
+    void setRowHeights(double least, double most, int folded = 1);   // of small cards; folded: how many rows a folded card has
     void start();                                        // after the last add(): the kept layout, or the usual one
 
     const QList<Kind>& kinds() const { return m_kinds; }
@@ -78,6 +79,7 @@ signals:
     void shownChanged(const QString& id);
     void partsChanged(const QString& id);                // one was ticked or unticked
     void partsKnown(const QString& id);                  // setParts()
+    void cardClicked(const QString& id);                 // pressed and let go without dragging it, on no button of its own
 
 protected:
     bool eventFilter(QObject* o, QEvent* e) override;
@@ -106,6 +108,7 @@ private:
     QRect place(const core::grid::Cell& c) const;
     QPoint cellAt(const QPointF& topLeft) const;
     void updateCard(const QString& id);
+    void placeHead(const QString& id);
     void press(const QString& id, const QPointF& global, bool corner);
     void move(const QPointF& global);
     void release(bool back);
@@ -120,7 +123,8 @@ private:
     core::grid::Layout m_layout;                         // as kept: a folded card with its own height
     core::grid::Layout m_now;                            // as shown
     int m_columns = kColumns;
-    double m_rowHeight = 52;
+    double m_rowHeight = 52, m_rowLeast = 44, m_rowMost = 104;
+    int m_foldedRows = 1;
     bool m_locked = false, m_customizing = false, m_started = false;
     int m_slideMs = 180;
     QVariantAnimation m_slide;

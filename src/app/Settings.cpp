@@ -75,6 +75,12 @@ void fields(Settings& s, F&& f)
     f("npm_email", s.npmEmail);
     f("network_left_cards", s.networkLeftCards);
     f("network_right_cards", s.networkRightCards);
+    f("vpn", s.vpn);
+    f("vpn_recent", s.vpnRecent);
+    f("vpn_time", s.vpnTime);
+    f("vpn_speed_tests", s.vpnSpeedTests);
+    f("own_vpns", s.ownVpns);
+    f("own_vpns_table_state", s.ownVpnsTableState);
     f("detailed_log", s.detailedLog);
     f("always_on_top", s.alwaysOnTop);
     f("show_thumbnails", s.showThumbnails);
@@ -270,7 +276,7 @@ bool Settings::resetLayout()
     }
     // The lists' own states (also kept when nothing was dragged, so they don't count as a change).
     for (QByteArray* state : {&tableState, &stagingTableState, &serverTableState, &filesSplit, &filesInnerSplit, &torrentsTableState,
-                              &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState,
+                              &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState, &ownVpnsTableState,
                               &tailscaleMachinesTableState, &tailscaleServicesTableState, &tailscaleUsersTableState, &tailscaleLogTableState,
                               &tailscaleKeysTableState, &dockerContainersTableState, &dockerStacksTableState, &dockerImagesTableState,
                               &dockerVolumesTableState, &dockerNetworksTableState})

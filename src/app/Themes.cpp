@@ -96,6 +96,7 @@ QSpinBox::up-button, QSpinBox::down-button, QDateTimeEdit::up-button, QDateTimeE
 QPushButton, QToolButton#tool { background: @card; border: 1px solid @border; border-radius: 6px; padding: 6px 14px; }
 QPushButton:hover, QToolButton#tool:hover { border-color: @accent; }
 QPushButton:disabled, QToolButton#tool:disabled { color: @muted; border-color: @border; }
+QToolButton#tool { padding: 5px 14px 4px 14px; }
 QToolButton#tool::menu-indicator { subcontrol-position: right center; right: 6px; }
 QToolButton#tool[popupMode="1"], QToolButton#tool[popupMode="2"] { padding-right: 22px; }
 QPushButton#primary { background: @accent; color: @accent_text; border: none; font-weight: 600; padding: 7px 22px; }
@@ -224,6 +225,9 @@ QFrame#fileActivity { background: @card; border: none; border-top: 1px solid @bo
 /* The guide */
 QScrollArea#guideScroll, QWidget#guideIn { background: transparent; border: none; }
 QFrame#guideSide { background: transparent; border: none; border-right: 1px solid @border; }
+QFrame#vpnFrame { background: transparent; border: 1px solid @border; border-radius: 8px; }
+QFrame#vpnRail { background: transparent; border: none; border-right: 1px solid @border; }
+QLabel#vpnState { font-size: 14pt; font-weight: 600; background: transparent; }
 QLabel#guideTitle { font-size: 21pt; font-weight: 700; background: transparent; }
 QLabel#guideLead { font-size: 12pt; color: @muted; background: transparent; }
 QLabel#guideHeading { font-size: 14pt; font-weight: 600; background: transparent; }

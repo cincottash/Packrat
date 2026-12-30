@@ -66,28 +66,6 @@ int qbtMajorVersion(const QString& version)
     return m.hasMatch() ? m.captured(1).toInt() : 0;
 }
 
-VpnStatus parseExpressVpnStatus(const QString& text)
-{
-    VpnStatus s;
-    const QStringList lines = text.split(QLatin1Char('\n'));
-    for (const QString& raw : lines) {
-        const QString l = raw.trimmed();
-        if (l.isEmpty()) continue;
-        if (l.startsWith(QLatin1String("Location:"), Qt::CaseInsensitive)) s.location = l.mid(9).trimmed();
-        else if (l.startsWith(QLatin1String("Network Lock:"), Qt::CaseInsensitive)) s.networkLock = l.mid(13).trimmed();
-        else if (s.state.isEmpty() && !l.contains(QLatin1Char(':'))) s.state = l;
-    }
-    s.known = !s.state.isEmpty();
-    // "Connected", or in newer versions "Connected to Smart (usa-washington-dc)" (never "Connecting", "Not connected").
-    static const QRegularExpression on(QStringLiteral("^connected(?:\\s+to\\s+(.+))?$"), QRegularExpression::CaseInsensitiveOption);
-    if (const auto m = on.match(s.state); m.hasMatch()) {
-        s.connected = true;
-        if (s.location.isEmpty()) s.location = m.captured(1);
-        s.state = QStringLiteral("Connected");
-    }
-    return s;
-}
-
 static TailscaleDevice device(const QJsonObject& o)
 {
     TailscaleDevice d;

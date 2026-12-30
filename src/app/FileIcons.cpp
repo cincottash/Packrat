@@ -26,6 +26,10 @@ const QHash<QString, QString>& all()
         {QStringLiteral("network"), QStringLiteral("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18")},
         {QStringLiteral("tailscale"), QStringLiteral("M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z")},
         {QStringLiteral("docker"), QStringLiteral("M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.500 8-4.500M12 12v9")},
+        {QStringLiteral("vpn"), QStringLiteral("M6 11h12a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1zM8.500 11V7.500a3.500 3.500 0 0 1 7 0V11")},
+        {QStringLiteral("power"), QStringLiteral("M12 3v8.500M7.200 6.500a8.200 8.200 0 1 0 9.600 0")},
+        {QStringLiteral("shield"), QStringLiteral("M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-4.500")},
+        {QStringLiteral("person"), QStringLiteral("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.500 20.500a7.500 7.500 0 0 1 15 0")},
         {QStringLiteral("alert"), QStringLiteral("M12 4l9.500 16h-19zM12 10v4.500M12 17.300h.01")},
         {QStringLiteral("guide"), QStringLiteral("M5 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H5zM13 6a2 2 0 0 1 2-2h5v14h-5a2 2 0 0 0-2 2")},
         // Files

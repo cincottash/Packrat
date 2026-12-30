@@ -309,7 +309,11 @@ void OverviewPage::addCards()
     m_board->add(Kind{.id = q("vpn"), .name = q("VPN"), .group = services, .usual = QRect(0, 0, 4, 3), .atStart = false, .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
                           l->addWidget(m_vpnState = new Number, 1);
                           m_vpnButton = new QPushButton;
-                          connect(m_vpnButton, &QPushButton::clicked, this, [this] { if (m_vpn) emit vpnWanted(!m_vpn().on); });
+                          connect(m_vpnButton, &QPushButton::clicked, this, [this] {
+                              const Side v = m_vpn ? m_vpn() : Side();
+                              if (v.known) emit vpnWanted(!v.on);
+                              else emit pageWanted(QStringLiteral("vpn"));
+                          });
                           l->addWidget(m_vpnButton, 0, Qt::AlignLeft);
                       },
                       .tip = q("This PC's VPN, with its switch.")});

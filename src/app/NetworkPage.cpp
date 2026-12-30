@@ -11,7 +11,6 @@
 
 #include <QApplication>
 #include <QClipboard>
-#include <QComboBox>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -44,15 +43,9 @@
 
 #include <algorithm>
 
-#ifdef Q_OS_WIN
-#include <windows.h>
-#include <shellapi.h>
-#endif
-
 using namespace pagetable;
 
 namespace {
-const QString kVpn = QStringLiteral("VPN (EXPRESSVPN)");
 const QString kTailscale = QStringLiteral("TAILSCALE");
 const QString kDuck = QStringLiteral("DUCKDNS");
 const QString kNpm = QStringLiteral("NGINX PROXY MANAGER");
@@ -60,44 +53,7 @@ const QString kDevices = QStringLiteral("TAILSCALE DEVICES");
 const QString kHosts = QStringLiteral("PROXY HOSTS");
 const QString kActivity = QStringLiteral("ACTIVITY");
 
-// Runs a program as administrator (Windows asks first) and doesn't wait. False if it couldn't start or was declined.
-bool runElevated(const QString& program, const QStringList& args)
-{
-#ifdef Q_OS_WIN
-    QStringList quoted;
-    for (const QString& a : args) quoted << (a.contains(QLatin1Char(' ')) ? QLatin1Char('"') + a + QLatin1Char('"') : a);
-    const std::wstring prog = QDir::toNativeSeparators(program).toStdWString();
-    const std::wstring params = quoted.join(QLatin1Char(' ')).toStdWString();
-    SHELLEXECUTEINFOW info{};
-    info.cbSize = sizeof info;
-    info.fMask = SEE_MASK_NOASYNC;
-    info.lpVerb = L"runas";
-    info.lpFile = prog.c_str();
-    info.lpParameters = params.c_str();
-    info.nShow = SW_HIDE;
-    return ShellExecuteExW(&info);
-#else
-    Q_UNUSED(program);
-    Q_UNUSED(args);
-    return false;
-#endif
-}
 }  // namespace
-
-static QString g_vpnTool;   // tests: a stand-in
-
-void NetworkPage::setExpressVpnTool(const QString& path) { g_vpnTool = path; }
-
-QString NetworkPage::expressVpnTool()
-{
-    if (!g_vpnTool.isEmpty()) return g_vpnTool;
-    for (const QString& p : {QStringLiteral("C:/Program Files/ExpressVPN/expressvpnctl.exe"),
-                             QStringLiteral("C:/Program Files (x86)/ExpressVPN/services/expressvpnctl.exe"),
-                             QStringLiteral("C:/Program Files/ExpressVPN/services/expressvpnctl.exe")})
-        if (QFileInfo::exists(p)) return p;
-    const QString onPath = QStandardPaths::findExecutable(QStringLiteral("expressvpnctl"));
-    return onPath.isEmpty() ? QStandardPaths::findExecutable(QStringLiteral("expressvpn")) : onPath;
-}
 
 static QString g_tailscaleTool;   // tests: a stand-in; "-": none is installed
 
@@ -117,9 +73,6 @@ NetworkPage::NetworkPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(400);
     connect(&m_saveTimer, &QTimer::timeout, this, [this] { m_s.save(appdata::settingsFile()); });
-    m_vpnTimer.setSingleShot(true);
-    m_vpnTimer.setInterval(1500);
-    connect(&m_vpnTimer, &QTimer::timeout, this, &NetworkPage::vpnStatus);
     connect(m_cards, &Cards::changed, this, &NetworkPage::saveSettingsSoon);
     connect(m_cards, &Cards::toggled, this, [this](const QString& t, bool open) { if (t == kActivity) emit activityToggled(open); });
 
@@ -137,26 +90,17 @@ NetworkPage::NetworkPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     v->addWidget(columns, 1);
     v->addWidget(buildBottom());
     m_cards->setup(qobject_cast<QVBoxLayout*>(m_leftScroll->widget()->layout()), m_leftScroll->widget(), m_leftScroll,
-                   {kVpn, kTailscale, kDuck, kNpm}, &m_s.networkLeftCards, qobject_cast<QVBoxLayout*>(right->layout()), right,
+                   {kTailscale, kDuck, kNpm}, &m_s.networkLeftCards, qobject_cast<QVBoxLayout*>(right->layout()), right,
                    {kDevices, kHosts, kActivity}, &m_s.networkRightCards, {kDevices, kHosts, kActivity});
 
     m_menu = new QMenu(QStringLiteral("&Network"), this);
     m_menu->addAction(QStringLiteral("&Refresh All"), this, &NetworkPage::refreshAll)->setShortcut(QKeySequence(Qt::Key_F5));
     m_menu->addSeparator();
-    m_menu->addAction(QStringLiteral("&Connect VPN"), this, [this] { vpnConnect(true); });
-    m_menu->addAction(QStringLiteral("&Disconnect VPN"), this, [this] { vpnConnect(false); });
-    m_menu->addSeparator();
     m_menu->addAction(QStringLiteral("&Update DuckDNS Now"), this, &NetworkPage::duckUpdate);
     // Greyed-out commands say why (hovered); they work again when the menu closes.
     connect(m_menu, &QMenu::aboutToShow, this, [this] {
         const QList<QAction*> a = m_menu->actions();
-        const bool tool = !expressVpnTool().isEmpty();
-        const QString noTool = QStringLiteral("ExpressVPN's command-line tool wasn't found (it comes with the ExpressVPN app 12.69 or newer).");
-        const bool changing = !m_vpnConnect->isEnabled() && !m_vpnDisconnect->isEnabled();
-        const QString wait = QStringLiteral("The VPN is changing right now.");
-        menus::setAvailable(a.at(2), m_vpnConnect->isEnabled() && tool, !tool ? noTool : changing ? wait : QStringLiteral("Already connected."));
-        menus::setAvailable(a.at(3), m_vpnDisconnect->isEnabled() && tool, !tool ? noTool : changing ? wait : QStringLiteral("Not connected."));
-        menus::setAvailable(a.at(5), !m_duckDomains->text().trimmed().isEmpty() && !m_duckToken->text().trimmed().isEmpty(),
+        menus::setAvailable(a.at(2), !m_duckDomains->text().trimmed().isEmpty() && !m_duckToken->text().trimmed().isEmpty(),
                             QStringLiteral("Type the domain and the token in the DuckDNS card first."));
     });
 }
@@ -170,36 +114,6 @@ QWidget* NetworkPage::buildLeft()
     lay->setContentsMargins(0, 0, 0, 0);
     lay->setSpacing(12);
     QVBoxLayout* b = nullptr;
-
-    // ExpressVPN
-    lay->addWidget(m_cards->make(kVpn, &b));
-    m_vpnState = new QLabel(QStringLiteral("Not checked yet."));
-    m_vpnState->setWordWrap(true);
-    b->addWidget(m_vpnState);
-    m_vpnLocation = new QComboBox;
-    m_vpnLocation->setEditable(true);
-    m_vpnLocation->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);   // not the longest location's width
-    m_vpnLocation->setMinimumContentsLength(14);                                            // "Smart Location" whole
-    m_vpnLocation->addItem(QStringLiteral("Smart Location"), QStringLiteral("smart"));
-    m_vpnLocation->setToolTip(QStringLiteral("Where to connect. Load Locations lists them all."));
-    auto* loadLoc = new QPushButton(QStringLiteral("Load Locations"));
-    auto* r = new QHBoxLayout;
-    r->addWidget(m_vpnLocation, 1);
-    r->addWidget(loadLoc);
-    b->addLayout(r);
-    m_vpnConnect = new QPushButton(QStringLiteral("Connect"));
-    m_vpnConnect->setObjectName(QStringLiteral("primary"));
-    m_vpnDisconnect = new QPushButton(QStringLiteral("Disconnect"));
-    auto* r2 = new QHBoxLayout;
-    r2->addWidget(m_vpnConnect);
-    r2->addWidget(m_vpnDisconnect);
-    r2->addStretch();
-    b->addLayout(r2);
-    b->addWidget(note(QStringLiteral("Through ExpressVPN's own expressvpnctl: the ExpressVPN app must be running (or its background "
-                                     "mode on). If Windows asks for administrator rights, that's ExpressVPN's tool asking.")));
-    connect(loadLoc, &QPushButton::clicked, this, &NetworkPage::vpnLocations);
-    connect(m_vpnConnect, &QPushButton::clicked, this, [this] { vpnConnect(true); });
-    connect(m_vpnDisconnect, &QPushButton::clicked, this, [this] { vpnConnect(false); });
 
     // Tailscale
     lay->addWidget(m_cards->make(kTailscale, &b));
@@ -248,7 +162,7 @@ QWidget* NetworkPage::buildLeft()
     m_duckDomains->setToolTip(QStringLiteral("The name before .duckdns.org; several with commas."));
     m_duckToken = new QLineEdit(secrets::load(QStringLiteral("duckdns-token")));
     m_duckToken->setEchoMode(QLineEdit::Password);
-    m_duckToken->setPlaceholderText(QStringLiteral("Token from duckdns.org"));
+    m_duckToken->setPlaceholderText(QStringLiteral("From duckdns.org"));
     f->addRow(QStringLiteral("Domains"), m_duckDomains);
     f->addRow(QStringLiteral("Token"), m_duckToken);
     b->addLayout(f);
@@ -415,7 +329,7 @@ QWidget* NetworkPage::buildBottom()
     h->setContentsMargins(14, 10, 14, 10);
     auto* refresh = new QPushButton(QStringLiteral("Refresh All"));
     refresh->setObjectName(QStringLiteral("primary"));
-    refresh->setToolTip(QStringLiteral("Checks the VPN, Tailscale and DuckDNS again (F5)."));
+    refresh->setToolTip(QStringLiteral("Checks Tailscale and DuckDNS again (F5)."));
     h->addStretch();
     h->addWidget(refresh);
     connect(refresh, &QPushButton::clicked, this, &NetworkPage::refreshAll);
@@ -428,121 +342,6 @@ void NetworkPage::run(const QString& program, const QStringList& args, int timeo
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-
-void NetworkPage::vpnStatus()
-{
-    const QString tool = expressVpnTool();
-    if (tool.isEmpty()) {
-        m_vpnState->setText(QStringLiteral("ExpressVPN's command-line tool wasn't found (it comes with the ExpressVPN app 12.69 or newer)."));
-        m_vpnConnect->setEnabled(false);
-        m_vpnDisconnect->setEnabled(false);
-        return;
-    }
-    run(tool, {QStringLiteral("status")}, 15000, [this](int code, const QString& out, const QString& err) {
-        m_vpn = core::parseExpressVpnStatus(out);
-        if (!m_vpn.known) {
-            m_vpnState->setText(QStringLiteral("Couldn't read the VPN's state: %1").arg((err + out).trimmed().left(200)));
-        } else {
-            QStringList lines;
-            lines << (m_vpn.connected ? QStringLiteral("● Connected") : QStringLiteral("○ %1").arg(m_vpn.state));
-            if (!m_vpn.location.isEmpty()) lines << QStringLiteral("Location: %1").arg(m_vpn.location);
-            if (!m_vpn.networkLock.isEmpty()) lines << QStringLiteral("Network Lock: %1").arg(m_vpn.networkLock);
-            m_vpnState->setText(lines.join(QLatin1Char('\n')));
-        }
-        Q_UNUSED(code);
-        // ExpressVPN's tool returns before the connection stands: looked at again until it does (or is gone).
-        if (m_vpnWant != VpnWant::Nothing) {
-            const bool up = m_vpnWant == VpnWant::On;
-            const bool changing = m_vpn.state.endsWith(QLatin1String("ing"), Qt::CaseInsensitive);   // "Connecting", "Disconnecting"
-            const bool there = m_vpn.known && !changing && m_vpn.connected == up;
-            if (!there && --m_vpnTries > 0) {
-                m_vpnState->setText(up ? QStringLiteral("Connecting…") : QStringLiteral("Disconnecting…"));
-                m_vpnConnect->setEnabled(false);
-                m_vpnDisconnect->setEnabled(false);
-                m_vpnTimer.start();
-                return;
-            }
-            m_vpnWant = VpnWant::Nothing;
-            if (there) log(up ? QStringLiteral("VPN connected.") : QStringLiteral("VPN disconnected."));
-            else log(QStringLiteral("ExpressVPN still says \"%1\": look at its own window, then use Refresh All.").arg(m_vpn.known ? m_vpn.state : QStringLiteral("nothing")));
-        }
-        m_vpnConnect->setEnabled(!m_vpn.connected);
-        // While it says "Connecting", Disconnect stops it.
-        m_vpnDisconnect->setEnabled(m_vpn.known && m_vpn.state.compare(QLatin1String("Disconnected"), Qt::CaseInsensitive) != 0);
-        emit statusChanged();
-    });
-}
-
-void NetworkPage::vpnConnect(bool connectNow)
-{
-    const QString tool = expressVpnTool();
-    if (tool.isEmpty()) return;
-    QStringList args{connectNow ? QStringLiteral("connect") : QStringLiteral("disconnect")};
-    if (connectNow) {
-        const QString loc = m_vpnLocation->currentData().toString().isEmpty() ? m_vpnLocation->currentText().trimmed() : m_vpnLocation->currentData().toString();
-        if (!loc.isEmpty()) args << loc;
-    }
-    m_vpnState->setText(connectNow ? QStringLiteral("Connecting…") : QStringLiteral("Disconnecting…"));
-    m_vpnConnect->setEnabled(false);
-    m_vpnDisconnect->setEnabled(false);
-    auto settle = [this, connectNow] {
-        m_vpnWant = connectNow ? VpnWant::On : VpnWant::Off;
-        m_vpnTries = 20;   // half a minute
-        vpnStatus();
-    };
-    log(QStringLiteral("expressvpnctl %1").arg(args.join(QLatin1Char(' '))), true);
-    run(tool, args, 60000, [this, tool, args, settle](int code, const QString& out, const QString& err) {
-        const QString text = (out + QLatin1Char('\n') + err).trimmed();
-        if (code == 0) {
-            settle();
-            return;
-        }
-        if (text.contains(QLatin1String("GUI client"), Qt::CaseInsensitive) || text.contains(QLatin1String("background"), Qt::CaseInsensitive)) {
-            log(QStringLiteral("The ExpressVPN app isn't running: start it (or turn on its background mode), then try again."));
-            vpnStatus();
-            return;
-        }
-        if (text.contains(QLatin1String("admin"), Qt::CaseInsensitive) || text.contains(QLatin1String("denied"), Qt::CaseInsensitive) ||
-            text.contains(QLatin1String("elevat"), Qt::CaseInsensitive)) {
-            if (QMessageBox::question(this, QStringLiteral("ExpressVPN"), QStringLiteral("ExpressVPN's tool needs administrator rights for this. "
-                                                                                          "Run it as administrator (Windows asks)?"))
-                == QMessageBox::Yes) {
-                if (runElevated(tool, args)) {
-                    log(QStringLiteral("Asked ExpressVPN as administrator."));
-                    settle();
-                    return;
-                }
-                log(QStringLiteral("Not run: Windows' question was declined."));
-            }
-            vpnStatus();
-            return;
-        }
-        log(QStringLiteral("ExpressVPN said: %1").arg(text.left(300)));
-        vpnStatus();
-    });
-}
-
-void NetworkPage::vpnLocations()
-{
-    const QString tool = expressVpnTool();
-    if (tool.isEmpty()) return;
-    run(tool, {QStringLiteral("get"), QStringLiteral("regions")}, 20000, [this](int code, const QString& out, const QString& err) {
-        if (code != 0) {
-            log(QStringLiteral("Couldn't list the locations: %1").arg((err + out).trimmed().left(200)));
-            return;
-        }
-        const QString keep = m_vpnLocation->currentText();
-        m_vpnLocation->clear();
-        m_vpnLocation->addItem(QStringLiteral("Smart Location"), QStringLiteral("smart"));
-        for (const QString& l : out.split(QLatin1Char('\n'))) {
-            const QString t = l.trimmed();
-            if (!t.isEmpty() && !t.endsWith(QLatin1Char(':'))) m_vpnLocation->addItem(t, t);
-        }
-        const int i = m_vpnLocation->findText(keep);
-        if (i >= 0) m_vpnLocation->setCurrentIndex(i);
-        log(QStringLiteral("%1 VPN locations.").arg(m_vpnLocation->count() - 1));
-    });
-}
 
 void NetworkPage::tailscaleStatus()
 {
@@ -817,7 +616,6 @@ void NetworkPage::npmLoad()
 
 void NetworkPage::refreshAll()
 {
-    vpnStatus();
     tailscaleStatus();
     if (!m_duckDomains->text().trimmed().isEmpty()) duckCheck();
 }
@@ -833,13 +631,11 @@ void NetworkPage::showEvent(QShowEvent* e)
 
 QString NetworkPage::statusText() const
 {
-    QStringList parts;
-    if (m_vpn.known) parts << (m_vpn.connected ? QStringLiteral("VPN On") : QStringLiteral("VPN Off"));
-    if (m_ts.ok) parts << (m_ts.state == QLatin1String("Running") ? QStringLiteral("Tailscale On") : QStringLiteral("Tailscale Off"));
-    return parts.isEmpty() ? QStringLiteral("● Network") : QStringLiteral("● ") + parts.join(QStringLiteral(" · "));
+    if (!m_ts.ok) return QStringLiteral("● Network");
+    return m_ts.state == QLatin1String("Running") ? QStringLiteral("● Tailscale On") : QStringLiteral("● Tailscale Off");
 }
 
-QString NetworkPage::statusTone() const { return m_vpn.connected ? QStringLiteral("ok") : QStringLiteral("idle"); }
+QString NetworkPage::statusTone() const { return m_ts.ok && m_ts.state == QLatin1String("Running") ? QStringLiteral("ok") : QStringLiteral("idle"); }
 void NetworkPage::setActivityShown(bool shown) { m_cards->setOpen(kActivity, shown); }
 bool NetworkPage::activityShown() const { return m_cards->isOpen(kActivity); }
 void NetworkPage::resetView()

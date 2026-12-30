@@ -77,7 +77,8 @@ QString openText(const QString& page)
                                            {QStringLiteral("staging"), QStringLiteral("Open Staging")},     {QStringLiteral("transfer"), QStringLiteral("Open Transfer")},
                                            {QStringLiteral("server"), QStringLiteral("Open Files")},        {QStringLiteral("console"), QStringLiteral("Open the Console")},
                                            {QStringLiteral("network"), QStringLiteral("Open Network")},     {QStringLiteral("tailscale"), QStringLiteral("Open Tailscale")},
-                                           {QStringLiteral("docker"), QStringLiteral("Open Docker")}};
+                                           {QStringLiteral("docker"), QStringLiteral("Open Docker")},       {QStringLiteral("overview"), QStringLiteral("Open the Overview")},
+                                           {QStringLiteral("vpn"), QStringLiteral("Open VPN")}};
     return t.value(page);
 }
 

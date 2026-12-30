@@ -147,6 +147,14 @@ struct Settings {
     QString npmEmail;
     QStringList networkLeftCards, networkRightCards;
 
+    // VPN (its own page)
+    QString vpn;                         // the one shown: express, windscribe, own; empty: ExpressVPN
+    std::map<QString, QStringList> vpnRecent;   // of each: the locations used last (their ids), the latest first
+    std::map<QString, QStringList> vpnTime;     // of each: how long it was on, "2026-12-29=3600" (seconds of that day)
+    QStringList vpnSpeedTests;           // the latest first: "2026-12-29T10:12<tab>place<tab>down<tab>up<tab>latency"
+    QStringList ownVpns;                 // the user's own files: "kind<tab>name<tab>file"
+    QByteArray ownVpnsTableState;
+
     // YouTube sign-in and tools (Settings window)
     QString cookiesBrowser = QStringLiteral("none");   // none, firefox, chrome, edge, brave, vivaldi, opera
     bool autoUpdateTools = true;

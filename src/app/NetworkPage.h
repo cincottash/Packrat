@@ -1,6 +1,6 @@
-// The Network page (System > Network): ExpressVPN (through its expressvpnctl), Tailscale (its tailscale command:
-// this computer and the other devices), DuckDNS (update the address, and check where the name points) and Nginx Proxy
-// Manager (its proxy hosts and their certificates).
+// The Network page (System > Network): Tailscale (its tailscale command: this computer and the other devices), DuckDNS
+// (update the address, and check where the name points) and Nginx Proxy Manager (its proxy hosts and their
+// certificates). The VPN has a page of its own (VpnPage).
 #pragma once
 
 #include "Page.h"
@@ -10,7 +10,6 @@
 #include <QTimer>
 #include <functional>
 
-class QComboBox;
 class QLabel;
 class QLineEdit;
 class QNetworkAccessManager;
@@ -41,8 +40,6 @@ public:
     void refreshAll();
     void serversChanged();              // the Files page's servers changed
     void showTailscale(const core::TailscaleStatus& s);   // fills the card and the list
-    static QString expressVpnTool();
-    static void setExpressVpnTool(const QString& path);   // tests: a stand-in instead of the installed one
     static QString tailscaleTool();
     static void setTailscaleTool(const QString& path);    // tests: likewise; "-": as if it weren't installed
 
@@ -59,9 +56,6 @@ private:
     QWidget* buildBottom();
     void run(const QString& program, const QStringList& args, int timeoutMs,
              std::function<void(int code, QString out, QString err)> done);
-    void vpnStatus();
-    void vpnConnect(bool connect);
-    void vpnLocations();
     void tailscaleStatus();
     void tailscaleUpDown(bool up);
     void tailscaleStartService();
@@ -77,18 +71,10 @@ private:
     Cards* m_cards = nullptr;
     QMenu* m_menu = nullptr;
     QNetworkAccessManager* m_net = nullptr;
-    core::VpnStatus m_vpn;
-    enum class VpnWant { Nothing, On, Off } m_vpnWant = VpnWant::Nothing;   // after Connect or Disconnect: what it is waited for
-    int m_vpnTries = 0;
-    QTimer m_vpnTimer;
     core::TailscaleStatus m_ts;
     bool m_shownOnce = false;
 
     QScrollArea* m_leftScroll = nullptr;
-    QLabel* m_vpnState = nullptr;
-    QComboBox* m_vpnLocation = nullptr;
-    QPushButton* m_vpnConnect = nullptr;
-    QPushButton* m_vpnDisconnect = nullptr;
     QLabel* m_tsState = nullptr;
     QPushButton* m_tsUp = nullptr;
     QPushButton* m_tsDown = nullptr;

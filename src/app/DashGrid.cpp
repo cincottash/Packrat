@@ -20,7 +20,6 @@ using namespace core::grid;
 namespace {
 
 constexpr int kNarrow = 820;             // below it half as many columns
-constexpr double kRowLeast = 44, kRowMost = 104;
 const QString kNoCards = QStringLiteral("-");
 
 // Three dots, painted: as a letter they are too faint in most fonts.
@@ -104,6 +103,13 @@ DashGrid::~DashGrid()
 }
 
 void DashGrid::add(const Kind& k) { m_kinds << k; }
+
+void DashGrid::setRowHeights(double least, double most, int folded)
+{
+    m_rowLeast = least;
+    m_rowMost = most;
+    m_foldedRows = folded;
+}
 
 const DashGrid::Kind* DashGrid::kind(const QString& id) const
 {
@@ -198,7 +204,7 @@ Layout DashGrid::withLocks(Layout l) const
 Layout DashGrid::asShown(Layout l) const
 {
     for (Cell& c : l)
-        if (isFolded(c.id)) c.h = 1;
+        if (isFolded(c.id)) c.h = qMin(c.h, m_foldedRows);
     return l;
 }
 
@@ -269,6 +275,15 @@ void DashGrid::setTitle(const QString& id, const QString& text)
     if (m_cards.contains(id) && m_cards.value(id).title->text() != text) m_cards.value(id).title->setText(text);
 }
 
+// A card without a title of its own: its dots and padlock at the top right; folded, its name beside them.
+void DashGrid::placeHead(const QString& id)
+{
+    const Card c = m_cards.value(id);
+    const int w = isFolded(id) ? c.frame->width() - 24 : c.head->sizeHint().width();
+    const bool low = c.frame->height() < 72;               // two lines of text: over the first one
+    c.head->setGeometry(c.frame->width() - w - 10, low ? 4 : 7, w, low ? 22 : 24);
+}
+
 void DashGrid::updateCard(const QString& id)
 {
     const Card c = m_cards.value(id);
@@ -284,7 +299,7 @@ void DashGrid::updateCard(const QString& id)
     if (k->plain) {
         c.title->setText(folded ? k->name.toUpper() : QString());
         c.head->setVisible(folded || over || m_customizing || isCardLocked(id));
-        c.more->setVisible(over || m_customizing);
+        placeHead(id);
         c.head->raise();
     }
     c.title->setCursor(free ? Qt::OpenHandCursor : Qt::ArrowCursor);
@@ -454,8 +469,8 @@ void DashGrid::shape()
     if (!m_held.isEmpty()) return;
     const int n = rows(m_now), room = view() ? view()->height() : height();
     // The rows get as high as fills the window, within what looks right.
-    const double fitted = n > 0 ? double(room + kGap) / n - kGap : kRowLeast;
-    m_rowHeight = qBound(kRowLeast, fitted, kRowMost);
+    const double fitted = n > 0 ? double(room + kGap) / n - kGap : m_rowLeast;
+    m_rowHeight = qBound(m_rowLeast, fitted, m_rowMost);
     grow();
 }
 
@@ -559,10 +574,7 @@ bool DashGrid::eventFilter(QObject* o, QEvent* e)
     if (t == QEvent::Resize && !corner) {
         const Card& c = m_cards[id];
         c.corner->move(c.frame->width() - c.corner->width() - 2, c.frame->height() - c.corner->height() - 2);
-        if (kind(id)->plain) {
-            const int w = isFolded(id) ? c.frame->width() - 24 : c.head->sizeHint().width();
-            c.head->setGeometry(c.frame->width() - w - 10, 7, w, 24);
-        }
+        if (kind(id)->plain) placeHead(id);
     } else if (t == QEvent::Enter || t == QEvent::Leave) {
         if (!corner) updateCard(id);
     } else if (t == QEvent::ContextMenu && !corner) {
@@ -580,7 +592,11 @@ bool DashGrid::eventFilter(QObject* o, QEvent* e)
         if ((at - m_pressAt).manhattanLength() >= (m_corner ? 3 : QApplication::startDragDistance()) && canMove(id)) press(id, at, m_corner);
         return true;
     } else if (t == QEvent::MouseButtonRelease) {
+        // Not a click: somebody tried to drag a locked card.
+        const bool click = m_pressed == id && !corner && !isFolded(id) && static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton
+                           && (static_cast<QMouseEvent*>(e)->globalPosition() - m_pressAt).manhattanLength() < QApplication::startDragDistance();
         m_pressed.clear();
+        if (click) emit cardClicked(id);
         return !corner;
     }
     return QWidget::eventFilter(o, e);
@@ -624,7 +640,7 @@ void DashGrid::move(const QPointF& global)
         const int i = indexOf(m_before, m_held);
         const double column = double(width() + kGap) / m_columns, row = m_rowHeight + kGap;
         const int most = width() - m_startRect.left();
-        const int w = qBound(60, int(m_startRect.width() + by.x()), most), h = qMax(int(kRowLeast), int(m_startRect.height() + by.y()));
+        const int w = qBound(60, int(m_startRect.width() + by.x()), most), h = qMax(int(m_rowLeast), int(m_startRect.height() + by.y()));
         f->resize(w, h);
         const int lw = m_columns == kColumns ? least.width() : (least.width() + 1) / 2;
         l = resized(m_before, m_held, qBound(lw, qRound((w + kGap) / column), m_columns - m_before.at(i).x), qBound(least.height(), qRound((h + kGap) / row), 40), m_columns);

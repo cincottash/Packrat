@@ -4,7 +4,11 @@
 #pragma once
 
 #include <QAction>
+#include <QLayout>
 #include <QMenu>
+#include <QToolButton>
+
+#include <functional>
 
 namespace menus {
 
@@ -28,6 +32,26 @@ inline void releaseOnHide(QMenu* m)
             a->setProperty("greyed", false);
         }
     });
+}
+
+// The "More" button at the end of a row of buttons: its menu is filled each time it opens.
+inline QToolButton* moreButton(QLayout* row, std::function<QMenu*()> fill)
+{
+    auto* b = new QToolButton;
+    b->setObjectName(QStringLiteral("tool"));
+    b->setText(QStringLiteral("More"));
+    b->setPopupMode(QToolButton::InstantPopup);
+    row->addWidget(b);
+    auto* m = new QMenu(b);
+    m->setToolTipsVisible(true);
+    b->setMenu(m);
+    QObject::connect(m, &QMenu::aboutToShow, m, [m, fill = std::move(fill)] {
+        m->clear();
+        QMenu* from = fill();
+        from->setParent(m);
+        for (QAction* a : from->actions()) m->addAction(a);     // (they stay the inner menu's, which goes with this one)
+    });
+    return b;
 }
 
 }  // namespace menus

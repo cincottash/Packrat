@@ -18,6 +18,7 @@ struct Adapter {
     bool up = false;
     bool vpn = false;
     QStringList addresses;  // its IP addresses, IPv4 first (no link-local ones)
+    quint64 received = 0, sent = 0;   // bytes, since it came up
 };
 
 QList<Adapter> list();

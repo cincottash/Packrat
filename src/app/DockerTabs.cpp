@@ -46,24 +46,6 @@ QPushButton* button(QLayout* row, const QString& text, const QString& tip = QStr
     row->addWidget(b);
     return b;
 }
-QToolButton* moreButton(QLayout* row, std::function<QMenu*()> fill)
-{
-    auto* b = new QToolButton;
-    b->setObjectName(QStringLiteral("tool"));
-    b->setText(QStringLiteral("More"));
-    b->setPopupMode(QToolButton::InstantPopup);
-    row->addWidget(b);
-    auto* m = new QMenu(b);
-    m->setToolTipsVisible(true);
-    b->setMenu(m);
-    QObject::connect(m, &QMenu::aboutToShow, m, [m, fill] {
-        m->clear();
-        QMenu* from = fill();
-        from->setParent(m);
-        for (QAction* a : from->actions()) m->addAction(a);     // (they stay the inner menu's, which goes with this one)
-    });
-    return b;
-}
 // May it be pressed; why not, as its tooltip.
 void may(QWidget* w, const QString& whyNot, const QString& usual = QString())
 {
@@ -345,7 +327,7 @@ ContainersTab::ContainersTab(DockerHost& d, Settings& s, QWidget* parent) : Dock
     m_inside = button(row, QStringLiteral("Console Inside"));
     m_update = button(row, QStringLiteral("Update…"));
     auto chosen = [this]() -> const Container* { return m_d.host().container(chosenId()); };
-    m_more = moreButton(row, [this, chosen] {
+    m_more = menus::moreButton(row, [this, chosen] {
         const Container* c = chosen();
         return c ? menuOf(*c) : new QMenu;
     });
@@ -556,7 +538,7 @@ StacksTab::StacksTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d,
     m_file = button(row, QStringLiteral("Edit File"));
     m_log = button(row, QStringLiteral("Log"));
     auto chosen = [this]() -> const Stack* { return m_d.host().stack(chosenId()); };
-    m_more = moreButton(row, [this, chosen] {
+    m_more = menus::moreButton(row, [this, chosen] {
         const Stack* s = chosen();
         return s ? menuFor({s->name}) : new QMenu;
     });
