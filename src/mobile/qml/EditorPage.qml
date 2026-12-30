@@ -11,7 +11,8 @@ AppPage {
     property bool finding: false
     title: configs.name || "File"
     titleIsFile: true
-    subtitle: configs.opening ? "Opening…" : configs.saving ? "Saving…" : dirty ? "Not saved" : configs.writable ? configs.path : "Read only: " + configs.path
+    readonly property string place: onServer ? configs.path.replace(/\/[^\/]*$/, "") || "/" : configs.path     // the folder: the name stands above it
+    subtitle: configs.opening ? "Opening…" : configs.saving ? "Saving…" : dirty ? "Not saved" : configs.writable ? place : "Read only: " + place
     elidePath: !dirty && !configs.opening && !configs.saving
     needsServer: !configs.path
     edgeGap: configs.writable ? 12 : 4

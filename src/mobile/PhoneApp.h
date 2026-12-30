@@ -160,6 +160,7 @@ signals:
 private:
     void backToServer();
     void updateKeepOn();
+    void watchNetwork();                                      // the phone's own: lost, there again, another one
     void setLocked(bool on);
     void applyBars();
     void readTextSize();

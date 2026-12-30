@@ -8,12 +8,13 @@ AppPage {
     id: page
     readonly property PhoneFiles files: App.files
     readonly property bool choosing: files.selected > 0 && !oneOff
+    readonly property bool showsEnded: true   // why a transfer broke off (elsewhere the window says it)
     property bool oneOff: false               // what the open menu is about is the "selection"
     readonly property bool finding: findBox.text.length > 0 || findBox.activeFocus
     needsServer: true
     title: choosing ? files.selected + " Chosen" : files.title
     subtitle: choosing ? files.selectedInfo : files.placeText
-    titleDoes: !choosing && files.above.length > 0 ? files.title + ", the folders above" : ""
+    titleDoes: !choosing && (files.above.length > 0 || !chips.visible) ? files.title + ", the folders above" : ""
     onTitleClicked: showAbove()
     barLine: false
     backIcon: choosing ? "close" : "back"
@@ -72,7 +73,10 @@ AppPage {
 
     // ---- Menus ----
     function showAbove() {
-        win.openSheet("Folders Above", files.folder, files.above.map(a => ({ text: a.name, icon: a.kind, run: () => files.open(a.path) })))
+        // Held sideways there's no room for the row of drives and pinned folders: they follow here.
+        const more = chips.visible ? [] : files.places.filter(p => p.path !== files.folder && !files.above.some(a => a.path === p.path))
+        win.openSheet(files.above.length ? "Folders Above" : "Drives and Folders", files.folder,
+                      files.above.concat(more).map(a => ({ text: a.name, icon: a.kind, run: () => files.open(a.path) })))
     }
     function showFolder() {
         win.openSheet(files.title, files.folder, [
@@ -85,10 +89,10 @@ AppPage {
         ])
     }
     function showSort() {
-        const by = (key, text) => ({ text: text, icon: "sort", checked: files.sortBy === key, run: () => files.sortBy = key })
+        const by = (key, text) => ({ text: text, icon: ({ name: "letters", date: "clock", size: "sizes" })[key], checked: files.sortBy === key, run: () => files.sortBy = key })
         win.openSheet("Sort By", "", [by("name", "Name"), by("date", "Newest First"), by("size", "Largest First")])
     }
-    function remove() { return App.allowDelete ? { text: "Move to the Server's Trash", icon: "trash", danger: true, run: () => files.trash() } : null }
+    function remove() { return App.allowDelete ? { text: "Move to the Server's Trash…", icon: "trash", danger: true, run: () => files.trash() } : null }
     function showMany() {
         win.openSheet(files.selected + (files.selected === 1 ? " Item Chosen" : " Items Chosen"), files.selectedInfo, [
             { text: "Duplicate", icon: "plus", run: () => { files.duplicate(); files.clearSelection() } },
@@ -107,7 +111,7 @@ AppPage {
             isDir ? null : { text: "Save Somewhere Else…", icon: "phone", run: () => { saveDialog.selectedFile = "file:///" + encodeURIComponent(name); saveDialog.open() } },
             { text: "Copy", icon: "copy", run: () => files.copy(false) },
             { text: "Move", icon: "cut", run: () => files.copy(true) },
-            { text: "Rename…", icon: "edit", run: () => files.rename() },
+            { text: "Rename…", icon: "rename", run: () => files.rename() },
             { text: "Duplicate", icon: "plus", run: () => files.duplicate() },
             { text: "Copy the Path", icon: "text", run: () => files.copyPath() },
             { text: "Properties", icon: "info", run: () => files.properties() },
@@ -257,17 +261,15 @@ AppPage {
                 Words { id: belowText; anchors { left: belowIcon.right; leftMargin: 12; right: parent.right; rightMargin: Theme.margin; verticalCenter: parent.verticalCenter } text: below.text; color: Theme.link; elide: Text.ElideRight }
             }
         }
-        ListView {
+        ChipRow {
             id: chips
             // Held sideways the files need the room more; typing, there's nothing to go to.
             visible: !page.finding && !page.files.searching && page.height > 460
             width: parent.width
             height: visible ? Math.max(Theme.touch + 4, Theme.sp(15) + 34) : 0
-            orientation: ListView.Horizontal
-            boundsBehavior: Flickable.StopAtBounds
-            leftMargin: Theme.margin
-            rightMargin: Theme.margin
-            spacing: 8
+            onModelChanged: Qt.callLater(showChosen)
+            onVisibleChanged: if (visible) Qt.callLater(showChosen)
+            function showChosen() { reveal(model.findIndex(p => p.path === page.files.folder)) }
             model: (page.files.canGoUp ? [{ up: true, name: "", kind: "up", path: "" }] : []).concat(page.files.places)
             delegate: AbstractButton {
                 id: chip
@@ -284,13 +286,13 @@ AppPage {
                         width: parent.width
                         height: parent.height - 12
                         radius: height / 2
-                        color: chip.on ? Qt.tint(Theme.card, Qt.alpha(Theme.accent, 0.3)) : chip.pressed ? Qt.tint(Theme.card, Qt.alpha(Theme.text, 0.1)) : Theme.card
+                        color: chip.on ? Theme.chosenBg : chip.pressed ? Qt.tint(Theme.card, Qt.alpha(Theme.text, 0.1)) : Theme.card
                         Row {
                             id: chipRow
                             anchors.centerIn: parent
                             spacing: 7
-                            Icon { anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; name: chip.modelData.kind; color: chip.on ? Theme.link : Theme.text }
-                            Words { visible: !chip.modelData.up; text: chip.modelData.name; color: chip.on ? Theme.link : Theme.text; font.weight: Font.Medium; font.pixelSize: Theme.sp(14) }
+                            Icon { anchors.verticalCenter: parent.verticalCenter; width: 18; height: 18; name: chip.modelData.kind; color: chip.on ? Theme.chosenText : Theme.text }
+                            Words { visible: !chip.modelData.up; text: chip.modelData.name; color: chip.on ? Theme.chosenText : Theme.text; font.weight: Font.Medium; font.pixelSize: Theme.sp(14) }
                         }
                     }
                 }
@@ -373,7 +375,7 @@ AppPage {
             topMargin: 8
             bottomMargin: page.covered + 16
             cellWidth: Math.floor((width - 2 * Theme.margin + gap) / across)
-            cellHeight: Math.round((cellWidth - gap) * (page.files.tall ? 1.42 : 0.8)) + Theme.sp(13) + 24
+            cellHeight: Math.round((cellWidth - gap) * (page.files.tall ? 1.5 : 0.8)) + Theme.sp(13) + 24
             ScrollBar.vertical: ScrollBar {}
             delegate: Item {
                 id: cell
@@ -535,9 +537,28 @@ AppPage {
             }
         }
         Bar {
+            id: endedBar
+            visible: page.files.ended.length > 0 && !page.files.work
+            height: visible ? Math.max(68, endedText.implicitHeight + 28) : 0
+            Words {
+                id: endedText
+                anchors { left: parent.left; leftMargin: 18; right: endedClose.left; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                text: page.files.ended
+                wrapMode: Text.Wrap
+                maximumLineCount: 5
+                elide: Text.ElideRight
+            }
+            PillButton {
+                id: endedClose
+                anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                text: "Close"
+                onClicked: page.files.closeEnded()
+            }
+        }
+        Bar {
             id: workBar
             visible: page.files.work.length > 0
-            height: visible ? Math.max(68, workText.implicitHeight + 38) : 0
+            height: visible ? Math.max(68, workText.implicitHeight + 38 + (workInfo.visible ? workInfo.implicitHeight + 5 : 0)) : 0
             Words {
                 id: workText
                 anchors { left: parent.left; leftMargin: 18; right: stop.left; rightMargin: 10; top: parent.top; topMargin: 14 }
@@ -545,6 +566,7 @@ AppPage {
                 elide: Text.ElideMiddle
             }
             ProgressBar {
+                id: workLine
                 anchors { left: workText.left; right: workText.right; top: workText.bottom; topMargin: 8 }
                 from: 0
                 to: 1
@@ -552,6 +574,16 @@ AppPage {
                 indeterminate: page.files.progress < 0
                 palette.dark: Theme.accent
                 palette.midlight: Theme.track
+            }
+            Muted {
+                id: workInfo
+                anchors { left: workText.left; right: workText.right; top: workLine.bottom; topMargin: 7 }
+                visible: text.length > 0
+                text: page.files.workInfo
+                font.pixelSize: Theme.sp(13)
+                fontSizeMode: Text.HorizontalFit
+                minimumPixelSize: 11
+                elide: Text.ElideRight
             }
             PillButton {
                 id: stop
@@ -571,8 +603,8 @@ AppPage {
                 BarButton { width: chosenRow.each; iconName: "download"; text: "Download"; onClicked: page.files.download() }
                 BarButton { width: chosenRow.each; iconName: "copy"; text: "Copy"; onClicked: page.files.copy(false) }
                 BarButton { width: chosenRow.each; iconName: "cut"; text: "Move"; onClicked: page.files.copy(true) }
-                BarButton { width: chosenRow.each; iconName: "edit"; text: "Rename…"; enabled: page.files.selected === 1; onClicked: page.files.rename() }
-                BarButton { width: chosenRow.each; visible: App.allowDelete; iconName: "trash"; text: "Trash"; ink: Theme.err; onClicked: page.files.trash() }
+                BarButton { width: chosenRow.each; iconName: "rename"; text: "Rename…"; enabled: page.files.selected === 1; onClicked: page.files.rename() }
+                BarButton { width: chosenRow.each; visible: App.allowDelete; iconName: "trash"; text: "Trash…"; ink: Theme.err; onClicked: page.files.trash() }
             }
         }
     }

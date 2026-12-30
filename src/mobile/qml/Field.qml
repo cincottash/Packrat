@@ -11,7 +11,8 @@ Column {
     property alias text: box.text
     property alias placeholder: box.placeholderText
     property alias hints: box.inputMethodHints
-    property alias echo: box.echoMode
+    property int echo: TextInput.Normal
+    property bool seen: false                 // a password one wants to see while typing it
     property int enterKey: Qt.EnterKeyDefault
     signal accepted()
     signal edited()
@@ -30,7 +31,8 @@ Column {
         width: parent.width
         implicitHeight: Math.max(Theme.touch, contentHeight + 24)
         leftPadding: 14
-        rightPadding: 14
+        rightPadding: eye.visible ? 50 : 14
+        echoMode: field.seen ? TextInput.Normal : field.echo
         font.pixelSize: Theme.medium
         color: Theme.text
         placeholderTextColor: Qt.alpha(Theme.muted, 0.75)
@@ -47,6 +49,17 @@ Column {
             field.edited()
         }
         onAccepted: field.accepted()
+        IconButton {
+            id: eye
+            anchors { right: parent.right; rightMargin: 1; verticalCenter: parent.verticalCenter }
+            visible: field.echo === TextInput.Password && box.text.length > 0
+            iconSize: 22
+            iconName: field.seen ? "eyeoff" : "eye"
+            iconColor: Theme.muted
+            text: field.seen ? "Hide the Password" : "Show the Password"
+            onClicked: { box.forceActiveFocus(); field.seen = !field.seen }
+        }
+        onTextChanged: if (!text.length) field.seen = false
         background: Rectangle {
             radius: Theme.radius
             color: Theme.input

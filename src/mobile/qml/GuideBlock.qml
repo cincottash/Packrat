@@ -49,38 +49,7 @@ Loader {
         id: command
         Item {
             implicitHeight: frame.y + frame.height
-            Rectangle {
-                id: frame
-                y: 12
-                width: parent.width
-                height: code.implicitHeight + 28 + buttons.implicitHeight + 10
-                radius: Theme.radius
-                color: Theme.c.log_bg
-                border.color: Theme.border
-                Text {
-                    id: code
-                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 14 }
-                    text: root.block.text
-                    textFormat: Text.PlainText
-                    wrapMode: Text.Wrap       // between words, and inside a long address
-                    font.family: "JetBrains Mono"
-                    font.pixelSize: Theme.sp(14)
-                    color: Theme.text
-                }
-                Flow {
-                    id: buttons
-                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 10 }
-                    spacing: 8
-                    PillButton {
-                        visible: !!root.block.run
-                        text: "Type Into the Console"
-                        iconName: "console"
-                        width: Math.min(implicitWidth, parent.width)
-                        onClicked: { App.console.typeLater(root.block.text); Window.window.go("ConsolePage") }
-                    }
-                    PillButton { text: "Copy"; iconName: "copy"; onClicked: App.guide.copy(root.block.text) }
-                }
-            }
+            CommandBox { id: frame; y: 12; command: root.block.text; run: !!root.block.run }
         }
     }
     Component {

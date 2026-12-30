@@ -17,14 +17,14 @@ AppPage {
     // The website shows a key only once: a pasted one isn't lost by a wrong tap.
     function handleBack() {
         if (!keyBox.text.trim().length || ts.keyBusy) return false
-        leaving.ask({ title: "Leave Without Connecting?", text: "The key isn't kept, and the website shows it only once.", buttons: ["Leave", "Stay"] })
+        leaving.ask({ title: "Leave Without Connecting?", text: "The key isn't kept, and the website shows it only once.", buttons: ["Stay", "Leave Without Connecting"] })
         return true
     }
     function backClicked() { if (!handleBack()) win.goBack() }
     dialogs: [leaving]
     QuestionDialog {
         id: leaving
-        onAnswered: (button) => { if (button === 0) page.win.goBack() }
+        onAnswered: (button) => { if (button === 1) page.win.goBack() }
     }
     function connect() {
         Qt.inputMethod.commit()

@@ -19,7 +19,7 @@ AbstractButton {
         Thumb {
             id: thumb
             width: parent.width
-            height: Math.round(width * (tile.tall ? 1.42 : 0.8))
+            height: Math.round(width * (tile.tall ? 1.5 : 0.8))
             corner: 12
             iconSize: Math.min(60, Math.round(width * 0.36))
             kind: tile.kind

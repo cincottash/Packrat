@@ -1,5 +1,7 @@
 #include "PhoneDocker.h"
 
+#include "AndroidSystem.h"
+
 #include "app/DockerSample.h"
 #include "core/Format.h"
 
@@ -164,7 +166,8 @@ void PhoneDocker::fillLists()
         if (!found({c->name, c->image, c->stack, c->service, portsText(*c)})) continue;
         QVariantList tags;
         for (const core::ts::Chip& one : chips(*c)) tags << chip(one.text, one.tone);
-        l << QVariantMap{{id, c->id}, {name, c->name}, {info, c->image}, {state, stateText(*c)}, {tone, stateTone(*c)}, {labels, tags}};
+        l << QVariantMap{{id, c->id}, {name, c->name}, {info, c->image}, {state, stateText(*c)}, {tone, stateTone(*c)}, {labels, tags},
+                         {QStringLiteral("running"), c->running()}};
     }
     if (put(&m_containers, l)) emit containersChanged();
 
@@ -302,7 +305,7 @@ void PhoneDocker::readVariables()
 void PhoneDocker::copy(const QString& text)
 {
     QGuiApplication::clipboard()->setText(text);
-    emit said(QStringLiteral("Copied."));
+    if (!android_system::showsWhatWasCopied()) emit said(QStringLiteral("Copied."));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -360,8 +363,8 @@ QVariantList PhoneDocker::actions(const QString& kind, const QString& id) const
         l << line("inside", QStringLiteral("Console Inside"), "console", off, QStringLiteral("A command line in the container"));
         l << line("variables", QStringLiteral("Variables"), "text", QString(), QStringLiteral("The settings it was started with"));
         l << line("update", QStringLiteral("Update…"), "down", busy.isEmpty() ? whyNotUpdate(*c, h) : busy);
-        l << line("policies", QStringLiteral("Autostart…"), "refresh", busy, restartText(c->restart));
-        l << line("rename", QStringLiteral("Rename…"), "edit", !busy.isEmpty() ? busy : c->stack.isEmpty() ? QString() : QStringLiteral("Its name comes from the stack's file: container_name there."));
+        l << line("policies", QStringLiteral("Autostart…"), "power", busy, restartText(c->restart));
+        l << line("rename", QStringLiteral("Rename…"), "rename", !busy.isEmpty() ? busy : c->stack.isEmpty() ? QString() : QStringLiteral("Its name comes from the stack's file: container_name there."));
         l << line("copy", QStringLiteral("Copy Name"), "copy");
         l << line("remove", QStringLiteral("Remove…"), "trash", busy.isEmpty() ? whyNotRemoving() : busy, QString(), true);
     } else if (kind == QLatin1String("stack")) {

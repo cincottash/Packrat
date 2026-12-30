@@ -73,7 +73,8 @@ void TerminalItem::geometryChange(const QRectF& now, const QRectF& before)
 {
     QQuickItem::geometryChange(now, before);
     if (now.size() == before.size()) return;
-    // A narrower terminal cuts its lines for good, and a phone that's turned gives sizes in between: only one that stays.
+    // A narrower terminal cuts its lines (the rest is kept beside the screen), and a phone that's turned gives sizes in
+    // between: only one that stays.
     // Before a session starts there's nothing to cut, and it starts with the size there is.
     if (m_console && m_console->state() != QLatin1String("closed") &&
         m_console->terminal().columnsIn(now.size()) < m_console->terminal().columns()) {
@@ -90,9 +91,18 @@ int TerminalItem::scrollable() const { return m_console ? m_console->terminal().
 int TerminalItem::scrolled() const { return m_console ? m_console->terminal().scrolledBack() : 0; }
 bool TerminalItem::wholeScreen() const { return m_console && m_console->terminal().usesWholeScreen(); }
 
+qreal TerminalItem::cellWidth() const { return m_console ? m_console->terminal().cellWidth() : 8; }
+int TerminalItem::wider() const { return m_console ? m_console->terminal().widest() - m_console->terminal().columns() : 0; }
+int TerminalItem::side() const { return m_console ? m_console->terminal().side() : 0; }
+
 void TerminalItem::scrollTo(int linesBack)
 {
     if (m_console) m_console->terminal().scrollBy(linesBack - scrolled());
+}
+
+void TerminalItem::sideTo(int column)
+{
+    if (m_console) m_console->terminal().setSide(column);
 }
 
 void TerminalItem::selectWordAt(qreal x, qreal y)
@@ -118,8 +128,12 @@ void TerminalItem::selectNothing()
 
 void TerminalItem::redraw()
 {
+    const int more = wider();
+    if (side() > more) return sideTo(more);   // the long line has gone out of view (this is called again then)
     polish();
-    if (scrollable() != m_wasScrollable || scrolled() != m_wasScrolled || wholeScreen() != m_wasWhole) {
+    if (scrollable() != m_wasScrollable || scrolled() != m_wasScrolled || wholeScreen() != m_wasWhole || more != m_wasWider || side() != m_wasSide) {
+        m_wasWider = more;
+        m_wasSide = side();
         m_wasScrollable = scrollable();
         m_wasScrolled = scrolled();
         m_wasWhole = wholeScreen();

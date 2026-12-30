@@ -1,5 +1,7 @@
 #include "PhoneTailscale.h"
 
+#include "AndroidSystem.h"
+
 #include "app/TailnetSample.h"
 #include "core/Format.h"
 #include "core/ServerCare.h"
@@ -27,8 +29,8 @@ const QString kSecret = QStringLiteral("tailscale-key");
 constexpr int kKeySoon = 14;                 // days before the key's end that the screen says so
 const QString kPhone = QStringLiteral("this phone");
 
-QString dayOf(const QDateTime& t) { return t.isValid() ? QLocale::system().toString(t.toLocalTime().date(), QLocale::ShortFormat) : QString(); }
-QString timeOf(const QDateTime& t) { return t.isValid() ? QLocale::system().toString(t.toLocalTime(), QLocale::ShortFormat) : QString(); }
+QString dayOf(const QDateTime& t) { return t.isValid() ? core::fmt::when(t) : QString(); }
+QString timeOf(const QDateTime& t) { return t.isValid() ? core::fmt::moment(t) : QString(); }
 
 QVariantMap action(const char* key, const QString& text, const char* icon, const QString& whyNot = QString(), bool danger = false)
 {
@@ -606,7 +608,7 @@ QVariantList PhoneTailscale::actions(const QString& kind, const QString& id) con
         l << action("copy", QStringLiteral("Copy Address"), "copy");
         if (!m.dnsName.isEmpty()) l << action("copyName", QStringLiteral("Copy Name"), "copy");
         l << action("use", QStringLiteral("Use for Server…"), "servers", m.self ? QStringLiteral("It's this phone.") : m_store.servers().isEmpty() ? QStringLiteral("Add a server first.") : QString());
-        l << action("rename", QStringLiteral("Rename…"), "edit", core);
+        l << action("rename", QStringLiteral("Rename…"), "rename", core);
         l << action("routes", QStringLiteral("Review Routes…"), "network", routes);
         l << action("tags", QStringLiteral("Tags…"), "bookmark", core);
         l << action("address", QStringLiteral("Change Address…"), "home", core);
@@ -696,7 +698,7 @@ void PhoneTailscale::once(const QString& title, const QString& text, const QStri
     m_ask(Question{title, text + QStringLiteral("\n\n") + secret, {}, {}, {QStringLiteral("Copy"), QStringLiteral("Close")}, false}, [this, secret](int button, const QString&) {
         if (button != 0) return;
         QGuiApplication::clipboard()->setText(secret);
-        emit said(QStringLiteral("Copied."));
+        if (!android_system::showsWhatWasCopied()) emit said(QStringLiteral("Copied."));
     });
 }
 

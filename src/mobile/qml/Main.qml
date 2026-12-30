@@ -148,6 +148,10 @@ ApplicationWindow {
         onAnswered: (button, typed) => App.answer(asked, button, typed)
     }
 
+    Connections {
+        target: App.files
+        function onEndedChanged() { if (App.files.ended && !(stack.currentItem && stack.currentItem.showsEnded)) toast.say(App.files.ended) }
+    }
     Toast {
         id: toast
         z: 10

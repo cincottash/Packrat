@@ -25,7 +25,7 @@ QVariantMap PhoneConfigs::row(const config::ConfigFile& f, bool known) const
     QStringList info{f.folder()};
     if (known) {
         info << core::fmt::size(f.size);
-        if (f.modified.isValid()) info << QLocale::system().toString(f.modified.date(), QLocale::ShortFormat);
+        if (f.modified.isValid()) info << core::fmt::when(f.modified);
         if (!f.writable) info << QStringLiteral("read only");
     } else if (m_looked) {
         info << QStringLiteral("not there now");

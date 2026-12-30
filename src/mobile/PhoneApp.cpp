@@ -8,10 +8,12 @@
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QLocale>
+#include <QNetworkInformation>
 #include <QQmlEngine>
 #include <QRegularExpression>
 #include <QStyleHints>
 #include <QTimer>
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -42,18 +44,27 @@ double contrast(const QColor& a, const QColor& b)
     return x > y ? x / y : y / x;
 }
 
-// A theme's color for words, as it is or moved towards the text's own until it's easy to read on the page and on a card
-// (4.5 to 1): on a phone the words are small, and the sun may shine on them.
-QString readable(const themes::Theme& t, const char* color)
+// This much of one color laid over another.
+QColor over(const QColor& ground, const QColor& color, double part)
 {
-    const QColor from(t.c(QString::fromLatin1(color))), text(t.c(QStringLiteral("text")));
-    const QColor bg(t.c(QStringLiteral("bg"))), card(t.c(QStringLiteral("card")));
-    for (int step = 0; step < 20; ++step) {
-        const auto mix = [part = step / 20.0](int a, int b) { return qRound(a + (b - a) * part); };
-        const QColor c(mix(from.red(), text.red()), mix(from.green(), text.green()), mix(from.blue(), text.blue()));
-        if (contrast(c, bg) >= 4.5 && contrast(c, card) >= 4.5) return c.name();
-    }
-    return text.name();
+    const auto mix = [part](int a, int b) { return qRound(a + (b - a) * part); };
+    return QColor(mix(ground.red(), color.red()), mix(ground.green(), color.green()), mix(ground.blue(), color.blue()));
+}
+
+// A color for words, as it is or moved towards the text's own (then towards black or white) until it's easy to read on
+// all of these grounds (4.5 to 1): on a phone the words are small, and the sun may shine on them.
+QString readable(const QColor& from, const QColor& text, const QList<QColor>& grounds)
+{
+    const auto worst = [&grounds](const QColor& c) {
+        double least = 21;
+        for (const QColor& g : grounds) least = std::min(least, contrast(c, g));
+        return least;
+    };
+    const QColor end = worst(Qt::white) > worst(Qt::black) ? QColor(Qt::white) : QColor(Qt::black);
+    for (const auto& [a, b] : {std::pair(from, text), std::pair(text, end)})
+        for (int step = 0; step <= 20; ++step)
+            if (const QColor c = over(a, b, step / 20.0); worst(c) >= 4.5) return c.name();
+    return end.name();
 }
 
 }  // namespace
@@ -123,8 +134,25 @@ QVariantMap PhoneApp::colors() const
     const themes::Theme& t = themeFor(key);
     for (auto it = t.colors.begin(); it != t.colors.end(); ++it) m.insert(it.key(), it.value());
     // What is written in: the accent's second shade for links, and the states.
-    m.insert(QStringLiteral("link"), readable(t, "accent_hover"));
-    for (const char* c : {"muted", "ok", "warn", "err"}) m.insert(QString::fromLatin1(c), readable(t, c));
+    const auto c = [&t](const char* name) { return QColor(t.c(QString::fromLatin1(name))); };
+    const QColor text = c("text"), bg = c("bg"), card = c("card"), accent = c("accent");
+    const auto put = [&m](const char* name, const QString& color) { m.insert(QString::fromLatin1(name), color); };
+    put("link", readable(c("accent_hover"), text, {bg, card}));
+    put("muted", readable(c("muted"), text, {bg, card}));
+    // The states also stand on grounds of their own: a pill, a label.
+    put("ok", readable(c("ok"), text, {bg, card, c("ok_bg")}));
+    put("warn", readable(c("warn"), text, {bg, card, c("warn_bg")}));
+    put("err", readable(c("err"), text, {bg, card, c("err_bg")}));
+    put("err_text", readable(contrast(Qt::white, QColor(m.value(QStringLiteral("err")).toString())) >= 4.5 ? QColor(Qt::white) : QColor(0x2A, 0x0E, 0x0E), text,
+                             {QColor(m.value(QStringLiteral("err")).toString())}));
+    put("accent_text", readable(c("accent_text"), c("accent_text"), {accent}));
+    // The chosen one in a row of places, and a small label.
+    const QColor chosen = over(card, accent, 0.3), tag = over(card, accent, 0.2);
+    put("chosen_bg", chosen.name());
+    put("chosen_text", readable(c("accent_hover"), text, {chosen}));
+    put("tag_bg", tag.name());
+    put("tag_text", readable(c("accent_hover"), text, {tag}));
+    put("quiet", readable(c("muted"), text, {c("track")}));
     return m;
 }
 
@@ -196,9 +224,21 @@ void PhoneApp::begin()
     });
     const QString l = android_system::startLink();
     if (!l.isEmpty()) link(l);
+    watchNetwork();
     m_network.look();
     if (m_locked) unlock();
     else m_server.connectNow();
+}
+
+void PhoneApp::watchNetwork()
+{
+    if (!QNetworkInformation::loadBackendByFeatures(QNetworkInformation::Feature::Reachability)) return;
+    QNetworkInformation* net = QNetworkInformation::instance();
+    // Only "there is none" counts: a home network without the internet is one too.
+    const auto look = [this, net] { m_server.networkIs(net->reachability() != QNetworkInformation::Reachability::Disconnected); };
+    connect(net, &QNetworkInformation::reachabilityChanged, this, look);
+    connect(net, &QNetworkInformation::transportMediumChanged, &m_server, &PhoneServer::networkChanged);
+    look();
 }
 
 void PhoneApp::setActive(bool active)
@@ -352,7 +392,9 @@ QVariantList PhoneApp::servers() const
 QVariantMap PhoneApp::serverFields(const QString& name) const
 {
     const core::SshProfile p = m_store.server(name);
-    return {{QStringLiteral("name"), p.name}, {QStringLiteral("host"), p.host}, {QStringLiteral("tailscale"), p.tailscaleHost},
+    // Nobody typed a name: it was called by its address, and is called by the new one when that is changed.
+    const QString typed = p.name == p.host || p.name == p.tailscaleHost ? QString() : p.name;
+    return {{QStringLiteral("name"), typed}, {QStringLiteral("host"), p.host}, {QStringLiteral("tailscale"), p.tailscaleHost},
             {QStringLiteral("user"), p.user}, {QStringLiteral("port"), QString::number(p.port)}, {QStringLiteral("media"), p.mediaFolder},
             {QStringLiteral("trusted"), p.trustedKey}};
 }

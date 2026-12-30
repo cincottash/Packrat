@@ -8,6 +8,7 @@ AppPage {
     readonly property var c: docker.container
     readonly property string busy: docker.doings[c.id] || docker.doings["stack:" + c.stack] || ""
     readonly property var load: docker.loads[c.id] || null
+    readonly property bool measured: !!load || !!c.running
     title: c.name || ""
     subtitle: c.image || ""
     needsServer: !docker.sample
@@ -24,6 +25,7 @@ AppPage {
         property string name
         property string value
         property real part: 0
+        property bool bar: false               // there from the start, also at 0%: what stands below keeps its place
         width: parent ? parent.width : 0
         spacing: 6
         Item {
@@ -37,8 +39,8 @@ AppPage {
             height: 6
             radius: 3
             color: Theme.track
-            visible: part > 0
-            Rectangle { width: Math.max(6, parent.width * part); height: 6; radius: 3; color: part > 0.9 ? Theme.warn : Theme.accent }
+            visible: bar
+            Rectangle { visible: part > 0; width: Math.max(6, parent.width * part); height: 6; radius: 3; color: part > 0.9 ? Theme.warn : Theme.accent }
         }
     }
 
@@ -60,10 +62,10 @@ AppPage {
                 visible: (page.c.chips || []).length > 0
                 Repeater { model: page.c.chips || []; Tag { required property var modelData; text: modelData.text; tone: modelData.tone } }
             }
-            Meter { visible: !!page.load; name: "CPU"; value: page.load ? page.load.cpu : ""; part: page.load ? page.load.cpuPart : 0 }
-            Meter { visible: !!page.load; name: "Memory"; value: page.load ? page.load.memory : ""; part: page.load ? page.load.memoryPart : 0 }
-            Meter { visible: !!page.load && !!page.load.network; name: "Network In / Out"; value: page.load ? page.load.network : "" }
-            Meter { visible: !!page.load && !!page.load.disk; name: "Disk Read / Written"; value: page.load ? page.load.disk : "" }
+            Meter { visible: page.measured; bar: true; name: "CPU"; value: page.load ? page.load.cpu : "–"; part: page.load ? page.load.cpuPart : 0 }
+            Meter { visible: page.measured; bar: true; name: "Memory"; value: page.load ? page.load.memory : "–"; part: page.load ? page.load.memoryPart : 0 }
+            Meter { visible: page.measured && (!page.load || !!page.load.network); name: "Network In / Out"; value: page.load ? page.load.network : "–" }
+            Meter { visible: page.measured && (!page.load || !!page.load.disk); name: "Disk Read / Written"; value: page.load ? page.load.disk : "–" }
         }
         Flow {
             width: parent.width

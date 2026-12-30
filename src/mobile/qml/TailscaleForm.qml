@@ -38,7 +38,7 @@ AppPage {
     property string before
     function handleBack() {
         if (!ts.formBusy && JSON.stringify(values) !== before) {
-            leaving.ask({ title: "Leave Without Saving?", text: "What you typed or chose here is lost then.", buttons: ["Leave Without Saving", "Stay"] })
+            leaving.ask({ title: "Leave Without Saving?", text: "What you typed or chose here is lost then.", buttons: ["Stay", "Leave Without Saving"] })
             return true
         }
         ts.leaveForm()
@@ -48,7 +48,7 @@ AppPage {
     dialogs: [leaving]
     QuestionDialog {
         id: leaving
-        onAnswered: (button) => { if (button === 0) { page.ts.leaveForm(); page.win.goBack() } }
+        onAnswered: (button) => { if (button === 1) { page.ts.leaveForm(); page.win.goBack() } }
     }
     Connections {
         target: page.ts

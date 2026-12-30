@@ -94,6 +94,7 @@ AppPage {
                 wrapMode: Text.Wrap
                 text: page.net.serverTailscale
             }
+            CommandBox { visible: command.length > 0; command: page.net.serverCommand }
             Flow {
                 width: parent.width
                 spacing: 10

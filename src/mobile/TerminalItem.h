@@ -21,6 +21,9 @@ class TerminalItem : public QQuickItem {
     Q_PROPERTY(qreal lineHeight READ lineHeight NOTIFY scrollChanged)
     Q_PROPERTY(int scrollable READ scrollable NOTIFY scrollChanged)     // lines that went off the top
     Q_PROPERTY(int scrolled READ scrolled NOTIFY scrollChanged)         // how many of them it's scrolled back
+    Q_PROPERTY(qreal cellWidth READ cellWidth NOTIFY scrollChanged)
+    Q_PROPERTY(int wider READ wider NOTIFY scrollChanged)               // columns a line in view has beyond the screen: it came while the phone was held sideways
+    Q_PROPERTY(int side READ side NOTIFY scrollChanged)                 // how many of them it's pushed to the side
     Q_PROPERTY(bool wholeScreen READ wholeScreen NOTIFY scrollChanged)  // nano, htop: nothing to scroll back
 public:
     explicit TerminalItem(QQuickItem* parent = nullptr);
@@ -33,8 +36,12 @@ public:
     int scrollable() const;
     int scrolled() const;
     bool wholeScreen() const;
+    qreal cellWidth() const;
+    int wider() const;
+    int side() const;
 
     Q_INVOKABLE void scrollTo(int linesBack);
+    Q_INVOKABLE void sideTo(int column);
     Q_INVOKABLE void selectWordAt(qreal x, qreal y);
     Q_INVOKABLE void extendSelectionTo(qreal x, qreal y);
     Q_INVOKABLE void selectNothing();
@@ -71,6 +78,6 @@ private:
     QString m_composing;              // the word the keyboard is still working on: already sent
     QPoint m_from{-1, -1};
     QTimer m_narrower;                // see geometryChange
-    int m_wasScrollable = -1, m_wasScrolled = -1;
+    int m_wasScrollable = -1, m_wasScrolled = -1, m_wasWider = -1, m_wasSide = -1;
     bool m_wasWhole = false;
 };
