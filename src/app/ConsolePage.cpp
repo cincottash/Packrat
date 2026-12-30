@@ -124,7 +124,8 @@ void ConsolePage::showEmpty()
     m_empty->sayServer(s);
 }
 
-int ConsolePage::sessionCount() const { return m_tabs->count(); }
+// Those still connected: a tab stays after "exit", to read what it says.
+int ConsolePage::sessionCount() const { return running(); }
 
 int ConsolePage::running() const
 {

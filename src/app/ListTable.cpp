@@ -183,7 +183,9 @@ void ListTable::setColumns(const ListColumns& columns, QByteArray* state, QStrin
     m_dragged.clear();
     if (m_keep && !m_cols.key.isEmpty())
         for (int i = 0; i < hh->count(); ++i)
-            if (i != m_cols.fill && m_keep->contains(QStringLiteral("%1:%2").arg(m_cols.key).arg(i))) m_dragged.insert(i);
+            if (i != m_cols.fill && m_want.at(i) >= m_cols.minWidth && m_keep->contains(QStringLiteral("%1:%2").arg(m_cols.key).arg(i))) m_dragged.insert(i);
+    for (int i = 0; i < m_want.size(); ++i)   // kept as a column of no width: its own one again
+        if (m_want.at(i) < m_cols.minWidth) m_want[i] = m_cols.widths.value(i, m_cols.minWidth);
     m_loading = false;
 
     // A double-click on a heading's edge fits the column to its contents (Qt's own way would count as a drag, and
@@ -191,7 +193,7 @@ void ListTable::setColumns(const ListColumns& columns, QByteArray* state, QStrin
     disconnect(hh, &QHeaderView::sectionHandleDoubleClicked, this, nullptr);
     connect(hh, &QHeaderView::sectionHandleDoubleClicked, this, &ListTable::fitToContents);
     connect(hh, &QHeaderView::sectionResized, this, [this](int section, int, int width) {
-        if (m_loading || m_fitting || width == 0) return;   // (0: Qt hides a column again after a new sort; it wasn't dragged)
+        if (m_loading || m_fitting || width <= 0) return;   // (0: Qt hides a column again that had made room, after new rows)
         if (section >= 0 && section < m_want.size()) m_want[section] = width;
         setDragged(section, true);
         if (section == m_cols.fill) setFit(false);   // dragged by hand: that width stays

@@ -129,6 +129,9 @@ QToolButton#tool[popupMode="1"], QToolButton#tool[popupMode="2"] { padding-left:
 QPushButton#primary { background: @accent; color: @accent_text; border: none; font-weight: 600; padding: 7px 22px; }
 QPushButton#primary:hover { background: @accent_hover; }
 QPushButton#primary:disabled { background: @track; color: @muted; }
+/* In the two rows of buttons of a narrow card (Docker's ButtonRows) there is less room around the words. */
+QPushButton[tight="true"] { padding-left: 10px; padding-right: 10px; }
+QPushButton#primary[tight="true"] { padding: 7px 12px; }
 QPushButton#record { background: @err_bg; color: @err; border: 1px solid @err; font-weight: 600; padding: 7px 18px; }
 QPushButton#record:disabled { background: @track; color: @muted; border-color: @border; }
 QToolButton#link { border: none; color: @accent; padding: 2px 0; background: transparent; }
@@ -174,6 +177,7 @@ QLabel#checkLine { background: transparent; }
 QLabel#checkLine[tone="ok"] { color: @ok; }
 QLabel#checkLine[tone="warn"] { color: @warn; }
 QLabel[tone="ok"] { color: @ok; }
+QLabel[tone="accent"] { color: @accent; }
 QLabel[tone="err"] { color: @err; }
 QLabel[tone="warn"] { color: @warn; }
 /* The scroll area, its viewport and what scrolls in it are see-through; not its scroll bars (a plain

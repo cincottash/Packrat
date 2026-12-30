@@ -19,6 +19,7 @@
 #include "core/Format.h"
 #include "core/Naming.h"
 
+#include <QClipboard>
 #include <QApplication>
 #include <QDateTime>
 #include <QDesktopServices>

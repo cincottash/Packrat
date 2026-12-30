@@ -52,8 +52,9 @@ private:
 class RowDelegate : public HoverDelegate {
 public:
     // What a column shows: plain text; a name with labels (kMoreRole: "tone|text" each) and a second line (kUnderRole);
-    // two lines (kMoreRole: the second); a state with its dot (kMoreRole: ok, warn, err, idle); the three dots; a state
-    // in its colored pill (kMoreRole: likewise); a button with the cell's text (the page acts when the cell is clicked).
+    // two lines (kMoreRole: the second); a state with its dot (kMoreRole: ok, warn, err, idle) and maybe a second line
+    // (kUnderRole: since when); the three dots; a state in its colored pill (kMoreRole: likewise); a button with the cell's
+    // text (the page acts when the cell is clicked).
     enum Kind { Text, Name, TwoLines, State, Menu, Pill, Button };
     static constexpr int kRowHeight = 48;
 
@@ -65,7 +66,7 @@ public:
         const QFontMetrics fm(o.font), small(smaller(o.font));
         switch (m_kinds.value(i.column())) {
         case TwoLines: z.setWidth(qMax(fm.horizontalAdvance(i.data().toString()), small.horizontalAdvance(i.data(kMoreRole).toString())) + 24); break;
-        case State: z.setWidth(fm.horizontalAdvance(i.data().toString()) + 40); break;
+        case State: z.setWidth(qMax(fm.horizontalAdvance(i.data().toString()), small.horizontalAdvance(i.data(kUnderRole).toString())) + 40); break;
         case Menu: z.setWidth(44); break;
         case Pill: z.setWidth(small.horizontalAdvance(i.data().toString()) + 40); break;
         case Button: z.setWidth(fm.horizontalAdvance(i.data().toString()) + 46); break;
@@ -134,14 +135,23 @@ protected:
             break;
         }
         case State: {
-            const QString tone = i.data(kMoreRole).toString();
+            const QString tone = i.data(kMoreRole).toString(), under = i.data(kUnderRole).toString();
             const bool lit = !tone.isEmpty() && tone != QLatin1String("idle");
+            const QFontMetrics sm(smaller(o.font));
+            QRect line = r.adjusted(16, 0, 0, 0);
+            if (!under.isEmpty()) {
+                line = QRect(line.left(), r.top() + (r.height() - o.fontMetrics.height() - sm.height()) / 2, line.width(), o.fontMetrics.height());
+                p->setFont(smaller(o.font));
+                p->setPen(faint);
+                p->drawText(QRect(line.left(), line.bottom() + 1, line.width(), sm.height()), Qt::AlignVCenter | Qt::AlignLeft, sm.elidedText(under, Qt::ElideRight, line.width()));
+                p->setFont(o.font);
+            }
             // (On the selected row's strong color the dot's own color alone is hard to see.)
             p->setPen(chosen ? QPen(ink, 1.4) : QPen(Qt::NoPen));
             p->setBrush(lit ? QColor(t.c(tone)) : chosen ? QColor(Qt::transparent) : faint);
-            p->drawEllipse(QPointF(r.left() + 4, r.center().y() + 0.5), 4, 4);
+            p->drawEllipse(QPointF(r.left() + 4, line.center().y() + (under.isEmpty() ? 0.5 : 1.5)), 4, 4);
             p->setPen(ink);
-            p->drawText(r.adjusted(16, 0, 0, 0), Qt::AlignVCenter | Qt::AlignLeft, o.fontMetrics.elidedText(text, Qt::ElideRight, r.width() - 16));
+            p->drawText(line, Qt::AlignVCenter | Qt::AlignLeft, o.fontMetrics.elidedText(text, Qt::ElideRight, line.width()));
             break;
         }
         case Menu: {

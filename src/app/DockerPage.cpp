@@ -5,6 +5,7 @@
 #include "DockerDialogs.h"
 #include "DockerSample.h"
 #include "DockerTabs.h"
+#include "FilesChrome.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "Notice.h"
@@ -40,6 +41,41 @@ constexpr int kLookEvery = 10000, kLoadEvery = 5000;
 
 }  // namespace
 
+// What's known about the server, in one line: as many of the parts as there's room for, the most important first; the tip has
+// all of them.
+class FactsLine : public QLabel {
+public:
+    FactsLine()
+    {
+        setObjectName(QStringLiteral("muted"));
+        setTextFormat(Qt::PlainText);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    }
+    void setParts(const QStringList& parts, const QString& tip)
+    {
+        m_parts = parts;
+        setToolTip(parts.isEmpty() ? QString() : parts.join(QLatin1Char('\n')) + tip);
+        fit();
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* e) override
+    {
+        QLabel::resizeEvent(e);
+        fit();
+    }
+
+private:
+    void fit()
+    {
+        QStringList some = m_parts;
+        auto line = [&some] { return some.join(QStringLiteral("  ·  ")); };
+        while (some.size() > 1 && fontMetrics().horizontalAdvance(line()) > width()) some.removeLast();
+        if (text() != line()) setText(line());
+    }
+    QStringList m_parts;
+};
+
 DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_conn(new SshConnection(this)), m_docker(new DockerHost(this))
 {
     m_saveTimer.setSingleShot(true);
@@ -64,16 +100,11 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     m_dot = new QLabel(QStringLiteral("●"));
     m_state = new QLabel;
     m_state->setObjectName(QStringLiteral("value"));
-    m_facts = new QLabel;
-    m_facts->setObjectName(QStringLiteral("muted"));
-    m_facts->setTextFormat(Qt::PlainText);
-    m_facts->setWordWrap(true);
-    m_facts->setToolTip(QStringLiteral("CPU: 100% is one processor core, so a server with 8 of them goes up to 800%."));
+    m_facts = new FactsLine;
     m_servers = new PathCombo(18);
-    m_servers->setToolTip(QStringLiteral("Which of your servers."));
-    m_connect = new QPushButton(QStringLiteral("Connect"));
-    m_connect->setObjectName(QStringLiteral("primary"));
+    m_connect = new QPushButton(QStringLiteral("Connect"));        // (the blue one is in the middle of the page)
     m_disconnect = new QPushButton(QStringLiteral("Disconnect"));
+    for (QPushButton* one : {m_connect, m_disconnect}) one->setMinimumWidth(m_disconnect->sizeHint().width());
     h->addWidget(m_dot);
     h->addWidget(m_state);
     h->addWidget(m_facts, 1);
@@ -128,6 +159,7 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
         connect(t, &DockerTab::said, this, &DockerPage::say);
         connect(t, &DockerTab::settingsChanged, this, &DockerPage::saveSettingsSoon);
         connect(t, &DockerTab::fileWanted, this, &DockerPage::editFile);
+        connect(t, &DockerTab::checkWanted, this, [this] { if (m_check->isEnabled()) m_check->click(); });
         connect(t, &DockerTab::consoleWanted, this, [this](const QString& folder) {
             if (const core::SshProfile* p = server()) emit openConsole(*p, folder);
         });
@@ -149,20 +181,16 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     auto* bb = new QHBoxLayout(bar);
     bb->setContentsMargins(14, 10, 14, 10);
     bb->setSpacing(10);
-    m_bottom = new QLabel;
+    m_bottom = new ElideLabel;
     m_bottom->setObjectName(QStringLiteral("muted"));
-    m_bottom->setTextFormat(Qt::PlainText);
-    m_bottom->setWordWrap(true);
-    m_bottom->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_stop = new QPushButton(QStringLiteral("Stop"));
+    m_stop = new QPushButton(QStringLiteral("Cancel"));
     m_stop->setToolTip(QStringLiteral("Ends it, unless that would leave something half done: then it goes on to its end."));
     m_clean = new QPushButton(QStringLiteral("Clean Up…"));
-    m_clean->setToolTip(QStringLiteral("Shows what nothing uses any more, and removes what you tick."));
+    m_clean->setProperty("tip", QStringLiteral("Shows what nothing uses any more, and removes what you tick."));
     m_check = new QPushButton(QStringLiteral("Check for Updates"));
-    m_check->setObjectName(QStringLiteral("primary"));
-    m_check->setToolTip(QStringLiteral("Asks the images' registries whether there are newer ones. Nothing is downloaded or changed."));
+    m_check->setProperty("tip", QStringLiteral("Asks the images' registries whether there are newer ones. Nothing is downloaded or changed."));
     m_refresh = new QPushButton(QStringLiteral("Refresh"));
-    m_refresh->setToolTip(QStringLiteral("Asks Docker again (F5). The page also does by itself while it's open."));
+    m_refresh->setProperty("tip", QStringLiteral("Asks Docker again (F5). The page also does by itself while it's open."));
     bb->addWidget(m_bottom, 1);
     bb->addWidget(m_stop);
     bb->addWidget(m_clean);
@@ -174,6 +202,8 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     connect(m_refresh, &QPushButton::clicked, this, &DockerPage::refreshAll);
     connect(m_check, &QPushButton::clicked, this, [this] {
         m_checkedHere = true;
+        m_wrong.clear();
+        untell();
         m_docker->checkForUpdates();
     });
 
@@ -203,11 +233,6 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     });
     menus::releaseOnHide(m_menu);
 
-    m_saidTimer.setSingleShot(true);
-    connect(&m_saidTimer, &QTimer::timeout, this, [this] {
-        m_said.clear();
-        showBottom();
-    });
     // While the page is looked at: what there is every 10 seconds, how busy it is every 5.
     m_again.setInterval(kLookEvery);
     connect(&m_again, &QTimer::timeout, m_docker, &DockerHost::look);
@@ -227,6 +252,10 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
         for (int i = 0; i < TabCount; ++i) m_bar->setTabText(i, counts[i] ? QStringLiteral("%1 %2").arg(QLatin1String(names[i])).arg(counts[i]) : QLatin1String(names[i]));
         if (m_connectedHere && !m_docker->looking() && !m_docker->problem().isEmpty() && d.problem != m_docker->problem() && !m_lost.isActive()) m_lost.start(3000);
         if (isVisible() && !m_docker->looking() && m_docker->load().isEmpty() && d.running()) m_docker->lookAtLoad();
+        if (m_refreshing && !m_docker->looking()) {
+            m_refreshing = false;
+            if (m_docker->problem().isEmpty()) tell(QStringLiteral("Refreshed."), QStringLiteral("ok"));
+        }
         showAll();
         emit statusChanged();
         emit badgeChanged();
@@ -282,9 +311,10 @@ void DockerPage::connectNow(bool quiet)
     m_connecting = true;
     m_firstTime = false;
     m_error.clear();
+    m_wrong.clear();
     showAll();
     if (quiet) {
-        m_conn->open(p, secrets::load(serverSecretName(p)), knownHostsFile(), false, [this, p](const SshConnection::Opened& o) {
+        m_conn->open(p, serverSecret(p), knownHostsFile(), false, [this, p](const SshConnection::Opened& o) {
             m_firstTime = !o.ok && o.hostKey == core::SshSession::HostKey::Unknown;
             connected(o.ok, o.error, p);
         });
@@ -321,7 +351,7 @@ void DockerPage::connected(bool ok, const QString& error, const core::SshProfile
         saveSettingsSoon();
     }
     m_docker->setKnown(knownStacks(p.name));
-    m_docker->setServer(DockerHost::through(m_conn), *now, secrets::load(serverSecretName(*now)), m_conn->route());
+    m_docker->setServer(DockerHost::through(m_conn), *now, serverSecret(*now), m_conn->route());
     showAll();
 }
 
@@ -330,7 +360,10 @@ void DockerPage::disconnectNow()
     if (m_sample) return;
     m_lost.stop();
     m_connectedHere = false;
+    m_refreshing = false;
     m_error.clear();
+    m_wrong.clear();
+    untell();
     m_docker->setServer({});
     m_conn->stop();
     m_conn->close();
@@ -366,22 +399,21 @@ void DockerPage::keepStacks()
 // ---------------------------------------------------------------------------------------------------------------
 // Bigger things to do
 
-void DockerPage::editFile(const Stack& s)
+void DockerPage::openEditor(ComposeEditor* e)
 {
-    auto* e = new ComposeEditor(*m_docker, m_conn, s, this);
     connect(e, &ComposeEditor::said, this, &DockerPage::say);
-    connect(e, &ComposeEditor::startWanted, m_stacks, &StacksTab::start);
+    connect(e, &ComposeEditor::startWanted, m_stacks, [this](const Stack& s, const ComposeEditor::Ended& ended) { m_stacks->start(s, ended); });
+    connect(e, &ComposeEditor::made, m_stacks, &StacksTab::chooseWhenThere);
     e->open();
 }
+
+void DockerPage::editFile(const Stack& s) { openEditor(new ComposeEditor(*m_docker, m_conn, s, this)); }
 
 void DockerPage::newStack()
 {
     const core::SshProfile& p = m_docker->profile();
     const QString home = !m_conn->home().isEmpty() ? m_conn->home() : p.user == QLatin1String("root") ? QStringLiteral("/root") : QStringLiteral("/home/") + p.user;
-    auto* e = new ComposeEditor(*m_docker, home, this);
-    connect(e, &ComposeEditor::said, this, &DockerPage::say);
-    connect(e, &ComposeEditor::startWanted, m_stacks, &StacksTab::start);
-    e->open();
+    openEditor(new ComposeEditor(*m_docker, m_conn, home, this));
 }
 
 void DockerPage::cleanUp()
@@ -399,8 +431,11 @@ void DockerPage::refreshAll()
 {
     if (m_sample) return;
     if (!m_connectedHere) return connectNow();
+    m_wrong.clear();
+    m_refreshing = true;                      // asked for by hand: it says when it's done
     m_docker->look();
     m_docker->lookAtLoad();
+    showBottom();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -421,14 +456,17 @@ void DockerPage::showAll()
     if (there) {
         f << d.summary();
         if (!m_docker->load().isEmpty()) f << QStringLiteral("%1% CPU").arg(m_docker->cpu(), 0, 'f', m_docker->cpu() < 9.95 ? 1 : 0) << QStringLiteral("%1 memory").arg(core::fmt::size(m_docker->memory()));
-        f << QStringLiteral("Docker %1").arg(d.version);
         if (m_docker->throughTailscale()) f << QStringLiteral("through Tailscale");
+        f << QStringLiteral("Docker %1").arg(d.version);
     }
-    m_facts->setText(f.join(QStringLiteral("  ·  ")));
+    m_facts->setParts(f, QStringLiteral("\n\nCPU: 100% is one processor core, so a server with 8 of them goes up to 800%."));
+    // One of the two buttons is always there, so the line keeps its height and the servers their place.
+    const bool on = m_connectedHere || m_sample;
     m_servers->setVisible(m_servers->count() > 0);
-    m_servers->setEnabled(!m_connecting && !m_docker->busy());
-    m_connect->setVisible(p && !m_connectedHere && !m_sample && !m_connecting);
-    m_disconnect->setVisible(m_connectedHere || m_sample);
+    m_connect->setVisible(p && !on);
+    m_connect->setEnabled(!m_connecting);
+    m_connect->setToolTip(m_connecting ? QStringLiteral("It is being connected.") : QString());
+    m_disconnect->setVisible(on);
 
     m_banner->setVisible(broken);
     if (broken) {
@@ -451,7 +489,7 @@ void DockerPage::showAll()
             s.connecting = m_connecting;
             s.firstTime = m_firstTime;
             s.error = m_error;
-            s.what = QStringLiteral("Your server's containers, here: start, stop and update them, read their logs, change their files.");
+            s.what = QStringLiteral("Start, stop and update the containers on %1, read their logs and change their files here.").arg(p ? p->name : QStringLiteral("your server"));
             if (p) s.what += QStringLiteral(" It works over SSH, so nothing has to be opened or installed on the server.");
             s.connectNow = [this] { connectNow(); };
             s.add = [this] { emit serversWanted(); };
@@ -466,28 +504,40 @@ void DockerPage::showAll()
 void DockerPage::showBottom()
 {
     const bool there = !m_docker->host().version.isEmpty() && (m_connectedHere || m_sample);
+    // What's under way, or what went wrong, or else what's worth knowing. What worked is told in a bubble above this line.
     const QString doing = m_docker->doingNow();
-    QString text = !doing.isEmpty() ? doing + QStringLiteral("…") : m_docker->checking() ? QStringLiteral("Asking for newer images…") : m_said;
+    const bool wrong = doing.isEmpty() && !m_docker->checking() && !m_wrong.isEmpty();
+    QString text = !doing.isEmpty() ? doing + QStringLiteral("…") : m_docker->checking() ? QStringLiteral("Asking for newer images…") : wrong ? m_wrong : m_refreshing ? QStringLiteral("Refreshing…") : QString();
     if (text.isEmpty() && there) {
         const auto bad = std::count_if(m_docker->host().containers.begin(), m_docker->host().containers.end(), [](const Container& c) { return c.needsAttention(); });
-        if (bad) text = bad == 1 ? QStringLiteral("1 container needs attention.") : QStringLiteral("%1 containers need attention.").arg(bad);
+        QStringList l;
+        if (bad) l << (bad == 1 ? QStringLiteral("1 container needs attention") : QStringLiteral("%1 containers need attention").arg(bad));
+        if (const int n = m_docker->newer()) l << (n == 1 ? QStringLiteral("1 update is available") : QStringLiteral("%1 updates are available").arg(n));
+        text = l.join(QStringLiteral("  ·  "));
     }
-    m_bottom->setText(text);
-    setTone(m_bottom, doing.isEmpty() && !m_docker->checking() && !m_said.isEmpty() && m_saidProblem ? QStringLiteral("err") : QString());
+    const QString look = wrong ? QString() : QStringLiteral("muted");        // (the rule of a name wins over that of a tone)
+    if (m_bottom->objectName() != look) {
+        m_bottom->setObjectName(look);
+        m_bottom->setProperty("tone", wrong ? QStringLiteral("err") : QString());
+        m_bottom->style()->unpolish(m_bottom);
+        m_bottom->style()->polish(m_bottom);
+    }
+    m_bottom->setText(QString(text).replace(QLatin1Char('\n'), QLatin1String("  ")));
     m_stop->setVisible(!doing.isEmpty());
     const QString no = there ? QString() : QStringLiteral("Connect to Docker first.");
     m_clean->setEnabled(there && m_docker->doing(QStringLiteral("clean")).isEmpty());
     m_check->setEnabled(there && !m_docker->checking());
     m_refresh->setEnabled(there);
+    for (QPushButton* one : {m_clean, m_check, m_refresh}) one->setToolTip(no.isEmpty() ? one->property("tip").toString() : no);
     m_servers->setEnabled(!m_connecting && !m_docker->busy());
+    m_servers->setToolTip(m_docker->busy() ? QStringLiteral("Something is still being done on this server.") : QStringLiteral("Which of your servers."));
 }
 
 void DockerPage::say(const QString& text, bool problem)
 {
-    m_said = text;
-    m_saidProblem = problem;
-    if (problem) tell(text, QStringLiteral("err"));
-    m_saidTimer.start(problem ? 60000 : 15000);
+    const bool wrong = problem && !text.endsWith(QLatin1String("It was cancelled."));      // (that's what was asked for)
+    m_wrong = wrong ? text : QString();
+    tell(text, wrong ? QStringLiteral("err") : problem ? QString() : QStringLiteral("ok"));
     showBottom();
 }
 
@@ -502,8 +552,10 @@ void DockerPage::showEvent(QShowEvent* e)
 {
     Page::showEvent(e);
     if (m_sample) return;
-    if (m_connectedHere) refreshAll();
-    else if (!m_connecting && (m_s.dockerConnects || (m_error.isEmpty() && server() && m_inUse && m_inUse(server()->name)))) connectNow(true);
+    if (m_connectedHere) {
+        m_docker->look();
+        m_docker->lookAtLoad();
+    } else if (!m_connecting && (m_s.dockerConnects || (m_error.isEmpty() && server() && m_inUse && m_inUse(server()->name)))) connectNow(true);
     m_again.start();
     m_loadTimer.start();
 }
@@ -535,6 +587,7 @@ QString DockerPage::statusText() const
 {
     const Host& d = m_docker->host();
     if (d.version.isEmpty()) return server() ? QStringLiteral("● Not Connected") : QStringLiteral("● No Server");
+    if (const QString n = badge(); !n.isEmpty()) return n == QLatin1String("1") ? QStringLiteral("● 1 Needs Attention") : QStringLiteral("● %1 Need Attention").arg(n);
     return QStringLiteral("● %1 of %2 Running").arg(d.running()).arg(d.containers.size());
 }
 QString DockerPage::statusTone() const { return m_docker->host().version.isEmpty() ? QStringLiteral("idle") : badge().isEmpty() ? QStringLiteral("ok") : QStringLiteral("warn"); }

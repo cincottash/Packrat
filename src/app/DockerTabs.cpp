@@ -3,21 +3,26 @@
 #include "CardBoard.h"
 #include "DockerDialogs.h"
 #include "MenuHelp.h"
-#include "WrapRow.h"
+#include "Notice.h"
 #include "core/Format.h"
 
+#include <QAbstractScrollArea>
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
 #include <QDesktopServices>
-#include <QFormLayout>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QKeyEvent>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMouseEvent>
+#include <QPainter>
 #include <QPushButton>
 #include <QRegularExpression>
+#include <QScopedValueRollback>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -28,23 +33,29 @@ using namespace core::docker;
 namespace {
 
 const QString kDetails = QStringLiteral("DETAILS");
+const QString kArrow = QStringLiteral(" → ");
 
 QString percent(double n) { return QStringLiteral("%1%").arg(n, 0, 'f', n < 9.95 ? 1 : 0); }
 QString names(const QStringList& l) { return l.join(QLatin1String(", ")); }
 QString numberKey(qint64 n) { return QStringLiteral("%1").arg(n, 20, 10, QLatin1Char('0')); }
-QString nothing(const DockerHost& d, const QString& none)
-{
-    return !d.problem().isEmpty() && d.host().version.isEmpty() ? d.problem() : d.host().version.isEmpty() ? QStringLiteral("Asking Docker…") : none;
-}
 QString dateText(const QDateTime& t) { return t.isValid() ? QStringLiteral("%1 ago").arg(span(t.secsTo(QDateTime::currentDateTime()))) : QString(); }
 
-QPushButton* button(QLayout* row, const QString& text, const QString& tip = QString(), const char* look = "")
+QPushButton* button(const QString& text, const QString& tip = QString(), const char* look = "")
 {
     auto* b = new QPushButton(text);
     b->setToolTip(tip);
     b->setObjectName(QLatin1String(look));
-    row->addWidget(b);
     return b;
+}
+// The blue one, or one like the others.
+void setPrimary(QPushButton* b, bool on)
+{
+    const QString name = on ? QStringLiteral("primary") : QString();
+    if (b->objectName() == name) return;
+    b->setObjectName(name);
+    b->style()->unpolish(b);
+    b->style()->polish(b);
+    b->updateGeometry();
 }
 // May it be pressed; why not, as its tooltip.
 void may(QWidget* w, const QString& whyNot, const QString& usual = QString())
@@ -59,24 +70,232 @@ QAction* add(QMenu* menu, const QString& text, const QString& whyNot, std::funct
     return a;
 }
 const QString kBusy = QStringLiteral("Something is being done to it already.");
+const QString kNoCompose = QStringLiteral("Docker Compose isn't installed on the server.");
+const QString kNotRunning = QStringLiteral("It isn't running.");
+
+// Why a stack's file can't be used, or nothing if it can.
+QString whyNoFile(const Stack& s)
+{
+    if (s.files.isEmpty()) return QStringLiteral("Docker doesn't say which file it was made from.");
+    return s.filesGone ? QStringLiteral("Its file can't be read on the server: %1.").arg(s.file()) : QString();
+}
 
 }  // namespace
 
 // ---------------------------------------------------------------------------------------------------------------
+// The buttons of the chosen thing
+
+// Two calm rows: every button as high as the others, each row as wide as the card (up to a limit). In a card too narrow for
+// them one row with the few that matter most; the menu of More has all of them.
+class ButtonRows : public QWidget {
+public:
+    ButtonRows(const QList<QList<QWidget*>>& rows, const QList<QWidget*>& few) : m_rows(rows), m_few(few)
+    {
+        for (const QList<QWidget*>& row : m_rows)
+            for (QWidget* w : row) {
+                w->setParent(this);
+                w->setProperty("tight", true);
+            }
+        QSizePolicy p(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        p.setHeightForWidth(true);
+        setSizePolicy(p);
+    }
+    int heightForWidth(int w) const override
+    {
+        const int n = few(w) ? 1 : int(m_rows.size());
+        return n * rowHeight() + (n - 1) * kGap;
+    }
+    QSize sizeHint() const override
+    {
+        int w = 0;
+        for (const QList<QWidget*>& row : m_rows) w = qMax(w, need(row));
+        return QSize(w, heightForWidth(w));
+    }
+    QSize minimumSizeHint() const override { return QSize(need(m_few), rowHeight()); }
+
+protected:
+    void resizeEvent(QResizeEvent*) override { place(); }
+    bool event(QEvent* e) override
+    {
+        if (e->type() == QEvent::LayoutRequest) updateGeometry();
+        if (e->type() == QEvent::LayoutRequest || e->type() == QEvent::Show) place();
+        return QWidget::event(e);
+    }
+
+private:
+    static constexpr int kGap = 8, kWidest = 460;
+    static int widthOf(const QWidget* w) { return qMax(w->minimumWidth(), w->sizeHint().width()); }
+    static int need(const QList<QWidget*>& row)
+    {
+        int sum = -kGap;
+        for (const QWidget* w : row) sum += widthOf(w) + kGap;
+        return sum;
+    }
+    bool few(int w) const { return std::any_of(m_rows.begin(), m_rows.end(), [w](const QList<QWidget*>& row) { return need(row) > w; }); }
+    int rowHeight() const
+    {
+        int h = 0;
+        for (const QList<QWidget*>& row : m_rows)
+            for (const QWidget* w : row) h = qMax(h, w->sizeHint().height());
+        return h;
+    }
+    void place()
+    {
+        const bool less = few(width());
+        const QList<QList<QWidget*>> rows = less ? QList<QList<QWidget*>>{m_few} : m_rows;
+        const int h = rowHeight();
+        for (const QList<QWidget*>& row : m_rows)
+            for (QWidget* w : row) w->setVisible(!less || m_few.contains(w));
+        int y = 0;
+        for (const QList<QWidget*>& row : rows) {
+            const int most = qMin(width(), kWidest);
+            int spare = qMax(0, most - need(row)), x = 0, left = int(row.size());
+            for (QWidget* w : row) {
+                const int more = spare / left--;                         // (what's left over each time: the last one ends at the edge)
+                spare -= more;
+                const int wide = qMin(widthOf(w) + more, qMax(1, width() - x));
+                w->setGeometry(x, y, wide, h);
+                x += wide + kGap;
+            }
+            y += h + kGap;
+        }
+    }
+    QList<QList<QWidget*>> m_rows;
+    QList<QWidget*> m_few;
+};
+
+// ---------------------------------------------------------------------------------------------------------------
 // The chosen thing
+
+// A value: it wraps, can be marked and copied. "/srv/media → /media" goes on in the next line before its arrow where it
+// doesn't fit, never in the middle of the path behind it.
+class FactValue : public QLabel {
+public:
+    FactValue()
+    {
+        setTextFormat(Qt::PlainText);
+        setWordWrap(true);
+        setAlignment(Qt::AlignLeft | Qt::AlignTop);
+        setTextInteractionFlags(Qt::TextSelectableByMouse);
+    }
+    void setValue(const QString& whole)
+    {
+        if (whole == m_whole) return;
+        m_whole = whole;
+        const QString t = arranged(width());
+        if (t != text()) setText(t);
+    }
+    int heightForWidth(int w) const override
+    {
+        const QString t = arranged(w);
+        if (t == text()) return QLabel::heightForWidth(w);
+        QLabel other;                          // the same words for that width
+        other.setTextFormat(Qt::PlainText);
+        other.setWordWrap(true);
+        other.setTextInteractionFlags(Qt::TextSelectableByMouse);
+        other.setFont(font());
+        other.setText(t);
+        return other.heightForWidth(w);
+    }
+
+protected:
+    void resizeEvent(QResizeEvent* e) override
+    {
+        QLabel::resizeEvent(e);
+        const QString t = arranged(width());
+        if (t != text()) setText(t);
+    }
+
+private:
+    QString arranged(int w) const
+    {
+        if (!m_whole.contains(kArrow)) return m_whole;
+        QStringList l = m_whole.split(QLatin1Char('\n'));
+        for (QString& line : l)
+            if (const qsizetype at = line.indexOf(kArrow); at >= 0 && fontMetrics().horizontalAdvance(line) > w) line.replace(at, kArrow.size(), QStringLiteral("\n→\u00a0"));
+        return l.join(QLatin1Char('\n'));
+    }
+    QString m_whole;
+};
+
+FactGrid::FactGrid(QWidget* parent) : QWidget(parent)
+{
+    auto* g = new QGridLayout(this);
+    g->setContentsMargins(0, 0, 0, 0);
+    g->setHorizontalSpacing(14);
+    g->setVerticalSpacing(7);
+    g->setColumnStretch(1, 1);
+}
+
+void FactGrid::set(const QList<QPair<QString, QString>>& facts, const QHash<QString, QString>& tones)
+{
+    // "13.1 MB", "2:39 AM": a number and its unit stay together.
+    static const QRegularExpression unit(QStringLiteral("(\\d) (?=(?:B|KB|MB|GB|TB|PB|AM|PM)\\b)")), tooLong(QStringLiteral("[^\\s/]{38,}"));
+    auto* g = static_cast<QGridLayout*>(layout());
+    QStringList now;
+    for (const auto& one : facts) now << one.first;
+    bool other = false;
+    if (now != m_names) {
+        other = true;
+        m_names = now;
+        m_values.clear();
+        while (QLayoutItem* it = g->takeAt(0)) {
+            if (it->widget()) {
+                it->widget()->hide();
+                it->widget()->deleteLater();
+            }
+            delete it;
+        }
+        for (int i = 0; i < now.size(); ++i) {
+            auto* k = new QLabel(now.at(i));
+            k->setObjectName(QStringLiteral("muted"));
+            auto* l = new FactValue;
+            g->addWidget(k, i, 0, Qt::AlignLeft | Qt::AlignTop);
+            g->addWidget(l, i, 1);
+            m_values << l;
+        }
+    }
+    for (int i = 0; i < facts.size(); ++i) {
+        FactValue* l = m_values.at(i);
+        const QString before = l->text();
+        QString text = facts.at(i).second;
+        text.replace(unit, QStringLiteral("\\1\u00a0"));
+        // (a name longer than the card may break; the marks for that would be in a copied text, so only then)
+        if (text.contains(tooLong)) text = core::fmt::breakable(text);
+        l->setValue(text);
+        other = other || l->text() != before;
+        const QString tone = tones.value(facts.at(i).first);
+        if (l->property("tone").toString() == tone) continue;
+        l->setProperty("tone", tone);
+        l->style()->unpolish(l);
+        l->style()->polish(l);
+    }
+    // What is around it keeps the heights it has worked out, and a card that is away at the moment isn't told of new ones:
+    // back again, it cut lines off.
+    if (other)
+        for (QWidget* w = this; w && !w->isWindow() && !qobject_cast<QAbstractScrollArea*>(w); w = w->parentWidget()) w->updateGeometry();
+}
 
 DetailsCard::DetailsCard(QLabel* title) : m_title(title)
 {
-    auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(0, 2, 0, 2);
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 2, 0, 2);
+    outer->setSpacing(0);
+    m_nothing = new QLabel;
+    m_nothing->setObjectName(QStringLiteral("muted"));
+    m_nothing->setWordWrap(true);
+    m_nothing->hide();
+    outer->addWidget(m_nothing);
+    m_all = new QWidget;
+    outer->addWidget(m_all);
+    auto* v = new QVBoxLayout(m_all);
+    v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(12);
     m_above = new QVBoxLayout;
     m_above->setSpacing(12);
     v->addLayout(m_above);
-    m_holder = new QWidget;
-    m_holder->setLayout(new QVBoxLayout);
-    m_holder->layout()->setContentsMargins(0, 0, 0, 0);
-    v->addWidget(m_holder);
+    m_facts = new FactGrid;
+    v->addWidget(m_facts);
     m_below = new QVBoxLayout;
     m_below->setSpacing(12);
     v->addLayout(m_below);
@@ -84,57 +303,132 @@ DetailsCard::DetailsCard(QLabel* title) : m_title(title)
 
 void DetailsCard::setTitle(const QString& text) { m_title->setText(text.toUpper()); }
 
+void DetailsCard::setNothing(const QString& text)
+{
+    m_title->setText(kDetails);
+    m_nothing->setText(text);
+    m_nothing->show();
+    m_all->hide();
+}
+
 void DetailsCard::setFacts(const QList<QPair<QString, QString>>& facts, const QHash<QString, QString>& tones)
 {
-    QStringList now;
-    for (const auto& one : facts) now << one.first;
-    if (now != m_names) {
-        m_names = now;
-        m_values.clear();
-        while (QLayoutItem* it = m_holder->layout()->takeAt(0)) {
-            if (it->widget()) {
-                it->widget()->setParent(nullptr);
-                it->widget()->deleteLater();
-            }
-            delete it;
+    m_nothing->hide();
+    m_all->show();
+    m_facts->set(facts, tones);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The containers of a stack
+
+MemberList::MemberList(QWidget* parent) : QWidget(parent)
+{
+    setMouseTracking(true);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+}
+
+void MemberList::set(const QList<Member>& members)
+{
+    if (members == m_members) return;
+    const bool more = members.size() != m_members.size();
+    m_members = members;
+    m_over = -1;
+    if (more) updateGeometry();
+    update();
+}
+
+int MemberList::rowHeight() const { return fontMetrics().height() + 10; }
+QSize MemberList::sizeHint() const { return QSize(280, rowHeight() * int(m_members.size())); }
+QSize MemberList::minimumSizeHint() const { return QSize(120, sizeHint().height()); }
+int MemberList::rowAt(const QPoint& at) const
+{
+    const int row = rect().contains(at) ? at.y() / rowHeight() : -1;
+    return row < m_members.size() ? row : -1;
+}
+
+void MemberList::paintEvent(QPaintEvent*)
+{
+    const themes::Theme* t = themes::now();
+    if (!t) return;
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QFontMetrics fm = fontMetrics();
+    const int h = rowHeight();
+    for (int i = 0; i < m_members.size(); ++i) {
+        const Member& m = m_members.at(i);
+        const QRect r(0, i * h, width(), h);
+        if (i == m_over) {
+            QColor back(t->c(QStringLiteral("accent")));
+            back.setAlphaF(0.12f);
+            p.setPen(Qt::NoPen);
+            p.setBrush(back);
+            p.drawRoundedRect(r, 6, 6);
         }
-        auto* w = new QWidget;
-        auto* f = new QFormLayout(w);
-        f->setContentsMargins(0, 0, 0, 0);
-        f->setHorizontalSpacing(14);
-        f->setVerticalSpacing(7);
-        for (const QString& name : std::as_const(now)) {
-            auto* k = new QLabel(name);
-            k->setObjectName(QStringLiteral("muted"));
-            auto* l = new QLabel;
-            l->setTextFormat(Qt::PlainText);
-            l->setWordWrap(true);
-            l->setTextInteractionFlags(Qt::TextSelectableByMouse);
-            f->addRow(k, l);
-            m_values << l;
-        }
-        m_holder->layout()->addWidget(w);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(t->c(m.tone == QLatin1String("idle") ? QStringLiteral("muted") : m.tone)));
+        p.drawEllipse(QPointF(r.left() + 10, r.center().y() + 1), 4, 4);
+        // The state is as long as there's room for beside the whole name.
+        const int left = r.left() + 22, right = r.right() - 6, name = fm.horizontalAdvance(m.name);
+        QString state = m.since.isEmpty() ? m.state : m.state + QStringLiteral(", ") + m.since;
+        if (left + name + 14 + fm.horizontalAdvance(state) > right) state = m.state;
+        if (left + qMin(name, 90) + 14 + fm.horizontalAdvance(state) > right) state.clear();
+        const int stateWide = state.isEmpty() ? 0 : fm.horizontalAdvance(state) + 14;
+        p.setPen(QColor(t->c(QStringLiteral("text"))));
+        p.drawText(QRect(left, r.top(), right - left - stateWide, h), Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m.name, Qt::ElideMiddle, right - left - stateWide));
+        p.setPen(QColor(t->c(QStringLiteral("muted"))));
+        p.drawText(QRect(left, r.top(), right - left, h), Qt::AlignVCenter | Qt::AlignRight, state);
     }
-    for (int i = 0; i < facts.size(); ++i) {
-        QLabel* l = m_values.at(i);
-        // (a name longer than the card may break; the marks for that would be in a copied text, so only then)
-        static const QRegularExpression tooLong(QStringLiteral("[^\\s/]{38,}"));
-        const QString text = facts.at(i).second.contains(tooLong) ? core::fmt::breakable(facts.at(i).second) : facts.at(i).second;
-        if (l->text() != text) l->setText(text);
-        const QString tone = tones.value(facts.at(i).first);
-        if (l->property("tone").toString() == tone) continue;
-        l->setProperty("tone", tone);
-        l->style()->unpolish(l);
-        l->style()->polish(l);
-    }
+}
+
+void MemberList::mouseMoveEvent(QMouseEvent* e)
+{
+    const int row = rowAt(e->position().toPoint());
+    if (row == m_over) return;
+    m_over = row;
+    setCursor(row >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
+    setToolTip(row >= 0 ? QStringLiteral("%1: %2\nShows it under Containers.").arg(m_members.at(row).name, m_members.at(row).since.isEmpty() ? m_members.at(row).state : m_members.at(row).state + QStringLiteral(", ") + m_members.at(row).since) : QString());
+    update();
+}
+void MemberList::mouseReleaseEvent(QMouseEvent* e)
+{
+    const int row = rowAt(e->position().toPoint());
+    if (e->button() == Qt::LeftButton && row >= 0) emit clicked(m_members.at(row).id);
+}
+void MemberList::leaveEvent(QEvent* e)
+{
+    m_over = -1;
+    update();
+    QWidget::leaveEvent(e);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // What every tab does
 
+// What an empty list says, and what to do about it; it stays in the middle of the list by itself.
+class EmptyList : public Notice {
+public:
+    explicit EmptyList(QAbstractItemView* view) : Notice(view->viewport()), m_view(view)
+    {
+        layout()->setContentsMargins(16, 6, 16, 6);
+        view->viewport()->installEventFilter(this);
+        hide();
+    }
+    void place() { setGeometry(m_view->viewport()->rect()); }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if (e->type() == QEvent::Resize && o == parent()) place();
+        return Notice::eventFilter(o, e);
+    }
+
+private:
+    QAbstractItemView* m_view;
+};
+
 DockerTab::DockerTab(DockerHost& d, Settings& s, QWidget* parent) : QWidget(parent), m_d(d), m_s(s)
 {
-    for (const auto signal : {&DockerHost::changed, &DockerHost::loadChanged, &DockerHost::sizesChanged, &DockerHost::working})
+    for (const auto signal : {&DockerHost::changed, &DockerHost::loadChanged, &DockerHost::sizesChanged, &DockerHost::updatesChecked, &DockerHost::working})
         connect(&d, signal, this, [this] { fill(); });
 }
 
@@ -147,21 +441,28 @@ void DockerTab::build(const QString& title, const QString& placeholder, const QL
     outer->addWidget(m_board);
     connect(m_board, &CardBoard::changed, this, &DockerTab::settingsChanged);
     m_title = title;
+    m_choose = QStringLiteral("Choose one in the list: what's known about it is shown here.");
     QVBoxLayout* left = nullptr;
     m_board->add(CardBoard::Left, title, &left);
-    m_top = new QHBoxLayout;
+    auto* top = new QWidget;                                       // as high on every tab, with buttons in it or not
+    m_top = new QHBoxLayout(top);
+    m_top->setContentsMargins(0, 0, 0, 0);
+    m_top->setSpacing(8);
     m_search = new QLineEdit;
     m_search->setPlaceholderText(placeholder);
     m_search->setClearButtonEnabled(true);
-    m_search->setMinimumWidth(180);
+    m_search->setMinimumWidth(120);
     m_search->setMaximumWidth(560);
     m_search->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_search->installEventFilter(this);
     m_show = new QComboBox;
     for (const auto& one : shows) m_show->addItem(one.first, one.second);
     m_top->addWidget(m_search, 1000);
     m_top->addWidget(m_show);
     m_top->addStretch(1);
-    left->addLayout(m_top);
+    const QPushButton asHigh(QStringLiteral("New"));
+    top->setMinimumHeight(asHigh.sizeHint().height());
+    left->addWidget(top);
     m_filter = new RowFilter(this);
     m_table = table(this, headers, &m_model, m_filter);
     m_table->setItemDelegate(new RowDelegate(m_table, m_s, kinds));
@@ -171,9 +472,10 @@ void DockerTab::build(const QString& title, const QString& placeholder, const QL
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_table, &ListTable::columnsChanged, this, &DockerTab::settingsChanged);
     m_table->setMinimumHeight(170);
-    m_empty = new EmptyText(m_table);
+    m_empty = new EmptyList(m_table);
     left->addWidget(m_table, 1);
     auto look = [this] {
+        const QScopedValueRollback<bool> quiet(m_filling, true);
         m_filter->look(m_search->text().trimmed(), m_show->currentData().toString());
         fill();
     };
@@ -198,7 +500,19 @@ void DockerTab::build(const QString& title, const QString& placeholder, const QL
     connect(m_table, &QAbstractItemView::doubleClicked, this, [this, dots](const QModelIndex& i) {
         if (i.column() != dots) open(i.siblingAtColumn(0).data(kIdRole).toString());
     });
-    connect(m_table->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] { showDetails(); });
+    connect(m_table->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
+        if (!m_filling) showDetails();
+    });
+}
+
+bool DockerTab::eventFilter(QObject* o, QEvent* e)
+{
+    if (o == m_search && (e->type() == QEvent::KeyPress || e->type() == QEvent::ShortcutOverride) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape && !m_search->text().isEmpty()) {
+        e->accept();
+        if (e->type() == QEvent::KeyPress) m_search->clear();
+        return true;
+    }
+    return QWidget::eventFilter(o, e);
 }
 
 QPushButton* DockerTab::addButton(const QString& text, const QString& tip, std::function<void()> run)
@@ -220,12 +534,41 @@ DetailsCard* DockerTab::addDetails()
     return m_details;
 }
 
-void DockerTab::put(const QList<QList<QStandardItem*>>& rows, const QString& none)
+void DockerTab::put(const QList<QList<QStandardItem*>>& rows, const Empty& none)
 {
+    const bool wasFilling = std::exchange(m_filling, true);
+    // One that was made again (an update) has another id, and is still the one that was looked at.
+    const QString id = chosenId();
+    QString name;
+    for (int r = 0; r < m_model->rowCount() && !id.isEmpty(); ++r)
+        if (m_model->item(r, 0)->data(kIdRole).toString() == id) name = m_model->item(r, 0)->text();
     refill(m_table, m_model, rows);
     const bool empty = m_table->model()->rowCount() == 0;
-    m_empty->show(rows.isEmpty() ? nothing(m_d, none) : QStringLiteral("Nothing Found"), empty);
-    if (!empty && m_table->selectionModel()->selectedRows().isEmpty()) m_table->selectRow(0);
+    if (empty) {
+        const bool update = m_show->currentData().toString() == QLatin1String("update");
+        Empty say = none;
+        if (rows.isEmpty() && m_d.host().version.isEmpty()) say = {QString(), m_d.problem().isEmpty() ? QStringLiteral("Asking Docker…") : m_d.problem(), QString()};
+        else if (rows.isEmpty()) say = none;
+        else if (update && m_d.checking()) say = {QStringLiteral("Asking for Newer Images…"), QString(), QString()};
+        else if (update && !m_d.checkedForUpdates()) say = {QStringLiteral("Not Checked Yet"), QStringLiteral("Whether there are newer images is known after a check. Nothing is downloaded or changed by it."), QStringLiteral("Check for Updates"), [this] { emit checkWanted(); }};
+        else if (update && !m_d.newer()) say = {m_d.updatesText(), QString(), QStringLiteral("Show All"), [this] { m_show->setCurrentIndex(0); }};
+        else say = {QStringLiteral("Nothing Found"), QString(), QStringLiteral("Show All"), [this] {
+            m_search->clear();
+            m_show->setCurrentIndex(0);
+        }};
+        m_empty->say(say.title, say.text, say.button.isEmpty() ? QList<Notice::Button>{} : QList<Notice::Button>{{say.button, say.run, QString(), say.on}});
+        m_empty->place();
+    }
+    m_empty->setVisible(empty);
+    if (!empty && m_table->selectionModel()->selectedRows().isEmpty()) {
+        for (int r = 0; r < m_table->model()->rowCount() && !name.isEmpty(); ++r)
+            if (m_table->model()->index(r, 0).data().toString() == name) {
+                m_table->selectRow(r);
+                break;
+            }
+        if (m_table->selectionModel()->selectedRows().isEmpty()) m_table->selectRow(0);
+    }
+    m_filling = wasFilling;
     showDetails();
 }
 
@@ -236,17 +579,21 @@ void DockerTab::showDetails()
         m_finished = true;
         m_board->finish({m_title});
     }
-    if (m_details) m_board->setCardShown(kDetails, !id.isEmpty());
+    // The card stays while its list has anything in it, also when nothing of that is found: the list doesn't jump.
+    if (m_details) {
+        m_board->setCardShown(kDetails, m_model->rowCount() > 0);
+        if (id.isEmpty()) m_details->setNothing(m_choose);
+    }
     if (!id.isEmpty()) chosenChanged();
 }
 
 void DockerTab::choose(const QString& id) { selectId(m_table, id); }
 QString DockerTab::chosenId() const { return selectedIds(m_table).value(0); }
 
-DockerHost::Done DockerTab::told(const QString& good)
+DockerHost::Done DockerTab::told(const QString& good, const QString& bad)
 {
-    return [self = QPointer<DockerTab>(this), good](bool ok, const QString& text) {
-        if (self) emit self->said(ok ? good : text, !ok);
+    return [self = QPointer<DockerTab>(this), good, bad](bool ok, const QString& text) {
+        if (self) emit self->said(ok ? good : dockerdialogs::notDone(bad, text), !ok);
     };
 }
 
@@ -288,16 +635,30 @@ QStandardItem* nameCell(const QString& name, const QString& id, const QString& u
     c->setToolTip(tips.join(QLatin1Char('\n')));
     return c;
 }
-QStandardItem* stateCell(const QString& text, const QString& tone, const QString& key)
+// since: small under it, "3 weeks".
+QStandardItem* stateCell(const QString& text, const QString& since, const QString& tone, const QString& key)
 {
     QStandardItem* c = cell(text, key);
     c->setData(tone, kMoreRole);
-    c->setToolTip(text);
+    c->setData(since, kUnderRole);
+    c->setToolTip(since.isEmpty() ? text : text + QStringLiteral(", ") + since);
     return c;
 }
+// What's being done to it now, in the color of what's under way.
+QStandardItem* busyCell(const QString& doing, const QString& key) { return stateCell(doing, QString(), QStringLiteral("accent"), key); }
 QStandardItem* tipped(QStandardItem* c)
 {
     c->setToolTip(c->text());
+    return c;
+}
+QStandardItem* usedCell(const QStringList& by)
+{
+    return tipped(by.isEmpty() ? cell(QStringLiteral("Not Used"), QStringLiteral("1")) : cell(names(by), QStringLiteral("0") + names(by).toLower()));
+}
+QStandardItem* dateCell(const QDateTime& t)
+{
+    QStandardItem* c = cell(dateText(t), numberKey(t.isValid() ? QDateTime::currentSecsSinceEpoch() - t.toSecsSinceEpoch() : 0));
+    if (t.isValid()) c->setToolTip(t.toLocalTime().toString(QStringLiteral("M/d/yyyy h:mm AP")));
     return c;
 }
 QList<QPair<QString, QString>> usedOrNot(const QString& all)
@@ -316,21 +677,23 @@ ContainersTab::ContainersTab(DockerHost& d, Settings& s, QWidget* parent) : Dock
            {QStringLiteral("Needs Attention"), QStringLiteral("attention")}, {QStringLiteral("Update Available"), QStringLiteral("update")}},
           {QStringLiteral("Container"), QStringLiteral("Status"), QStringLiteral("CPU"), QStringLiteral("Memory"), QStringLiteral("Ports"), QStringLiteral("Stack"), QString()},
           {RowDelegate::Name, RowDelegate::State, RowDelegate::Text, RowDelegate::Text, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu},
-          {QStringLiteral("docker_containers"), {340, 170, 70, 90, 130, 110, 48}, 0, 220, 44, 0, Qt::AscendingOrder, {0, 110, 0, 0, 70, 70, 44}}, &s.dockerContainersTableState);
+          {.key = QStringLiteral("docker_containers"), .widths = {340, 170, 70, 90, 130, 110, 48}, .fillMin = 220, .minWidth = 44, .least = {0, 0, 0, 0, 70, 70, 44},
+           .goFirst = {5, 4, 2, 3}, .longest = {{1, QStringLiteral("●  Ended With Error 1")}}}, &s.dockerContainersTableState);
     m_card = addDetails();
-    auto* row = new WrapRow;
-    m_card->above()->addLayout(row);
-    m_web = button(row, QStringLiteral("Open Web Page"), QString(), "primary");
-    m_startStop = button(row, QString());
-    m_restart = button(row, QStringLiteral("Restart"));
-    m_log = button(row, QStringLiteral("Log"));
-    m_inside = button(row, QStringLiteral("Console Inside"));
-    m_update = button(row, QStringLiteral("Update…"));
+    m_web = button(QStringLiteral("Open Web Page"), QString(), "primary");
+    m_startStop = button(QStringLiteral("Resume"), QString(), "primary");
+    m_startStop->setMinimumWidth(88);                              // (its words change: the others stay where they are)
+    m_restart = button(QStringLiteral("Restart…"));
+    m_log = button(QStringLiteral("Log"), QStringLiteral("What its program writes, as it writes it."));
+    m_inside = button(QStringLiteral("Console Inside"));
+    m_update = button(QStringLiteral("Update…"));
     auto chosen = [this]() -> const Container* { return m_d.host().container(chosenId()); };
-    m_more = menus::moreButton(row, [this, chosen] {
+    QHBoxLayout holder;                                            // (the button is made for a row of buttons)
+    QToolButton* more = menus::moreButton(&holder, [this, chosen] {
         const Container* c = chosen();
         return c ? menuOf(*c) : new QMenu;
     });
+    m_card->above()->addWidget(new ButtonRows({{m_web, m_startStop, m_restart}, {m_log, m_inside, m_update, more}}, {m_startStop, m_log, more}));
     connect(m_web, &QPushButton::clicked, this, [this, chosen] {
         if (const Container* c = chosen()) QDesktopServices::openUrl(QUrl(webAddresses(*c, m_d.address()).value(0)));
     });
@@ -354,16 +717,16 @@ void ContainersTab::fill()
         if (c.newer != Newer::No) state << QStringLiteral("update");
         const Load load = m_d.load().value(c.id);
         const bool busy = c.running() && m_d.load().contains(c.id);
-        const QString doing = m_d.doing(c.id);
+        const QString doing = m_d.doingHere(c.id), off = c.running() ? QStringLiteral("…") : QStringLiteral("–");
         // Trouble first, then what runs (the longest first), then the others.
         const QString key = c.needsAttention() ? QStringLiteral("0") : (c.running() ? QStringLiteral("1") : QStringLiteral("2")) + numberKey((c.running() ? c.started : c.finished).toSecsSinceEpoch());
         rows << QList<QStandardItem*>{nameCell(c.name, c.id, c.image, chips(c), state, {c.stack, c.service, portsText(c), c.shortId(), stateText(c)}),
-                                      doing.isEmpty() ? stateCell(stateText(c), stateTone(c), key) : stateCell(doing, QStringLiteral("warn"), key),
-                                      cell(busy ? percent(load.cpu) : QString(), numberKey(busy ? 1 + qint64(load.cpu * 1000) : 0)),
-                                      cell(busy ? core::fmt::size(load.memory) : QString(), numberKey(busy ? 1 + load.memory : 0)),
+                                      doing.isEmpty() ? stateCell(stateWord(c), stateSince(c), stateTone(c), key) : busyCell(doing, key),
+                                      cell(busy ? percent(load.cpu) : off, numberKey(busy ? 1 + qint64(load.cpu * 1000) : 0)),
+                                      cell(busy ? core::fmt::size(load.memory) : off, numberKey(busy ? 1 + load.memory : 0)),
                                       tipped(cell(portsText(c), numberKey(c.ports.isEmpty() ? 0 : c.ports.first().outside))), tipped(cell(c.stack)), cell(QString(), 0)};
     }
-    put(rows, QStringLiteral("No Containers Yet\n\nUnder Stacks, New Stack makes the first ones."));
+    put(rows, {QStringLiteral("No Containers Yet"), QStringLiteral("A new stack makes the first ones: under Stacks.")});
 }
 
 void ContainersTab::chosenChanged()
@@ -372,25 +735,31 @@ void ContainersTab::chosenChanged()
     if (!c) return;
     m_card->setTitle(c->name);
     QList<QPair<QString, QString>> f = facts(*c, m_d.host());
-    const QString doing = m_d.doing(c->id);
-    if (!doing.isEmpty()) f.first().second = doing;
-    if (c->running() && m_d.load().contains(c->id)) {
-        const Load l = m_d.load().value(c->id);
-        f.insert(1, qMakePair(QStringLiteral("CPU"), percent(l.cpu)));
-        f.insert(2, qMakePair(QStringLiteral("Memory"), l.memoryLimit > 0 ? QStringLiteral("%1 of %2").arg(core::fmt::size(l.memory), core::fmt::size(l.memoryLimit)) : core::fmt::size(l.memory)));
-        if (!l.network.isEmpty()) f.insert(3, qMakePair(QStringLiteral("Network In / Out"), l.network));
-        if (!l.disk.isEmpty()) f.insert(l.network.isEmpty() ? 3 : 4, qMakePair(QStringLiteral("Disk Read / Written"), l.disk));
-    }
+    const QString doing = m_d.doingHere(c->id);
+    if (!doing.isEmpty()) f.first().second = doing;        // (how far it is stands at the bottom of the page: a second line here moved all below it)
+    f.prepend(qMakePair(QStringLiteral("Name"), c->name));
+    // Their rows are there from the start: "…" until the first numbers come, "–" while it's off.
+    const bool known = c->running() && m_d.load().contains(c->id);
+    const Load l = m_d.load().value(c->id);
+    const QString none = c->running() ? QStringLiteral("…") : QStringLiteral("–");
+    int at = 2;
+    for (const auto& [name, value] : {std::pair{QStringLiteral("CPU"), known ? percent(l.cpu) : none},
+                                      {QStringLiteral("Memory"), !known ? none : l.memoryLimit > 0 ? QStringLiteral("%1 of %2").arg(core::fmt::size(l.memory), core::fmt::size(l.memoryLimit)) : core::fmt::size(l.memory)},
+                                      {QStringLiteral("Traffic"), known && !l.network.isEmpty() ? l.network : none},
+                                      {QStringLiteral("Disk"), known && !l.disk.isEmpty() ? l.disk : none}})
+        f.insert(at++, qMakePair(name, value));
     const QString tone = stateTone(*c);
-    m_card->setFacts(f, {{QStringLiteral("Status"), tone == QLatin1String("idle") ? QString() : tone}, {QStringLiteral("Health"), c->health == QLatin1String("unhealthy") ? QStringLiteral("warn") : QString()},
-                         {QStringLiteral("Why"), QStringLiteral("err")}});
-    const QString busy = doing.isEmpty() ? QString() : kBusy, off = c->running() ? QString() : QStringLiteral("It isn't running.");
+    m_card->setFacts(f, {{QStringLiteral("Status"), !doing.isEmpty() ? QStringLiteral("accent") : tone == QLatin1String("idle") ? QString() : tone},
+                         {QStringLiteral("Health"), c->unhealthy() ? QStringLiteral("warn") : QString()}, {QStringLiteral("Why"), QStringLiteral("err")}});
+    const QString busy = doing.isEmpty() ? QString() : kBusy, off = c->running() ? QString() : kNotRunning;
     const QStringList web = webAddresses(*c, m_d.address());
-    m_web->setVisible(!web.isEmpty());
-    m_web->setToolTip(web.value(0));
-    m_startStop->setText(c->state == QLatin1String("paused") ? QStringLiteral("Resume") : c->alive() ? QStringLiteral("Stop") : QStringLiteral("Start"));
+    may(m_web, !web.isEmpty() ? QString() : c->running() ? QStringLiteral("It offers no web page on a port of the server.") : off, web.value(0));
+    const bool paused = c->state == QLatin1String("paused");
+    m_startStop->setText(paused ? QStringLiteral("Resume") : c->alive() ? QStringLiteral("Stop…") : QStringLiteral("Start"));
+    setPrimary(m_startStop, !c->alive() || paused);
+    setPrimary(m_web, !web.isEmpty());
     may(m_startStop, busy);
-    may(m_restart, busy);
+    may(m_restart, !busy.isEmpty() ? busy : c->alive() ? QString() : off);
     may(m_inside, off, QStringLiteral("A command line inside the container, on the Console page."));
     may(m_update, busy.isEmpty() ? whyNotUpdate(*c, m_d.host()) : busy, QStringLiteral("Downloads the newest image and makes the container again with it."));
 }
@@ -401,10 +770,11 @@ void ContainersTab::run(const QStringList& ids, Do what)
     for (const QString& id : ids)
         if (const Container* c = m_d.host().container(id)) all << *c;
     if (all.isEmpty()) return;
-    static const char* const done[] = {"started", "stopped", "restarted", "paused", "going on"};
+    static const char* const done[] = {"%1 is started.", "%1 is stopped.", "%1 is restarted.", "%1 is paused.", "%1 is running again."};
+    static const char* const bad[] = {"%1 wasn't started.", "%1 wasn't stopped.", "%1 wasn't restarted.", "%1 wasn't paused.", "%1 is still paused."};
     auto go = [this, all, what] {
         for (const Container& c : all)
-            m_d.container(c, what, told(QStringLiteral("%1 is %2.").arg(c.name, QLatin1String(done[int(what)]))));
+            m_d.container(c, what, told(QString::fromUtf8(done[int(what)]).arg(c.name), QString::fromUtf8(bad[int(what)]).arg(c.name)));
     };
     if (what != Do::Stop && what != Do::Restart) return go();
     if (all.size() == 1) return sure(what == Do::Stop ? askStop(all.first(), m_d.host(), m_d.throughTailscale()) : askRestart(all.first(), m_d.host(), m_d.throughTailscale()), go);
@@ -420,7 +790,8 @@ void ContainersTab::run(const QStringList& ids, Do what)
 
 void ContainersTab::update(const Container& c)
 {
-    sure(askUpdate(c, m_d.host(), m_d.throughTailscale()), [this, c] { m_d.updateContainer(c, told(QStringLiteral("%1 has the newest image.").arg(c.name))); });
+    sure(askUpdate(c, m_d.host(), m_d.throughTailscale()),
+         [this, c] { m_d.updateContainer(c, told(QStringLiteral("%1 has the newest image.").arg(c.name), QStringLiteral("%1 wasn't updated.").arg(c.name))); });
 }
 
 void ContainersTab::showLog(const Container& c)
@@ -451,7 +822,10 @@ QMenu* ContainersTab::menuFor(const QStringList& ids)
     add(m, QStringLiteral("Stop…"), on.isEmpty() ? QStringLiteral("None of them is running.") : QString(), [this, on] { run(on, Do::Stop); });
     add(m, QStringLiteral("Restart…"), on.isEmpty() ? QStringLiteral("None of them is running.") : QString(), [this, on] { run(on, Do::Restart); });
     m->addSeparator();
-    add(m, QStringLiteral("Copy Names"), QString(), [all] { QApplication::clipboard()->setText(all.join(QLatin1Char('\n'))); });
+    add(m, QStringLiteral("Copy Names"), QString(), [this, all] {
+        QApplication::clipboard()->setText(all.join(QLatin1Char('\n')));
+        emit said(QStringLiteral("Copied %1 names.").arg(all.size()), false);
+    });
     return m;
 }
 
@@ -460,7 +834,7 @@ QMenu* ContainersTab::menuOf(const Container& c)
     auto* m = new QMenu(this);
     m->setToolTipsVisible(true);
     const QString busy = m_d.doing(c.id).isEmpty() ? QString() : kBusy;
-    const QString off = c.running() ? QString() : QStringLiteral("It isn't running.");
+    const QString off = c.running() ? QString() : kNotRunning;
     const QStringList web = webAddresses(c, m_d.address());
     if (web.size() > 1) {
         QMenu* w = m->addMenu(QStringLiteral("Open Web Page"));
@@ -479,36 +853,39 @@ QMenu* ContainersTab::menuOf(const Container& c)
     add(m, QStringLiteral("Log"), QString(), [this, c] { showLog(c); });
     add(m, QStringLiteral("Console Inside"), off, [this, name = c.name] { emit insideWanted(name); }, QStringLiteral("A command line inside the container, on the Console page."));
     add(m, QStringLiteral("All Details"), QString(), [this, id = c.id] { open(id); });
-    add(m, QStringLiteral("Copy Name"), QString(), [name = c.name] { QApplication::clipboard()->setText(name); });
+    add(m, QStringLiteral("Copy Name"), QString(), [this, name = c.name] {
+        QApplication::clipboard()->setText(name);
+        emit said(QStringLiteral("Copied."), false);
+    });
     m->addSeparator();
-    add(m, QStringLiteral("Update…"), busy.isEmpty() ? whyNotUpdate(c, m_d.host()) : busy, [this, c] { update(c); });
-    QMenu* again = m->addMenu(QStringLiteral("Starts Again"));
+    add(m, QStringLiteral("Update…"), busy.isEmpty() ? whyNotUpdate(c, m_d.host()) : busy, [this, c] { update(c); }, QStringLiteral("Downloads the newest image and makes the container again with it."));
+    QMenu* again = m->addMenu(QStringLiteral("Autostart"));
     again->setToolTipsVisible(true);
     for (const Policy& p : policies()) {
         QAction* a = again->addAction(p.text, m, [this, c, p] {
-            m_d.setRestart(c, p.key, told(c.stack.isEmpty() ? QStringLiteral("%1 starts again: %2.").arg(c.name, p.text)
-                                                            : QStringLiteral("%1 starts again: %2. To keep that when the stack makes it again, write restart: %3 in the stack's file.").arg(c.name, p.text, p.key)));
+            m_d.setRestart(c, p.key, told(c.stack.isEmpty() ? p.said.arg(c.name) : QStringLiteral("%1 To keep that when the stack makes it again, write restart: %2 in the stack's file.").arg(p.said.arg(c.name), p.key),
+                                          QStringLiteral("Autostart of %1 wasn't changed.").arg(c.name)));
         });
         a->setToolTip(p.info);
         a->setCheckable(true);
         a->setChecked(p.key == c.restart);
     }
-    menus::setAvailable(again->menuAction(), busy.isEmpty(), busy, QStringLiteral("When does Docker start it by itself?"));
+    menus::setAvailable(again->menuAction(), busy.isEmpty(), busy, QStringLiteral("When Docker starts it by itself."));
     add(m, QStringLiteral("Rename…"), !busy.isEmpty() ? busy : c.stack.isEmpty() ? QString() : QStringLiteral("Its name comes from the stack's file: container_name there."), [this, c] {
-        AskDialog* d = tsdialogs::line(QStringLiteral("Rename %1").arg(c.name), QStringLiteral("Name"), c.name, QStringLiteral("Rename"), [this, c](const QString& n) {
-            return m_d.host().container(n) ? QStringLiteral("A container has that name already.") : nameProblem(n);
-        }, [this, c](const QString& n, Tailnet::Done done) { m_d.rename(c, n, done); }, this);
-        d->setBusyText(QStringLiteral("Asking Docker…"));
-        if (auto* e = d->findChild<QLineEdit*>()) {
-            e->setText(c.name);
-            e->selectAll();
-        }
-        connect(d, &AskDialog::worked, this, [this, c] { emit said(QStringLiteral("%1 has its new name.").arg(c.name), false); });
+        AskDialog* d = dockerdialogs::name({.title = QStringLiteral("Rename %1").arg(c.name), .label = QStringLiteral("New Name"), .start = c.name, .okText = QStringLiteral("Rename"),
+                                            .problem = [this](const QString& n) { return m_d.host().container(n) ? QStringLiteral("A container has that name already.") : nameProblem(n); },
+                                            .work = [this, c](const QString& n, DockerHost::Done done) {
+                                                m_d.rename(c, n, [self = QPointer<ContainersTab>(this), c, n, done](bool ok, const QString& text) {
+                                                    if (ok && self) emit self->said(QStringLiteral("%1 is now called %2.").arg(c.name, n), false);
+                                                    done(ok, text);
+                                                });
+                                            }}, this);
         d->open();
     });
     m->addSeparator();
     add(m, QStringLiteral("Remove…"), busy, [this, c] {
-        sure(askRemove(c, m_d.host(), m_d.throughTailscale()), [this, c] { m_d.removeContainer(c, told(QStringLiteral("%1 is removed.").arg(c.name))); }, true);
+        sure(askRemove(c, m_d.host(), m_d.throughTailscale()),
+             [this, c] { m_d.removeContainer(c, told(QStringLiteral("%1 is removed.").arg(c.name), QStringLiteral("%1 wasn't removed.").arg(c.name))); }, true);
     });
     return m;
 }
@@ -522,26 +899,25 @@ StacksTab::StacksTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d,
           {{QStringLiteral("All Stacks"), QStringLiteral("all")}, {QStringLiteral("Running"), QStringLiteral("running")}, {QStringLiteral("Not Running"), QStringLiteral("!running")},
            {QStringLiteral("Needs Attention"), QStringLiteral("attention")}, {QStringLiteral("Update Available"), QStringLiteral("update")}},
           {QStringLiteral("Stack"), QStringLiteral("Status"), QStringLiteral("Services"), QString()}, {RowDelegate::Name, RowDelegate::State, RowDelegate::Text, RowDelegate::Menu},
-          {QStringLiteral("docker_stacks"), {360, 170, 260, 48}, 0, 220, 44, 0, Qt::AscendingOrder, {0, 110, 90, 44}}, &s.dockerStacksTableState);
+          {.key = QStringLiteral("docker_stacks"), .widths = {360, 170, 260, 48}, .fillMin = 220, .minWidth = 44, .least = {0, 0, 90, 44}, .goFirst = {2}, .longest = {{1, QStringLiteral("●  Taking Down…")}}}, &s.dockerStacksTableState);
     m_new = addButton(QStringLiteral("New Stack…"), QStringLiteral("Makes a folder and a compose file on the server, and starts what's in it."), [] {});
     m_card = addDetails();
-    m_members = new QLabel;
-    m_members->setWordWrap(true);
-    m_members->setTextFormat(Qt::RichText);
-    connect(m_members, &QLabel::linkActivated, this, &DockerTab::containerWanted);
+    m_members = new MemberList;
+    connect(m_members, &MemberList::clicked, this, &DockerTab::containerWanted);
     m_card->below()->addWidget(m_members);
-    auto* row = new WrapRow;
-    m_card->above()->addLayout(row);
-    m_startStop = button(row, QString());
-    m_restart = button(row, QStringLiteral("Restart"));
-    m_update = button(row, QStringLiteral("Update…"));
-    m_file = button(row, QStringLiteral("Edit File"));
-    m_log = button(row, QStringLiteral("Log"));
+    m_startStop = button(QStringLiteral("Start"), QString(), "primary");
+    m_startStop->setMinimumWidth(88);
+    m_restart = button(QStringLiteral("Restart…"));
+    m_update = button(QStringLiteral("Update…"));
+    m_file = button(QStringLiteral("Edit File"));
+    m_log = button(QStringLiteral("Log"));
     auto chosen = [this]() -> const Stack* { return m_d.host().stack(chosenId()); };
-    m_more = menus::moreButton(row, [this, chosen] {
+    QHBoxLayout holder;
+    QToolButton* more = menus::moreButton(&holder, [this, chosen] {
         const Stack* s = chosen();
         return s ? menuFor({s->name}) : new QMenu;
     });
+    m_card->above()->addWidget(new ButtonRows({{m_startStop, m_restart, m_update}, {m_file, m_log, more}}, {m_startStop, m_log, more}));
     connect(m_startStop, &QPushButton::clicked, this, [this, chosen] { if (const Stack* s = chosen()) run(*s, s->running ? StackDo::Stop : StackDo::Start); });
     connect(m_restart, &QPushButton::clicked, this, [this, chosen] { if (const Stack* s = chosen()) run(*s, StackDo::Restart); });
     connect(m_update, &QPushButton::clicked, this, [this, chosen] { if (const Stack* s = chosen()) run(*s, StackDo::Update); });
@@ -561,63 +937,74 @@ void StacksTab::fill()
         QList<core::ts::Chip> labels;
         if (s.needsAttention) labels << core::ts::Chip{QStringLiteral("Needs Attention"), QStringLiteral("warn")};
         if (s.newer != Newer::No) labels << core::ts::Chip{QStringLiteral("Update Available"), QStringLiteral("info")};
-        const QString doing = m_d.doing(QStringLiteral("stack:") + s.name);
-        const QString tone = s.needsAttention ? QStringLiteral("warn") : s.running && s.running == s.total ? QStringLiteral("ok") : s.running ? QStringLiteral("warn") : QStringLiteral("idle");
+        const QString doing = m_d.doingHere(QStringLiteral("stack:") + s.name);
         const QString key = s.needsAttention ? QStringLiteral("0") : s.running ? QStringLiteral("1") : s.down() ? QStringLiteral("3") : QStringLiteral("2");
-        rows << QList<QStandardItem*>{nameCell(s.name, s.name, s.file().isEmpty() ? s.folder : s.file(), labels, state, s.services),
-                                      doing.isEmpty() ? stateCell(stackText(s), tone, key) : stateCell(doing, QStringLiteral("warn"), key), tipped(cell(names(s.services))), cell(QString(), 0)};
+        QStandardItem* status = doing.isEmpty() ? stateCell(stackText(s), QString(), stackTone(s, m_d.host()), key) : busyCell(doing, key);
+        if (doing.isEmpty() && s.down()) status->setToolTip(QStringLiteral("Only its file is there: Start makes its containers."));
+        rows << QList<QStandardItem*>{nameCell(s.name, s.name, s.file().isEmpty() ? s.folder : s.file(), labels, state, s.services), status, tipped(cell(names(s.services))), cell(QString(), 0)};
     }
-    put(rows, QStringLiteral("No Stacks Yet\n\nA stack is a compose file and the containers it describes."));
-    const QString why = m_d.host().version.isEmpty() ? QStringLiteral("Connect to Docker first.") : m_d.host().cli.compose.isEmpty() ? QStringLiteral("Docker Compose isn't installed on the server.") : QString();
+    const QString why = m_d.host().version.isEmpty() ? QStringLiteral("Connect to Docker first.") : m_d.host().cli.compose.isEmpty() ? kNoCompose : QString();
+    put(rows, {QStringLiteral("No Stacks Yet"), QStringLiteral("A stack is a compose file and the containers it describes."), QStringLiteral("New Stack…"), [this] { m_new->click(); }, why.isEmpty()});
     may(m_new, why, QStringLiteral("Makes a folder and a compose file on the server, and starts what's in it."));
+    if (!m_wanted.isEmpty() && m_d.host().stack(m_wanted)) choose(std::exchange(m_wanted, QString()));
 }
 
 void StacksTab::chosenChanged()
 {
     const Stack* s = m_d.host().stack(chosenId());
     if (!s) return;
-    const QString doing = m_d.doing(QStringLiteral("stack:") + s->name);
+    const QString key = QStringLiteral("stack:") + s->name, doing = m_d.doingHere(key);
     m_card->setTitle(s->name);
-    QList<QPair<QString, QString>> f{{QStringLiteral("Status"), doing.isEmpty() ? stackText(*s) : doing}};
+    const QString tone = stackTone(*s, m_d.host());
+    QList<QPair<QString, QString>> f{{QStringLiteral("Name"), s->name}, {QStringLiteral("Status"), doing.isEmpty() ? stackText(*s) : doing}};
+    QStringList why;                                       // of the ones that couldn't start
+    for (const Container* c : m_d.host().of(*s))
+        if (const QString one = c->alive() || c->error.isEmpty() ? QString() : errorText(c->error, QString(), &m_d.host()); !one.isEmpty() && !why.contains(one)) why << one;
+    if (!why.isEmpty() && doing.isEmpty()) f << qMakePair(QStringLiteral("Why"), why.join(QLatin1Char('\n')));
     if (!s->folder.isEmpty()) f << qMakePair(QStringLiteral("Folder"), s->folder);
     QStringList files;
     for (const QString& one : s->files) files << (one.startsWith(s->folder + QLatin1Char('/')) ? one.mid(s->folder.size() + 1) : one);
-    if (!files.isEmpty()) f << qMakePair(files.size() > 1 ? QStringLiteral("Files") : QStringLiteral("File"), files.join(QLatin1Char('\n')));
-    m_card->setFacts(f);
-    QString list;
-    const themes::Theme& t = themes::forChoice(m_s.theme);
+    f << qMakePair(files.size() > 1 ? QStringLiteral("Files") : QStringLiteral("File"),
+                   files.isEmpty() ? QStringLiteral("Not known: another program made it") : s->filesGone ? files.join(QLatin1Char('\n')) + QStringLiteral("\nIt can't be read there") : files.join(QLatin1Char('\n')));
+    m_card->setFacts(f, {{QStringLiteral("Status"), !doing.isEmpty() ? QStringLiteral("accent") : tone == QLatin1String("idle") ? QString() : tone}, {f.last().first, s->filesGone ? QStringLiteral("warn") : QString()}, {QStringLiteral("Why"), QStringLiteral("err")}});
+    QList<MemberList::Member> members;
     for (const Container* c : m_d.host().of(*s)) {
-        const QString tone = stateTone(*c);
-        list += QStringLiteral("<tr><td style='color:%1'>●&nbsp;</td><td><a href='%2' style='color:%3; text-decoration:none'>%4</a>&nbsp;&nbsp;</td><td style='color:%5'>%6</td></tr>")
-                    .arg(t.c(tone == QLatin1String("idle") ? QStringLiteral("muted") : tone), c->id, t.c(QStringLiteral("text")), c->name.toHtmlEscaped(), t.c(QStringLiteral("muted")), stateText(*c).toHtmlEscaped());
+        const QString now = m_d.doingHere(c->id);
+        members << (now.isEmpty() ? MemberList::Member{c->id, c->name, stateWord(*c), stateSince(*c), stateTone(*c)} : MemberList::Member{c->id, c->name, now, QString(), QStringLiteral("accent")});
     }
-    const QString html = list.isEmpty() ? QString() : QStringLiteral("<table cellspacing='0' cellpadding='2'>%1</table>").arg(list);
-    if (m_members->text() != html) m_members->setText(html);
-    m_members->setVisible(!html.isEmpty());
-    const QString busy = doing.isEmpty() ? QString() : kBusy, noCompose = m_d.host().cli.compose.isEmpty() ? QStringLiteral("Docker Compose isn't installed on the server.") : QString();
-    const QString no = busy.isEmpty() ? noCompose : busy, noFile = s->files.isEmpty() ? QStringLiteral("Docker doesn't say which file it was made from.") : QString();
-    m_startStop->setText(s->running ? QStringLiteral("Stop") : QStringLiteral("Start"));
-    m_startStop->setObjectName(s->running ? QString() : QStringLiteral("primary"));
-    m_startStop->style()->unpolish(m_startStop);
-    m_startStop->style()->polish(m_startStop);
-    may(m_startStop, no, s->running ? QString() : QStringLiteral("Makes and starts everything in its file."));
-    may(m_restart, no.isEmpty() && s->down() ? QStringLiteral("It isn't running.") : no);
+    m_members->set(members);
+    m_members->setVisible(!members.isEmpty());
+    const QString busy = doing.isEmpty() ? QString() : kBusy, noFile = whyNoFile(*s);
+    const QString no = !busy.isEmpty() ? busy : m_d.host().cli.compose.isEmpty() ? kNoCompose : QString();
+    m_startStop->setText(s->running ? QStringLiteral("Stop…") : QStringLiteral("Start"));
+    setPrimary(m_startStop, !s->running);
+    may(m_startStop, no.isEmpty() && s->down() ? noFile : no, s->running ? QString() : QStringLiteral("Makes and starts everything in its file."));
+    may(m_restart, no.isEmpty() && s->down() ? kNotRunning : no);
     may(m_update, no.isEmpty() ? noFile : no, QStringLiteral("Downloads the newest images and makes the containers again that have one."));
     may(m_log, no.isEmpty() && s->down() ? QStringLiteral("It has no containers now.") : no, QStringLiteral("All its containers in one log."));
     may(m_file, noFile, s->file());
 }
 
-void StacksTab::start(const Stack& s) { m_d.stack(s, StackDo::Start, told(QStringLiteral("%1 is running.").arg(s.name))); }
+void StacksTab::start(const Stack& s, Ended ended)
+{
+    m_d.stack(s, StackDo::Start, [self = QPointer<StacksTab>(this), s, ended](bool ok, const QString& text) {
+        const bool shown = ended && ended(ok, text);
+        if (self && (ok || !shown)) self->told(QStringLiteral("%1 is running.").arg(s.name), QStringLiteral("%1 wasn't started.").arg(s.name))(ok, text);
+    });
+}
 
 void StacksTab::run(const Stack& s, StackDo what)
 {
     const bool through = m_d.throughTailscale();
+    auto go = [this, s, what](const char* good, const char* bad) {
+        return [this, s, what, good, bad] { m_d.stack(s, what, told(QString::fromUtf8(good).arg(s.name), QString::fromUtf8(bad).arg(s.name))); };
+    };
     switch (what) {
     case StackDo::Start: return start(s);
-    case StackDo::Stop: return sure(askStop(s, m_d.host(), through), [this, s] { m_d.stack(s, StackDo::Stop, told(QStringLiteral("%1 is stopped.").arg(s.name))); });
-    case StackDo::Restart: return sure(askRestart(s, m_d.host(), through), [this, s] { m_d.stack(s, StackDo::Restart, told(QStringLiteral("%1 is restarted.").arg(s.name))); });
-    case StackDo::Update: return sure(askUpdate(s, m_d.host(), through), [this, s] { m_d.stack(s, StackDo::Update, told(QStringLiteral("%1 has the newest images.").arg(s.name))); });
-    case StackDo::TakeDown: return sure(askTakeDown(s, m_d.host(), through), [this, s] { m_d.stack(s, StackDo::TakeDown, told(QStringLiteral("%1 is taken down. Start makes it again.").arg(s.name))); }, true);
+    case StackDo::Stop: return sure(askStop(s, m_d.host(), through), go("%1 is stopped.", "%1 wasn't stopped."));
+    case StackDo::Restart: return sure(askRestart(s, m_d.host(), through), go("%1 is restarted.", "%1 wasn't restarted."));
+    case StackDo::Update: return sure(askUpdate(s, m_d.host(), through), go("%1 has the newest images.", "%1 wasn't updated."));
+    case StackDo::TakeDown: return sure(askTakeDown(s, m_d.host(), through), go("%1 is taken down. Start makes it again.", "%1 wasn't taken down."), true);
     }
 }
 
@@ -628,7 +1015,7 @@ void StacksTab::showLog(const Stack& s)
 
 void StacksTab::open(const QString& id)
 {
-    if (const Stack* s = m_d.host().stack(id); s && !s->files.isEmpty()) emit fileWanted(*s);
+    if (const Stack* s = m_d.host().stack(id); s && s->hasFile()) emit fileWanted(*s);
 }
 
 QMenu* StacksTab::menuFor(const QStringList& ids)
@@ -639,23 +1026,28 @@ QMenu* StacksTab::menuFor(const QStringList& ids)
     auto* m = new QMenu(this);
     m->setToolTipsVisible(true);
     if (ids.size() > 1) {
-        add(m, QStringLiteral("Copy Names"), QString(), [ids] { QApplication::clipboard()->setText(ids.join(QLatin1Char('\n'))); });
+        add(m, QStringLiteral("Copy Names"), QString(), [this, ids] {
+            QApplication::clipboard()->setText(ids.join(QLatin1Char('\n')));
+            emit said(QStringLiteral("Copied %1 names.").arg(ids.size()), false);
+        });
         return m;
     }
-    const QString busy = m_d.doing(QStringLiteral("stack:") + s.name).isEmpty() ? m_d.host().cli.compose.isEmpty() ? QStringLiteral("Docker Compose isn't installed on the server.") : QString() : kBusy;
-    const QString noFile = s.files.isEmpty() ? QStringLiteral("Docker doesn't say which file it was made from.") : QString();
-    const QString down = s.down() ? QStringLiteral("It isn't running.") : QString();
+    const QString busy = !m_d.doing(QStringLiteral("stack:") + s.name).isEmpty() ? kBusy : m_d.host().cli.compose.isEmpty() ? kNoCompose : QString();
+    const QString noFile = whyNoFile(s), down = s.down() ? kNotRunning : QString();
     // (also of a running one: what's new or changed in its file is made)
-    add(m, QStringLiteral("Start"), busy, [this, s] { start(s); }, QStringLiteral("Starts what's off, and makes what's new or changed in its file."));
-    add(m, QStringLiteral("Stop…"), !busy.isEmpty() ? busy : s.running ? QString() : QStringLiteral("It isn't running."), [this, s] { run(s, StackDo::Stop); });
+    add(m, QStringLiteral("Start"), !busy.isEmpty() ? busy : s.down() ? noFile : QString(), [this, s] { start(s); }, QStringLiteral("Starts what's off, and makes what's new or changed in its file."));
+    add(m, QStringLiteral("Stop…"), !busy.isEmpty() ? busy : s.running ? QString() : kNotRunning, [this, s] { run(s, StackDo::Stop); });
     add(m, QStringLiteral("Restart…"), !busy.isEmpty() ? busy : down, [this, s] { run(s, StackDo::Restart); });
     m->addSeparator();
-    add(m, QStringLiteral("Update…"), !busy.isEmpty() ? busy : noFile, [this, s] { run(s, StackDo::Update); });
+    add(m, QStringLiteral("Update…"), !busy.isEmpty() ? busy : noFile, [this, s] { run(s, StackDo::Update); }, QStringLiteral("Downloads the newest images and makes the containers again that have one."));
     m->addSeparator();
     add(m, QStringLiteral("Edit File"), noFile, [this, s] { emit fileWanted(s); }, s.file());
     add(m, QStringLiteral("Log"), !busy.isEmpty() ? busy : down, [this, s] { showLog(s); });
     add(m, QStringLiteral("Open Folder in Console"), s.folder.isEmpty() ? noFile : QString(), [this, s] { emit consoleWanted(s.folder); }, s.folder);
-    add(m, QStringLiteral("Copy Path"), noFile, [s] { QApplication::clipboard()->setText(s.file()); }, s.file());
+    add(m, QStringLiteral("Copy Path"), s.files.isEmpty() ? noFile : QString(), [this, s] {
+        QApplication::clipboard()->setText(s.file());
+        emit said(QStringLiteral("Copied."), false);
+    }, s.file());
     m->addSeparator();
     add(m, QStringLiteral("Take Down…"), !busy.isEmpty() ? busy : s.down() ? QStringLiteral("It has no containers now.") : noFile, [this, s] { run(s, StackDo::TakeDown); },
         QStringLiteral("Stops and removes its containers. Volumes, folders and the file stay."));
@@ -667,9 +1059,9 @@ QMenu* StacksTab::menuFor(const QStringList& ids)
 
 ImagesTab::ImagesTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d, s, parent)
 {
-    build(QStringLiteral("IMAGES"), QStringLiteral("Search by name, container"), usedOrNot(QStringLiteral("All Images")), {QStringLiteral("Image"), QStringLiteral("Size"), QStringLiteral("Made"), QStringLiteral("Used By"), QString()},
+    build(QStringLiteral("IMAGES"), QStringLiteral("Search by name, container"), usedOrNot(QStringLiteral("All Images")), {QStringLiteral("Image"), QStringLiteral("Size"), QStringLiteral("Created"), QStringLiteral("Used By"), QString()},
           {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu},
-          {QStringLiteral("docker_images"), {420, 100, 140, 260, 48}, 0, 240, 44, 0, Qt::AscendingOrder, {0, 0, 0, 90, 44}}, &s.dockerImagesTableState);
+          {.key = QStringLiteral("docker_images"), .widths = {420, 100, 140, 260, 48}, .fillMin = 240, .minWidth = 44, .least = {0, 0, 0, 90, 44}, .goFirst = {2, 1}}, &s.dockerImagesTableState);
     addButton(QStringLiteral("Download Image…"), QStringLiteral("From Docker Hub or another registry, by its name."), [this] { download(); });
     fill();
 }
@@ -678,24 +1070,23 @@ void ImagesTab::fill()
 {
     QList<QList<QStandardItem*>> rows;
     for (const Image& i : m_d.host().images) {
-        const QString doing = m_d.doing(QStringLiteral("image:") + i.id);
-        QStringList also = i.tags.mid(1);
-        rows << QList<QStandardItem*>{nameCell(i.name(), i.id, !doing.isEmpty() ? doing : also.isEmpty() ? i.id.section(QLatin1Char(':'), -1).left(12) : QStringLiteral("also %1").arg(names(also)), {},
+        const QString doing = m_d.doingHere(QStringLiteral("image:") + i.id), id = i.id.section(QLatin1Char(':'), -1).left(12);
+        const QStringList also = i.tags.mid(1);
+        rows << QList<QStandardItem*>{nameCell(i.name(), i.id, !doing.isEmpty() ? doing : also.isEmpty() ? id : QStringLiteral("%1  ·  also %2").arg(id, names(also)), {},
                                                i.usedBy.isEmpty() ? QStringList{} : QStringList{QStringLiteral("used")}, i.usedBy + i.tags),
-                                      cell(core::fmt::size(i.size), numberKey(i.size)), cell(dateText(i.created), numberKey(i.created.isValid() ? QDateTime::currentSecsSinceEpoch() - i.created.toSecsSinceEpoch() : 0)),
-                                      tipped(cell(names(i.usedBy))), cell(QString(), 0)};
+                                      cell(core::fmt::size(i.size), numberKey(i.size)), dateCell(i.created), usedCell(i.usedBy), cell(QString(), 0)};
     }
-    put(rows, QStringLiteral("No Images Yet"));
+    put(rows, {QStringLiteral("No Images Yet"), QStringLiteral("A stack downloads the ones it needs when it's started."), QStringLiteral("Download Image…"), [this] { download(); }});
 }
 
 void ImagesTab::download()
 {
-    AskDialog* d = tsdialogs::line(QStringLiteral("Download an Image"), QStringLiteral("Name"), QStringLiteral("jellyfin/jellyfin:latest"), QStringLiteral("Download"), imageProblem,
-                                   [this](const QString& name, Tailnet::Done done) {
-                                       done(true, QString());                 // how far it is: at the bottom of the page
-                                       m_d.pull(name, told(QStringLiteral("%1 is downloaded.").arg(name)));
-                                   }, this);
-    d->open();
+    dockerdialogs::name({.title = QStringLiteral("Download an Image"), .label = QStringLiteral("Name"), .example = QStringLiteral("jellyfin/jellyfin:latest"), .okText = QStringLiteral("Download"),
+                         .about = QStringLiteral("From Docker Hub, or from another registry with its address before the name."), .problem = imageProblem,
+                         .work = [this](const QString& name, DockerHost::Done done) {
+                             done(true, QString());                 // how far it is: at the bottom of the page
+                             m_d.pull(name, told(QStringLiteral("%1 is downloaded.").arg(name), QStringLiteral("%1 wasn't downloaded.").arg(name)));
+                         }}, this)->open();
 }
 
 QMenu* ImagesTab::menuFor(const QStringList& ids)
@@ -717,16 +1108,19 @@ QMenu* ImagesTab::menuFor(const QStringList& ids)
     const Image* first = m_d.host().image(ids.first());
     if (ids.size() == 1)
         add(m, QStringLiteral("Download the Newest"), first->tags.isEmpty() ? QStringLiteral("It has no name any more: a newer one took it.") : QString(), [this, tag = first->tags.value(0)] {
-            m_d.pull(tag, told(QStringLiteral("%1 is up to date here. A container takes it up with Update.").arg(tag)));
+            m_d.pull(tag, told(QStringLiteral("The newest %1 is on the server. A container takes it up with Update.").arg(tag), QStringLiteral("%1 wasn't downloaded.").arg(tag)));
         });
-    add(m, all.size() == 1 ? QStringLiteral("Copy Name") : QStringLiteral("Copy Names"), QString(), [all] { QApplication::clipboard()->setText(all.join(QLatin1Char('\n'))); });
+    add(m, all.size() == 1 ? QStringLiteral("Copy Name") : QStringLiteral("Copy Names"), QString(), [this, all] {
+        QApplication::clipboard()->setText(all.join(QLatin1Char('\n')));
+        emit said(all.size() == 1 ? QStringLiteral("Copied.") : QStringLiteral("Copied %1 names.").arg(all.size()), false);
+    });
     m->addSeparator();
     const QString used = ids.size() == 1 ? whyNotRemove(*first) : free.isEmpty() ? QStringLiteral("Containers use all of them.") : QString();
     add(m, QStringLiteral("Remove…"), used, [this, free, bytes] {
         QStringList who;
         for (const Image& i : free) who << i.name();
         auto go = [this, free] {
-            for (const Image& i : free) m_d.removeImage(i, told(QStringLiteral("%1 is removed.").arg(i.name())));
+            for (const Image& i : free) m_d.removeImage(i, told(QStringLiteral("%1 is removed.").arg(i.name()), QStringLiteral("%1 wasn't removed.").arg(i.name())));
         };
         if (free.size() == 1) return sure(askRemove(free.first()), go, true);
         sure({QStringLiteral("Remove %1 Images?").arg(free.size()), QStringLiteral("%1\n\nNo container uses them. Up to %2.").arg(who.join(QLatin1Char('\n')), core::fmt::size(bytes)), QStringLiteral("Remove")}, go, true);
@@ -739,33 +1133,40 @@ QMenu* ImagesTab::menuFor(const QStringList& ids)
 
 VolumesTab::VolumesTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d, s, parent)
 {
-    build(QStringLiteral("VOLUMES"), QStringLiteral("Search by name, container"), usedOrNot(QStringLiteral("All Volumes")), {QStringLiteral("Volume"), QStringLiteral("Size"), QStringLiteral("Made"), QStringLiteral("Used By"), QString()},
+    build(QStringLiteral("VOLUMES"), QStringLiteral("Search by name, container"), usedOrNot(QStringLiteral("All Volumes")), {QStringLiteral("Volume"), QStringLiteral("Size"), QStringLiteral("Created"), QStringLiteral("Used By"), QString()},
           {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu},
-          {QStringLiteral("docker_volumes"), {420, 100, 140, 260, 48}, 0, 240, 44, 0, Qt::AscendingOrder, {0, 0, 0, 90, 44}}, &s.dockerVolumesTableState);
-    m_measure = addButton(QStringLiteral("Measure Sizes"), QString(), [this] { m_d.measure(); });
-    addButton(QStringLiteral("New Volume…"), QStringLiteral("An empty one, for a container made by hand. A stack makes its own."), [this] {
-        AskDialog* d = tsdialogs::line(QStringLiteral("New Volume"), QStringLiteral("Name"), QStringLiteral("backup"), QStringLiteral("Create"), [this](const QString& n) {
-            return m_d.host().volume(n) ? QStringLiteral("There's one with that name already.") : nameProblem(n);
-        }, [this](const QString& n, Tailnet::Done done) { m_d.createVolume(n, done); }, this);
-        d->setBusyText(QStringLiteral("Asking Docker…"));
-        connect(d, &AskDialog::worked, this, [this] { emit said(QStringLiteral("The volume is made."), false); });
-        d->open();
-    });
+          {.key = QStringLiteral("docker_volumes"), .widths = {420, 100, 140, 260, 48}, .fillMin = 240, .minWidth = 44, .least = {0, 0, 0, 90, 44}, .goFirst = {2, 1}}, &s.dockerVolumesTableState);
+    m_measure = addButton(QStringLiteral("Measure Sizes"), QStringLiteral("Docker adds up their files. With a lot of them that takes a while."), [this] { m_d.measure(); });
+    addButton(QStringLiteral("New Volume…"), QStringLiteral("An empty one, for a container made by hand. A stack makes its own."), [this] { create(); });
     fill();
+}
+
+void VolumesTab::create()
+{
+    dockerdialogs::name({.title = QStringLiteral("New Volume"), .label = QStringLiteral("Name"), .example = QStringLiteral("backup"), .okText = QStringLiteral("Create"),
+                         .problem = [this](const QString& n) { return m_d.host().volume(n) ? QStringLiteral("There's a volume with that name already.") : nameProblem(n); },
+                         .work = [this](const QString& n, DockerHost::Done done) {
+                             m_d.createVolume(n, [self = QPointer<VolumesTab>(this), n, done](bool ok, const QString& text) {
+                                 if (ok && self) emit self->said(QStringLiteral("The volume %1 is created.").arg(n), false);
+                                 done(ok, text);
+                             });
+                         }}, this)->open();
 }
 
 void VolumesTab::fill()
 {
     QList<QList<QStandardItem*>> rows;
     for (const Volume& v : m_d.host().volumes) {
-        const QString stack = v.stack.isEmpty() ? v.folder : QStringLiteral("Stack %1").arg(v.stack);
+        const QString doing = m_d.doingHere(QStringLiteral("volume:") + v.name), stack = !doing.isEmpty() ? doing : v.stack.isEmpty() ? v.folder : QStringLiteral("Stack %1").arg(v.stack);
+        QStandardItem* size = cell(v.size >= 0 ? core::fmt::size(v.size) : m_d.measuring() ? QStringLiteral("…") : QStringLiteral("–"), numberKey(v.size + 1));
+        if (v.size < 0) size->setToolTip(QStringLiteral("Measure Sizes adds up its files."));
         rows << QList<QStandardItem*>{nameCell(v.shownName(), v.name, stack, {}, v.usedBy.isEmpty() ? QStringList{} : QStringList{QStringLiteral("used")}, v.usedBy + QStringList{v.name, v.stack}),
-                                      cell(v.size >= 0 ? core::fmt::size(v.size) : QString(), numberKey(v.size + 1)),
-                                      cell(dateText(v.created), numberKey(v.created.isValid() ? QDateTime::currentSecsSinceEpoch() - v.created.toSecsSinceEpoch() : 0)), tipped(cell(names(v.usedBy))), cell(QString(), 0)};
+                                      size, dateCell(v.created), usedCell(v.usedBy), cell(QString(), 0)};
     }
-    put(rows, QStringLiteral("No Volumes Yet"));
-    m_measure->setText(m_d.measuring() ? QStringLiteral("Measuring…") : QStringLiteral("Measure Sizes"));
-    may(m_measure, m_d.measuring() ? QStringLiteral("Docker adds up their files. With a lot of them that takes a while.") : QString(), QStringLiteral("Docker adds up their files. With a lot of them that takes a while."));
+    put(rows, {QStringLiteral("No Volumes Yet"), QStringLiteral("In a volume a program keeps its data. A stack makes the ones it needs."), QStringLiteral("New Volume…"), [this] { create(); }});
+    m_measure->setEnabled(!m_d.measuring() && !rows.isEmpty());
+    m_measure->setToolTip(m_d.measuring() ? QStringLiteral("Docker is adding up their files. With a lot of them that takes a while.") : rows.isEmpty() ? QStringLiteral("There's nothing to measure.")
+                                                                                                                         : QStringLiteral("Docker adds up their files. With a lot of them that takes a while."));
 }
 
 QMenu* VolumesTab::menuFor(const QStringList& ids)
@@ -775,12 +1176,18 @@ QMenu* VolumesTab::menuFor(const QStringList& ids)
     const Volume v = *one;
     auto* m = new QMenu(this);
     m->setToolTipsVisible(true);
-    add(m, ids.size() == 1 ? QStringLiteral("Copy Name") : QStringLiteral("Copy Names"), QString(), [ids] { QApplication::clipboard()->setText(ids.join(QLatin1Char('\n'))); });
-    add(m, QStringLiteral("Copy Folder"), ids.size() > 1 ? QStringLiteral("One at a time.") : v.folder.isEmpty() ? QStringLiteral("Docker doesn't say where it is.") : QString(), [v] { QApplication::clipboard()->setText(v.folder); }, v.folder);
+    add(m, ids.size() == 1 ? QStringLiteral("Copy Name") : QStringLiteral("Copy Names"), QString(), [this, ids] {
+        QApplication::clipboard()->setText(ids.join(QLatin1Char('\n')));
+        emit said(ids.size() == 1 ? QStringLiteral("Copied.") : QStringLiteral("Copied %1 names.").arg(ids.size()), false);
+    });
+    add(m, QStringLiteral("Copy Folder"), ids.size() > 1 ? QStringLiteral("One at a time.") : v.folder.isEmpty() ? QStringLiteral("Docker doesn't say where it is.") : QString(), [this, v] {
+        QApplication::clipboard()->setText(v.folder);
+        emit said(QStringLiteral("Copied."), false);
+    }, v.folder);
     m->addSeparator();
     // One at a time, on purpose: there is no Trash for them.
     add(m, QStringLiteral("Remove…"), ids.size() > 1 ? QStringLiteral("Volumes are removed one at a time: what's in them is gone for good.") : whyNotRemove(v), [this, v] {
-        dockerdialogs::removeVolume(v, [this, v] { m_d.removeVolume(v, told(QStringLiteral("%1 is removed.").arg(v.shownName()))); }, this)->open();
+        dockerdialogs::removeVolume(v, [this, v] { m_d.removeVolume(v, told(QStringLiteral("%1 is removed.").arg(v.shownName()), QStringLiteral("%1 wasn't removed.").arg(v.shownName()))); }, this)->open();
     });
     return m;
 }
@@ -792,16 +1199,21 @@ NetworksTab::NetworksTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTa
 {
     build(QStringLiteral("NETWORKS"), QStringLiteral("Search by name, address, container"), usedOrNot(QStringLiteral("All Networks")), {QStringLiteral("Network"), QStringLiteral("Addresses"), QStringLiteral("Used By"), QString()},
           {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu},
-          {QStringLiteral("docker_networks"), {420, 150, 320, 48}, 0, 240, 44, 0, Qt::AscendingOrder, {0, 0, 90, 44}}, &s.dockerNetworksTableState);
-    addButton(QStringLiteral("New Network…"), QStringLiteral("Containers in the same network reach each other by name."), [this] {
-        AskDialog* d = tsdialogs::line(QStringLiteral("New Network"), QStringLiteral("Name"), QStringLiteral("proxy"), QStringLiteral("Create"), [this](const QString& n) {
-            return m_d.host().network(n) ? QStringLiteral("There's one with that name already.") : nameProblem(n);
-        }, [this](const QString& n, Tailnet::Done done) { m_d.createNetwork(n, done); }, this);
-        d->setBusyText(QStringLiteral("Asking Docker…"));
-        connect(d, &AskDialog::worked, this, [this] { emit said(QStringLiteral("The network is made."), false); });
-        d->open();
-    });
+          {.key = QStringLiteral("docker_networks"), .widths = {420, 150, 320, 48}, .fillMin = 240, .minWidth = 44, .least = {0, 0, 90, 44}, .goFirst = {1}}, &s.dockerNetworksTableState);
+    addButton(QStringLiteral("New Network…"), QStringLiteral("Containers in the same network reach each other by name."), [this] { create(); });
     fill();
+}
+
+void NetworksTab::create()
+{
+    dockerdialogs::name({.title = QStringLiteral("New Network"), .label = QStringLiteral("Name"), .example = QStringLiteral("proxy"), .okText = QStringLiteral("Create"),
+                         .problem = [this](const QString& n) { return m_d.host().network(n) ? QStringLiteral("There's a network with that name already.") : nameProblem(n); },
+                         .work = [this](const QString& n, DockerHost::Done done) {
+                             m_d.createNetwork(n, [self = QPointer<NetworksTab>(this), n, done](bool ok, const QString& text) {
+                                 if (ok && self) emit self->said(QStringLiteral("The network %1 is created.").arg(n), false);
+                                 done(ok, text);
+                             });
+                         }}, this)->open();
 }
 
 void NetworksTab::fill()
@@ -811,10 +1223,11 @@ void NetworksTab::fill()
         QList<core::ts::Chip> labels;
         if (n.builtIn()) labels << core::ts::Chip{QStringLiteral("Docker's Own"), QStringLiteral("idle")};
         if (n.internal) labels << core::ts::Chip{QStringLiteral("No Internet"), QStringLiteral("idle")};
-        rows << QList<QStandardItem*>{nameCell(n.name, n.id, n.stack.isEmpty() ? n.driver : QStringLiteral("Stack %1").arg(n.stack), labels, n.usedBy.isEmpty() ? QStringList{} : QStringList{QStringLiteral("used")}, n.usedBy + QStringList{n.subnet, n.driver}),
-                                      cell(n.subnet, addressKey(n.subnet.section(QLatin1Char('/'), 0, 0))), tipped(cell(names(n.usedBy))), cell(QString(), 0)};
+        const QString doing = m_d.doingHere(QStringLiteral("network:") + n.id);
+        rows << QList<QStandardItem*>{nameCell(n.name, n.id, doing.isEmpty() ? networkText(n) : doing, labels, n.usedBy.isEmpty() ? QStringList{} : QStringList{QStringLiteral("used")}, n.usedBy + QStringList{n.subnet, n.driver}),
+                                      cell(n.subnet.isEmpty() ? QStringLiteral("–") : n.subnet, addressKey(n.subnet.section(QLatin1Char('/'), 0, 0))), usedCell(n.usedBy), cell(QString(), 0)};
     }
-    put(rows, QStringLiteral("No Networks Yet"));
+    put(rows, {QStringLiteral("No Networks Yet"), QString(), QStringLiteral("New Network…"), [this] { create(); }});
 }
 
 QMenu* NetworksTab::menuFor(const QStringList& ids)
@@ -824,10 +1237,13 @@ QMenu* NetworksTab::menuFor(const QStringList& ids)
     const Network n = *one;
     auto* m = new QMenu(this);
     m->setToolTipsVisible(true);
-    add(m, QStringLiteral("Copy Name"), ids.size() > 1 ? QStringLiteral("One at a time.") : QString(), [n] { QApplication::clipboard()->setText(n.name); });
+    add(m, QStringLiteral("Copy Name"), ids.size() > 1 ? QStringLiteral("One at a time.") : QString(), [this, n] {
+        QApplication::clipboard()->setText(n.name);
+        emit said(QStringLiteral("Copied."), false);
+    });
     m->addSeparator();
     add(m, QStringLiteral("Remove…"), ids.size() > 1 ? QStringLiteral("One at a time.") : whyNotRemove(n), [this, n] {
-        sure(askRemove(n), [this, n] { m_d.removeNetwork(n, told(QStringLiteral("%1 is removed.").arg(n.name))); }, true);
+        sure(askRemove(n), [this, n] { m_d.removeNetwork(n, told(QStringLiteral("%1 is removed.").arg(n.name), QStringLiteral("%1 wasn't removed.").arg(n.name))); }, true);
     });
     return m;
 }

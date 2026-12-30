@@ -348,6 +348,7 @@ public:
     }
     void drawPrimitive(PrimitiveElement what, const QStyleOption* option, QPainter* p, const QWidget* widget) const override
     {
+        if (what == PE_FrameTabBarBase) return;            // a bright line beside the tabs, along the top of a card
         if (what == PE_IndicatorTabClose) {                // Fusion's is a small orange picture
             const bool over = option->state & State_MouseOver;
             QRectF r(0, 0, 14, 14);

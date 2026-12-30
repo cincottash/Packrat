@@ -49,6 +49,7 @@ public:
     bool checking() const { return m_checking; }
     bool checkedForUpdates() const { return m_checkedOnce; }
     QString updatesText() const;                           // what the last check came to
+    int newer() const;                                     // containers with a newer image, as far as it's known
     double cpu() const;                                    // of all containers together
     qint64 memory() const;
 
@@ -58,6 +59,9 @@ public:
 
     // What is being done to a container (id), a stack ("stack:<name>") or an image ("image:<name>") now, or nothing.
     QString doing(const QString& key) const;
+    // The same where its name is said already (its row, its card): "Updating…". And how far it is, if that's known.
+    QString doingHere(const QString& key) const;
+    QString progress(const QString& key) const { return m_far.value(key); }
     const QHash<QString, QString>& allDoing() const { return m_doing; }
     QString doingNow() const;                              // what's running, for a line at the bottom
     bool busy() const { return !m_doing.isEmpty(); }
@@ -122,6 +126,9 @@ private:
     QString serverKey() const { return m_profile.name + QLatin1Char('\n') + m_profile.host + QLatin1Char('\n') + m_profile.tailscaleHost; }
     void run(const JobPtr& j, const QString& command);
     void ended(const JobPtr& j, const Answer& a);
+    // Once the lists have been read again from now on, so that what was done is told in the moment it's seen.
+    using Ending = std::function<void()>;
+    void whenSeen(Ending end);
     void tell(const JobPtr& j);                            // what it's doing, for everyone
 
     Look m_look;
@@ -133,8 +140,9 @@ private:
     core::docker::Updates m_updates;
     core::docker::Sizes m_sizes;
     QHash<QString, core::docker::Load> m_load;
-    QHash<QString, QString> m_doing;
+    QHash<QString, QString> m_doing, m_far;
     QList<JobPtr> m_jobs;                                  // in the order they were asked for: one runs after the other
+    QList<Ending> m_ending, m_nextEnding;                  // with the look that's under way; with the one after it
     QStringList m_known;
     QString m_problem;
     bool m_looking = false, m_again = false, m_loading = false, m_measuring = false, m_checking = false, m_checkedOnce = false, m_sample = false;

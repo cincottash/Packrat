@@ -8,8 +8,14 @@
 
 #include <QWidget>
 
+#include <functional>
+
+class ButtonRows;
 class CardBoard;
+class EmptyList;
+class FactValue;
 class QComboBox;
+class QGridLayout;
 class QHBoxLayout;
 class QLineEdit;
 class QMenu;
@@ -17,22 +23,65 @@ class QPushButton;
 class QToolButton;
 class QVBoxLayout;
 
+// Names and their values under one another, each name beside its value's first line. The values change in place, can be
+// marked and copied, and never break before a unit ("13.1 MB") or inside the path behind an arrow.
+class FactGrid : public QWidget {
+public:
+    explicit FactGrid(QWidget* parent = nullptr);
+    void set(const QList<QPair<QString, QString>>& facts, const QHash<QString, QString>& tones = {});   // tones: by the fact's name
+
+private:
+    QStringList m_names;
+    QList<FactValue*> m_values;
+};
+
 // The chosen thing beside its list: its name, what's known about it (values change in place), and its buttons.
 class DetailsCard : public QWidget {
 public:
     explicit DetailsCard(QLabel* title);   // title: of the card it is in
     void setTitle(const QString& text);
-    void setFacts(const QList<QPair<QString, QString>>& facts, const QHash<QString, QString>& tones = {});   // tones: by the fact's name
+    void setFacts(const QList<QPair<QString, QString>>& facts, const QHash<QString, QString>& tones = {});
+    // Nothing is chosen: these words instead of all the rest, until the next facts.
+    void setNothing(const QString& text);
     // Right under the name, so that the buttons are there in a low window too; and below the facts.
     QVBoxLayout* above() const { return m_above; }
     QVBoxLayout* below() const { return m_below; }
 
 private:
-    QLabel* m_title;
-    QWidget* m_holder;
+    QLabel *m_title, *m_nothing;
+    QWidget* m_all;
+    FactGrid* m_facts;
     QVBoxLayout *m_above, *m_below;
-    QStringList m_names;
-    QList<QLabel*> m_values;
+};
+
+// The containers of a stack: a dot, a name, since when it runs; a click shows it under Containers.
+class MemberList : public QWidget {
+    Q_OBJECT
+public:
+    struct Member {
+        QString id, name, state, since, tone;
+        bool operator==(const Member&) const = default;
+    };
+    explicit MemberList(QWidget* parent = nullptr);
+    void set(const QList<Member>& members);
+    const QList<Member>& members() const { return m_members; }
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+signals:
+    void clicked(const QString& id);
+
+protected:
+    void paintEvent(QPaintEvent* e) override;
+    void mouseMoveEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+    void leaveEvent(QEvent* e) override;
+
+private:
+    int rowHeight() const;
+    int rowAt(const QPoint& at) const;
+    QList<Member> m_members;
+    int m_over = -1;
 };
 
 class DockerTab : public QWidget {
@@ -51,6 +100,7 @@ public:
 
 signals:
     void said(const QString& text, bool problem);          // what a change came to
+    void checkWanted();                                    // whether there are newer images
     void settingsChanged();
     void insideWanted(const QString& container);           // the console, inside this container
     void consoleWanted(const QString& folder);             // the console, in this folder of the server
@@ -58,6 +108,12 @@ signals:
     void containerWanted(const QString& id);               // shown under Containers
 
 protected:
+    // What an empty list says, and what to do about it.
+    struct Empty {
+        QString title, text, button;
+        std::function<void()> run = {};
+        bool on = true;
+    };
     virtual void fill() = 0;
     virtual void chosenChanged() {}                        // another row was chosen, or its values are new
     virtual void open(const QString&) {}                   // double-clicked
@@ -68,11 +124,13 @@ protected:
     QPushButton* addButton(const QString& text, const QString& tip, std::function<void()> run);   // beside the Show box
     DetailsCard* addDetails();
     // The rows, the first cell of each with kIdRole, kStateRole and kTextRole; none: what's said while there is nothing.
-    void put(const QList<QList<QStandardItem*>>& rows, const QString& none);
-    DockerHost::Done told(const QString& good);
+    void put(const QList<QList<QStandardItem*>>& rows, const Empty& none);
+    // good: once it worked. bad: the first sentence when it didn't, before the reason ("web wasn't started.").
+    DockerHost::Done told(const QString& good, const QString& bad = QString());
     // Asks, then starts it (the row shows how far it is). gone: something is taken away for it.
     void sure(const core::ts::Ask& ask, std::function<void()> run, bool gone = false);
     void showDetails();
+    bool eventFilter(QObject* o, QEvent* e) override;      // Escape in the search field
 
     DockerHost& m_d;
     Settings& m_s;
@@ -81,14 +139,14 @@ private:
     ListTable* m_table = nullptr;
     QStandardItemModel* m_model = nullptr;
     pagetable::RowFilter* m_filter = nullptr;
-    pagetable::EmptyText* m_empty = nullptr;
+    EmptyList* m_empty = nullptr;
     QLineEdit* m_search = nullptr;
     QComboBox* m_show = nullptr;
     QHBoxLayout* m_top = nullptr;
     CardBoard* m_board = nullptr;
     DetailsCard* m_details = nullptr;
-    QString m_title;
-    bool m_finished = false;
+    QString m_title, m_choose;                             // m_choose: "Choose a container..."
+    bool m_finished = false, m_filling = false;
 };
 
 class ContainersTab : public DockerTab {
@@ -109,15 +167,17 @@ private:
 
     DetailsCard* m_card;
     QPushButton *m_startStop, *m_restart, *m_log, *m_inside, *m_web, *m_update;
-    QToolButton* m_more;
 };
 
 class StacksTab : public DockerTab {
 public:
     StacksTab(DockerHost& d, Settings& s, QWidget* parent = nullptr);
     QMenu* menuFor(const QStringList& ids) override;
-    void start(const core::docker::Stack& s);
+    // ended: how it went, for the one who asked for it; true: it has shown a failure itself, so the page needn't.
+    using Ended = std::function<bool(bool ok, const QString& text)>;
+    void start(const core::docker::Stack& s, Ended ended = {});
     QPushButton* newButton() const { return m_new; }
+    void chooseWhenThere(const QString& name) { m_wanted = name; }   // a new one: as soon as it's in the list
 
 protected:
     void fill() override;
@@ -129,9 +189,9 @@ private:
     void showLog(const core::docker::Stack& s);
 
     DetailsCard* m_card;
-    QLabel* m_members;
+    MemberList* m_members;
+    QString m_wanted;
     QPushButton *m_new, *m_startStop, *m_restart, *m_update, *m_log, *m_file;
-    QToolButton* m_more;
 };
 
 class ImagesTab : public DockerTab {
@@ -153,6 +213,7 @@ protected:
     void fill() override;
 
 private:
+    void create();
     QPushButton* m_measure;
 };
 
@@ -163,4 +224,7 @@ public:
 
 protected:
     void fill() override;
+
+private:
+    void create();
 };
