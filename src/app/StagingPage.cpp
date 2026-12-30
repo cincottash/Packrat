@@ -2032,15 +2032,16 @@ void StagingPage::focusSearch()
 
 void StagingPage::selectAll() { m_table->selectAll(); }
 
-bool StagingPage::canClose()
+std::optional<Page::Unfinished> StagingPage::unfinished()
 {
-    if (!m_working) return true;
-    if (!asks::sure(this, {m_copying ? QStringLiteral("Stop copying and quit?") : QStringLiteral("Stop adding files and quit?"),
-                           m_copying ? QStringLiteral("What is in the staging folder so far stays.") : QStringLiteral("What is in the Ready folder so far stays. Undo Last Run can take it out the next time."),
-                           QStringLiteral("Stop and Quit"), true, QStringLiteral("Quit")}))
-        return false;
+    if (!m_working) return std::nullopt;
+    if (m_copying) return Unfinished{QStringLiteral("Stop copying and quit?"), QStringLiteral("What is in the staging folder so far stays.")};
+    return Unfinished{QStringLiteral("Stop adding files and quit?"), QStringLiteral("What is in the Ready folder so far stays. Undo Last Run can take it out the next time.")};
+}
+
+void StagingPage::stopForQuit()
+{
     if (m_stop) *m_stop = true;
-    return true;
 }
 
 void StagingPage::saveState()

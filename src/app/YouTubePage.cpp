@@ -2700,14 +2700,15 @@ void YouTubePage::finishUnattended(int code)
     emit unattendedDone(code);
 }
 
-bool YouTubePage::canClose()
+std::optional<Page::Unfinished> YouTubePage::unfinished()
 {
-    if (m_queue->state() == core::DownloadQueue::State::Idle) return true;
-    if (!asks::sure(this, {QStringLiteral("Stop the YouTube downloads and quit?"), QStringLiteral("Videos that aren't downloaded yet stay chosen for the next time."),
-                           QStringLiteral("Stop and Quit"), true, QStringLiteral("Quit")}))
-        return false;
-    m_queue->stop();
-    return true;
+    if (m_queue->state() == core::DownloadQueue::State::Idle) return std::nullopt;
+    return Unfinished{QStringLiteral("Stop the YouTube downloads and quit?"), QStringLiteral("Videos that aren't downloaded yet stay chosen for the next time.")};
+}
+
+void YouTubePage::stopForQuit()
+{
+    if (m_queue->state() != core::DownloadQueue::State::Idle) m_queue->stop();
 }
 
 void YouTubePage::saveState()

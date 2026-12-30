@@ -1432,13 +1432,15 @@ void TransferPage::resetView()
 void TransferPage::selectAll() { m_files->selectAll(); }
 void TransferPage::saveState() { m_files->keepState(); }
 
-bool TransferPage::canClose()
+std::optional<Page::Unfinished> TransferPage::unfinished()
 {
-    if (!m_running) return true;
-    if (!asks::sure(this, {QStringLiteral("Stop the transfer and quit?"), QStringLiteral("The next run carries on where it stopped."), QStringLiteral("Stop and Quit"), true, QStringLiteral("Quit")}))
-        return false;
-    stop();
-    return true;
+    if (!m_running) return std::nullopt;
+    return Unfinished{QStringLiteral("Stop the transfer and quit?"), QStringLiteral("The next run carries on where it stopped.")};
+}
+
+void TransferPage::stopForQuit()
+{
+    if (m_running) stop();
 }
 
 void TransferPage::log(const QString& text, bool detailed)

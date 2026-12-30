@@ -8,6 +8,7 @@
 #include <QWidget>
 
 #include <functional>
+#include <optional>
 #include <utility>
 
 class QMenu;
@@ -38,7 +39,14 @@ public:
     virtual void focusSearch() {}
     virtual void takeKeyboard() {}                 // opened by a click in the sidebar or by its shortcut: what is typed goes to it
     virtual void selectAll() {}
-    virtual bool canClose() { return true; }       // false: something would be lost; the page has asked
+    // What would be cut short or lost if the app closed now. Asked once for all pages together; only then stopForQuit().
+    struct Unfinished {
+        QString question;                          // "Stop the transfer and quit?"
+        QString what;                              // "The next run carries on where it stopped."
+        QString yes = QStringLiteral("Stop and Quit");
+    };
+    virtual std::optional<Unfinished> unfinished() { return std::nullopt; }
+    virtual void stopForQuit() {}
     virtual void saveState() {}                    // before the app closes
     // What the page is doing right now, for the Overview page: a download, a copy ...
     struct Doing {

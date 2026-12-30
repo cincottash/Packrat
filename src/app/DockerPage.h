@@ -46,7 +46,7 @@ public:
     QList<Doing> doing() const override;
     void focusSearch() override;
     void unitsChanged() override;
-    bool canClose() override;
+    std::optional<Unfinished> unfinished() override;
     void log(const QString& text, bool detailed = false) override;    // the line at the bottom
 
     void serversChanged();

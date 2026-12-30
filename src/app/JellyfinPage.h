@@ -87,7 +87,7 @@ public:
     void applyLook() override;
     void resetView() override;
     void focusSearch() override;
-    bool canClose() override;
+    std::optional<Unfinished> unfinished() override;
     void saveState() override;
     void log(const QString& text, bool detailed = false) override;
 

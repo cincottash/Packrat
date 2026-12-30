@@ -101,7 +101,8 @@ public:
     void focusSearch() override;
     void takeKeyboard() override;
     void selectAll() override;
-    bool canClose() override;
+    std::optional<Unfinished> unfinished() override;
+    void stopForQuit() override;
     void saveState() override;
     QList<Doing> doing() const override;
     void log(const QString& text, bool detailed = false) override;
@@ -277,6 +278,8 @@ private:
     void said(const QString& text, const QString& action = {}, std::function<void()> run = {});
     void changedOnServer(const QStringList& folders, const QStringList& now, const Picked& was);
     bool leaveJobs(const QString& doWhat);                    // before disconnecting: asks when jobs run; false: stay
+    QString jobsQuestion() const;
+    QString jobsLeft() const;
     QString pathOf(const core::RemoteEntry& e) const;         // the entry's full path (search results hold a relative one)
     struct Before {                                           // looked up before a copy or an upload
         bool ok = false, sameDrive = false, small = false;
@@ -303,6 +306,7 @@ private:
     void suggestFolders(const QString& typedFolder);
     void nothingHere();                                       // the text of an empty folder, or of the empty Trash
     void listColumn(const QString& folder);                   // a folder beside the one shown (Columns)
+    void nextColumn();
     void fillPlaces();
     void markPlace();                                         // the place shown is highlighted
     void openPlace(const QString& place);                     // a PlaceRole
@@ -367,6 +371,9 @@ private:
     bool m_quietSearch = false;
     bool m_wantKeys = false;
     int m_opening = 0;                                        // the listing that the user waits for (its number)
+    QStringList m_columnsLeft;                                // folders beside the one shown, still to be read
+    QString m_columnNow;                                      // the one being read
+    std::shared_ptr<std::atomic_bool> m_columnStop;
     int m_listSeq = 0;                                        // the listing asked for last: older ones aren't shown
     QStringList m_selectAfter;                                // chosen once the folder is there
     QString m_jellyfinPath;                                   // to be shown once the page is connected

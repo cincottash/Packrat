@@ -640,11 +640,11 @@ void DockerPage::unitsChanged()
 }
 void DockerPage::focusSearch() { m_tabs.at(m_bar->currentIndex())->focusSearch(); }
 
-bool DockerPage::canClose()
+std::optional<Page::Unfinished> DockerPage::unfinished()
 {
     const QString doing = m_docker->doingNow();
-    if (doing.isEmpty()) return true;
-    return asks::sure(this, {QStringLiteral("Quit while Docker is working?"), QStringLiteral("%1 isn't finished. What Docker had begun may be left half done.").arg(doing), QStringLiteral("Quit Anyway"), true, QStringLiteral("Quit")});
+    if (doing.isEmpty()) return std::nullopt;
+    return Unfinished{QStringLiteral("Quit while Docker is working?"), QStringLiteral("%1 isn't finished. What Docker had begun may be left half done.").arg(doing), QStringLiteral("Quit Anyway")};
 }
 
 void DockerPage::saveSettingsSoon()

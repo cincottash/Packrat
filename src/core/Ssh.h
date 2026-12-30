@@ -91,7 +91,8 @@ public:
               const std::function<bool()>& cancel = {});
 
     QString realPath(const QString& path, QString* error);   // "." -> the home folder
-    bool list(const QString& path, QList<RemoteEntry>* entries, QString* error);
+    // cancel: looked at between two entries; a listing given up is a failed one.
+    bool list(const QString& path, QList<RemoteEntry>* entries, QString* error, const std::function<bool()>& cancel = {});
     bool stat(const QString& path, RemoteEntry* entry, QString* error);
     bool rename(const QString& from, const QString& to, QString* error);
     bool makeFolder(const QString& path, QString* error);         // and the missing folders above it

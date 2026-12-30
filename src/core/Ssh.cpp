@@ -833,7 +833,7 @@ static RemoteEntry entryFrom(const QString& name, const LIBSSH2_SFTP_ATTRIBUTES&
     return e;
 }
 
-bool SshSession::list(const QString& path, QList<RemoteEntry>* entries, QString* error)
+bool SshSession::list(const QString& path, QList<RemoteEntry>* entries, QString* error, const std::function<bool()>& cancel)
 {
     LIBSSH2_SFTP* s = sftp(error);
     if (!s) return false;
@@ -847,6 +847,11 @@ bool SshSession::list(const QString& path, QList<RemoteEntry>* entries, QString*
     LIBSSH2_SFTP_ATTRIBUTES a;
     int n, looked = 0;
     while ((n = libssh2_sftp_readdir_ex(h, name, sizeof name, longEntry, sizeof longEntry, &a)) > 0) {
+        if (cancel && cancel()) {
+            libssh2_sftp_closedir(h);
+            if (error) *error = QStringLiteral("Stopped.");
+            return false;
+        }
         const QString nm = QString::fromUtf8(name, n);
         if (nm == QLatin1String(".") || nm == QLatin1String("..")) continue;
         RemoteEntry e = entryFrom(nm, a);

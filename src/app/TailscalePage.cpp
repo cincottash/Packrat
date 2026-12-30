@@ -572,10 +572,10 @@ void TailscalePage::saveState()
 
 void TailscalePage::focusSearch() { m_tabs.at(m_bar->currentIndex())->focusSearch(); }
 
-bool TailscalePage::canClose()
+std::optional<Page::Unfinished> TailscalePage::unfinished()
 {
-    if (!m_tabs.at(Rules)->unsaved()) return true;
-    return asks::sure(this, {QStringLiteral("Quit without saving?"), QStringLiteral("The changes to Tailscale's access rules aren't saved."), QStringLiteral("Quit Without Saving"), true, QStringLiteral("Quit")});
+    if (!m_tabs.at(Rules)->unsaved()) return std::nullopt;
+    return Unfinished{QStringLiteral("Quit without saving?"), QStringLiteral("The changes to Tailscale's access rules aren't saved."), QStringLiteral("Quit Without Saving")};
 }
 
 void TailscalePage::saveSettingsSoon() { m_saveTimer.start(); }

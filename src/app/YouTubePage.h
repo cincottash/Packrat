@@ -69,7 +69,8 @@ public:
     void resetView() override;
     void focusSearch() override;
     void selectAll() override;
-    bool canClose() override;
+    std::optional<Unfinished> unfinished() override;
+    void stopForQuit() override;
     void saveState() override;
     QList<Doing> doing() const override;
     void log(const QString& text, bool detailed = false) override;

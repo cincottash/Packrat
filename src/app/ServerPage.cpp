@@ -671,6 +671,7 @@ QWidget* ServerPage::buildMiddle()
     for (QWidget* w : QList<QWidget*>{details, icons, m_columns, m_gallery}) m_views->addWidget(w);
     m_pages->addWidget(m_views);
     connect(m_columns, &ColumnsView::wanted, this, &ServerPage::listColumn);
+    connect(m_conn, &SshConnection::idle, this, &ServerPage::nextColumn);
     connect(m_columns, &ColumnsView::picked, this, [this](const QString& folder, const QString& name) {
         m_selectAfter = {name};
         openFolder(folder);
@@ -2116,15 +2117,23 @@ void ServerPage::keepFound(const QString& leavingFor)
     m_foundBehind = leavingFor;
 }
 
-bool ServerPage::leaveJobs(const QString& doWhat)
+QString ServerPage::jobsQuestion() const
 {
-    if (!m_jobs->busy()) return true;
+    const qsizetype n = m_jobs->jobs().size();
+    return n == 1 ? QStringLiteral("Stop the job that isn't done yet?") : QStringLiteral("Stop %1 jobs that aren't done yet?").arg(n);
+}
+
+QString ServerPage::jobsLeft() const
+{
     QStringList what;
     for (const FileJobs::Job& j : m_jobs->jobs()) what << j.what;
     const QString more = what.size() > 3 ? QStringLiteral(" and %1 more").arg(what.size() - 3) : QString();
-    return asks::sure(this, {what.size() == 1 ? QStringLiteral("Stop the job that isn't done yet?") : QStringLiteral("Stop %1 jobs that aren't done yet?").arg(what.size()),
-                             what.mid(0, 3).join(QStringLiteral(", ")) + more + QStringLiteral(". What is there already stays, the rest doesn't come."),
-                             QStringLiteral("Stop and %1").arg(doWhat), true, doWhat});
+    return what.mid(0, 3).join(QStringLiteral(", ")) + more + QStringLiteral(". What is there already stays, the rest doesn't come.");
+}
+
+bool ServerPage::leaveJobs(const QString& doWhat)
+{
+    return !m_jobs->busy() || asks::sure(this, {jobsQuestion(), jobsLeft(), QStringLiteral("Stop and %1").arg(doWhat), true, doWhat});
 }
 
 void ServerPage::openFolder(const QString& path, Nav nav)
@@ -2139,6 +2148,7 @@ void ServerPage::openFolder(const QString& path, Nav nav)
     const int seq = again ? m_listSeq : ++m_listSeq;
     if (!again) {
         m_opening = seq;
+        if (m_columnStop) *m_columnStop = true;
         m_wantKeys = true;
         stopSearch();
     }
@@ -2299,12 +2309,35 @@ void ServerPage::showAgain()
 void ServerPage::listColumn(const QString& folder)
 {
     if (m_sample || !m_conn->isOpen()) return;
-    m_conn->run<QList<RemoteEntry>>([folder](core::SshSession& s) {
-        QList<RemoteEntry> e;
+    if (!m_columnsLeft.contains(folder)) m_columnsLeft << folder;
+    if (m_columnStop && !m_columnNow.isEmpty() && !m_columns->shows(m_columnNow)) *m_columnStop = true;
+    nextColumn();
+}
+
+// One after the other, and only while nobody waits for a folder: a large one above it held a click up for as long as
+// it took to read (all of it goes over one connection). One that was given up for that is read again afterwards.
+void ServerPage::nextColumn()
+{
+    if (!m_conn->isOpen()) m_columnsLeft.clear();
+    m_columnsLeft.removeIf([this](const QString& f) { return !m_columns->shows(f); });
+    if (!m_columnNow.isEmpty() || m_opening != 0 || m_columnsLeft.isEmpty()) return;
+    m_columnNow = m_columnsLeft.takeFirst();
+    m_columnStop = std::make_shared<std::atomic_bool>(false);
+    struct Column {
+        bool stopped = false;
+        QList<RemoteEntry> entries;
+    };
+    m_conn->run<Column>([folder = m_columnNow, stop = m_columnStop](core::SshSession& s) {
+        Column c;
         QString err;
-        s.list(folder, &e, &err);
-        return e;
-    }, [this, folder](const QList<RemoteEntry>& e) { m_columns->setListing(folder, e); });
+        const bool ok = s.list(folder, &c.entries, &err, [&stop] { return stop->load(); });
+        c.stopped = !ok && stop->load();
+        return c;
+    }, [this](const Column& c) {   // (the next one: see SshConnection::idle)
+        const QString folder = std::exchange(m_columnNow, QString());
+        if (!c.stopped) m_columns->setListing(folder, c.entries);
+        else if (!m_columnsLeft.contains(folder)) m_columnsLeft.prepend(folder);
+    });
 }
 
 // The item chosen is shown large (Gallery), or its contents beside it (Columns).
@@ -2772,12 +2805,13 @@ void ServerPage::focusSearch()
 
 void ServerPage::selectAll() { currentView()->selectAll(); }
 
-bool ServerPage::canClose()
+std::optional<Page::Unfinished> ServerPage::unfinished()
 {
-    if (!leaveJobs(QStringLiteral("Quit"))) return false;
-    m_jobs->stopAll();
-    return true;
+    if (!m_jobs->busy()) return std::nullopt;
+    return Unfinished{jobsQuestion(), jobsLeft()};
 }
+
+void ServerPage::stopForQuit() { m_jobs->stopAll(); }
 
 void ServerPage::saveState()
 {

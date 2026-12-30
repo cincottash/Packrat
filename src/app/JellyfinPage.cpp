@@ -1155,16 +1155,16 @@ void JellyfinPage::focusSearch()
     }
 }
 
-bool JellyfinPage::canClose()
+std::optional<Page::Unfinished> JellyfinPage::unfinished()
 {
     for (auto it = m_made.cbegin(); it != m_made.cend(); ++it) {
         if (!it.value()->isBusy()) continue;
         QString name = it.key();
         for (const jellyadmin::Entry& e : jellyadmin::entries())
             if (e.id == it.key()) name = e.name;
-        return asks::sure(this, {q("Quit without saving?"), QStringLiteral("The changes on Jellyfin's page %1 aren't saved.").arg(name), q("Quit Without Saving"), true, q("Quit")});
+        return Unfinished{q("Quit without saving?"), QStringLiteral("The changes on Jellyfin's page %1 aren't saved.").arg(name), q("Quit Without Saving")};
     }
-    return true;
+    return std::nullopt;
 }
 
 void JellyfinPage::saveState() { keepWidth(); }

@@ -254,6 +254,7 @@ public:
     void setPeek(const QString& folder);                      // the folder chosen: its contents at the right; "": none
     void setShowHidden(bool on);
     void forget();                                            // disconnected
+    bool shows(const QString& folder) { return side(folder) != nullptr; }
     QStringList shown() const;                                // tests: the folders whose columns are there, left to right
 
 signals:

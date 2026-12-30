@@ -1036,6 +1036,7 @@ void ServerPage::openTrash(const QString& from)
     if (!m_conn->isOpen()) return;
     const int seq = ++m_listSeq;   // a folder still being read isn't shown any more
     m_opening = seq;
+    if (m_columnStop) *m_columnStop = true;
     m_conn->run<QString>([](core::SshSession& s) {
         QByteArray out;
         int code = 0;

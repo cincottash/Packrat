@@ -1190,12 +1190,20 @@ void MainWindow::saveSettingsSoon() { m_saveTimer.start(); }
 
 void MainWindow::closeEvent(QCloseEvent* e)
 {
-    for (Page* p : std::as_const(m_pages)) {
-        if (!p->canClose()) {
-            e->ignore();
-            return;
+    // One question for all that isn't finished, and nothing stops before the answer.
+    QStringList what;
+    Page::Unfinished ask;
+    for (Page* p : std::as_const(m_pages))
+        if (const auto u = p->unfinished()) {
+            ask = *u;
+            what << QStringLiteral("%1: %2").arg(p->title(), u->what);
         }
+    if (what.size() > 1) ask = {QStringLiteral("Quit while %1 pages aren't finished?").arg(what.size()), what.join(QStringLiteral("\n\n")), QStringLiteral("Quit Anyway")};
+    if (!what.isEmpty() && !asks::sure(this, {ask.question, ask.what, ask.yes, true, QStringLiteral("Quit")})) {
+        e->ignore();
+        return;
     }
+    for (Page* p : std::as_const(m_pages)) p->stopForQuit();
     for (Page* p : std::as_const(m_pages)) p->saveState();
     m_s.geometry = saveGeometry();
     m_saveTimer.stop();
