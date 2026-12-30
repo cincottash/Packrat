@@ -1,6 +1,7 @@
 #include "Staging.h"
 
 #include "Folders.h"
+#include "Unfinished.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -107,9 +108,11 @@ QList<StagedFile> scanStaging(const QString& folder, const std::atomic_bool* sto
     while (it.hasNext()) {
         if (stop && *stop) return {};
         const QFileInfo fi(it.next());
-        const QString ext = fi.suffix().toLower();
+        // "Film.mkv.part" is a film that is still being downloaded: listed, so that it is known, but as unfinished.
+        const QString whole = half::finishedName(fi.fileName());
+        const QString ext = whole.isEmpty() ? fi.suffix().toLower() : QFileInfo(whole).suffix().toLower();
         if (videoExts().contains(ext)) {
-            if (!isExtra(fi)) videos << fi;
+            if (!isExtra(fi) && (whole.isEmpty() || !QFileInfo::exists(fi.absolutePath() + QLatin1Char('/') + whole))) videos << fi;
         } else if (subtitleExts().contains(ext)) {
             subsByDir[fi.absolutePath()] << fi.absoluteFilePath();
         }
@@ -123,7 +126,9 @@ QList<StagedFile> scanStaging(const QString& folder, const std::atomic_bool* sto
         // The folder that names it: the top folder inside the staging folder (the torrent's), else its own.
         const QString rel = root.relativeFilePath(f.path);
         const QString top = rel.contains(QLatin1Char('/')) ? rel.section(QLatin1Char('/'), 0, 0) : QString();
-        f.release = parseRelease(v.fileName(), top.isEmpty() ? QString() : top);
+        const QString whole = half::finishedName(v.fileName());
+        f.half = half::saysSo(f.path) || half::hasGaps(f.path);
+        f.release = parseRelease(whole.isEmpty() ? v.fileName() : whole, top.isEmpty() ? QString() : top);
         // Subtitles: beside it with the same start of the name, or in a "Subs" folder next to it (for a single video
         // in that folder, every subtitle there is its; for several, the ones whose name holds its name).
         const QString base = v.completeBaseName();
@@ -199,7 +204,12 @@ QString jellyfinSafe(const QString& title)
     s.replace(QLatin1Char('"'), QLatin1Char('\''));
     static const QRegularExpression bad(QStringLiteral("[<>|?*\\x00-\\x1F]"));
     s.remove(bad);
-    s = s.simplified();
+    return s.simplified();
+}
+
+// ... and one that ends a file's or a folder's name: Windows drops dots there.
+static QString endSafe(QString s)
+{
     while (s.endsWith(QLatin1Char('.')) || s.endsWith(QLatin1Char(' '))) s.chop(1);
     return s;
 }
@@ -208,7 +218,9 @@ QString jellyfinPath(const MediaMatch& m, const Release& fromName, const QString
 {
     if (!m.isValid()) return {};
     const Release r = m.numbered(fromName);
-    const QString name = jellyfinSafe(m.title);
+    // "Steamboat Bill, Jr. (1928)" keeps its dot; without a year it would stand at the end of the folder's name.
+    const QString name = m.year > 0 ? jellyfinSafe(m.title) : endSafe(jellyfinSafe(m.title));
+    if (endSafe(name).isEmpty()) return {};
     const QString yearPart = m.year > 0 ? QStringLiteral(" (%1)").arg(m.year) : QString();
     const QString idPart = withImdbId && !m.imdbId.isEmpty() ? QStringLiteral(" [imdbid-%1]").arg(m.imdbId) : QString();
     if (m.kind == Release::Movie)
@@ -320,10 +332,10 @@ ReadyResult makeReady(const QList<ReadyItem>& items, const std::function<bool(qi
         const bool other = !i.before.isEmpty() && QDir::cleanPath(i.before) != QDir::cleanPath(i.target) && QFileInfo::exists(i.before);
         if (t.exists() && t.size() == size) {
             if (other && !sameFile(i.before, i.target)) {      // made twice: the one with the old name goes
-                if (isElsewhere(i.before, i.source) && QFile::remove(i.before)) removeEmptyFolders(QFileInfo(i.before).absolutePath());
+                if (isElsewhere(i.before, i.source) && removeFile(i.before).isEmpty()) removeEmptyFolders(QFileInfo(i.before).absolutePath());
             } else if (other) {                                // (one file by its case or by a link: only the old name goes)
                 if (i.before.compare(i.target, Qt::CaseInsensitive) != 0) {
-                    QFile::remove(i.before);
+                    removeFile(i.before);
                     removeEmptyFolders(QFileInfo(i.before).absolutePath());
                 } else if (QFile::rename(i.before, i.target)) r.moved << qMakePair(i.before, i.target);
             }
@@ -366,7 +378,7 @@ ReadyResult makeReady(const QList<ReadyItem>& items, const std::function<bool(qi
                 continue;
             }
             // One of another size isn't what was made from this download: it stays beside the new one.
-            if (isElsewhere(i.before, i.source) && QFile::remove(i.before)) removeEmptyFolders(QFileInfo(i.before).absolutePath());
+            if (isElsewhere(i.before, i.source) && removeFile(i.before).isEmpty()) removeEmptyFolders(QFileInfo(i.before).absolutePath());
         }
         if (sameVolume(i.source, i.target) && hardLink(i.source, i.target)) {
             ++r.linked;
@@ -402,8 +414,9 @@ int undoReady(const QStringList& created, const QStringList& folders, const QHas
             if (errors) *errors << QStringLiteral("%1 stays in the Ready folder: its download isn't there any more, or is another file now.").arg(QFileInfo(f).fileName());
             continue;
         }
-        if (QFile::remove(f)) ++removed;
-        else if (errors) *errors << QStringLiteral("Can't remove %1.").arg(QDir::toNativeSeparators(f));
+        const QString why = removeFile(f);
+        if (why.isEmpty()) ++removed;
+        else if (errors) *errors << QStringLiteral("%1 is still in the Ready folder: %2.").arg(QFileInfo(f).fileName(), why);
     }
     // Deepest folders first; only empty ones go.
     QStringList dirs = folders;

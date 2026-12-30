@@ -222,6 +222,8 @@ private:
     QHash<QString, QHash<QString, QPair<int, QDate>>> m_pendingDetails;   // channel -> video -> length, date
     QSet<QString> m_detailsAsked;            // channels whose missing details were asked for in this run
     int m_unattendedWaits = 0;               // --update-all: half-seconds waited for Shorts' details at the end
+    QPushButton* m_chooseAll = nullptr;   // greyed out while the list shows nothing
+    QPushButton* m_chooseNone = nullptr;
     QPushButton* m_startBtn = nullptr;
     QPushButton* m_pauseBtn = nullptr;
     QPushButton* m_stopBtn = nullptr;

@@ -41,7 +41,8 @@ struct StagingRow {
     enum Source { NoMatch, FromImdb, FromName, ByHand };
     // Rename: it is in the Ready folder under the name it had before. Subtitles: the video is there, some of its subtitles
     // aren't. Failed: the last run couldn't make it. Sent: it went to the server and isn't in the Ready folder any more.
-    enum State { NeedsMatch, Ready, AlreadyThere, Clash, LeftOut, Rename, Subtitles, Failed, Sent };
+    // Half: it is still being downloaded, or a part of it is missing: it can't be added.
+    enum State { NeedsMatch, Ready, AlreadyThere, Clash, LeftOut, Rename, Subtitles, Failed, Sent, Half };
     core::StagedFile file;
     core::MediaMatch match;
     Source source = NoMatch;
@@ -50,6 +51,7 @@ struct StagingRow {
     State state = NeedsMatch;
     QString before;           // the file made from it earlier under another name (absolute)
     QString why;              // Failed: the reason; Sent: when
+    bool cutOff = false;      // Half: nothing downloads the rest of it now
     bool toAdd() const { return state == Ready || state == Rename || state == Subtitles || state == Failed; }
 };
 
@@ -171,6 +173,9 @@ private:
     QRect fieldAt(const QWidget* field, const QWidget* button) const;
     void useFolder(const QString& clean);                 // as the staging folder
     void takenIn(const core::ReadyResult& res, int files);
+    void halvesChanged();                                 // a torrent's file is complete now, or a new one has begun
+    QSet<QString> m_wereHalf;                             // before that: the ones that are complete now are said once it is read
+    bool m_readAgain = false;                             // ... while files were made: read once that is done
     bool m_copying = false;                               // m_working: files are copied into the staging folder
     void computeTargets();
     QList<core::ReadyItem> itemsOf(const StagingRow& r) const;   // the video and its subtitles, with their names

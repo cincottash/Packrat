@@ -1,12 +1,16 @@
 #include "Folders.h"
 
+#include <QDeadlineTimer>
 #include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QLibrary>
 #include <QSet>
 #include <QStorageInfo>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
+#include <restartmanager.h>
 #else
 #include <sys/stat.h>
 #endif
@@ -138,6 +142,84 @@ QString folderProblem(const QString& typed)
 #endif
     if (const QFileInfo fi(path); fi.exists() && !fi.isDir()) return QStringLiteral("That is a file, not a folder.");
     return {};
+}
+
+#ifdef Q_OS_WIN
+// The program that has a file open, as Windows' Restart Manager knows it. own: it is this app.
+static QString openIn(const QString& path, bool* own)
+{
+    QLibrary rm(QStringLiteral("rstrtmgr"));
+    // Many files are refused one after another as a rule, all by the same program: it is asked for once.
+    thread_local QString lastFound;
+    thread_local bool lastOwn = false;
+    thread_local QDeadlineTimer fresh(0);
+    if (!fresh.hasExpired()) {
+        *own = lastOwn;
+        return lastFound;
+    }
+    const auto start = reinterpret_cast<decltype(&RmStartSession)>(rm.resolve("RmStartSession"));
+    const auto add = reinterpret_cast<decltype(&RmRegisterResources)>(rm.resolve("RmRegisterResources"));
+    const auto list = reinterpret_cast<decltype(&RmGetList)>(rm.resolve("RmGetList"));
+    const auto end = reinterpret_cast<decltype(&RmEndSession)>(rm.resolve("RmEndSession"));
+    DWORD session = 0;
+    WCHAR key[CCH_RM_SESSION_KEY + 1] = {};
+    if (!start || !add || !list || !end || start(&session, 0, key) != ERROR_SUCCESS) return {};
+    const std::wstring name = QDir::toNativeSeparators(path).toStdWString();
+    LPCWSTR one = name.c_str();
+    RM_PROCESS_INFO who[8];
+    UINT needed = 0, n = 8;
+    DWORD why = 0;
+    QString found;
+    if (add(session, 1, &one, 0, nullptr, 0, nullptr) == ERROR_SUCCESS && list(session, &needed, &n, who, &why) == ERROR_SUCCESS)
+        for (UINT i = 0; i < n; ++i) {
+            if (who[i].Process.dwProcessId == GetCurrentProcessId()) *own = true;
+            else if (found.isEmpty()) found = QString::fromWCharArray(who[i].strAppName);
+        }
+    end(session);
+    lastFound = found;
+    lastOwn = *own;
+    fresh.setRemainingTime(3000);
+    return found;
+}
+#endif
+
+#ifdef Q_OS_WIN
+// One of several names of a file (a hard link) goes even while the file is in use under another one, a torrent's for example:
+// the file itself stays. DeleteFile, which QFile::remove uses, refuses that ("Access is denied", Windows 10 22H2).
+static bool dropName(const QString& path)
+{
+    const HANDLE h = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(path).utf16()), DELETE | FILE_READ_ATTRIBUTES,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return false;
+    BY_HANDLE_FILE_INFORMATION info;
+    bool gone = false;
+    if (GetFileInformationByHandle(h, &info) && info.nNumberOfLinks > 1) {
+        DWORD flags = 0x1 | 0x2;                               // FILE_DISPOSITION_DELETE, and at once (POSIX_SEMANTICS)
+        gone = SetFileInformationByHandle(h, static_cast<FILE_INFO_BY_HANDLE_CLASS>(21), &flags, sizeof flags);   // FileDispositionInfoEx
+    }
+    CloseHandle(h);
+    return gone;
+}
+#endif
+
+QString removeFile(const QString& path)
+{
+#ifdef Q_OS_WIN
+    if (dropName(path)) return {};
+#endif
+    QFile f(path);
+    if (f.remove() || !QFileInfo::exists(path)) return {};
+    const QString said = f.errorString();
+#ifdef Q_OS_WIN
+    bool own = false;
+    const QString program = openIn(path, &own);
+    if (own) return QStringLiteral("its torrent is still being downloaded or shared here; pause that on the Torrents page first");
+    if (!program.isEmpty()) return QStringLiteral("it is open in %1; close it there first").arg(program);
+    const DWORD a = GetFileAttributesW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(path).utf16()));
+    if (a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_READONLY)) return QStringLiteral("it is write-protected");
+#endif
+    if (f.error() == QFileDevice::PermissionsError || said.contains(QLatin1String("denied"), Qt::CaseInsensitive)) return QStringLiteral("this user may not remove files there, or another program has it open");
+    return said.isEmpty() ? QStringLiteral("another program has it open") : said.left(1).toLower() + said.mid(1).remove(QLatin1Char('.')).trimmed();
 }
 
 }  // namespace core

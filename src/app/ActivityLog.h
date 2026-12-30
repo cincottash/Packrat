@@ -17,9 +17,11 @@ public:
 
 protected:
     void paintEvent(QPaintEvent* e) override;
+    void resizeEvent(QResizeEvent* e) override;
     void changeEvent(QEvent* e) override;                       // another theme: its colors
 
 private:
+    void wholeLines();
     struct Entry {
         QString time, text, tone;
     };

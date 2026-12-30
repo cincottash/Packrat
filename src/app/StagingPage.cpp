@@ -6,6 +6,7 @@
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "FileDrop.h"
+#include "HalfFiles.h"
 #include "ListTable.h"
 #include "MatchDialog.h"
 #include "MenuHelp.h"
@@ -20,6 +21,7 @@
 #include "core/Folders.h"
 #include "core/Format.h"
 #include "core/Imdb.h"
+#include "core/Unfinished.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -171,6 +173,13 @@ QString videosAnd(int videos, int subtitles)    // "13 videos and 1 subtitle"
     return subtitles == 0 ? v : videos == 0 ? s : QStringLiteral("%1 and %2").arg(v, s);
 }
 
+// "Film.mkv.!qB" is Film.mkv once it is complete.
+QString wholeName(const QString& path)
+{
+    const QString whole = core::half::finishedName(path);
+    return whole.isEmpty() ? path : whole;
+}
+
 QString quoted(const QString& folder) { return QStringLiteral("“%1”").arg(QFileInfo(QDir::cleanPath(folder)).fileName()); }
 
 // What something in the Ready folder was made from: a video by its path, a subtitle by its own and its video's.
@@ -182,6 +191,14 @@ QString placeText(const QString& to)            // "Media Server:/Films/Faust.av
 {
     const qsizetype at = to.indexOf(QLatin1String(":/"));
     return at > 1 ? QStringLiteral("%1 on %2").arg(to.mid(at + 1), to.left(at)) : QDir::toNativeSeparators(to);
+}
+
+// Why a half file can't be added: what its torrent says, else what the file itself says.
+QString halfText(const QString& path)
+{
+    if (const auto h = HalfFiles::all().of(path)) return HalfFiles::all().why(*h);
+    return core::half::saysSo(path) ? QStringLiteral("Its name says that it is still being downloaded. It can be added once it is finished; Refresh looks again.")
+                                    : QStringLiteral("Parts of this file are missing: its download was never finished.");
 }
 
 using pagetable::note;
@@ -228,12 +245,13 @@ QVariant StagingModel::data(const QModelIndex& index, int role) const
         case StagingRow::NeedsMatch: return {"! Needs a Match", "alert", 2};
         case StagingRow::Ready: return {"To Add", "plus", 3};
         case StagingRow::Subtitles: return {"Subtitles to Add", "plus", 4};
+        case StagingRow::Half: return {r->cutOff ? "Not Complete" : "Still Downloading", "clock", 9};
         case StagingRow::Rename: return {"To Rename", "rename", 5};
         case StagingRow::AlreadyThere: return {"✓ In Ready Folder", "check", 6};
         case StagingRow::Sent: return {"✓ Sent", "check", 7};
         case StagingRow::LeftOut: return {"Left Out", "minus", 8};
         }
-        return {"", "", 9};
+        return {"", "", 10};
     };
     switch (role) {
     case Qt::DisplayRole:
@@ -258,7 +276,7 @@ QVariant StagingModel::data(const QModelIndex& index, int role) const
         if (col == Match && r->source == StagingRow::ByHand) return QStringLiteral("rename");   // chosen by hand
         return {};
     case Qt::CheckStateRole:
-        if (col == File) return r->included ? Qt::Checked : Qt::Unchecked;
+        if (col == File) return r->included && r->state != StagingRow::Half ? Qt::Checked : Qt::Unchecked;
         break;
     case Qt::ForegroundRole:
         if (col == State) {
@@ -267,6 +285,7 @@ QVariant StagingModel::data(const QModelIndex& index, int role) const
             if (r->state == StagingRow::NeedsMatch && m_warn.isValid()) return m_warn;
             if (r->state == StagingRow::LeftOut && m_muted.isValid()) return m_muted;
         }
+        if (r->state == StagingRow::Half && m_muted.isValid()) return m_muted;
         if (col == Match && r->source == StagingRow::FromName && m_muted.isValid()) return m_muted;
         if (!r->included && m_muted.isValid()) return m_muted;
         break;
@@ -275,6 +294,7 @@ QVariant StagingModel::data(const QModelIndex& index, int role) const
             QString t = QDir::toNativeSeparators(r->file.path) + QStringLiteral("\n") + core::fmt::size(r->file.bytes);
             if (!r->file.subtitles.isEmpty())
                 t += QStringLiteral("\n%1").arg(core::fmt::countOf(r->file.subtitles.size(), QStringLiteral("subtitle file"), QStringLiteral("subtitle files")));
+            if (r->state == StagingRow::Half) t += QLatin1Char('\n') + halfText(r->file.path);
             return t;
         }
         if (col == Match) {
@@ -296,6 +316,7 @@ QVariant StagingModel::data(const QModelIndex& index, int role) const
         case StagingRow::Subtitles: return QStringLiteral("The video is in the Ready folder, but not all of its subtitles.");
         case StagingRow::Failed:
         case StagingRow::Sent: return r->why;
+        case StagingRow::Half: return halfText(r->file.path);   // (asked each time: it says how far it is)
         case StagingRow::LeftOut: return r->why.isEmpty() ? QStringLiteral("Tick it to add it after all.") : r->why;
         default: break;
         }
@@ -344,7 +365,7 @@ QVariant StagingModel::headerData(int section, Qt::Orientation o, int role) cons
 Qt::ItemFlags StagingModel::flags(const QModelIndex& index) const
 {
     Qt::ItemFlags f = Qt::ItemIsEnabled | Qt::ItemIsSelectable;
-    if (index.column() == File) f |= Qt::ItemIsUserCheckable;
+    if (const StagingRow* r = at(index.row()); index.column() == File && r && r->state != StagingRow::Half) f |= Qt::ItemIsUserCheckable;
     return f;
 }
 
@@ -377,7 +398,8 @@ bool StagingFilter::filterAcceptsRow(int row, const QModelIndex& parent) const
     static const QHash<QString, QList<int>> shown = {
         {QStringLiteral("needs"), {StagingRow::NeedsMatch}}, {QStringLiteral("ready"), {StagingRow::Ready, StagingRow::Rename, StagingRow::Subtitles, StagingRow::Failed}},
         {QStringLiteral("done"), {StagingRow::AlreadyThere}}, {QStringLiteral("clash"), {StagingRow::Clash}},
-        {QStringLiteral("sent"), {StagingRow::Sent}},         {QStringLiteral("out"), {StagingRow::LeftOut}}};
+        {QStringLiteral("sent"), {StagingRow::Sent}},         {QStringLiteral("out"), {StagingRow::LeftOut}},
+        {QStringLiteral("half"), {StagingRow::Half}}};
     if (const auto want = shown.constFind(m_show); want != shown.cend() && !want->contains(state)) return false;
     if (!m_text.isEmpty()) {
         const QString all = i.data().toString() + QLatin1Char(' ') +
@@ -429,6 +451,7 @@ StagingPage::StagingPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_cards->setup(m_leftCol, m_leftScroll->widget(), m_leftScroll, {kFolder, kNaming, kImdb}, &m_s.stagingLeftCards,
                    m_rightCol, m_rightWidget, {kFiles, kActivity}, &m_s.stagingRightCards, {kFiles, kActivity});
     connect(&SentFiles::all(), &SentFiles::changed, this, [this] { if (!m_working) computeTargets(); });
+    connect(&HalfFiles::all(), &HalfFiles::changed, this, &StagingPage::halvesChanged);
     applyLook();
     updateImdbCard();
     showFolderTrouble();
@@ -604,6 +627,7 @@ QWidget* StagingPage::buildRight()
     m_showCombo->addItem(QStringLiteral("Show: Same Name Twice"), QStringLiteral("clash"));
     m_showCombo->addItem(QStringLiteral("Show: Sent"), QStringLiteral("sent"));
     m_showCombo->addItem(QStringLiteral("Show: Left Out"), QStringLiteral("out"));
+    m_showCombo->addItem(QStringLiteral("Show: Still Downloading"), QStringLiteral("half"));
     m_showCombo->setCurrentIndex(qMax(0, m_showCombo->findData(m_s.stagingShow)));
     bar->addWidget(m_showCombo);
     m_search = new QLineEdit;
@@ -820,13 +844,20 @@ void StagingPage::dropped(const QPoint& at, const QStringList& paths)
     const QString clean = QDir::cleanPath(paths.first());
     if (to == Taker::Staging || to == Taker::Ready) {
         if (!folder) return no(QStringLiteral("Drop one folder here. Videos are dropped on the card Files."));
+        const QString before = to == Taker::Ready ? m_s.readyFolder : stagingFolder();
         if (to == Taker::Ready) {
             m_readyEdit->setText(QDir::toNativeSeparators(clean));
             setReadyFolder(clean);
         } else {
             useFolder(clean);
         }
-        return tell((to == Taker::Ready ? QStringLiteral("The Ready folder is now %1.") : QStringLiteral("The staging folder is now %1.")).arg(core::fmt::breakable(QDir::toNativeSeparators(clean))), QStringLiteral("ok"));
+        return tell((to == Taker::Ready ? QStringLiteral("The Ready folder is now %1.") : QStringLiteral("The staging folder is now %1.")).arg(core::fmt::breakable(QDir::toNativeSeparators(clean))), QStringLiteral("ok"),
+                    before.isEmpty() || QDir::cleanPath(before) == clean ? QString() : QStringLiteral("Undo"), [this, to, before] {
+            if (m_working) return;
+            if (to != Taker::Ready) return useFolder(before);
+            m_readyEdit->setText(QDir::toNativeSeparators(before));
+            setReadyFolder(before);
+        });
     }
     if (to == Taker::Nothing) return no(QStringLiteral("Drop videos on the card Files, or a folder on the card Folders."));
     if (folder)
@@ -845,6 +876,8 @@ void StagingPage::takeIn(const QStringList& files, bool ask)
     qint64 bytes = 0;
     for (const QString& f : files) {
         const QFileInfo i(f);
+        if (HalfFiles::all().ofLink(f) || core::half::saysSo(f) || core::half::hasGaps(f))   // (its copy would look complete)
+            return fail(QStringLiteral("Nothing was copied: %1 isn't completely downloaded yet.").arg(core::fmt::breakable(i.fileName())));
         const QString target = QDir(folder).filePath(i.fileName());
         if (QDir::cleanPath(f).startsWith(folder + QLatin1Char('/'), Qt::CaseInsensitive) || (QFileInfo::exists(target) && core::sameFile(f, target))) continue;
         items << core::ReadyItem{i.absoluteFilePath(), target, i.size(), QString()};
@@ -996,6 +1029,7 @@ void StagingPage::read(bool quiet)
 {
     const QString folder = stagingFolder();
     if (m_working) return;
+    m_readAgain = false;
     showFolderTrouble();
     if (folder.isEmpty() || !QFileInfo(folder).isDir()) {
         m_model->setRows({});
@@ -1033,9 +1067,12 @@ void StagingPage::onScanned(int generation, const QList<StagingRow>& rows)
     m_scanning = false;
     m_read.start();
     // The files chosen in the list stay chosen, and the list stays where it was scrolled to.
-    QSet<QString> chosen, before;
+    QSet<QString> chosen, before, half = std::exchange(m_wereHalf, {});
     for (int i : selectedSourceRows()) chosen.insert(m_model->at(i)->file.path);
-    for (const StagingRow& r : std::as_const(m_model->rows())) before.insert(r.file.path);
+    for (const StagingRow& r : std::as_const(m_model->rows())) {
+        before.insert(r.file.path);
+        if (r.state == StagingRow::Half) half.insert(wholeName(r.file.path));
+    }
     const int scroll = m_table->verticalScrollBar()->value();
     m_model->setRows(rows);
     learnMade();
@@ -1059,6 +1096,14 @@ void StagingPage::onScanned(int generation, const QList<StagingRow>& rows)
                 .arg(needs == 1 ? QStringLiteral(", 1 needs a match") : needs > 0 ? QStringLiteral(", %1 need a match").arg(core::fmt::count(needs)) : QString()));
     else if (fresh > 0)
         log(QStringLiteral("%1 in %2.").arg(core::fmt::countOf(fresh, QStringLiteral("new video"), QStringLiteral("new videos")), QDir::toNativeSeparators(stagingFolder())));
+    // What was still being downloaded at the last look and is complete now: said, whatever page is open.
+    QStringList finished;
+    for (const StagingRow& r : std::as_const(m_model->rows()))
+        if (r.state != StagingRow::Half && r.state != StagingRow::LeftOut && half.contains(wholeName(r.file.path))) finished << QFileInfo(r.file.path).fileName();
+    for (const QString& f : std::as_const(finished)) log(QStringLiteral("Downloaded completely: %1.").arg(f));
+    if (!finished.isEmpty() && isVisible())
+        tell(finished.size() == 1 ? QStringLiteral("%1 is finished and can be added now.").arg(core::fmt::breakable(finished.first()))
+                                  : QStringLiteral("%1 videos are finished and can be added now.").arg(core::fmt::count(finished.size())));
     m_quiet = false;
     selectMarked();
     updateButtons();
@@ -1085,7 +1130,8 @@ void StagingPage::selectMarked()
     }
     if (!m_aside.isEmpty()) {
         computeTargets();
-        tell(QStringLiteral("Only this torrent's files are ticked."), QString(), QStringLiteral("Tick the Others Too"), [this] { tickAside(); });
+        const bool some = std::any_of(rows.cbegin(), rows.cend(), [&](const StagingRow& r) { return its(r) && r.state != StagingRow::Half; });
+        tell(some ? QStringLiteral("Only this torrent's files are ticked.") : QStringLiteral("This torrent isn't finished yet, so nothing is ticked."), QString(), QStringLiteral("Tick the Others Too"), [this] { tickAside(); });
     }
     const auto inView = [&] {
         for (int r = 0; r < m_filter->rowCount(); ++r)
@@ -1177,12 +1223,24 @@ QList<core::ReadyItem> StagingPage::itemsOf(const StagingRow& r) const
     return items;
 }
 
+// The Torrents page saw a file become complete (its size and its name may be others now), or a new download.
+void StagingPage::halvesChanged()
+{
+    m_readAgain = m_working;
+    if (m_working || (!m_read.isValid() && !m_scanning) || !QFileInfo(stagingFolder()).isDir()) return;
+    for (const StagingRow& r : std::as_const(m_model->rows()))
+        if (r.state == StagingRow::Half) m_wereHalf.insert(wholeName(r.file.path));
+    if (!m_scanning) computeTargets();                         // what is half now isn't offered for another moment
+    read(m_quiet || !m_scanning);
+}
+
 void StagingPage::computeTargets()
 {
     QList<StagingRow>& rows = m_model->rows();
     QHash<QString, int> seen;   // target -> how many rows want it
     for (StagingRow& r : rows) {
-        const QString ext = QFileInfo(r.file.path).suffix().toLower();
+        const QString whole = core::half::finishedName(QFileInfo(r.file.path).fileName());
+        const QString ext = QFileInfo(whole.isEmpty() ? r.file.path : whole).suffix().toLower();
         r.target = core::jellyfinPath(r.match, r.file.release, ext, m_s.imdbInFolders);
         if (r.included && !r.target.isEmpty()) seen[r.target.toLower()]++;
     }
@@ -1196,6 +1254,9 @@ void StagingPage::computeTargets()
         if (!r.included) {
             r.state = named || own ? StagingRow::AlreadyThere : StagingRow::LeftOut;     // (un-ticked later: it is there all the same)
             if (m_aside.contains(r.file.path)) r.why = QStringLiteral("Set aside while one torrent is looked at. Tick it to add it too; Refresh ticks all of them.");
+        } else if (const auto h = HalfFiles::all().of(r.file.path); h || r.file.half) {
+            r.state = StagingRow::Half;
+            r.cutOff = h ? h->cutOff : !core::half::saysSo(r.file.path);
         } else if (r.target.isEmpty()) {
             r.state = StagingRow::NeedsMatch;
         } else if (seen.value(r.target.toLower()) > 1 && !(own && !named)) {             // (the one that has the name keeps it)
@@ -1267,6 +1328,7 @@ void StagingPage::updateSummary()
     part(StagingRow::AlreadyThere, QStringLiteral("%1 in the Ready folder"));
     part(StagingRow::Sent, QStringLiteral("%1 sent"));
     part(StagingRow::LeftOut, QStringLiteral("%1 left out"));
+    part(StagingRow::Half, QStringLiteral("%1 still downloading"));
     m_summary->setText(rows.isEmpty() ? QString() : parts.join(QStringLiteral(" · ")));
     QString empty;
     if (m_scanning && rows.isEmpty()) empty = QStringLiteral("Reading the Folder…");
@@ -1318,6 +1380,7 @@ QString StagingPage::nothingText(const QHash<int, int>& n) const
     part(StagingRow::Clash, QStringLiteral("1 would get the name of another"), QStringLiteral("%1 would get the same name as another"));
     part(StagingRow::NeedsMatch, QStringLiteral("1 needs a match"), QStringLiteral("%1 need a match"));
     part(StagingRow::LeftOut, QStringLiteral("1 is left out"), QStringLiteral("%1 are left out"));
+    part(StagingRow::Half, QStringLiteral("1 isn't completely downloaded yet"), QStringLiteral("%1 aren't completely downloaded yet"));
     if (!parts.isEmpty()) return QStringLiteral("Nothing to add: %1.").arg(parts.join(QStringLiteral(", ")));
     if (n.value(StagingRow::Sent) && !n.value(StagingRow::AlreadyThere)) return QStringLiteral("Nothing to add: everything was sent.");
     return QStringLiteral("Nothing to add: everything is in the Ready folder.");
@@ -1483,7 +1546,7 @@ void StagingPage::setIncluded(const QList<int>& sourceRows, bool on)
 {
     bool any = false;
     for (int r : sourceRows) {
-        if (r < 0 || r >= m_model->rows().size() || m_model->rows().at(r).included == on) continue;
+        if (r < 0 || r >= m_model->rows().size() || m_model->rows().at(r).included == on) continue;   // (a half file can be left out for later)
         m_model->rows()[r].included = on;
         any = true;
     }
@@ -1506,7 +1569,8 @@ void StagingPage::rowMenu(const QPoint& pos)
         in += row->included;
         byHand += row->source == StagingRow::ByHand;
         if (row->toAdd() || row->state == StagingRow::Sent) add << r;
-        if (row->state == StagingRow::AlreadyThere || row->state == StagingRow::Subtitles || row->state == StagingRow::Rename) there << r;
+        if (row->state == StagingRow::AlreadyThere || row->state == StagingRow::Subtitles || row->state == StagingRow::Rename ||
+            (row->state == StagingRow::Half && !madeFrom(row->file.path).isEmpty())) there << r;
     }
     const QString busy = QStringLiteral("Wait for the files being made, or stop them.");
     QMenu m(this);
@@ -1519,6 +1583,7 @@ void StagingPage::rowMenu(const QPoint& pos)
     m.addSeparator();
     menus::setAvailable(m.addAction(QStringLiteral("Add to Ready Folder"), this, [this, add] { addToReady(true, add); }), !m_working && !add.isEmpty() && folderTrouble().isEmpty(),
                         m_working ? busy : !folderTrouble().isEmpty() ? folderTrouble() : !there.isEmpty() ? QStringLiteral("Already in the Ready folder.")
+                        : in > 0 && add.isEmpty() && first->state == StagingRow::Half ? halfText(first->file.path)
                         : in == 0 ? QStringLiteral("Left out: include it first.") : one && first->state == StagingRow::Clash ? QStringLiteral("Another file would get the same name.")
                                                                                         : QStringLiteral("No new name yet: choose a match first."));
     menus::setAvailable(m.addAction(QStringLiteral("Take Out of Ready Folder"), this, [this, there] { takeOut(there); }), !m_working && !there.isEmpty(),
@@ -1571,7 +1636,7 @@ void StagingPage::addToReady(bool ask, const QList<int>& only)
     qint64 bytes = 0;
     for (int n : rows) {
         const StagingRow& r = all.at(n);
-        if (r.target.isEmpty() || r.state == StagingRow::Clash) continue;
+        if (r.target.isEmpty() || r.state == StagingRow::Clash || r.state == StagingRow::Half) continue;
         m_failed.remove(r.file.path);
         const QList<core::ReadyItem> own = itemsOf(r);
         for (qsizetype i = 0; i < own.size(); ++i) {
@@ -1616,6 +1681,7 @@ void StagingPage::addToReady(bool ask, const QList<int>& only)
             const QHash<int, int> n = counts();
             QStringList left;
             if (const int c = n.value(StagingRow::Clash)) left << (c == 1 ? QStringLiteral("1 that would get the name of another") : QStringLiteral("%1 that would get the same name as another").arg(core::fmt::count(c)));
+            if (const int c = n.value(StagingRow::Half)) left << (c == 1 ? QStringLiteral("1 that is still being downloaded") : QStringLiteral("%1 that are still being downloaded").arg(core::fmt::count(c)));
             if (const int c = n.value(StagingRow::NeedsMatch)) left << (c == 1 ? QStringLiteral("1 that needs a match") : QStringLiteral("%1 that need a match").arg(core::fmt::count(c)));
             if (!left.isEmpty()) more << QStringLiteral("Not added: %1.").arg(left.join(QStringLiteral(", ")));
         }
@@ -1704,6 +1770,7 @@ void StagingPage::runDone(const core::ReadyResult& res, const QList<core::ReadyI
         const QString why = reasons.size() == 1 ? QStringLiteral(" %1").arg(reasons.first()) : QStringLiteral(" The Status column says why.");
         if (!parts.isEmpty()) log(QStringLiteral("Done: %1.").arg(parts.join(QStringLiteral(", "))));
         fail(parts.isEmpty() ? (wanted == 1 && failed == 1 ? QStringLiteral("The video couldn't be added.") : QStringLiteral("None of the %1 could be added.").arg(core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files")))) + why
+                             : res.failed == 1 ? QStringLiteral("%1 couldn't be added.").arg(core::fmt::breakable(res.errors.value(0).section(QStringLiteral(": "), 0, 0)))
                              : QStringLiteral("%1 of %2 couldn't be added.").arg(core::fmt::count(res.failed), core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files"))) + why);
     } else if (res.stopped) {
         const QString text = QStringLiteral("Stopped: %1. The rest can be added later.").arg(parts.join(QStringLiteral(", ")));
@@ -1717,6 +1784,7 @@ void StagingPage::runDone(const core::ReadyResult& res, const QList<core::ReadyI
     showFolderTrouble();
     if (res.failed == 0 && !res.stopped && !m_aside.isEmpty()) tickAside();   // (that torrent is done: the others are ticked again)
     computeTargets();
+    if (m_readAgain) read(true);
     emit readyDone();
     emit readyChanged();
 }
@@ -1759,8 +1827,25 @@ void StagingPage::undoLast(bool ask)
     const int removed = core::undoReady(created, folders, sources, &errors);
     const int back = core::undoMoves(moved, &errors);
     core::undoReady({}, folders, {}, nullptr);             // (folders that were made for new names are empty only now)
+    // What couldn't be undone now can be undone later: the run stays, with the rest of it.
+    QStringList rest, still;
+    for (const QString& f : std::as_const(created))
+        if (QFileInfo::exists(f) && core::isElsewhere(f, sources.value(f))) rest << f;   // (one that is the only one left stays for good)
+    QJsonArray movedStill;
+    for (const auto& [from, to] : std::as_const(moved))
+        if (QFileInfo::exists(to) && !QFileInfo::exists(from)) movedStill.append(QJsonArray{from, to});
     m_runs.removeLast();
-    for (const auto& [from, to] : std::as_const(moved)) renameInRuns(to, from);
+    if (!rest.isEmpty() || !movedStill.isEmpty()) {
+        for (const QString& d : std::as_const(folders))
+            if (QFileInfo::exists(d)) still << d;
+        QJsonObject again = run;
+        again[QStringLiteral("created")] = QJsonArray::fromStringList(rest);
+        again[QStringLiteral("folders")] = QJsonArray::fromStringList(still);
+        again[QStringLiteral("moved")] = movedStill;
+        m_runs.append(again);
+    }
+    for (const auto& [from, to] : std::as_const(moved))
+        if (!QFileInfo::exists(to)) renameInRuns(to, from);
     const QSet<QString> gone(created.cbegin(), created.cend());
     m_made.removeIf([&gone](const auto& it) { return gone.contains(it.value()) && !QFileInfo::exists(it.value()); });
     saveMemory();
@@ -1772,7 +1857,13 @@ void StagingPage::undoLast(bool ask)
     const QString done = parts.join(QStringLiteral(", ")) + QLatin1Char('.');
     log(QStringLiteral("Undone: %1").arg(done));
     if (errors.isEmpty()) tell(QStringLiteral("Undone: %1").arg(done), QStringLiteral("ok"));
-    else fail(errors.size() == 1 ? errors.first() : QStringLiteral("%1 couldn't be undone. Activity says why.").arg(files(errors.size())));
+    else if (errors.size() == 1) fail(errors.first());
+    else {
+        // One reason for all of them is said here; the names stand in Activity above it.
+        const QString why = errors.first().section(QStringLiteral(": "), 1);
+        const bool same = !why.isEmpty() && std::all_of(errors.cbegin(), errors.cend(), [&why](const QString& e) { return e.section(QStringLiteral(": "), 1) == why; });
+        fail(QStringLiteral("%1 couldn't be undone: %2").arg(files(errors.size()), same ? why : QStringLiteral("the lines above in Activity say why.")));
+    }
     computeTargets();
     emit readyChanged();
 }
@@ -1802,14 +1893,16 @@ void StagingPage::takeOut(const QList<int>& sourceRows)
                            QStringLiteral("Take Out of Ready Folder")}))
         return;
     int failed = 0, only = 0;
+    QStringList reasons;                                       // each one once
     for (qsizetype i = 0; i < files.size(); ++i) {
         if (!core::isElsewhere(files.at(i), keys.at(i).section(QLatin1Char('|'), -1))) {
             log(QStringLiteral("%1 stays in the Ready folder: its download isn't there any more.").arg(QFileInfo(files.at(i)).fileName()));
             ++only;
             continue;
         }
-        if (!QFile::remove(files.at(i))) {
-            log(QStringLiteral("Can't remove %1.").arg(QDir::toNativeSeparators(files.at(i))));
+        if (const QString why = core::removeFile(files.at(i)); !why.isEmpty()) {
+            log(QStringLiteral("%1 is still in the Ready folder: %2.").arg(QFileInfo(files.at(i)).fileName(), why));
+            if (!reasons.contains(why)) reasons << why;
             ++failed;
             continue;
         }
@@ -1824,7 +1917,8 @@ void StagingPage::takeOut(const QList<int>& sourceRows)
         fail(only == 1 ? QStringLiteral("1 file stays in the Ready folder: its download isn't there any more, so it is the only one left.")
                        : QStringLiteral("%1 files stay in the Ready folder: their downloads aren't there any more, so they are the only ones left.").arg(core::fmt::count(only)));
     } else if (failed > 0) {
-        fail(failed == 1 ? QStringLiteral("1 file couldn't be taken out. Is it open in another program?") : QStringLiteral("%1 files couldn't be taken out. Are they open in another program?").arg(core::fmt::count(failed)));
+        const QString why = reasons.size() == 1 ? reasons.first() : QStringLiteral("the lines above in Activity say why");
+        fail(failed == 1 ? QStringLiteral("1 file couldn't be taken out: %1.").arg(why) : QStringLiteral("%1 files couldn't be taken out: %2.").arg(core::fmt::count(failed), why));
     } else {
         log(text);
         tell(text, QStringLiteral("ok"));

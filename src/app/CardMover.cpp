@@ -20,6 +20,7 @@
 
 namespace {
 
+constexpr int kReach = 40;                   // so near the bottom of a column, the pointer can't go much further
 constexpr int kFar = 40;                     // moved so far, the card has left the place it was picked up at
 
 // Where the card lands. (Until 2026-12-30 the card itself, faint, as in Biblioglot; in another column it was cut off, and
@@ -31,6 +32,24 @@ public:
         setObjectName(QStringLiteral("dropSpot"));
         hide();
     }
+
+    // It asks for the room this card asks for: the column gives it the height the card will have there.
+    void standFor(QWidget* card)
+    {
+        m_card = card;
+        if (!card) return;
+        setSizePolicy(card->sizePolicy());
+        setMinimumSize(card->minimumSize());
+        setMaximumSize(card->maximumSize());
+        updateGeometry();
+    }
+    QSize sizeHint() const override { return m_card ? m_card->sizeHint() : QFrame::sizeHint(); }
+    QSize minimumSizeHint() const override { return m_card ? m_card->minimumSizeHint() : QFrame::minimumSizeHint(); }
+    bool hasHeightForWidth() const override { return m_card && m_card->hasHeightForWidth(); }
+    int heightForWidth(int w) const override { return m_card ? m_card->heightForWidth(w) : -1; }
+
+private:
+    QPointer<QWidget> m_card;
 
 protected:
     void paintEvent(QPaintEvent*) override
@@ -220,20 +239,6 @@ void CardMover::place(int column, const QList<QWidget*>& seq)
     }
 }
 
-// A column's cards with its locked ones at their places: free cards fill the other places, in order. A locked card
-// whose place is past the end (its column has fewer cards now) comes last.
-QList<QWidget*> CardMover::compose(const QList<QPair<int, QWidget*>>& fixed, const QList<QWidget*>& free)
-{
-    QList<QWidget*> out;
-    const int n = int(fixed.size() + free.size());
-    int fi = 0, li = 0;
-    for (int i = 0; i < n; ++i) {
-        if (li < fixed.size() && (fixed.at(li).first <= i || fi >= free.size())) out << fixed.at(li++).second;
-        else out << free.at(fi++);
-    }
-    return out;
-}
-
 void CardMover::applyOrders(const QHash<QString, QStringList>& orders)
 {
     if (m_dragging) return;
@@ -386,18 +391,21 @@ void CardMover::start(QFrame* card, const QPointF& pressGlobal)
     const int column = columnOf(card);
     if (column < 0) return;
     settle();
-    // Each column's plan: its locked cards keep their places (counted with the dragged card where it is now), the
-    // others are free to move.
+    // Each column's plan. A locked card may move up when a card above it leaves, but no card is put above it: that would push
+    // it down.
     m_plans.clear();
     m_origin = {column, 0, false};
     for (int c = 0; c < m_columns.size(); ++c) {
         Plan p;
-        const QList<QFrame*> cards = columnCards(c);
-        for (int i = 0; i < cards.size(); ++i) {
-            QFrame* f = cards.at(i);
-            if (f == card) m_origin.slot = int(p.free.size());
-            else if (m_cards.value(f).fixed) p.fixed.append({i, f});
-            else p.free << f;
+        bool above = false;                                // the dragged card was above the ones that follow
+        for (QFrame* f : columnCards(c)) {
+            if (f == card) {
+                m_origin.slot = int(p.cards.size());
+                above = true;
+                continue;
+            }
+            p.cards << f;
+            if (!above && m_cards.value(f).fixed) p.least = int(p.cards.size());
         }
         m_plans << p;
     }
@@ -420,9 +428,16 @@ void CardMover::start(QFrame* card, const QPointF& pressGlobal)
     const int at = col.layout->indexOf(card);
     m_originStretch = col.layout->stretch(at);
     m_spot->setParent(col.widget);
-    m_spot->setFixedHeight(card->height());
+    static_cast<Place*>(m_spot)->standFor(card);
     col.layout->removeWidget(card);
-    col.layout->insertWidget(at, m_spot);
+    col.layout->insertWidget(at, m_spot, m_originStretch);
+    // No scroll bar comes or goes while a card is held: the cards would get another width under the hand.
+    m_bars.clear();
+    for (const Column& c : std::as_const(m_columns))
+        if (auto* scroll = qobject_cast<QAbstractScrollArea*>(c.area)) {
+            m_bars.append({scroll, scroll->verticalScrollBarPolicy()});
+            scroll->setVerticalScrollBarPolicy(scroll->verticalScrollBar()->isVisible() ? Qt::ScrollBarAlwaysOn : Qt::ScrollBarAlwaysOff);
+        }
     m_spot->show();
     if (!m_grabber || m_grabber->parentWidget() != window) {
         delete m_grabber;
@@ -459,27 +474,34 @@ QRect CardMover::page() const
 bool CardMover::anyShown(const Plan& p) const
 {
     const auto shown = [this](const QWidget* w) { return !w->isHidden() || m_slides.contains(const_cast<QWidget*>(w)); };
-    for (const auto& [place, card] : p.fixed)
-        if (shown(card)) return true;
-    return std::any_of(p.free.cbegin(), p.free.cend(), shown);
+    return std::any_of(p.cards.cbegin(), p.cards.cend(), shown);
 }
 
-// The place among a column's free cards for a pointer at this height: in front of the first one whose middle is below
-// it (where the layout has it, not where it is in the middle of sliding). This doesn't flip back and forth: whichever
+// The place among a column's cards for a pointer at this height: in front of the first one whose middle is below it, and
+// never above a locked one (where the layout has it, not where it is in the middle of sliding). This doesn't flip back and forth: whichever
 // side the place moves to, the pointer stays on the same side of the next card's middle. (Biblioglot counts the cards
 // as they stack without the place; that fits its cards of fixed height, not a column whose list stretches, which got
 // shorter while the place was in its column and put the card one place too low, 2026-12-20.)
 int CardMover::slot(int plan, const QPoint& global) const
 {
     const Plan& p = m_plans.at(plan);
-    for (int i = 0; i < p.free.size(); ++i) {
-        QWidget* c = p.free.at(i);
+    for (int i = 0; i < p.cards.size(); ++i) {
+        QWidget* c = p.cards.at(i);
         const int in = columnOf(c);                        // (they may have changed sides)
         if (in < 0 || !(c->isVisible() || m_slides.contains(c))) continue;   // a sliding card is hidden behind its picture
         const Column& col = m_columns.at(in);
-        if (col.widget->mapFromGlobal(global).y() < col.layout->itemAt(col.layout->indexOf(c))->geometry().center().y()) return i;
+        const QRect at = col.layout->itemAt(col.layout->indexOf(c))->geometry();
+        int middle = at.center().y();
+        if (const int place = col.layout->indexOf(m_spot); place >= 0 && place < col.layout->indexOf(c)) {
+            // The place above it pushes it down. A tall one pushes it out of sight, where the pointer can't follow: near the
+            // bottom of the column its middle counts as it is without the place (which is where it goes then: no flipping).
+            const int bottom = col.widget->mapFromGlobal(col.area->mapToGlobal(QPoint(0, col.area->height()))).y() - kReach;
+            const int pushed = m_spot->height() + col.layout->spacing();
+            middle = qMin(middle, qMax(middle - pushed, bottom));
+        }
+        if (col.widget->mapFromGlobal(global).y() < middle) return qMax(i, p.least);
     }
-    return int(p.free.size());
+    return int(p.cards.size());
 }
 
 // A locked card keeps its column, and that keeps its side and its width: nothing is taken that would change them (columns
@@ -489,8 +511,10 @@ QString CardMover::heldBy(const Spot& s) const
     if (s.column == m_origin.column && !s.turned) return {};
     if (m_others < 0 && m_cards.value(m_dragging).title != m_main) return {};
     for (const Plan& p : m_plans)
-        for (const auto& [place, card] : p.fixed)
-            if (!card->isHidden() || m_slides.contains(card)) return m_cards.value(static_cast<QFrame*>(card)).title;
+        for (QWidget* w : p.cards) {
+            const Card card = m_cards.value(static_cast<QFrame*>(w));
+            if (card.fixed && (!w->isHidden() || m_slides.contains(w))) return card.title;
+        }
     return {};
 }
 
@@ -553,22 +577,17 @@ void CardMover::putSpot(const Spot& s)
 {
     if (s == m_at) return;
     const QHash<QWidget*, QPoint> before = places();
-    const int room = page().height();
     m_at = s;
     m_columns.at(columnOf(m_spot)).layout->removeWidget(m_spot);
-    // Among the cards of another column a tall card's place is a part of it: whole, it would push the cards there out of
-    // sight, and a place below them couldn't be reached. With a column to itself it is as high as the card will be.
-    const int whole = m_dragging->height();
-    const bool alone = !anyShown(m_plans.at(s.turned ? 1 - s.column : s.column));
-    m_spot->setFixedHeight(s == m_origin ? whole : alone ? (m_originStretch > 0 ? room : qMin(whole, room)) : qMin(whole, qMax(120, room / 3)));
+    // (The place asks for the same room as the card, so the column gives it the height the card will have there.)
     for (int c = 0; c < m_columns.size(); ++c) {
         const Plan& p = m_plans.at(s.turned ? 1 - c : c);
-        QList<QWidget*> free = p.free;
-        if (c == s.column) free.insert(s.slot, m_spot);
-        place(c, compose(p.fixed, free));
+        QList<QWidget*> cards = p.cards;
+        if (c == s.column) cards.insert(s.slot, m_spot);
+        place(c, cards);
     }
     m_spot->show();
-    emit arranging();                                      // the columns' widths...
+    emit arranging();                                      // the columns' widths, and who gets the spare height...
     layOut();                                              // ...every card gets its new place at once...
     slideFrom(before);                                     // ...and is slid there from where it was
 }
@@ -667,6 +686,10 @@ void CardMover::finish()
     const int at = col.layout->indexOf(m_spot);
     col.layout->removeWidget(m_spot);
     m_spot->hide();
+    static_cast<Place*>(m_spot)->standFor(nullptr);
+    for (const auto& [scroll, policy] : std::as_const(m_bars))
+        if (scroll) scroll->setVerticalScrollBarPolicy(policy);
+    m_bars.clear();
     if (card->parentWidget() != col.widget) card->setParent(col.widget);
     // Back in its own column it keeps its share of the spare height; elsewhere the owner shares it out again.
     col.layout->insertWidget(at, card, spot.column == m_origin.column ? m_originStretch : 0);

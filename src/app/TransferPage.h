@@ -16,6 +16,7 @@
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QStackedWidget;
 class QLineEdit;
 class ActivityLog;
 class QFrame;
@@ -104,11 +105,14 @@ private:
     QString usualOnServer() const;          // the folder on the server while none is typed
     QString placeOf(const QString& relative) const;   // where a file goes, as SentFiles keeps it
     QString placeName() const;              // "/srv/media on Media Server"
-    QString landsText() const;              // "Films land in /srv/media/Movies, shows in /srv/media/TV."
-    QStringList tops() const;               // the folders at the top of what is in the list
+    QString landsText(bool going = false) const;              // "Films land in /srv/media/Movies, shows in /srv/media/TV."
+    QStringList tops(bool going = false) const;               // the folders at the top of what is in the list
     QRect fieldAt(const QWidget* field, const QWidget* button) const;   // a folder's field with its name and its button
     bool overSendTo(const QPoint& at) const;
     void markKnown();                       // the files that went there before
+    void markHalves();                      // ... and those that are still being downloaded: they are never sent
+    QString halfStatus(int row, bool own, QString* why);
+    QStringList halves() const;
     int waiting() const;                    // how many files aren't known to be there
     QString target() const;                 // the folder sent to, on the server or here
     void saveSettingsSoon();
@@ -132,6 +136,11 @@ private:
     qint64 m_sent = 0, m_moved = 0;         // of the running transfer: done, and really sent by it
     QElapsedTimer m_clock;
     QStringList m_tops;                     // the folders at the top of the folder sent, with what is left out of the list
+    QStackedWidget* m_progressPages = nullptr;   // nothing is sent, or how far it is
+    QLabel* m_idleTitle = nullptr;
+    QLabel* m_idleLine = nullptr;
+    QSet<QString> m_whole;                  // files that aren't half (path, size, time): not looked at again
+    QStringList m_halves;                   // of the running transfer: the files that aren't complete
     QSet<QString> m_again;                  // of the running transfer: the files that are written once more
     QStringList m_only;                     // ... then rsync is only for these; empty: it looks at all of them
     qint64 m_goal = 0;                      // ... and how much it sends altogether
