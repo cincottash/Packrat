@@ -56,7 +56,11 @@ bool PlayerLibrary::ready(QString* why)
 
 void PlayerLibrary::fetch()
 {
-    if (m_busy || m_from.address.isEmpty()) return;
+    if (m_from.address.isEmpty()) return;
+    if (m_busy) {                                             // on its way already, or being unpacked: that goes on
+        m_stopped = false;
+        return;
+    }
     m_busy = true;
     m_stopped = false;
     QDir().mkpath(m_folder);
@@ -75,7 +79,9 @@ void PlayerLibrary::fetch()
     const auto take = [r = m_reply.data(), file, sum, bad] {
         const QByteArray piece = r->readAll();
         sum->addData(piece);
-        if (file->write(piece) != piece.size()) *bad = true;
+        if (*bad || (file->write(piece) == piece.size() && file->flush())) return;
+        *bad = true;                                          // (no room: the rest isn't fetched)
+        QMetaObject::invokeMethod(r, &QNetworkReply::abort, Qt::QueuedConnection);
     };
     connect(m_reply, &QNetworkReply::readyRead, this, take);
     connect(m_reply, &QNetworkReply::downloadProgress, this, [this](qint64 got, qint64 of) {
@@ -91,8 +97,8 @@ void PlayerLibrary::fetch()
         if (ok && !*bad && sum->result().toHex() == m_from.sha256.toLatin1()) return unpack(archive);
         QFile::remove(archive);
         end(false, m_stopped ? QString()
-                   : !ok     ? QStringLiteral("The player couldn't be fetched: %1").arg(why)
                    : *bad    ? QStringLiteral("The player couldn't be saved: there may be no room left on the drive of %1.").arg(QDir::toNativeSeparators(m_folder))
+                   : !ok     ? QStringLiteral("The player couldn't be fetched: %1").arg(why)
                              : QStringLiteral("What came isn't the player that was expected, so it was thrown away. Try again later."));
     });
 }

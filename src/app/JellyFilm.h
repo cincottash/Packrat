@@ -40,8 +40,8 @@ public:
     QList<Track> subtitles() const override;
     bool setSound(int index) override;
     void setSubtitle(VideoEngine& e, int index) override;
-    void soundChosen(int index) override { m_sound = index; }
-    void subtitleChosen(int index) override { m_subtitle = index; }
+    void soundChosen(int index) override;
+    void subtitleChosen(int index) override;
     QList<VideoEngine::Chapter> chapters() const override { return m_chapters; }
 
     QList<Next> next() const override;
@@ -58,6 +58,8 @@ private:
     void askNext();
     void tell(const QString& path, double at, bool paused, const char* event = nullptr);
     QString subtitleAddress(const core::jelly::Stream& s) const;
+    QString languageOf(int index) const;
+    int like(const char* type, const QString& language) const;   // the first stream in this language; -1: none
 
     JellyfinClient& m_c;
     QPointer<JellyActions> m_do;
@@ -69,6 +71,8 @@ private:
     QList<core::jelly::Stream> m_streams;
     QList<VideoEngine::Chapter> m_chapters;
     int m_sound = -1, m_subtitle = -1;                        // chosen: Jellyfin's numbers
+    bool m_noSubtitle = false;                                // turned off by the user: Jellyfin's own choice doesn't count then
+    QString m_soundWish, m_subtitleWish;                      // languages the user chose: for the next episodes too. "off": none
     bool m_converted = false, m_begun = false;
     int m_volume = 100, m_seconds = 0, m_open = 0;
     bool m_muted = false;

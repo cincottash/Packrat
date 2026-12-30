@@ -9,6 +9,8 @@ FileFilm::FileFilm(const QString& page, const QString& path, QObject* parent) : 
 
 FileFilm::FileFilm(const QString& page, const RemoteFilm::Login& login, const QString& path, QObject* parent) : FilmSource(parent), m_page(page), m_path(path), m_remote(true), m_login(login) {}
 
+QString FileFilm::id() const { return m_remote ? QStringLiteral("%1:%2%3").arg(m_login.profile.host).arg(m_login.profile.port).arg(m_path) : m_path; }
+
 QString FileFilm::title() const { return m_path.section(QLatin1Char('/'), -1); }
 
 QString FileFilm::about() const

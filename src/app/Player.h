@@ -36,7 +36,7 @@ public:
     void open(FilmSource* film, double at = -1);              // it's the player's from now on. at: seconds; below 0: where it was left
     void close();
     FilmSource* film() const { return m_film; }
-    bool plays(const QString& page, const QString& id) const { return m_film && m_film->page() == page && m_film->id() == id; }
+    bool goOn(const QString& page, const QString& id);        // this film plays already: it's shown and goes on. false: it doesn't
     Step step() const { return m_step; }
     QString words() const { return m_words; }
     double share() const { return m_share; }                  // of the fetching; below 0: not known
@@ -73,6 +73,7 @@ public:
     PlayerBox* box() const { return m_box; }
     void addSlot(PlayerSlot* slot);
     void placeSoon() { m_place.start(); }                     // a slot came or went
+    void rest();                                              // its picture is hidden, and no page's any more
     bool isFull() const { return m_full != nullptr; }
     void setFull(bool on);
     bool inCorner() const { return m_corner; }
@@ -97,7 +98,10 @@ private:
     void begin();
     void setStep(Step s, const QString& words = {});
     void ended(VideoEngine::End how, const QString& why);
+    void failed(const QString& why);
     void place();
+    void anew();
+    QWidget* root() const;                                    // in whose corner the small player is
     void second();
     void keepAwake();
     QRect cornerRect() const;
@@ -114,7 +118,11 @@ private:
     Step m_step = Nothing;
     QString m_words;
     double m_wanted = -1, m_share = -1;
-    bool m_corner = false, m_wantCorner = false, m_awake = false, m_begun = false, m_wasPaused = false, m_startPaused = false;
+    bool m_corner = false, m_wantCorner = false, m_awake = false, m_wasPaused = false, m_startPaused = false;
+    bool m_wantKeys = false;                                  // the keyboard is for the film once it's in its place
+    bool m_other = false;                                     // another quality or sound was chosen at its end: it begins anew with it
     int m_countdown = 0;
-    QTimer m_place, m_second;
+    int m_tries = 0;                                          // after a line that broke; 0: none did
+    double m_brokeAt = -1;
+    QTimer m_place, m_second, m_retry;
 };

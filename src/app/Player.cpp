@@ -22,6 +22,7 @@
 namespace {
 QString q(const char* s) { return QString::fromUtf8(s); }
 constexpr int kNextIn = 10;                                   // seconds
+constexpr int kTries = 5;                                     // half a minute altogether, for a server that starts again
 }  // namespace
 
 Player::Player(Settings& s, QWidget* window) : QObject(window), m_s(s), m_window(window)
@@ -44,6 +45,8 @@ Player::Player(Settings& s, QWidget* window) : QObject(window), m_s(s), m_window
     m_place.setSingleShot(true);
     m_place.setInterval(0);
     connect(&m_place, &QTimer::timeout, this, &Player::place);
+    m_retry.setSingleShot(true);
+    connect(&m_retry, &QTimer::timeout, this, &Player::begin);
     m_second.setInterval(1000);
     connect(&m_second, &QTimer::timeout, this, &Player::second);
     if (window) window->installEventFilter(this);
@@ -71,7 +74,6 @@ bool Player::wake()
     connect(m_engine, &VideoEngine::changed, this, [this] {
         if (m_step == Over && !m_engine->atEnd()) {           // gone back into it
             m_countdown = 0;
-            m_begun = false;
             setStep(Playing);
         }
         if (m_film && m_step == Playing && m_engine->paused() != std::exchange(m_wasPaused, m_engine->paused())) m_film->report(*m_engine, true);
@@ -81,6 +83,7 @@ bool Player::wake()
     connect(m_engine, &VideoEngine::opened, this, [this] {
         if (!m_film || m_step != Opening) return;
         m_wasPaused = m_engine->paused();
+        m_tries = 0;
         setStep(Playing);
         m_film->opened(*m_engine);
     });
@@ -106,7 +109,7 @@ void Player::open(FilmSource* film, double at)
         m_engine->open(now);
     });
     connect(film, &FilmSource::failed, this, [this, film](const QString& why) {
-        if (film == m_film) setStep(Failed, why);
+        if (film == m_film) failed(why);
     });
     connect(film, &FilmSource::changed, this, [this, film] {
         if (film == m_film) emit changed();
@@ -117,9 +120,18 @@ void Player::open(FilmSource* film, double at)
     placeSoon();
 }
 
+bool Player::goOn(const QString& page, const QString& id)
+{
+    if (!m_film || m_film->page() != page || m_film->id() != id || m_step == Over || m_step == Failed) return false;
+    if (m_step == Playing && paused()) toggle();
+    goBack();
+    return true;
+}
+
 void Player::begin()
 {
     if (!m_film) return;
+    m_other = false;
     QString why;
     if (!m_library->ready(&why)) {
         if (!why.isEmpty() || !PlayerLibrary::canFetch()) return setStep(Failed, why);
@@ -129,7 +141,7 @@ void Player::begin()
         return;
     }
     if (m_engine && m_engine->isOpen()) m_engine->stop();
-    setStep(Opening);
+    setStep(Opening, m_tries > 0 ? m_words : QString());
     m_film->begin(m_wanted);
 }
 
@@ -139,7 +151,9 @@ void Player::letGo(double at, bool finished)
     FilmSource* f = m_film;
     m_film = nullptr;
     disconnect(f, nullptr, this, nullptr);
-    if (m_library->busy()) m_library->stop();
+    m_retry.stop();
+    m_tries = 0;
+    m_brokeAt = -1;
     f->over(at, finished || m_step == Over);
     if (m_engine && m_engine->isOpen()) m_engine->stop();
     // It goes once Jellyfin has what it was told last.
@@ -156,6 +170,7 @@ void Player::close()
     if (!m_film) return;
     const double last = at();
     letGo(last, false);
+    if (m_library->busy()) m_library->stop();                 // (another film in its place still needs it)
     m_second.stop();
     m_countdown = 0;
     m_wantCorner = false;
@@ -179,9 +194,20 @@ void Player::setStep(Step s, const QString& words)
 void Player::ended(VideoEngine::End how, const QString& why)
 {
     if (!m_film || how == VideoEngine::End::Stopped) return;
+    if (how == VideoEngine::End::Broke) {
+        // The line broke, or the server starts again: it goes on by itself where it was. Twice at the same place it's the file.
+        const double was = std::exchange(m_brokeAt, m_engine->at());
+        m_wanted = m_brokeAt;
+        m_startPaused = m_engine->paused();
+        m_film->over(m_wanted, false);
+        if (was >= 0 && qAbs(was - m_brokeAt) < 2) return setStep(Failed, why);
+        m_tries = 1;
+        return failed(why);
+    }
     if (how == VideoEngine::End::Failed) {
-        m_film->over(at(), false);
-        return setStep(Failed, why);
+        m_wanted = m_engine->at();                            // Try Again goes on there
+        m_film->over(m_wanted, false);
+        return failed(why);
     }
     m_film->over(length(), true);
     if (m_film->goesOn() && m_film->isSound()) return next();
@@ -189,6 +215,16 @@ void Player::ended(VideoEngine::End how, const QString& why)
     setStep(Over);
     if (!m_countdown && isFull()) setFull(false);
     if (!m_countdown && m_corner) close();                    // over, in the corner: nothing to look at
+}
+
+void Player::failed(const QString& why)
+{
+    if (m_tries == 0 || m_tries > kTries) {
+        m_tries = 0;
+        return setStep(Failed, why);
+    }
+    m_retry.start(2000 * m_tries++);
+    setStep(Opening, q("The connection broke. Packrat tries again…"));
 }
 
 void Player::second()
@@ -214,9 +250,8 @@ void Player::again()
     if (m_step == Over) {
         m_countdown = 0;
         m_wanted = 0;
-    } else if (m_engine && m_engine->at() > 0) {
-        m_wanted = m_engine->at();
     }
+    m_brokeAt = -1;
     begin();
 }
 
@@ -252,8 +287,12 @@ void Player::quit()
 // ---------------------------------------------------------------------------------------------------------------
 // While it plays
 
-double Player::at() const { return m_engine && m_step != Failed && m_step != Fetching ? m_engine->at() : qMax(0.0, m_wanted); }
-double Player::length() const { return m_engine && m_step != Fetching ? m_engine->length() : 0; }
+double Player::length() const { return m_engine && m_film ? m_engine->length() : 0; }
+double Player::at() const
+{
+    if (m_step == Over && length() > 0) return length();      // (its last picture begins a little earlier)
+    return m_engine && m_engine->isOpen() ? m_engine->at() : qMax(0.0, m_wanted);
+}
 bool Player::paused() const { return !m_engine || m_engine->paused(); }
 
 void Player::toggle()
@@ -264,12 +303,17 @@ void Player::toggle()
 
 void Player::skip(double seconds)
 {
-    if (m_step == Playing || m_step == Over) seek(at() + seconds);
+    if (m_step == Playing || (m_step == Over && seconds < 0)) seek(at() + seconds);
 }
 
 void Player::seek(double at, bool exact)
 {
     if (!m_engine || (m_step != Playing && m_step != Over)) return;
+    if (m_other) {
+        m_countdown = 0;
+        m_wanted = at;
+        return begin();
+    }
     m_engine->seek(at, exact);
     if (exact && m_film && m_step == Playing) m_film->report(*m_engine, true);
 }
@@ -364,11 +408,8 @@ void Player::setSound(const QString& key)
     if (!m_film || !m_engine) return;
     const int id = key.mid(1).toInt();
     if (key.startsWith(QLatin1Char('s'))) {
-        if (!m_film->setSound(id)) return;
-        m_startPaused = m_engine->paused();
-        m_wanted = at();
-        m_film->over(m_wanted, false);
-        return begin();
+        if (m_film->setSound(id)) anew();
+        return;
     }
     m_engine->setSound(id);
     for (const VideoEngine::Track& t : m_engine->sounds())
@@ -401,10 +442,22 @@ void Player::setSubtitle(const QString& key)
 void Player::setQuality(const QString& key)
 {
     if (!m_film || !m_engine || m_film->quality() == key) return;
-    m_startPaused = m_engine->paused();
+    m_film->setQuality(key);
+    anew();
+}
+
+// The server has to send it in another way: from where it is now. At its end that waits until it's played again.
+void Player::anew()
+{
+    if (m_step == Over) {
+        m_other = true;
+        emit changed();
+        return;
+    }
+    if (m_step == Failed) return again();
+    m_startPaused = m_step == Playing ? m_engine->paused() : m_startPaused;
     m_wanted = at();
     m_film->over(m_wanted, false);
-    m_film->setQuality(key);
     begin();
 }
 
@@ -461,30 +514,48 @@ void Player::place()
     PlayerSlot* in = nullptr;
     for (PlayerSlot* s : std::as_const(m_slots))
         if (s->isVisible() && (!m_film || s->page() == m_film->page() || (s->page().isEmpty() && m_film->page() != QLatin1String("jellyfin")))) in = s;
+    const bool keys = std::exchange(m_wantKeys, false) || m_box->hasFocus();
     if (in && !(m_wantCorner && m_film)) {
         m_corner = false;
         if (m_box->parentWidget() != in) m_box->setParent(in);
-        m_box->setShape(PlayerBox::Card);
         m_box->setGeometry(in->rect());
+        m_box->setShape(PlayerBox::Card);
         m_box->show();
+        if (keys && m_film) m_box->setFocus();
         emit changed();
         return;
     }
-    if (!m_film || !m_window || (m_step == Over && !m_countdown) || m_step == Failed) {
+    if (!m_film || !m_window || (!m_corner && ((m_step == Over && !m_countdown) || m_step == Failed))) {
         const bool over = m_film;
         m_corner = false;
-        m_box->hide();
+        rest();
         if (over) close();
         return;
     }
-    QWidget* const root = m_window->property("playerRoot").value<QWidget*>() ? m_window->property("playerRoot").value<QWidget*>() : m_window.data();
+    QWidget* const in2 = root();
     m_corner = true;
-    if (m_box->parentWidget() != root) m_box->setParent(root);
-    m_box->setShape(PlayerBox::Corner);
+    if (m_box->parentWidget() != in2) m_box->setParent(in2);
     m_box->setGeometry(cornerRect());
+    m_box->setShape(PlayerBox::Corner);
     m_box->show();
     m_box->raise();
+    if (keys && m_wantCorner) m_box->setFocus();              // (made small by its button: the keys still are the film's)
     emit changed();
+}
+
+QWidget* Player::root() const
+{
+    if (!m_window) return nullptr;
+    auto* w = m_window->property("playerRoot").value<QWidget*>();
+    return w ? w : m_window.data();
+}
+
+// Hidden it stays with the window: a page can go for good (after signing out).
+void Player::rest()
+{
+    if (!m_box) return;
+    m_box->hide();
+    if (QWidget* w = root(); m_box->parentWidget() != w) m_box->setParent(w);
 }
 
 QRect Player::cornerRect() const
@@ -503,13 +574,14 @@ void Player::toCorner()
 {
     if (!m_film) return;
     if (isFull()) setFull(false);
-    m_wantCorner = true;
+    m_wantCorner = m_wantKeys = true;
     placeSoon();
 }
 
 void Player::goBack()
 {
     m_wantCorner = false;
+    m_wantKeys = true;
     if (m_film) emit backWanted(m_film->page());
     placeSoon();
 }

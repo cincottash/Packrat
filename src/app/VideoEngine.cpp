@@ -407,15 +407,11 @@ void VideoEngine::open(const Film& film)
     letReaderGo();
     m_open = true;
     m_shown = m_ended = false;
+    forget();
     m_wantSound = film.soundIndex;
     m_wantSubtitle = film.subtitleIndex;
     m_at = film.start;
-    m_length = m_loadedTo = 0;
-    m_filmSize = {};
-    m_sounds.clear();
-    m_subtitles.clear();
-    m_chapters.clear();
-    m_painter->clear();
+    m_far = film.reader || film.address.startsWith(QLatin1String("http"));
     // The headers are lists for the library: one after the other, so a comma in one of them stays a comma.
     command({QStringLiteral("change-list"), QStringLiteral("http-header-fields"), QStringLiteral("clr"), QString()});
     for (const QString& h : film.headers) command({QStringLiteral("change-list"), QStringLiteral("http-header-fields"), QStringLiteral("append"), h});
@@ -446,8 +442,19 @@ void VideoEngine::stop()
     m_open = m_ended = false;
     letReaderGo();
     command({QStringLiteral("stop")});
-    if (m_painter) m_painter->clear();
+    forget();
     emit ended(End::Stopped, {});
+}
+
+// The next film begins without anything of the last one.
+void VideoEngine::forget()
+{
+    m_at = m_length = m_loadedTo = 0;
+    m_filmSize = {};
+    m_sounds.clear();
+    m_subtitles.clear();
+    m_chapters.clear();
+    if (m_painter) m_painter->clear();
 }
 
 void VideoEngine::setPaused(bool on) { set("pause", on ? QStringLiteral("yes") : QStringLiteral("no")); }
@@ -455,6 +462,7 @@ void VideoEngine::setPaused(bool on) { set("pause", on ? QStringLiteral("yes") :
 void VideoEngine::seek(double seconds, bool exact)
 {
     if (!m_open) return;
+    if (m_ended && seconds > m_length - 0.3) return;          // (it's there already, and the library wouldn't say so again)
     m_at = m_length > 0 ? std::clamp(seconds, 0.0, m_length) : qMax(0.0, seconds);
     if (std::exchange(m_ended, false)) setPaused(false);      // back into a film that was over: it goes on from there
     command({QStringLiteral("seek"), QString::number(m_at, 'f', 3), exact ? QStringLiteral("absolute+exact") : QStringLiteral("absolute+keyframes")});
@@ -553,6 +561,15 @@ void VideoEngine::property(const mpv_event_property& p)
         const bool on = *static_cast<const int*>(p.data) != 0;
         if (name == QLatin1String("eof-reached")) {
             if (!m_open || m_ended == on) return;
+            // For the library a line that broke is the end of the film, too: it isn't one that was watched to its end.
+            const QString its = m_reader ? m_reader->problem() : QString();
+            if (on && (!its.isEmpty() || (m_far && m_length > 0 && m_at < m_length - qMax(5.0, m_length * 0.05)))) {
+                m_open = false;
+                letReaderGo();
+                command({QStringLiteral("stop")});
+                if (!its.isEmpty()) return void(emit ended(End::Failed, its));
+                return void(emit ended(End::Broke, QStringLiteral("It stopped before its end: the server doesn't send the rest of it, or the file is damaged.")));
+            }
             m_ended = on;
             if (on) emit ended(End::Finished, {});            // (it stays open: it can be gone back in)
             else emit changed();

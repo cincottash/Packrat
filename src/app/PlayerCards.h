@@ -21,6 +21,7 @@ class PlayerSlot : public QWidget {
     Q_OBJECT
 public:
     PlayerSlot(Player& p, const QString& page, QWidget* parent = nullptr);
+    ~PlayerSlot() override;
     QString page() const { return m_page; }                   // whose films: "jellyfin"; empty: files
 
 protected:
@@ -51,6 +52,7 @@ public:
 
 signals:
     void chosen(const QString& key);
+    void clickedOn();                                         // ... with the pointer
 
 protected:
     void leaveEvent(QEvent* e) override;
@@ -73,7 +75,11 @@ public:
     QLabel* title() const { return m_title; }
     bool mine() const;                                        // the film that plays belongs here
 
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override;
+
 private:
+    void giveKeys();                                          // Space and the arrows are the film's again
     void showFilm();
     void showBoxes();
     void showLists();
@@ -86,6 +92,7 @@ private:
     QHash<QString, QPushButton*> m_buttons;
     QHash<QString, QComboBox*> m_boxes;
     FilmList *m_chapters = nullptr, *m_next = nullptr;
+    bool m_pointed = false;                                   // chosen from a drop-down list with the pointer
 };
 
 // The page of a film from Files or Staging: in place of that page, with the way back to it.

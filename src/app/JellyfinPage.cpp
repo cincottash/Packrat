@@ -540,7 +540,7 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_stack->addWidget(m_notice);
 
     connect(m_again, &QPushButton::clicked, this, &JellyfinPage::look);
-    connect(m_elsewhere, &QPushButton::clicked, m_c, &P::signOut);
+    connect(m_elsewhere, &QPushButton::clicked, this, &JellyfinPage::signOut);
     connect(m_browser, &QPushButton::clicked, this, [this] { m_do->browse(QUrl(m_c->pageAddress())); });
     connect(m_customize, &QPushButton::clicked, this, [this] {
         if (JellyPlace* p = shown()) p->board()->setCustomizing(!p->board()->customizing());
@@ -623,7 +623,7 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_menu->addSeparator();
     m_menu->addAction(q("&Scan All Libraries"), this, &JellyfinPage::scanAll);
     m_menu->addSeparator();
-    m_menu->addAction(q("Sign Ou&t"), m_c, &P::signOut);
+    m_menu->addAction(q("Sign Ou&t"), this, &JellyfinPage::signOut);
     connect(m_menu, &QMenu::aboutToShow, this, [this] {
         const QList<QAction*> a = m_menu->actions();
         const JellyPlace* p = shown();
@@ -915,6 +915,8 @@ Player& JellyfinPage::player()
 void JellyfinPage::playHere(const QList<Item>& items, double at)
 {
     if (items.isEmpty()) return;
+    // The one that plays already, in the corner: back to it. ("From the Start" is meant: at is 0 although it was left later)
+    if ((at > 0 || items.first().at <= 0) && player().goOn(key(), items.first().id)) return;
     player().open(new JellyFilm(*m_c, *m_do, items, at), at);
     player().goBack();                                            // (the window comes to this page, wherever it was)
     if (place() != QLatin1String("player")) showFilm();
@@ -1061,8 +1063,16 @@ void JellyfinPage::showMenu()
     for (const jellyadmin::Entry& e : jellyadmin::entries()) add(e.id, e.name, e.icon);
 }
 
+// The film ends first: Jellyfin still gets to know how far it was watched.
+void JellyfinPage::signOut()
+{
+    if (m_player && m_player->film() && m_player->film()->page() == key()) m_player->quit();
+    m_c->signOut();
+}
+
 void JellyfinPage::signedOut()
 {
+    if (m_player && m_player->film() && m_player->film()->page() == key()) m_player->close();   // (signed out by the server)
     m_way.clear();
     m_at = -1;
     m_homeOf.clear();
@@ -1181,7 +1191,7 @@ QMenu* JellyfinPage::moreMenu()
         if (JellyPlace* now = shown()) now->board()->grid()->reset();
     });
     m->addSeparator();
-    m->addAction(q("Sign &Out"), m_c, &P::signOut);
+    m->addAction(q("Sign &Out"), this, &JellyfinPage::signOut);
     return m;
 }
 

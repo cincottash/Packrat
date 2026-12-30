@@ -348,17 +348,25 @@ void PlayerBox::arrange()
         m_title->setVisible(m_shape == Full);
         m_title->setGeometry(side, 14, r.width() - 2 * side, 34);
     }
-    const int wide = qMin(r.width() - 16, 460);
-    m_middle->setFixedWidth(qMax(120, wide));
-    const int high = qMax(0, m_middle->layout()->totalHeightForWidth(m_middle->width()));
-    m_middle->setFixedHeight(high);
-    m_middle->move((r.width() - m_middle->width()) / 2, qMax(0, (r.height() - high) / 2 - (m_shape == Corner ? 10 : 0)));
+    putMiddle();
+    makeRoom();
     m_view->lower();
     m_cover->stackUnder(m_chrome);
     if (m_shape != Corner) return clearMask();
     QPainterPath round;                                       // (what is under its corners is any page)
     round.addRoundedRect(QRectF(r), kRound, kRound);
     setMask(QRegion(round.toFillPolygon().toPolygon()));
+}
+
+// The words and buttons in its middle.
+void PlayerBox::putMiddle()
+{
+    m_middle->setFixedWidth(qMax(120, qMin(width() - 16, 460)));
+    QLayout* l = m_middle->layout();
+    l->invalidate();
+    const int high = l->hasHeightForWidth() ? l->totalHeightForWidth(m_middle->width()) : l->totalSizeHint().height();   // (buttons alone have no words to break)
+    m_middle->setFixedHeight(qMax(0, high));
+    m_middle->move((width() - m_middle->width()) / 2, qMax(0, (height() - high) / 2 - (m_shape == Corner ? 0 : 14)));
 }
 
 void PlayerBox::showState()
@@ -387,9 +395,8 @@ void PlayerBox::showState()
     const FilmSource* f = m_p.film();
     const QString title = !f ? QString() : f->beside().isEmpty() ? f->title() : QStringLiteral("%1, %2").arg(f->title(), f->beside());
     m_title->setText(QFontMetrics(m_title->font()).elidedText(title, Qt::ElideRight, qMax(60, m_title->width())));
-    const bool sound = f && f->isSound() && (m_p.engine() == nullptr || m_p.engine()->filmSize().isEmpty() || step != Player::Playing || true);
     QPixmap cover;
-    if (sound) {
+    if (f && f->isSound()) {
         const qreal dpr = devicePixelRatioF();
         const int px = qMax(60, qMin(width(), height()) * 3 / 4);
         cover = const_cast<FilmSource*>(f)->cover(QSize(px, px) * dpr);
@@ -413,14 +420,16 @@ void PlayerBox::showState()
         first = q("Try Again");
         second = q("Close");
     } else if (soon) {
-        words = QStringLiteral("Next in %1: %2").arg(m_p.countdown()).arg(next.isEmpty() ? QString() : next.first().name);
+        const QString when = m_p.countdown() == 1 ? q("in 1 second") : QStringLiteral("in %1 seconds").arg(m_p.countdown());
+        words = m_shape == Corner || next.isEmpty() ? QStringLiteral("The next one starts %1.").arg(when) : next.first().name;
+        small = QStringLiteral("It starts %1.").arg(when);
         first = q("Play Now");
         second = q("Stay Here");
     } else if (over && !next.isEmpty()) {
         second = q("Play the Next One");
         first = q("Play Again");
     } else if (step == Player::Opening || (playing && m_p.engine() && m_p.engine()->waiting() && !m_p.paused())) {
-        words = step == Player::Opening ? q("Opening…") : q("Waiting for the server…");
+        words = step != Player::Opening ? q("Waiting for the server…") : m_p.words().isEmpty() ? q("Opening…") : m_p.words();
     }
     if (m_shape == Corner) small.clear();
     m_words->setText(words);
@@ -442,9 +451,7 @@ void PlayerBox::showState()
         for (const char* id : {"play", "rewind", "skip"}) button(q(id))->setVisible(false);
     else if (m_shape == Corner)
         for (const char* id : {"play", "rewind", "skip"}) button(q(id))->setVisible(true);
-    const int high = qMax(0, m_middle->layout()->totalHeightForWidth(m_middle->width()));
-    m_middle->setFixedHeight(high);
-    m_middle->move((width() - m_middle->width()) / 2, qMax(0, (height() - high) / 2 - (m_shape == Corner ? 0 : m_middle->isHidden() ? 0 : 14)));
+    putMiddle();
     showTime();
     if (rests()) {
         if (!m_rest.isActive() && m_fade > 0) m_rest.start();
@@ -475,13 +482,19 @@ bool PlayerBox::rests() const { return m_p.step() == Player::Playing && !m_p.pau
 
 void PlayerBox::fadeTo(double to)
 {
-    // The subtitles stand above the controls while those are there.
-    if (m_p.engine()) m_p.engine()->setSubtitleRoom(to > 0 && height() > 0 ? (m_shape == Corner ? 54.0 : m_shape == Full ? 92.0 : 78.0) / height() : 0);
+    m_there = to > 0;
+    makeRoom();
     if (m_fading.state() == QAbstractAnimation::Running ? m_fading.endValue().toDouble() == to : m_fade == to) return;
     m_fading.stop();
     m_fading.setStartValue(m_fade);
     m_fading.setEndValue(to);
     m_fading.start();
+}
+
+// The subtitles stand above the controls while those are there.
+void PlayerBox::makeRoom()
+{
+    if (m_p.engine()) m_p.engine()->setSubtitleRoom(m_there && height() > 0 ? (m_shape == Corner ? 54.0 : m_shape == Full ? 92.0 : 78.0) / height() : 0);
 }
 
 void PlayerBox::wake()

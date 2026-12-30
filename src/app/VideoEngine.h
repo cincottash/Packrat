@@ -56,7 +56,7 @@ public:
         bool paused = false;
         bool besides = false;                                 // subtitles in files of its name, beside it, are taken too
     };
-    enum class End { Finished, Stopped, Failed };
+    enum class End { Finished, Stopped, Failed, Broke };      // Broke: in the middle, the server sends no more
     Q_ENUM(End)
 
     // Loads the library from this file, or finds the system's own (Linux). false: *why says what is missing.
@@ -120,6 +120,7 @@ private:
     void property(const mpv_event_property& p);
     void command(const QStringList& words);
     void letReaderGo();
+    void forget();
     void set(const char* name, const QString& value);
     static int openReader(void* self, char* address, mpv_stream_cb_info* info);   // on a thread of the library
 
@@ -129,7 +130,7 @@ private:
     int m_volume = 100;
     double m_subtitleSize = 1, m_subtitleDelay = 0;
     int m_subtitlePlace = 100;
-    bool m_ended = false;
+    bool m_ended = false, m_far = false;                      // m_far: it comes from a server
     int m_wantSound = -1, m_wantSubtitle = -1;                // of the film being opened, until its streams are known
     QMutex m_readerLock;
     std::shared_ptr<Reader> m_reader;
