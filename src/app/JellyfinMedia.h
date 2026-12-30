@@ -267,7 +267,7 @@ private:
 class SetPlace : public ItemPlace {                               // an album, a collection, a playlist, an artist, a person
     Q_OBJECT
 public:
-    SetPlace(JellyfinClient& c, Settings& s, JellyActions& a);
+    SetPlace(JellyfinClient& c, Settings& s, JellyActions& a, bool person = false);   // (a person's cards are arranged on their own)
     jellyparts::List* songs() const { return m_songs; }
     Posters* posters() const { return m_posters; }
 

@@ -791,6 +791,12 @@ QString fileMistake(const QString& all)
         const QString means = yamlMeaning(m.captured(2));
         return QStringLiteral("The file has a mistake near line %1%2.").arg(m.captured(1), means.isEmpty() ? QString() : QStringLiteral(": ") + means);
     }
+    // (a mistake in the very first line comes without a number)
+    static const QRegularExpression first = re(R"(yaml: (?![^\n]*line \d)([^\n]+))");
+    if (const auto m = first.match(all); m.hasMatch()) {
+        const QString means = yamlMeaning(m.captured(1));
+        if (!means.isEmpty()) return QStringLiteral("The file has a mistake near line 1: %1.").arg(means);
+    }
     if (const auto m = policy.match(all); m.hasMatch()) return restartValues(m.captured(1));
     if (const auto m = more.match(all); m.hasMatch()) {
         const QString what = m.captured(2).remove(QLatin1Char('\'')).remove(QLatin1Char('"')), where = m.captured(1);

@@ -143,17 +143,32 @@ private:
     {
         const bool less = few(width());
         const QList<QList<QWidget*>> rows = less ? QList<QList<QWidget*>>{m_few} : m_rows;
-        const int h = rowHeight();
+        const int h = rowHeight(), most = qMin(width(), kWidest);
         for (const QList<QWidget*>& row : m_rows)
             for (QWidget* w : row) w->setVisible(!less || m_few.contains(w));
+        // As many buttons in each row: they stand under one another, where there is room for that.
+        QList<int> columns;
+        if (rows.size() > 1 && std::all_of(rows.begin(), rows.end(), [&rows](const QList<QWidget*>& row) { return row.size() == rows.first().size(); })) {
+            int sum = -kGap;
+            for (qsizetype c = 0; c < rows.first().size(); ++c) {
+                int wide = 0;
+                for (const QList<QWidget*>& row : rows) wide = qMax(wide, widthOf(row.at(c)));
+                columns << wide;
+                sum += wide + kGap;
+            }
+            if (sum > most) columns.clear();
+        }
+        const auto least = [&columns](const QList<QWidget*>& row, int c) { return columns.isEmpty() ? widthOf(row.at(c)) : columns.at(c); };
         int y = 0;
         for (const QList<QWidget*>& row : rows) {
-            const int most = qMin(width(), kWidest);
-            int spare = qMax(0, most - need(row)), x = 0, left = int(row.size());
-            for (QWidget* w : row) {
+            int sum = -kGap;
+            for (int c = 0; c < row.size(); ++c) sum += least(row, c) + kGap;
+            int spare = qMax(0, most - sum), x = 0, left = int(row.size());
+            for (int c = 0; c < row.size(); ++c) {
+                QWidget* w = row.at(c);
                 const int more = spare / left--;                         // (what's left over each time: the last one ends at the edge)
                 spare -= more;
-                const int wide = qMin(widthOf(w) + more, qMax(1, width() - x));
+                const int wide = qMin(least(row, c) + more, qMax(1, width() - x));
                 w->setGeometry(x, y, wide, h);
                 x += wide + kGap;
             }
@@ -501,7 +516,9 @@ void DockerTab::build(const QString& title, const QString& placeholder, const QL
         if (i.column() != dots) open(i.siblingAtColumn(0).data(kIdRole).toString());
     });
     connect(m_table->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
-        if (!m_filling) showDetails();
+        if (m_filling) return;
+        if (const QString id = chosenId(); !id.isEmpty()) m_picked = id;
+        showDetails();
     });
 }
 
@@ -560,6 +577,8 @@ void DockerTab::put(const QList<QList<QStandardItem*>>& rows, const Empty& none)
         m_empty->place();
     }
     m_empty->setVisible(empty);
+    // (a search that found nothing took the choice away: it is the same one again when its row is back)
+    if (!empty && !m_picked.isEmpty() && m_table->selectionModel()->selectedRows().isEmpty()) selectId(m_table, m_picked);
     if (!empty && m_table->selectionModel()->selectedRows().isEmpty()) {
         for (int r = 0; r < m_table->model()->rowCount() && !name.isEmpty(); ++r)
             if (m_table->model()->index(r, 0).data().toString() == name) {
@@ -585,6 +604,14 @@ void DockerTab::showDetails()
         if (id.isEmpty()) m_details->setNothing(m_choose);
     }
     if (!id.isEmpty()) chosenChanged();
+}
+
+bool DockerTab::says(const QString& reason) const
+{
+    if (!m_details || reason.isEmpty()) return false;
+    for (const QLabel* l : m_details->findChildren<QLabel*>())
+        if (l->property("tone").toString() == QLatin1String("err") && l->isVisible() && l->text().simplified() == reason.simplified()) return true;
+    return false;
 }
 
 void DockerTab::choose(const QString& id) { selectId(m_table, id); }
@@ -672,7 +699,7 @@ QList<QPair<QString, QString>> usedOrNot(const QString& all)
 
 ContainersTab::ContainersTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d, s, parent)
 {
-    build(QStringLiteral("CONTAINERS"), QStringLiteral("Search by name, image, stack, port"),
+    build(QStringLiteral("CONTAINERS"), QStringLiteral("Search by Name, Image, Stack, Port"),
           {{QStringLiteral("All Containers"), QStringLiteral("all")}, {QStringLiteral("Running"), QStringLiteral("running")}, {QStringLiteral("Not Running"), QStringLiteral("!running")},
            {QStringLiteral("Needs Attention"), QStringLiteral("attention")}, {QStringLiteral("Update Available"), QStringLiteral("update")}},
           {QStringLiteral("Container"), QStringLiteral("Status"), QStringLiteral("CPU"), QStringLiteral("Memory"), QStringLiteral("Ports"), QStringLiteral("Stack"), QString()},
@@ -895,7 +922,7 @@ QMenu* ContainersTab::menuOf(const Container& c)
 
 StacksTab::StacksTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d, s, parent)
 {
-    build(QStringLiteral("STACKS"), QStringLiteral("Search by name, folder, service"),
+    build(QStringLiteral("STACKS"), QStringLiteral("Search by Name, Folder, Service"),
           {{QStringLiteral("All Stacks"), QStringLiteral("all")}, {QStringLiteral("Running"), QStringLiteral("running")}, {QStringLiteral("Not Running"), QStringLiteral("!running")},
            {QStringLiteral("Needs Attention"), QStringLiteral("attention")}, {QStringLiteral("Update Available"), QStringLiteral("update")}},
           {QStringLiteral("Stack"), QStringLiteral("Status"), QStringLiteral("Services"), QString()}, {RowDelegate::Name, RowDelegate::State, RowDelegate::Text, RowDelegate::Menu},
@@ -1059,7 +1086,7 @@ QMenu* StacksTab::menuFor(const QStringList& ids)
 
 ImagesTab::ImagesTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d, s, parent)
 {
-    build(QStringLiteral("IMAGES"), QStringLiteral("Search by name, container"), usedOrNot(QStringLiteral("All Images")), {QStringLiteral("Image"), QStringLiteral("Size"), QStringLiteral("Created"), QStringLiteral("Used By"), QString()},
+    build(QStringLiteral("IMAGES"), QStringLiteral("Search by Name, Container"), usedOrNot(QStringLiteral("All Images")), {QStringLiteral("Image"), QStringLiteral("Size"), QStringLiteral("Created"), QStringLiteral("Used By"), QString()},
           {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu},
           {.key = QStringLiteral("docker_images"), .widths = {420, 100, 140, 260, 48}, .fillMin = 240, .minWidth = 44, .least = {0, 0, 0, 90, 44}, .goFirst = {2, 1}}, &s.dockerImagesTableState);
     addButton(QStringLiteral("Download Image…"), QStringLiteral("From Docker Hub or another registry, by its name."), [this] { download(); });
@@ -1133,7 +1160,7 @@ QMenu* ImagesTab::menuFor(const QStringList& ids)
 
 VolumesTab::VolumesTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d, s, parent)
 {
-    build(QStringLiteral("VOLUMES"), QStringLiteral("Search by name, container"), usedOrNot(QStringLiteral("All Volumes")), {QStringLiteral("Volume"), QStringLiteral("Size"), QStringLiteral("Created"), QStringLiteral("Used By"), QString()},
+    build(QStringLiteral("VOLUMES"), QStringLiteral("Search by Name, Container"), usedOrNot(QStringLiteral("All Volumes")), {QStringLiteral("Volume"), QStringLiteral("Size"), QStringLiteral("Created"), QStringLiteral("Used By"), QString()},
           {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu},
           {.key = QStringLiteral("docker_volumes"), .widths = {420, 100, 140, 260, 48}, .fillMin = 240, .minWidth = 44, .least = {0, 0, 0, 90, 44}, .goFirst = {2, 1}}, &s.dockerVolumesTableState);
     m_measure = addButton(QStringLiteral("Measure Sizes"), QStringLiteral("Docker adds up their files. With a lot of them that takes a while."), [this] { m_d.measure(); });
@@ -1197,7 +1224,7 @@ QMenu* VolumesTab::menuFor(const QStringList& ids)
 
 NetworksTab::NetworksTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d, s, parent)
 {
-    build(QStringLiteral("NETWORKS"), QStringLiteral("Search by name, address, container"), usedOrNot(QStringLiteral("All Networks")), {QStringLiteral("Network"), QStringLiteral("Addresses"), QStringLiteral("Used By"), QString()},
+    build(QStringLiteral("NETWORKS"), QStringLiteral("Search by Name, Address, Container"), usedOrNot(QStringLiteral("All Networks")), {QStringLiteral("Network"), QStringLiteral("Addresses"), QStringLiteral("Used By"), QString()},
           {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu},
           {.key = QStringLiteral("docker_networks"), .widths = {420, 150, 320, 48}, .fillMin = 240, .minWidth = 44, .least = {0, 0, 90, 44}, .goFirst = {1}}, &s.dockerNetworksTableState);
     addButton(QStringLiteral("New Network…"), QStringLiteral("Containers in the same network reach each other by name."), [this] { create(); });

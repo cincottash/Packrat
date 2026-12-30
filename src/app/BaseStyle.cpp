@@ -383,7 +383,10 @@ public:
             return;
         }
         if (what == PE_FrameFocusRect) {                   // Fusion: a dull box behind the letters, like marked text
-            if (!(option->state & State_KeyboardFocusChange) || !widget) return;
+            // In a red question Enter presses Cancel: that button has the ring from the start, also when it was asked by a click.
+            const auto* push = qobject_cast<const QPushButton*>(widget);
+            const bool answers = push && push->isDefault() && push->objectName() != QLatin1String("record") && push->window()->isModal() && push->window()->findChild<QPushButton*>(QStringLiteral("record"));
+            if ((!(option->state & State_KeyboardFocusChange) && !answers) || !widget) return;
             const bool words = widget->inherits("QCheckBox") || widget->inherits("QRadioButton");
             if (!words && !widget->inherits("QAbstractButton")) return QProxyStyle::drawPrimitive(what, option, p, widget);
             const QString name = widget->objectName();

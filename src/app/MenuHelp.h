@@ -83,6 +83,12 @@ inline QToolButton* moreButton(QLayout* row, std::function<QMenu*()> fill)
         const QList<QAction*> all = last->actions();
         for (QAction* a : all) m->addAction(a);                 // (they stay the inner menu's, which goes with this one)
     });
+    // Nobody tells the button that the pointer left it while the menu was open: it kept the frame of the pointer over it.
+    // (Still over it, the pointer's next move brings the frame back.)
+    QObject::connect(m, &QMenu::aboutToHide, b, [b] {
+        b->setAttribute(Qt::WA_UnderMouse, false);
+        b->update();
+    });
     return b;
 }
 

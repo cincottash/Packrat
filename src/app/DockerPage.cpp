@@ -546,7 +546,12 @@ void DockerPage::showBottom()
         m_bottom->style()->unpolish(m_bottom);
         m_bottom->style()->polish(m_bottom);
     }
-    m_bottom->setText(QString(text).replace(QLatin1Char('\n'), QLatin1String("  ")));
+    // The reason stands in the card beside the list already: here only what didn't work, and all of it in the tooltip.
+    const qsizetype end = wrong ? text.indexOf(QLatin1String(". ")) : -1;
+    const DockerTab* shown = tab(m_bar->currentIndex());
+    const bool twice = end > 0 && shown && shown->says(text.mid(end + 2));
+    m_bottom->setToolTip(twice ? text : QString());
+    m_bottom->setText((twice ? text.left(end + 1) : text).replace(QLatin1Char('\n'), QLatin1String("  ")));
     m_stop->setVisible(!doing.isEmpty());
     const QString no = there ? QString() : QStringLiteral("Connect to Docker first.");
     m_clean->setEnabled(there && m_docker->doing(QStringLiteral("clean")).isEmpty());

@@ -733,7 +733,8 @@ bool DashGrid::eventFilter(QObject* o, QEvent* e)
             return true;
         }
         // While a card is held the mouse is the grid's (the widget that was pressed gets the moves until then).
-        if (o != qApp && (t == QEvent::MouseMove || t == QEvent::MouseButtonRelease)) {
+        // (Not taken from the window itself: Qt would never learn that the button is up, and the card would get every move after.)
+        if (o->isWidgetType() && (t == QEvent::MouseMove || t == QEvent::MouseButtonRelease)) {
             auto* me = static_cast<QMouseEvent*>(e);
             if (t == QEvent::MouseMove) move(me->globalPosition());
             else if (me->button() == Qt::LeftButton) release(false);

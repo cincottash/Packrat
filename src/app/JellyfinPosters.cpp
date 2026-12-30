@@ -192,7 +192,7 @@ public:
         if (keys || chosen) {
             p->setPen(QPen(accent, 2));
             p->setBrush(Qt::NoBrush);
-            p->drawRoundedRect(QRectF(pic).adjusted(-2, -2, 2, 2), 8, 8);
+            p->drawRoundedRect(QRectF(pic).adjusted(1, 1, -1, -1), 6, 6);
         }
         const auto [first, second] = m_v->linesOf(i);
         const QFont bold = strong(o.font), small = smaller(o.font);
@@ -387,7 +387,8 @@ void Posters::fit()
     viewport()->update();
 }
 
-QRect Posters::pictureOf(const QRect& cell) const { return QRect(cell.topLeft() + QPoint(2, 3), m_picture - QSize(2, 0)); }
+// It starts where its card's title does (so the ring of the chosen one is drawn on it, not around it).
+QRect Posters::pictureOf(const QRect& cell) const { return QRect(cell.topLeft() + QPoint(0, 3), m_picture); }
 
 QRect Posters::playOf(const QRect& picture) const
 {

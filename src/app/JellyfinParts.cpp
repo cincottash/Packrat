@@ -335,9 +335,9 @@ Form::Form(const QList<Field>& fields, QWidget* parent) : QWidget(parent), m_fie
             auto* h = new QHBoxLayout;
             h->setSpacing(16);
             h->addLayout(words, 5);
-            w->setMinimumWidth(f.type == Field::Number ? 110 : 150);
-            w->setMaximumWidth(f.type == Field::Number ? 170 : 380);
-            h->addWidget(w, f.type == Field::Number ? 2 : 4, Qt::AlignVCenter);
+            w->setMinimumWidth(150);
+            w->setMaximumWidth(380);
+            h->addWidget(w, 4, Qt::AlignVCenter);
             g->addLayout(h);
         }
         m_editors.insert(f.key, w);
@@ -359,11 +359,11 @@ Form::Form(const QList<Field>& fields, QWidget* parent) : QWidget(parent), m_fie
 
 QList<QCheckBox*> Form::ticksOf(QWidget* w) { return w->findChildren<QCheckBox*>(QString(), Qt::FindDirectChildrenOnly); }
 
-void Form::fill(const Field& f)
+void Form::fill(const Field& f, const QJsonObject& from)
 {
     QWidget* w = m_editors.value(f.key);
     if (!w) return;
-    const QJsonValue v = at(m_now, f.key);
+    const QJsonValue v = at(from, f.key);
     if (f.type == Field::Ticks) {
         const QJsonArray on = v.toArray();
         for (QCheckBox* c : ticksOf(w)) c->setChecked(on.contains(c->property("value").toString()));
@@ -463,7 +463,17 @@ void Form::setValues(const QJsonObject& now)
     m_known = !now.isEmpty();
     m_now = now;
     m_filling = true;
-    for (const Field& f : m_fields) fill(f);
+    for (const Field& f : m_fields) fill(f, m_now);
+    m_filling = false;
+    edited();
+}
+
+void Form::change(const QJsonObject& draft)
+{
+    if (draft.isEmpty()) return;
+    m_filling = true;
+    for (const Field& f : m_fields)
+        if (!at(draft, f.key).isUndefined()) fill(f, draft);
     m_filling = false;
     edited();
 }
@@ -487,7 +497,7 @@ void Form::setChoices(const QString& key, const QList<QPair<QString, QString>>& 
 void Form::undo()
 {
     m_filling = true;
-    for (const Field& f : m_fields) fill(f);
+    for (const Field& f : m_fields) fill(f, m_now);
     m_filling = false;
     edited();
 }

@@ -201,7 +201,7 @@ QCheckBox::indicator:hover { border-color: @accent; }
 QCheckBox::indicator:checked { background: @accent; border-color: @accent; image: url(@tick); }
 QCheckBox::indicator:indeterminate { background: @accent; border-color: @accent; image: url(@dash); }
 QCheckBox::indicator:disabled { background: @track; border-color: @border; }
-QCheckBox::indicator:checked:disabled { background: @muted; border-color: @muted; }
+QCheckBox::indicator:checked:disabled { background: @track; border-color: @border; image: url(@mark); }   /* (quieter than one that can be used) */
 /* Sliders. The :disabled rules need the three rules above them: Fusion's own slider looks the same disabled. */
 QSlider::groove:horizontal { height: 4px; background: @track; border-radius: 2px; }
 QSlider::sub-page:horizontal { background: @accent; border-radius: 2px; }
