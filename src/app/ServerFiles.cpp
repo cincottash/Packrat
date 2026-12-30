@@ -232,7 +232,7 @@ static QString noRoom(const QString& mount, qint64 needed, qint64 free)
 void ServerPage::copySelection(bool cut)
 {
     const QList<RemoteEntry> sel = selectedEntries();
-    if (sel.isEmpty() || m_view == View::Trash) return;
+    if (sel.isEmpty() || m_view == View::Trash || (cut && refused())) return;
     m_clip = Clip();
     m_clip.cut = cut;
     m_clip.server = currentProfile() ? currentProfile()->name : QString();
@@ -242,6 +242,8 @@ void ServerPage::copySelection(bool cut)
     }
     m_model->setCut(cut ? QSet<QString>(m_clip.paths.cbegin(), m_clip.paths.cend()) : QSet<QString>());
     updateButtons();   // Paste works now
+    if (!lockedWhy().isEmpty())
+        return tell(QStringLiteral("Copied %1. It can be pasted on this server once Read Only is off; Download saves it on this PC.").arg(named(m_clip.paths)), QStringLiteral("ok"));
     tell(cut ? QStringLiteral("Cut %1. Ctrl+V in another folder moves %2 there.").arg(named(m_clip.paths), sel.size() == 1 ? QStringLiteral("it") : QStringLiteral("them"))
              : QStringLiteral("Copied %1. Paste %2 with Ctrl+V in another folder.").arg(named(m_clip.paths), sel.size() == 1 ? QStringLiteral("it") : QStringLiteral("them")),
          QStringLiteral("ok"));
@@ -249,6 +251,7 @@ void ServerPage::copySelection(bool cut)
 
 void ServerPage::paste(const QString& intoFolder)
 {
+    if (refused()) return;
     if (m_clip.paths.isEmpty() || m_view == View::Trash) return;
     if (currentProfile() && m_clip.server != currentProfile()->name) {
         tell(QStringLiteral("What was cut or copied is on %1. Open that server to paste it.").arg(m_clip.server), QStringLiteral("warn"));
@@ -266,6 +269,7 @@ void ServerPage::paste(const QString& intoFolder)
 
 void ServerPage::duplicateSelection()
 {
+    if (refused()) return;
     const QList<RemoteEntry> sel = selectedEntries();
     if (sel.isEmpty() || m_view == View::Trash) return;
     QStringList paths;
@@ -322,6 +326,7 @@ QList<ServerPage::Conflict> ServerPage::askConflicts(const QList<Clash>& clashes
 
 void ServerPage::transferItems(const QStringList& sources, const QString& destFolder, bool move, std::function<void()> begun)
 {
+    if (refused()) return;
     if (sources.isEmpty() || destFolder.isEmpty() || !m_conn->isOpen()) return;
     for (const QString& s : sources) {
         // Never a folder into itself (or into one of its own folders).
@@ -484,6 +489,7 @@ QString ServerPage::localStart(const QString& last) const
 
 void ServerPage::uploadFiles()
 {
+    if (refused()) return;
     if (!m_conn->isOpen() || m_view != View::Folder) return;
     const QString to = m_path;   // (as it is now: the page goes on while the dialog is open)
     const QStringList files = QFileDialog::getOpenFileNames(this, QStringLiteral("Upload Files to %1").arg(to), localStart(m_s.filesUploadFrom),
@@ -496,6 +502,7 @@ void ServerPage::uploadFiles()
 
 void ServerPage::uploadFolder()
 {
+    if (refused()) return;
     if (!m_conn->isOpen() || m_view != View::Folder) return;
     const QString to = m_path;
     const QString folder = QFileDialog::getExistingDirectory(this, QStringLiteral("Upload a Folder to %1").arg(to), localStart(m_s.filesUploadFrom),
@@ -508,6 +515,7 @@ void ServerPage::uploadFolder()
 
 void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destFolder)
 {
+    if (refused()) return;
     if (localPaths.isEmpty() || !m_conn->isOpen()) return;
     const Picked was = picked();
     lookBefore({}, destFolder, [this, localPaths, destFolder, was](const Before& b) {
@@ -818,11 +826,13 @@ QStringList ServerPage::downloadForDrag(const QStringList& paths, const QSet<QSt
 
 void ServerPage::trashSelection()
 {
+    if (refused()) return;
     trashPaths(chosenPaths());
 }
 
 void ServerPage::trashPaths(const QStringList& paths)
 {
+    if (refused()) return;
     if (paths.isEmpty() || !m_conn->isOpen() || heldBack(paths, true)) return;
     const Picked was = picked();
     Job job;
@@ -940,6 +950,7 @@ void ServerPage::askTrashCopy(const Job& job, const QStringList& stayed, const Q
 
 void ServerPage::deleteSelectedForever()
 {
+    if (refused()) return;
     const QList<RemoteEntry> sel = selectedEntries();
     if (sel.isEmpty() || !m_conn->isOpen()) return;
     // What goes, now: the page goes on while the question is open, and may show another folder at its end.
@@ -1025,6 +1036,7 @@ QStringList ServerPage::trashFiles(const QList<remote::TrashItem>& list)
 
 void ServerPage::deleteFromTrash(const QList<remote::TrashItem>& list)
 {
+    if (refused()) return;
     if (list.isEmpty() || !m_conn->isOpen() || heldBack(trashFiles(list), true)) return;
     QStringList names;
     for (const remote::TrashItem& t : list) names << t.originalPath;
@@ -1142,6 +1154,7 @@ QList<remote::TrashItem> ServerPage::selectedTrash() const
 
 void ServerPage::restoreSelection()
 {
+    if (refused()) return;
     const QList<remote::TrashItem> t = selectedTrash();
     if (t.isEmpty() || !m_conn->isOpen()) return;
     QStringList back, folders;
@@ -1178,6 +1191,7 @@ void ServerPage::restoreSelection()
 // From Places: its items are looked up first, so the question says how many go.
 void ServerPage::emptyTrashFromPlaces()
 {
+    if (refused()) return;
     if (m_view == View::Trash) {
         emptyTrash();
         return;
@@ -1193,6 +1207,7 @@ void ServerPage::emptyTrashFromPlaces()
 
 void ServerPage::emptyTrash()
 {
+    if (refused()) return;
     const QList<remote::TrashItem> all = m_trashItems;   // those the question names, no other
     if (all.isEmpty()) return;
     if (!asks::sure(this, {all.size() == 1 ? QStringLiteral("Delete %1, the item in the Trash, for good?").arg(baseName(all.first().originalPath)) : QStringLiteral("Delete all %1 in the Trash for good?").arg(items(all.size())),
@@ -1208,6 +1223,7 @@ QString ServerPage::undoText() const { return m_undo.isEmpty() ? QString() : m_u
 
 void ServerPage::undo()
 {
+    if (refused()) return;
     if (m_undo.isEmpty()) {
         tell(QStringLiteral("There is nothing to undo."));
         return;
@@ -1279,6 +1295,7 @@ void ServerPage::undo()
 
 void ServerPage::renameSelection()
 {
+    if (refused()) return;
     const QList<RemoteEntry> sel = selectedEntries();
     if (sel.isEmpty() || !m_conn->isOpen() || m_view == View::Trash || heldBack(chosenPaths(), true)) return;
     const Picked was = picked();
@@ -1375,6 +1392,7 @@ std::function<QString(const QString&)> ServerPage::takenHere(const QString& fold
 
 void ServerPage::newFolder()
 {
+    if (refused()) return;
     if (!m_conn->isOpen() || m_view != View::Folder) return;
     QStringList names;
     for (const RemoteEntry& e : m_model->entries()) names << e.name;
@@ -1407,6 +1425,7 @@ void ServerPage::newFolder()
 
 void ServerPage::newTextFile()
 {
+    if (refused()) return;
     if (!m_conn->isOpen() || m_view != View::Folder) return;
     QStringList names;
     for (const RemoteEntry& e : m_model->entries()) names << e.name;
@@ -1513,6 +1532,7 @@ void ServerPage::showProperties()
 
 void ServerPage::compressSelection(remote::ArchiveKind kind)
 {
+    if (refused()) return;
     const QList<RemoteEntry> sel = selectedEntries();
     if (sel.isEmpty() || !m_conn->isOpen() || m_view == View::Trash || heldBack(chosenPaths(), false)) return;
     QStringList names, taken;
@@ -1548,6 +1568,7 @@ void ServerPage::compressSelection(remote::ArchiveKind kind)
 
 void ServerPage::extractSelection(bool intoOwnFolder)
 {
+    if (refused()) return;
     const QList<RemoteEntry> sel = selectedEntries();
     if (!m_conn->isOpen() || m_view == View::Trash) return;
     QStringList taken;
@@ -2180,7 +2201,8 @@ void ServerPage::placesMenu(const QPoint& pos)
     const QString folder = d == QLatin1String("home:") ? m_home : d;
     if (folder.startsWith(QLatin1Char('/'))) m.add(QStringLiteral("tab"), QStringLiteral("Open in New Tab"), [this, folder] { newTab(folder, true); });
     if (d == QLatin1String("trash:"))
-        menus::setAvailable(m.add(QStringLiteral("trash"), QStringLiteral("Empty Trash…"), [this] { emptyTrashFromPlaces(); }, {}, true), m_trashCount != 0, QStringLiteral("The Trash is empty."));
+        menus::setAvailable(m.add(QStringLiteral("trash"), QStringLiteral("Empty Trash…"), [this] { emptyTrashFromPlaces(); }, {}, true), m_trashCount != 0 && lockedWhy().isEmpty(),
+                            lockedWhy().isEmpty() ? QStringLiteral("The Trash is empty.") : lockedWhy());
     if (p->pinned.contains(d)) m.add(QStringLiteral("pin"), QStringLiteral("Unpin from Places"), [this, d] { pinFolder(d, false); });
     else if (d.startsWith(QLatin1Char('/')) && d != QLatin1String("/")) m.add(QStringLiteral("pin"), QStringLiteral("Pin to Places"), [this, d] { pinFolder(d, true); });
     if (!drive && p->recent.contains(d) && !p->pinned.contains(d))

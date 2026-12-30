@@ -1,6 +1,7 @@
 #include "TailscaleTabs.h"
 
 #include "CardBoard.h"
+#include "ReadOnly.h"
 
 #include "FileDialogs.h"
 #include "MenuHelp.h"
@@ -380,6 +381,7 @@ QMenu* MachinesTab::machineMenu(const Machine& m, QWidget* parent)
         QAction* a = use->addAction(s.name, this, [this, name = s.name, m] { useForServer(name, m); });
         a->setCheckable(true);
         a->setChecked(s.tailscaleHost == m.ip);
+        ReadOnly::mark(a, s.name);
     }
     menus::setAvailable(use->menuAction(), !m_s.servers.isEmpty() && !m.self, m.self ? QStringLiteral("It's this computer.") : QStringLiteral("Add a server on the Files page first."),
                         QStringLiteral("Says that this machine is one of your servers. Its Tailscale address is then used whenever the home address doesn't answer."));

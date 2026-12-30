@@ -1,6 +1,7 @@
 #include "NetworkPage.h"
 
 #include "ActivityLog.h"
+#include "ReadOnly.h"
 #include "AppData.h"
 #include "Cards.h"
 #include "DashParts.h"
@@ -199,7 +200,11 @@ QWidget* NetworkPage::buildLeft()
         for (QMenu* old : m->findChildren<QMenu*>(Qt::FindDirectChildrenOnly)) old->deleteLater();
         if (m_s.servers.size() == 1) fillMachines(m, m_s.servers.first());
         else
-            for (const core::SshProfile& p : std::as_const(m_s.servers)) fillMachines(m->addMenu(p.name), p);
+            for (const core::SshProfile& p : std::as_const(m_s.servers)) {
+                QMenu* of = m->addMenu(p.name);
+                ReadOnly::mark(of->menuAction(), p.name);
+                fillMachines(of, p);
+            }
     });
     connect(m_tsUp, &QPushButton::clicked, this, [this] { tailscaleUpDown(true); });
     connect(m_tsDown, &QPushButton::clicked, this, [this] { tailscaleUpDown(false); });
@@ -333,6 +338,7 @@ QWidget* NetworkPage::buildRight()
                 });
                 a->setCheckable(true);
                 a->setChecked(now);
+                ReadOnly::mark(a, p.name);
             }
             break;
         }

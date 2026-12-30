@@ -1,4 +1,5 @@
 #include "DockerHost.h"
+#include "ReadOnly.h"
 
 #include "core/Format.h"
 #include "core/ServerJob.h"
@@ -314,6 +315,8 @@ void DockerHost::rest()
     }
 }
 
+QString DockerHost::locked() const { return ReadOnly::why(m_profile.name); }
+
 void DockerHost::change(const QString& key, const QString& doing, const QString& command, Done done)
 {
     if (m_sample) return;
@@ -321,8 +324,8 @@ void DockerHost::change(const QString& key, const QString& doing, const QString&
         if (done) done(false, QStringLiteral("Not connected."));
         return;
     }
-    if (core::SshSession::isReadOnly(m_profile.name)) {
-        if (done) done(false, core::SshSession::readOnlyText(m_profile.name));
+    if (const QString why = locked(); !why.isEmpty()) {
+        if (done) done(false, why);
         return;
     }
     if (m_doing.contains(key)) {

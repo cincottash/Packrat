@@ -66,6 +66,7 @@ public:
     // Folders dropped on the free space or a heading: pinned (as in Dolphin's Places).
     std::function<void(const QStringList& folders)> onPin;
     std::function<void()> onNotTrash;                         // files of this PC held over the Trash for a moment, or dropped there
+    std::function<bool()> takesDrops;                         // false: folders can be pinned, but nothing moved or copied to a place
 
 protected:
     void mousePressEvent(QMouseEvent* e) override;            // a right-click opens the menu and chooses nothing
@@ -344,6 +345,9 @@ private:
     QString folderAt(QAbstractItemView* view, const QPoint& viewportPos) const;   // of a folder's row or a place ("": none)
     void countTrash();
     void emptyTrashFromPlaces();
+    QString lockedWhy() const;                                // the server is read only: why nothing can be changed; empty: it can
+    bool refused();                                           // said, and true, when it is
+    void setReadOnly(bool on);                                // of the server shown; asks before it's turned off
     QList<core::remote::TrashItem> selectedTrash() const;
     core::SshProfile* editableProfile();
 
@@ -490,6 +494,7 @@ private:
     QAction* m_previewAct = nullptr;
     QAction* m_commandRowAct = nullptr;
     QAction* m_undoAct = nullptr;
+    QAction* m_lockAct = nullptr;
     QList<QAction*> m_viewActs;                               // in the order of fileviews::all()
     QList<QAction*> m_fileActions;                            // need a connection (and no job running)
     QTimer m_saveTimer;

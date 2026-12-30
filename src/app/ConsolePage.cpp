@@ -1,6 +1,8 @@
 #include "ConsolePage.h"
 
 #include "AppData.h"
+#include "FileIcons.h"
+#include "ReadOnly.h"
 #include "Asks.h"
 #include "FilesChrome.h"
 #include "MenuHelp.h"
@@ -69,7 +71,30 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_bar->setAlwaysClosable(true);
     m_bar->bar()->setProperty("over", "terminal");           // the chosen tab has the terminal's color
     m_bar->plus()->setToolTip(QStringLiteral("Open Session on the server chosen above (Ctrl+Shift+T)"));
-    sl->addWidget(m_bar);
+    // Beside the tabs, in a row that is there anyway: the terminal under it doesn't move when the line comes or goes.
+    m_lock = new QWidget;
+    auto* lk = new QHBoxLayout(m_lock);
+    lk->setContentsMargins(8, 0, 14, 2);
+    lk->setSpacing(6);
+    m_padlock = new QLabel;
+    m_padlock->setFixedWidth(15);
+    auto* words = new ElideLabel;
+    words->setObjectName(QStringLiteral("muted"));
+    words->setText(QStringLiteral("Read Only doesn't cover what you type here."));
+    lk->addWidget(m_padlock);
+    lk->addWidget(words);
+    auto* tabRow = new QHBoxLayout;
+    tabRow->setSpacing(0);
+    tabRow->addWidget(m_bar, 1);
+    tabRow->addWidget(m_lock);
+    sl->addLayout(tabRow);
+    m_lock->hide();
+    connect(&ReadOnly::all(), &ReadOnly::changed, this, &ConsolePage::showLock);
+    connect(&ReadOnly::all(), &ReadOnly::renamed, this, [this](const QString& from, const QString& to) {
+        for (int i = 0; i < m_tabs->count(); ++i)
+            if (m_tabs->widget(i)->property("server").toString() == from) m_tabs->widget(i)->setProperty("server", to);
+        showLock();
+    });
     m_tabs = new QStackedWidget;
     m_tabs->setObjectName(QStringLiteral("terminals"));
     m_tabs->setContentsMargins(8, 6, 8, 6);
@@ -138,6 +163,7 @@ void ConsolePage::serversChanged()
 {
     m_servers->clear();
     for (const core::SshProfile& p : m_s.servers) m_servers->addItem(QStringLiteral("%1 (%2@%3)").arg(p.name, p.user, p.address()), p.name);
+    ReadOnly::mark(m_servers);
     const bool any = !m_s.servers.isEmpty();
     m_openBtn->setEnabled(any);
     m_openBtn->setToolTip(any ? QString() : QStringLiteral("Add a server first."));
@@ -193,6 +219,7 @@ void ConsolePage::applyLook()
     sel.setAlpha(120);
     for (TerminalWidget* term : findChildren<TerminalWidget*>())
         term->setColors(QColor(t.c(QStringLiteral("text"))), QColor(t.c(QStringLiteral("log_bg"))), sel);
+    showLock();                                              // (the padlock's color)
     for (int i = 0; i < m_tabs->count(); ++i)
         if (m_tabs->widget(i)->property("ended").toBool()) {   // its grey is the theme's
             m_bar->setFaint(i, false);
@@ -208,6 +235,14 @@ void ConsolePage::showTab(int index)
         m_tabs->setCurrentIndex(index);
     }
     m_tabs->currentWidget()->setFocus();
+    showLock();
+}
+
+void ConsolePage::showLock()
+{
+    const QWidget* w = m_tabs->currentWidget();
+    m_lock->setVisible(w && !w->property("ended").toBool() && !ReadOnly::why(w->property("server").toString()).isEmpty());
+    m_padlock->setPixmap(icons::pixmap(QStringLiteral("lock"), ReadOnly::color(), 14, devicePixelRatioF()));
 }
 
 void ConsolePage::takeKeyboard()
@@ -390,6 +425,7 @@ void ConsolePage::ended(TerminalWidget* term, const QString& why, const core::Ss
         term->setProperty("ended", over);
         term->setProperty("open", false);
         m_bar->setFaint(m_tabs->indexOf(term), over);
+        showLock();
         emit badgeChanged();
         emit statusChanged();
     };

@@ -45,6 +45,14 @@ inline void setAvailable(QAction* a, bool on, const QString& whyNot, const QStri
     a->setProperty("usualTip", usualTip);
 }
 
+// The same for a button (or any part of a page): greyed out it says why, and its usual tip comes back with it.
+inline void setAvailable(QWidget* w, bool on, const QString& whyNot)
+{
+    if (!w->property("usualTip").isValid()) w->setProperty("usualTip", w->toolTip());
+    w->setEnabled(on);
+    w->setToolTip(on || whyNot.isEmpty() ? w->property("usualTip").toString() : whyNot);
+}
+
 // The commands greyed out by setAvailable work again, those in the menu's submenus too: the menu above greyed them out,
 // and the keys of Close Tab and Back stayed dead after a look into Tools (2026-12-30).
 inline void release(QMenu* m)

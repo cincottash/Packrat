@@ -4,7 +4,11 @@
 #include "FileDialogs.h"
 #include "FilesChrome.h"
 #include "Net.h"
+#include "MenuHelp.h"
 #include "PathField.h"
+#include "ReadOnly.h"
+#include "FileIcons.h"
+#include "VpnParts.h"
 #include "core/SshKeys.h"
 
 #include <QComboBox>
@@ -77,7 +81,6 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     kr->addWidget(m_key, 1);
     kr->addWidget(m_browse);
     m_wslKey = p.wslKey;
-    m_readOnly = p.readOnly;
     m_keyNote = new ElideLabel(Qt::ElideMiddle);   // one line whatever it says: the window doesn't move while a path is typed
     m_keyNote->setObjectName(QStringLiteral("muted"));
     m_keyNote->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -126,6 +129,32 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     m_error->setWordWrap(true);
     m_error->hide();
     v->addWidget(m_error);
+    m_lock = new QFrame;
+    m_lock->setObjectName(QStringLiteral("lockStrip"));
+    auto* lr = new QHBoxLayout(m_lock);
+    lr->setContentsMargins(14, 10, 14, 10);
+    lr->setSpacing(12);
+    m_padlock = new QLabel;
+    m_padlock->setFixedWidth(18);
+    auto* words = new QVBoxLayout;
+    words->setSpacing(2);
+    auto* title = new QLabel(QStringLiteral("Read Only"));
+    title->setObjectName(QStringLiteral("value"));
+    auto* about = new QLabel(QStringLiteral("Packrat can look at this server and copy from it, but can't change or delete anything on it."));
+    about->setWordWrap(true);
+    words->addWidget(title);
+    words->addWidget(about);
+    m_readOnly = new vpnparts::Switch;
+    m_readOnly->setAccessibleName(QStringLiteral("Read Only"));
+    m_readOnly->setChecked(p.readOnly);
+    lr->addWidget(m_padlock);
+    lr->addLayout(words, 1);
+    lr->addWidget(m_readOnly);
+    v->addSpacing(4);
+    v->addWidget(m_lock);
+    if (p.readOnly) m_lockName = p.name;
+    else menus::setAvailable(m_readOnly, ReadOnly::all().whyNotOn(p.name).isEmpty(), ReadOnly::all().whyNotOn(p.name));
+    connect(m_readOnly, &QAbstractButton::clicked, this, &ServerDialog::lockMoved);
     auto* note = new QLabel(QStringLiteral("Passwords stay in %1, never in a file.").arg(secrets::where()));
     note->setObjectName(QStringLiteral("muted"));
     note->setWordWrap(true);
@@ -145,7 +174,30 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     connect(m_setUpKey, &QPushButton::clicked, this, &ServerDialog::setUpKey);
     if (!p.name.isEmpty() && !secrets::load(serverSecretName(p)).isEmpty()) m_secret->setPlaceholderText(QStringLiteral("Saved: Type to Change"));
     updateAuth();
+    showLock();
     resize(520, sizeHint().height());
+}
+
+void ServerDialog::lockMoved(bool on)
+{
+    // Asked where it is done, once; it is off when the window's OK is pressed.
+    if (!on && !m_lockName.isEmpty() && !m_readOnly->property("asked").toBool()) {
+        if (!ReadOnly::mayTurnOff(this, m_lockName)) m_readOnly->setChecked(true);
+        else m_readOnly->setProperty("asked", true);
+    }
+    showLock();
+}
+
+void ServerDialog::showLock()
+{
+    const bool on = m_readOnly->isChecked();
+    m_lock->setProperty("on", on);
+    m_lock->style()->unpolish(m_lock);
+    m_lock->style()->polish(m_lock);
+    m_padlock->setPixmap(icons::pixmap(QStringLiteral("lock"), on ? ReadOnly::color() : palette().color(QPalette::PlaceholderText), 18, devicePixelRatioF()));
+    if (m_setupRunning) return;
+    menus::setAvailable(m_setUpKey, !on && ReadOnly::why(m_lockName).isEmpty(),
+                        on ? QStringLiteral("It adds a key on the server, and Read Only allows no change there.") : QStringLiteral("Read Only is on until OK is pressed. Then the key can be added."));
 }
 
 QWidget* ServerDialog::withError(QWidget* row, QLineEdit* field)
@@ -235,7 +287,7 @@ void ServerDialog::setUpKey()
         if (!self) return;
         ServerDialog* d = self;
         d->m_setupRunning = false;
-        d->m_setUpKey->setEnabled(true);
+        d->showLock();
         if (!r.ok) {
             d->updateKeyNote();
             d->m_error->setText(r.error);
@@ -387,7 +439,7 @@ core::SshProfile ServerDialog::profile() const
     p.keyFile = QDir::fromNativeSeparators(m_key->text().trimmed());
     p.mediaFolder = m_media->text().trimmed();
     p.wslKey = m_wslKey;
-    p.readOnly = m_readOnly;
+    p.readOnly = m_readOnly->isChecked();
     return p;
 }
 
@@ -555,6 +607,11 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                 // found" and nothing to do about it).
                 const bool noKey = o.error.startsWith(QLatin1String("No SSH key found"));
                 const bool unknownKey = o.error.contains(QLatin1String("combination invalid"), Qt::CaseInsensitive);
+                if (p.auth == QLatin1String("key") && (noKey || unknownKey) && !ReadOnly::why(p.name).isEmpty()) {
+                    done(false, (noKey ? QStringLiteral("There's no SSH key on this PC") : QStringLiteral("%1 doesn't know this PC's key").arg(p.name)) +
+                                    QStringLiteral(", and Read Only allows no new one on the server. Sign in with the password, or turn Read Only off in the server's settings first."));
+                    return;
+                }
                 if (p.auth == QLatin1String("key") && (noKey || unknownKey)) {
                     const QString keyPath = keySetupPath(p.keyFile);
                     const QString password = unseen ? QString() : askKeySetupPassword(

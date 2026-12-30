@@ -2,6 +2,7 @@
 
 #include "FileIcons.h"
 #include "FileViews.h"
+#include "ReadOnly.h"
 #include "Themes.h"
 #include "core/Format.h"
 
@@ -193,15 +194,28 @@ void ServerButton::setServer(const QString& name, const QString& sub, const QStr
     m_name = name;
     m_sub = sub;
     m_tone = tone;
-    setAccessibleName(name + QStringLiteral(", ") + sub);
+    setAccessibleName(name + QStringLiteral(", ") + (m_locked ? lockWords() : sub));
     updateGeometry();
     update();
 }
+
+void ServerButton::setLocked(bool on)
+{
+    if (on == m_locked) return;
+    m_locked = on;
+    setAccessibleName(m_name + QStringLiteral(", ") + (m_locked ? lockWords() : m_sub));
+    updateGeometry();
+    update();
+}
+
+// "Read Only", and on the card how it is connected after it.
+QString ServerButton::lockWords() const { return QStringLiteral("Read Only") + (m_card && !m_sub.isEmpty() ? QStringLiteral(", ") + m_sub.left(1).toLower() + m_sub.mid(1) : QString()); }
 
 QSize ServerButton::sizeHint() const
 {
     const QFontMetrics fm(font());
     if (m_card) return QSize(180, 2 * fm.height() + 18);
+    if (m_locked) return QSize(fm.horizontalAdvance(m_name) + 8 + fm.horizontalAdvance(lockWords()) + 38 + 17, fm.height() + 14);
     return QSize(fm.horizontalAdvance(m_name) + (m_sub.isEmpty() ? 0 : fm.horizontalAdvance(m_sub) + 10) + 66, fm.height() + 14);
 }
 
@@ -225,8 +239,10 @@ void ServerButton::paintEvent(QPaintEvent*)
     p.setRenderHint(QPainter::Antialiasing);
     const QPalette pal = window()->palette();
     const bool over = underMouse() || isDown();
-    p.setPen(QPen(hasFocus() ? pal.color(QPalette::Highlight) : over ? pal.color(QPalette::PlaceholderText) : pal.color(QPalette::Mid), 1));
-    p.setBrush(m_card ? fileviews::hoverColor(pal) : pal.color(QPalette::Button));
+    const themes::Theme* t = m_locked ? themes::now() : nullptr;
+    const QColor amber = ReadOnly::color();
+    p.setPen(QPen(hasFocus() ? pal.color(QPalette::Highlight) : t ? (over ? amber : QColor(t->c(QStringLiteral("warn_border")))) : over ? pal.color(QPalette::PlaceholderText) : pal.color(QPalette::Mid), 1));
+    p.setBrush(t ? QColor(t->c(QStringLiteral("warn_bg"))) : m_card ? fileviews::hoverColor(pal) : pal.color(QPalette::Button));
     const QRectF r = QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5);
     const double radius = m_card ? 10 : r.height() / 2;
     p.drawRoundedRect(r, radius, radius);
@@ -234,11 +250,16 @@ void ServerButton::paintEvent(QPaintEvent*)
     const QColor dot = m_tone == QLatin1String("ok") ? (dark ? QColor(0x4a, 0xde, 0x80) : QColor(0x16, 0x8a, 0x44))
                        : m_tone == QLatin1String("err") ? (dark ? QColor(0xf8, 0x71, 0x71) : QColor(0xc6, 0x28, 0x28))
                                                         : pal.color(QPalette::PlaceholderText);
-    p.setPen(Qt::NoPen);
-    p.setBrush(dot);
-    p.drawEllipse(QPointF(m_card ? 16 : 17, r.center().y()), 4, 4);
-    icons::paint(&p, QStringLiteral("down"), QRectF(width() - (m_card ? 27 : 29), r.center().y() - 7, 14, 14), pal.color(QPalette::PlaceholderText));
-    const int left = m_card ? 30 : 30, right = width() - 34;
+    if (m_locked) {
+        icons::paint(&p, QStringLiteral("lock"), QRectF(m_card ? 9 : 15, r.center().y() - 8, 16, 16), amber);
+    } else {
+        p.setPen(Qt::NoPen);
+        p.setBrush(dot);
+        p.drawEllipse(QPointF(m_card ? 16 : 17, r.center().y()), 4, 4);
+    }
+    const bool arrow = m_card || !m_locked;                   // (the amber pill is its name and what it is: the hand says it opens)
+    if (arrow) icons::paint(&p, QStringLiteral("down"), QRectF(width() - (m_card ? 27 : 29), r.center().y() - 7, 14, 14), pal.color(QPalette::PlaceholderText));
+    const int left = !m_locked ? 30 : m_card ? 32 : 38, right = width() - (arrow ? 34 : 15);
     QFont bold = font();
     bold.setWeight(QFont::DemiBold);
     const QFontMetrics fm(font()), bm(bold);
@@ -247,18 +268,19 @@ void ServerButton::paintEvent(QPaintEvent*)
         p.setPen(pal.color(QPalette::Text));
         p.drawText(QRect(left, height() / 2 - fm.height(), right - left, fm.height()), Qt::AlignVCenter | Qt::AlignLeft, bm.elidedText(m_name, Qt::ElideRight, right - left));
         p.setFont(font());
-        p.setPen(pal.color(QPalette::PlaceholderText));
-        p.drawText(QRect(left, height() / 2, right - left, fm.height()), Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m_sub, Qt::ElideRight, right - left));
+        p.setPen(m_locked ? amber : pal.color(QPalette::PlaceholderText));
+        p.drawText(QRect(left, height() / 2, right - left, fm.height()), Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m_locked ? lockWords() : m_sub, Qt::ElideRight, right - left));
         return;
     }
     p.setPen(pal.color(QPalette::Text));
     p.setFont(font());
-    const QString name = fm.elidedText(m_name, Qt::ElideRight, right - left);
+    const int words = m_locked ? fm.horizontalAdvance(lockWords()) + 8 : 0;                 // (these stay: a long name is shortened)
+    const QString name = fm.elidedText(m_name, Qt::ElideRight, qMax(24, right - left - words));
     p.drawText(QRect(left, 0, right - left, height()), Qt::AlignVCenter | Qt::AlignLeft, name);
     const int at = left + fm.horizontalAdvance(name) + 8;
     if (right - at < 30) return;
-    p.setPen(pal.color(QPalette::PlaceholderText));
-    p.drawText(QRect(at, 0, right - at, height()), Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m_sub, Qt::ElideRight, right - at));
+    p.setPen(m_locked ? amber : pal.color(QPalette::PlaceholderText));
+    p.drawText(QRect(at, 0, right - at + 2, height()), Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m_locked ? lockWords() : m_sub, Qt::ElideRight, right - at + 2));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

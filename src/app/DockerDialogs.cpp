@@ -2,6 +2,7 @@
 
 #include "DockerTabs.h"         // FactGrid
 #include "FileDialogs.h"
+#include "ReadOnly.h"
 #include "Themes.h"
 #include "core/Format.h"
 
@@ -432,9 +433,10 @@ void ComposeEditor::openFile()
         self->m_file = r.file;
         self->m_read = true;
         self->m_edit->setPlainText(r.file.text);
-        self->m_edit->setReadOnly(!r.file.writable);
-        self->tell(r.file.writable ? QStringLiteral("The version before each save is kept beside it, as %1.").arg(core::config::olderVersionOf(r.file.path).section(QLatin1Char('/'), -1))
-                                   : QStringLiteral("Your user name on the server may read this file, but not change it."), r.file.writable ? "" : "warn");
+        const QString locked = self->m_d.locked();
+        self->m_edit->setReadOnly(!r.file.writable || !locked.isEmpty());
+        self->tell(!locked.isEmpty() ? locked : r.file.writable ? QStringLiteral("The version before each save is kept beside it, as %1.").arg(core::config::olderVersionOf(r.file.path).section(QLatin1Char('/'), -1))
+                                   : QStringLiteral("Your user name on the server may read this file, but not change it."), r.file.writable && locked.isEmpty() ? "" : "warn");
         self->showButtons();
         self->m_edit->setFocus();
     });
@@ -501,6 +503,12 @@ void ComposeEditor::build(const QString& title)
     connect(&m_d, &DockerHost::working, this, [this] {
         if (const QString now = m_d.doing(key()); m_starting && !now.isEmpty()) tell(now + QStringLiteral("…"), "accent");
     });
+    // Locked while it is open: what was typed stays, and can be saved once the lock is off.
+    connect(&ReadOnly::all(), &ReadOnly::changed, this, [this] {
+        if (m_read && !m_new && m_d.locked().isEmpty()) m_edit->setReadOnly(!m_file.writable);
+        if (m_read && m_busy.isEmpty()) tell(m_d.locked(), "warn");
+        showButtons();
+    });
     resize(820, 640);
 }
 
@@ -533,7 +541,7 @@ void ComposeEditor::setBusy(const QString& why)
 
 void ComposeEditor::showButtons()
 {
-    QString why = !m_busy.isEmpty() ? m_busy : !m_read ? QStringLiteral("The file couldn't be read.") : m_edit->isReadOnly() ? QStringLiteral("Your user name on the server may read this file, but not change it.") : QString();
+    QString why = !m_busy.isEmpty() ? m_busy : !m_read ? QStringLiteral("The file couldn't be read.") : !m_d.locked().isEmpty() ? m_d.locked() : m_edit->isReadOnly() ? QStringLiteral("Your user name on the server may read this file, but not change it.") : QString();
     if (m_new) {
         const QString name = m_name->text().trimmed();
         QString bad = name.isEmpty() ? QString() : stackNameProblem(name);

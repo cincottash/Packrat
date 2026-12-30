@@ -1,6 +1,7 @@
 #include "DockerPage.h"
 
 #include "AppData.h"
+#include "ReadOnly.h"
 #include "Asks.h"
 #include "DockerDialogs.h"
 #include "DockerSample.h"
@@ -228,6 +229,8 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
         const QString no = m_docker->host().version.isEmpty() ? QStringLiteral("Connect to Docker first.") : QString();
         for (const int i : {0, 1, 2, 4, 5}) menus::setAvailable(a.at(i), no.isEmpty(), no);
         if (no.isEmpty() && !m_stacks->newButton()->isEnabled()) menus::setAvailable(a.at(4), false, m_stacks->newButton()->toolTip());
+        if (const QString locked = m_docker->locked(); no.isEmpty() && !locked.isEmpty())
+            for (const int i : {2, 4, 5}) menus::setAvailable(a.at(i), false, locked);
         menus::setAvailable(a.at(7), server() && !m_connectedHere && !m_connecting, !server() ? QStringLiteral("Add a server on the Files page first.") : QStringLiteral("Already connected."));
         menus::setAvailable(a.at(8), m_connectedHere, QStringLiteral("Not connected."));
     });
@@ -281,6 +284,8 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
         }
         showBottom();
     });
+    connect(&ReadOnly::all(), &ReadOnly::changed, this, &DockerPage::showBottom);
+    ReadOnly::all().addWork(this, [this](const QString& name) { return m_docker->profile().name == name ? m_docker->doingNow() : QString(); });
     serversChanged();
 }
 
@@ -306,6 +311,7 @@ void DockerPage::serversChanged()
     const QSignalBlocker quiet(m_servers);
     m_servers->clear();
     for (const core::SshProfile& p : m_s.servers) m_servers->addItem(p.name, p.name);
+    ReadOnly::mark(m_servers);
     const core::SshProfile* p = server();
     if (p) m_servers->setCurrentIndex(m_servers->findData(p->name));
     // The server it is connected to was removed or renamed.
@@ -554,10 +560,11 @@ void DockerPage::showBottom()
     m_bottom->setText((twice ? text.left(end + 1) : text).replace(QLatin1Char('\n'), QLatin1String("  ")));
     m_stop->setVisible(!doing.isEmpty());
     const QString no = there ? QString() : QStringLiteral("Connect to Docker first.");
-    m_clean->setEnabled(there && m_docker->doing(QStringLiteral("clean")).isEmpty());
+    const QString locked = there ? m_docker->locked() : QString();
+    m_clean->setEnabled(there && locked.isEmpty() && m_docker->doing(QStringLiteral("clean")).isEmpty());
     m_check->setEnabled(there && !m_docker->checking());
     m_refresh->setEnabled(there);
-    for (QPushButton* one : {m_clean, m_check, m_refresh}) one->setToolTip(no.isEmpty() ? one->property("tip").toString() : no);
+    for (QPushButton* one : {m_clean, m_check, m_refresh}) one->setToolTip(!no.isEmpty() ? no : one == m_clean && !locked.isEmpty() ? locked : one->property("tip").toString());
     m_servers->setEnabled(!m_connecting && !m_docker->busy());
     m_servers->setToolTip(m_docker->busy() ? QStringLiteral("Something is still being done on this server.") : QStringLiteral("Which of your servers."));
 }
