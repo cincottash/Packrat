@@ -1735,6 +1735,7 @@ void ServerPage::editServer(const QString& name)
     p.recent = old.recent;
     for (core::SshProfile& x : m_s.servers)
         if (x.name == old.name) x = p;
+    forgetTypedSecret(old);
     if (p.name != old.name) {   // the saved secret follows the new name
         const QString secret = secrets::load(serverSecretName(old));
         if (!secret.isEmpty()) secrets::save(serverSecretName(p), secret);
@@ -1774,6 +1775,7 @@ void ServerPage::removeServer()
         return;
     if (m_conn->isOpen()) disconnect();
     secrets::remove(serverSecretName(*cur));
+    forgetTypedSecret(*cur);
     for (int i = 0; i < m_s.servers.size(); ++i)
         if (m_s.servers.at(i).name == name) m_s.servers.removeAt(i--);
     m_s.currentServer = m_s.servers.isEmpty() ? QString() : m_s.servers.first().name;

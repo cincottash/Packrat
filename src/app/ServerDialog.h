@@ -81,6 +81,21 @@ QString keySetupNote(const KeySetup& r);
 void setUpKeySignIn(QWidget* parent, const core::SshProfile& p, const QString& password, const QString& keyPath,
                     const QString& passphrase, std::function<void(KeySetup)> done, bool accept = false);
 
+// What a server is signed in to with: the password or key passphrase typed since the app was started, if it worked, else
+// the one kept in the password store. A typed one is only in memory, and only for this very address, port, user and way.
+QString serverSecret(const core::SshProfile& p);
+void serverSecretWorked(const core::SshProfile& p, const QString& secret, bool keep);
+void forgetTypedSecret(const core::SshProfile& p);
+
+// Tells every page that a server can be signed in to now, so those that wait for its password connect by themselves.
+class SignIns : public QObject {
+    Q_OBJECT
+public:
+    static SignIns& all();
+signals:
+    void worked(const QString& server);
+};
+
 // Connects conn to p: asks to trust a server seen for the first time, asks for a password or passphrase when none is
 // saved (and offers to keep it), offers Set Up Key Sign-In when key sign-in can't work yet (no key on this PC, or the
 // server doesn't know it), and tries again. updated(p) when the setup changed the server's settings (save them).

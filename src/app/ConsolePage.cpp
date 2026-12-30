@@ -181,7 +181,7 @@ void ConsolePage::openTab(const core::SshProfile& p, const QString& title, const
     term->setFocus();   // what is typed while it connects isn't lost: the session keeps it
     applyLook();
     term->feed(QStringLiteral("Connecting to %1 (%2@%3)…\r\n").arg(p.name, p.user, p.address()).toUtf8());
-    start(term, p, secrets::load(serverSecretName(p)), false, first, 0);
+    start(term, p, serverSecret(p), false, first, 0);
     emit badgeChanged();
     emit statusChanged();
 }
@@ -211,8 +211,8 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
             log(QStringLiteral("The command is typed in. Press Enter to run it."));
         });
     }
-    connect(session, &ShellSession::opened, this, [this, t, p, secret, keep] {
-        if (keep) secrets::save(serverSecretName(p), secret);   // typed now, and it has worked
+    connect(session, &ShellSession::opened, this, [this, t, p, secret, keep, round] {
+        if (round > 0 && !secret.isEmpty()) serverSecretWorked(p, secret, keep);   // typed now, and it has worked
         if (t) t->setFocus();
         log(QString());
     });
@@ -229,6 +229,7 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
             if (t) ended(t, QStringLiteral("Not connected."), p, secret, false, first);
             return;
         } else if (round < 4 && secretHelps(p, error, secret)) {
+            if (!secret.isEmpty()) forgetTypedSecret(p);
             if (const auto typed = askSecret(this, p, secret, round > 0, keep)) {
                 if (t) start(t, p, typed->text, true, first, round + 1, typed->keep);
                 return;

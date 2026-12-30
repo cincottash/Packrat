@@ -114,6 +114,7 @@ QRadioButton::indicator { width: 12px; height: 12px; border: 2px solid @muted; b
 QRadioButton::indicator:hover { border-color: @accent; }
 QRadioButton::indicator:checked { width: 6px; height: 6px; border: 5px solid @accent; background: @accent_text; }
 QRadioButton::indicator:disabled { border-color: @border; background: @track; }
+QRadioButton::indicator:checked:disabled { border: 5px solid @muted; background: @input; }
 QComboBox QAbstractItemView { background: @card; border: 1px solid @border; selection-background-color: @accent;
     selection-color: @accent_text; }
 QSpinBox::up-button, QSpinBox::down-button, QDateTimeEdit::up-button, QDateTimeEdit::down-button { width: 16px; border: none; }

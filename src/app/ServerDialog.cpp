@@ -453,6 +453,39 @@ QString notSignedIn() { return QStringLiteral("Not signed in."); }
 static QString notTrusted() { return QStringLiteral("Not connected: the server's key wasn't trusted."); }
 bool wasCancelled(const QString& error) { return error == notSignedIn() || error == notTrusted(); }
 
+namespace {
+QHash<QString, QString>& typedSecrets()
+{
+    static QHash<QString, QString> all;
+    return all;
+}
+QString typedKey(const core::SshProfile& p)
+{
+    return QStringList{p.name, p.auth, p.user, p.host, p.tailscaleHost, QString::number(p.port), p.keyFile}.join(QChar(0x1f));
+}
+}  // namespace
+
+QString serverSecret(const core::SshProfile& p)
+{
+    const QString typed = typedSecrets().value(typedKey(p));   // (it has worked, and later than a kept one)
+    return !typed.isEmpty() ? typed : secrets::load(serverSecretName(p));
+}
+
+void serverSecretWorked(const core::SshProfile& p, const QString& secret, bool keep)
+{
+    if (keep) secrets::save(serverSecretName(p), secret);
+    if (!secret.isEmpty()) typedSecrets().insert(typedKey(p), secret);
+    emit SignIns::all().worked(p.name);
+}
+
+void forgetTypedSecret(const core::SshProfile& p) { typedSecrets().remove(typedKey(p)); }
+
+SignIns& SignIns::all()
+{
+    static SignIns one;
+    return one;
+}
+
 void storeServer(QList<core::SshProfile>& servers, const core::SshProfile& p)
 {
     for (core::SshProfile& s : servers)
@@ -474,7 +507,7 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
             QPointer<QWidget> w(parent);
             conn->open(p, secret, knownHostsFile(), accept, [conn, p, w, done, updated, secret, accept, round, typed, keep](SshConnection::Opened o) {
                 if (o.ok) {
-                    if (typed && keep) secrets::save(serverSecretName(p), secret);
+                    if (typed) serverSecretWorked(p, secret, keep);
                     done(true, QString());
                     return;
                 }
@@ -515,11 +548,12 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                         withKey.keyFile = r.keyPath;
                         if (r.wsl) withKey.wslKey = true;
                         if (updated) updated(withKey);
-                        go(conn, withKey, w, done, updated, r.made ? QString() : secrets::load(serverSecretName(p)), false, round + 1);
+                        go(conn, withKey, w, done, updated, r.made ? QString() : serverSecret(p), false, round + 1);
                     });
                     return;
                 }
                 if (secretHelps(p, o.error, secret)) {
+                    if (!secret.isEmpty()) forgetTypedSecret(p);
                     const auto t = askSecret(w, p, secret, typed, keep);
                     if (!t) {
                         done(false, notSignedIn());
@@ -532,5 +566,5 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
             });
         }
     };
-    Try::go(conn, p, parent, done, updated, secrets::load(serverSecretName(p)), false, 0);
+    Try::go(conn, p, parent, done, updated, serverSecret(p), false, 0);
 }
