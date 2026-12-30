@@ -264,6 +264,8 @@ QToolButton#fileTool[danger="true"] { color: @err; }
 QToolButton#primary { background: @accent; color: @accent_text; border: none; border-radius: 7px; font-weight: 600; padding: 7px 14px; }
 QToolButton#primary:hover { background: @accent_hover; }
 QToolButton#primary[popupMode="1"] { padding-right: 32px; }
+QToolButton#primary[popupMode="2"] { padding-right: 26px; }
+QToolButton#primary::menu-indicator { image: url(@menuarrow); }
 QToolButton#primary::menu-button { border: none; border-left: 1px solid @accent_hover; border-top-right-radius: 7px; border-bottom-right-radius: 7px; width: 22px; }
 QToolButton#primary::menu-button:hover { background: @accent_hover; }
 QToolButton#primary:disabled { background: @track; color: @muted; }
@@ -368,6 +370,7 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     s.replace(QStringLiteral("@size"), QString::number(QApplication::font().pointSizeF()));
     const bool darkTheme = !isLight(t.c("bg"));
     s.replace(QStringLiteral("@open"), isLight(t.c("accent_text")) ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));
+    s.replace(QStringLiteral("@menuarrow"), isLight(t.c("accent_text")) ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
     s.replace(QStringLiteral("@down"), darkTheme ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
     s.replace(QStringLiteral("@left"), darkTheme ? QStringLiteral(":/left_light.svg") : QStringLiteral(":/left_dark.svg"));
     s.replace(QStringLiteral("@right"), darkTheme ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));

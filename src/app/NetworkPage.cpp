@@ -9,6 +9,7 @@
 #include "MenuHelp.h"
 #include "Net.h"
 #include "PageTable.h"
+#include "RowList.h"
 #include "RunTool.h"
 #include "core/Format.h"
 #include "core/Services.h"
@@ -155,6 +156,10 @@ QWidget* NetworkPage::buildLeft()
         QLabel* label = nullptr;
         QFrame* f = m_cards->make(title, &b, &label);
         static_cast<CardTitle*>(label)->cut = Qt::ElideRight;
+        if (title == kNpm) {                               // the longest one says how narrow the column gets: none is cut
+            label->ensurePolished();
+            label->setMinimumWidth(label->sizeHint().width());
+        }
         return f;
     };
 
@@ -294,6 +299,7 @@ QWidget* NetworkPage::buildRight()
                       &m_deviceModel);
     m_devices->setColumns({QStringLiteral("network_devices"), {240, 150, 110, 160}, 0, 200, 50, 0, Qt::AscendingOrder, {0, 0, 0, 0}, {2, 1}, {{3, QStringLiteral("Not Connected")}}},
                           &m_s.networkDevicesTableState, &m_s.tablesKeepWidths);
+    m_devices->setItemDelegateForColumn(0, new RowDelegate(m_devices, m_s, {RowDelegate::Name}));   // (with its labels, as on the Tailscale page)
     m_devices->setItemDelegateForColumn(3, new DotDelegate(m_devices));
     connect(m_devices, &ListTable::columnsChanged, this, &NetworkPage::saveSettingsSoon);
     m_devices->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -517,8 +523,9 @@ void NetworkPage::showTailscale(const core::TailscaleStatus& status)
     QList<QList<QStandardItem*>> rows;
     for (const core::ts::Machine& m : core::ts::fromStatus(m_ts)) {
         // This computer first in A to Z order; the others by name.
-        QStandardItem* name = cell(m.self ? m.name + QStringLiteral(" (This Computer)") : m.name, QStringLiteral("%1%2").arg(m.self ? 0 : 1).arg(m.name.toLower()));
+        QStandardItem* name = cell(m.name, QStringLiteral("%1%2").arg(m.self ? 0 : 1).arg(m.name.toLower()));
         name->setData(m.name, kIdRole);
+        if (m.self) name->setData(QStringList{QStringLiteral("info|This Computer")}, kMoreRole);
         name->setToolTip(m.dnsName.isEmpty() ? m.name : m.dnsName);
         const bool on = running && m.online;
         const QString st = on || !m.online ? m.statusText() : m.self ? QStringLiteral("Not Connected") : QStringLiteral("Not Known");

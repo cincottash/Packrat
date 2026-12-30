@@ -439,7 +439,7 @@ public:
         m_addSplit = new QPushButton(QStringLiteral("Add a Domain…"));
         b->addWidget(m_addSplit, 0, Qt::AlignLeft);
         cards->add(CardBoard::Right, QStringLiteral("SEARCH DOMAINS"), &b);
-        b->addWidget(note(QStringLiteral("Tried at the end of a short name: with example.org here, \"wiki\" finds wiki.example.org.")));
+        b->addWidget(note(QStringLiteral("Tried at the end of a short name: with example.org here, “wiki” finds wiki.example.org.")));
         m_searchRows = new QWidget;
         b->addWidget(m_searchRows);
         m_addSearch = new QPushButton(QStringLiteral("Add a Search Domain…"));

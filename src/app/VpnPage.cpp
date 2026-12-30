@@ -1,6 +1,7 @@
 #include "VpnPage.h"
 
 #include "AppData.h"
+#include "Bubble.h"
 #include "Dashboard.h"
 #include "MenuHelp.h"
 #include "NetAdapters.h"
@@ -624,6 +625,7 @@ QString VpnPage::addFile(const QString& file)
 
 void VpnPage::addVpn(const QStringList& dropped)
 {
+    Bubble::clear(this);                                   // what was said about the one before
     // What isn't a VPN's file is said at once, before anything is asked.
     QStringList files, bad;
     QString kind;
