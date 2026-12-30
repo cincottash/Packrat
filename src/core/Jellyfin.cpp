@@ -67,10 +67,19 @@ QString joined(const QStringList& l)          // "HEVC video and DTS sound"
     return QStringLiteral("%1 and %2").arg(l.mid(0, l.size() - 1).join(q(", ")), l.last());
 }
 
+// "2:00 AM": as this computer writes a time.
 QString timeOfDay(qint64 ticks)
 {
     const int minutes = int(ticks / kTicks / 60) % (24 * 60);
-    return QStringLiteral("%1:%2").arg(minutes / 60, 2, 10, QLatin1Char('0')).arg(minutes % 60, 2, 10, QLatin1Char('0'));
+    return QLocale::system().toString(QTime(minutes / 60, minutes % 60), QLocale::ShortFormat);
+}
+
+// "Early Films (1902)": "Early Films". A show or movie that wasn't matched is called like its folder; its year is told beside it.
+QString withoutYear(const QString& name, int year)
+{
+    static const QRegularExpression end(q("\\s*\\(((?:18|19|20)\\d\\d)\\)$"));
+    const auto m = end.match(name);
+    return m.hasMatch() && m.capturedStart() > 0 && (year <= 0 || m.captured(1).toInt() == year) ? name.left(m.capturedStart()) : name;
 }
 
 }  // namespace
@@ -107,6 +116,8 @@ Item parseItem(const QJsonObject& o)
     i.artist = str(o, "AlbumArtist");
     if (i.artist.isEmpty()) i.artist = texts(o.value(QLatin1String("Artists"))).join(q(", "));
     i.year = num(o, "ProductionYear");
+    if (i.type == QLatin1String("Series") || i.type == QLatin1String("Movie")) i.name = withoutYear(i.name, i.year);
+    i.series = withoutYear(i.series, 0);
     i.season = num(o, "ParentIndexNumber", -1);
     i.episode = num(o, "IndexNumber", -1);
     i.episodeEnd = num(o, "IndexNumberEnd", -1);
@@ -440,14 +451,19 @@ QList<Backup> parseBackups(const QJsonDocument& d)
 
 QList<Drive> parseStorage(const QJsonDocument& d)
 {
+    // One line for each drive. In a container every folder calls itself a device of its own: then the numbers tell that two
+    // are on the same drive (they are asked one after the other, so the free room may differ a little).
     QList<Drive> l;
-    QStringList known;                        // each drive's id, or its numbers where there is none
+    QStringList known;                        // each drive's id
+    constexpr qint64 kNear = 256LL << 20;
     const auto add = [&](const QJsonObject& f, const QString& holds) {
         if (str(f, "Path").isEmpty()) return;
         const qint64 used = big(f, "UsedSpace"), free = big(f, "FreeSpace");
         if (used < 0 || free < 0 || used + free <= 0) return;      // (a folder that isn't there: -1)
-        const QString device = str(f, "DeviceId").isEmpty() ? QStringLiteral("%1/%2").arg(used).arg(free) : str(f, "DeviceId");
-        qsizetype at = known.indexOf(device);
+        const QString device = str(f, "DeviceId");
+        qsizetype at = device.isEmpty() ? -1 : known.indexOf(device);
+        for (qsizetype k = 0; k < l.size() && at < 0; ++k)
+            if (l.at(k).used + l.at(k).free == used + free && qAbs(l.at(k).free - free) < kNear) at = k;
         if (at < 0) {
             at = known.size();
             known << device;
@@ -457,12 +473,16 @@ QList<Drive> parseStorage(const QJsonDocument& d)
         if (!l[at].folders.contains(str(f, "Path"))) l[at].folders << str(f, "Path");
     };
     const QJsonObject o = d.object();
-    for (const char* own : {"ProgramDataFolder", "InternalMetadataFolder", "CacheFolder", "ImageCacheFolder", "TranscodingTempFolder", "LogFolder"})
-        add(o.value(QLatin1String(own)).toObject(), QLatin1String(own) == QLatin1String("TranscodingTempFolder") ? q("Converted Video") : q("Jellyfin's Own Files"));
+    // (its cache and what it converts are told apart only when they are on a drive of their own)
+    const QString mine = q("Jellyfin's Own Files"), cache = q("Pictures It Keeps Ready"), video = q("Converted Video");
+    for (const auto& [own, holds] : std::initializer_list<QPair<const char*, QString>>{{"ProgramDataFolder", mine}, {"InternalMetadataFolder", mine}, {"LogFolder", mine}, {"CacheFolder", cache}, {"ImageCacheFolder", cache}, {"TranscodingTempFolder", video}})
+        add(o.value(QLatin1String(own)).toObject(), holds);
     for (const QJsonValue& v : o.value(QLatin1String("Libraries")).toArray())
         for (const QJsonValue& f : v.toObject().value(QLatin1String("Folders")).toArray()) add(f.toObject(), str(v.toObject(), "Name"));
-    for (Drive& x : l)
-        if (x.holds.size() > 1 && x.holds.contains(q("Jellyfin's Own Files"))) x.holds.removeAll(q("Converted Video"));
+    for (Drive& x : l) {
+        if (x.holds.contains(mine)) x.holds.removeAll(cache);
+        if (x.holds.contains(mine) || x.holds.contains(cache)) x.holds.removeAll(video);
+    }
     return l;
 }
 
@@ -565,11 +585,23 @@ QString facts(const Item& i)
 {
     QStringList l;
     if (i.plays() && i.ticks > 0) l << length(i.ticks);
-    if (i.type == QLatin1String("Series") && !i.status.isEmpty()) l << (i.status == QLatin1String("Ended") ? q("Ended") : q("Still running"));
-    if (!i.genres.isEmpty()) l << i.genres.mid(0, 3).join(q(", "));
     if (!i.age.isEmpty()) l << i.age;
-    if (i.rating > 0) l << QStringLiteral("rated %1").arg(QLocale().toString(i.rating, 'f', 1));
-    return l.join(q(", "));
+    if (i.rating > 0) l << QStringLiteral("★ %1").arg(QLocale().toString(i.rating, 'f', 1));
+    if (!i.genres.isEmpty()) l << i.genres.mid(0, 3).join(q(", "));
+    if (i.type == QLatin1String("Series") && !i.status.isEmpty()) l << (i.status == QLatin1String("Ended") ? q("Ended") : q("Still Running"));
+    return l.join(q(" · "));
+}
+
+QString kindOfFile(const Item& i)
+{
+    // Jellyfin names all the kinds that its reader can open ("mov,mp4,m4a,3gp"): the file's own ending says which one it is.
+    const QStringList all = i.container.toLower().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    const QString name = i.path.section(QLatin1Char('/'), -1).section(QLatin1Char('\\'), -1), end = name.contains(QLatin1Char('.')) ? name.section(QLatin1Char('.'), -1).toLower() : QString();
+    if (all.isEmpty()) return !i.folder && end.size() > 1 && end.size() < 6 ? end.toUpper() : QString();
+    if (all.contains(end)) return end.toUpper();
+    for (const char* usual : {"mp4", "mkv", "webm"})
+        if (all.contains(QLatin1String(usual))) return q(usual).toUpper();
+    return all.first() == QLatin1String("matroska") ? q("MKV") : all.first().toUpper();
 }
 
 QString language(const QString& code)
@@ -681,6 +713,9 @@ QList<Check> checks(const Item& i)
         if (h.isEmpty()) l << Check{true, q("Plays without converting"), q("Nearly every device plays this video and sound as they are.") + note};
         else l << Check{false, q("Some devices need converting"), QStringLiteral("Not every device can play %1. For those Jellyfin converts it while they play.").arg(joined(h)) + note};
     }
+    static const QStringList films{q("Movie"), q("Episode"), q("Video"), q("MusicVideo")};
+    if (i.size > 0 && films.contains(i.type) && std::none_of(i.streams.cbegin(), i.streams.cend(), [](const Stream& s) { return s.type == QLatin1String("Video"); }))
+        l << Check{false, q("No video was found in this file"), q("Jellyfin found no picture in it. The file may be damaged, or only a part of it is there."), true};
     return l;
 }
 
@@ -758,7 +793,7 @@ QString why(const Session& s)
         else if (r == QLatin1String("AudioCodecNotSupported") || r == QLatin1String("AudioProfileNotSupported") || r == QLatin1String("AudioIsExternal") || r == QLatin1String("SecondaryAudioNotSupported") || r == QLatin1String("AudioSampleRateNotSupported") || r == QLatin1String("AudioBitDepthNotSupported") || r == QLatin1String("AudioBitrateNotSupported")) add(sound.isEmpty() ? q("its sound") : QStringLiteral("its %1 sound").arg(sound));
         else if (r == QLatin1String("AudioChannelsNotSupported")) add(q("so many sound channels"));
         else if (r == QLatin1String("SubtitleCodecNotSupported")) add(q("its subtitles"));
-        else if (r == QLatin1String("ContainerNotSupported")) add(s.item.container.isEmpty() ? q("this kind of file") : QStringLiteral("%1 files").arg(s.item.container.section(QLatin1Char(','), 0, 0).toUpper()));
+        else if (r == QLatin1String("ContainerNotSupported")) add(s.item.container.isEmpty() ? q("this kind of file") : QStringLiteral("%1 files").arg(kindOfFile(s.item)));
         else if (r == QLatin1String("ContainerBitrateExceedsLimit") || r == QLatin1String("VideoBitrateNotSupported")) limit = q("The file needs more than the speed limit that is set for it");
         else if (r == QLatin1String("DirectPlayError")) other = q("Playing the file as it is failed");
         else if (other.isEmpty()) other = q("Jellyfin couldn't tell whether the device plays it");
@@ -822,13 +857,18 @@ QString ago(const QDateTime& t, const QDateTime& now)
     return QStringLiteral("%1 years ago").arg(days / 365);
 }
 
+QString agoIn(const QDateTime& t, const QDateTime& now)
+{
+    const QString when = ago(t, now);
+    return when == QLatin1String("Now") ? q("just now") : when == QLatin1String("Yesterday") ? q("yesterday") : when == QLatin1String("Never") ? q("never") : when;
+}
+
 QString taskState(const Task& t, const QDateTime& now)
 {
     if (t.stopping) return q("Stopping");
     if (t.running) return t.progress > 0 ? QStringLiteral("Running, %1%").arg(qRound(t.progress * 100)) : q("Running");
     if (t.ended.isEmpty()) return q("Never ran");
-    const QString when = ago(t.to, now);
-    const QString when2 = when == QLatin1String("Now") ? q("just now") : when == QLatin1String("Yesterday") ? q("yesterday") : when;
+    const QString when2 = agoIn(t.to, now);
     if (t.ended == QLatin1String("Failed")) return QStringLiteral("Failed %1").arg(when2);
     if (t.ended == QLatin1String("Cancelled")) return QStringLiteral("Stopped %1").arg(when2);
     if (t.ended == QLatin1String("Aborted")) return QStringLiteral("Cut off %1").arg(when2);
@@ -836,7 +876,65 @@ QString taskState(const Task& t, const QDateTime& now)
     return took.isEmpty() ? QStringLiteral("Ran %1").arg(when2) : QStringLiteral("Ran %1, took %2").arg(when2, took);
 }
 
-QString roleText(const User& u) { return (u.admin ? q("Administrator") : q("User")) + (u.off ? q(", off") : QString()); }
+QString roleText(const User& u) { return u.admin ? q("Administrator") : q("User"); }
+
+QString userNameProblem(const QString& name, const QStringList& others)
+{
+    // What Jellyfin takes: letters and digits of every language, a space inside, and - ' . _ @ +
+    static const QRegularExpression good(q("^[\\w \\-'._@+]+$"), QRegularExpression::UseUnicodePropertiesOption);
+    if (name.trimmed().isEmpty()) return q("Type a name first.");
+    if (!good.match(name.trimmed()).hasMatch()) return q("A name can have letters, digits, spaces and - ' . _ @ + only.");
+    for (const QString& o : others)
+        if (!o.compare(name.trimmed(), Qt::CaseInsensitive)) return QStringLiteral("There is a user %1 already.").arg(o);
+    return {};
+}
+
+QString libraryNameProblem(const QString& name, const QStringList& others)
+{
+    static const QRegularExpression bad(q("[/\\\\:*?\"<>|]"));    // (it is a folder's name on the server)
+    if (name.trimmed().isEmpty()) return q("Type a name first.");
+    if (name.contains(bad)) return q("A library's name can't have / \\ : * ? \" < > or | in it.");
+    for (const QString& o : others)
+        if (!o.compare(name.trimmed(), Qt::CaseInsensitive)) return QStringLiteral("There is a library %1 already.").arg(o);
+    return {};
+}
+
+QString freeName(const QString& name, const QStringList& others)
+{
+    QString one = name;
+    for (int n = 2; others.contains(one, Qt::CaseInsensitive); ++n) one = QStringLiteral("%1 %2").arg(name).arg(n);
+    return one;
+}
+
+QTime readTime(const QString& typed)
+{
+    // "4:30 PM", "4.30pm", "4 p.m.", "16:30", "1630", "7"
+    static const QRegularExpression look(q("^(\\d{1,2})(?:[:.h ]?(\\d{2}))?\\s*(?:([ap])\\.?(?:m\\.?)?)?$"), QRegularExpression::CaseInsensitiveOption);
+    const auto m = look.match(QString(typed).replace(QChar(0x202f), QLatin1Char(' ')).simplified());
+    if (!m.hasMatch()) return QLocale::system().toTime(typed.simplified(), QLocale::ShortFormat);
+    int hour = m.captured(1).toInt();
+    const QString half = m.captured(3).toLower();
+    if (!half.isEmpty() && (hour < 1 || hour > 12)) return {};
+    if (!half.isEmpty()) hour = hour % 12 + (half == QLatin1String("p") ? 12 : 0);
+    return QTime(hour, m.captured(2).toInt());                    // (not a time: an invalid one)
+}
+
+bool isAddress(const QString& text, bool range)
+{
+    const QString host = text.section(QLatin1Char('/'), 0, 0);
+    if (QHostAddress(host).isNull() || (!host.contains(QLatin1Char(':')) && host.count(QLatin1Char('.')) != 3)) return false;
+    if (!text.contains(QLatin1Char('/'))) return true;
+    bool number = false;
+    const int bits = text.section(QLatin1Char('/'), 1).toInt(&number);
+    return range && number && bits >= 0 && bits <= (host.contains(QLatin1Char(':')) ? 128 : 32);
+}
+
+bool fits(const QString& needs, const QString& server)
+{
+    // Every second number of a version ("10.11") is another way for plugins to talk to Jellyfin.
+    const QStringList a = needs.split(QLatin1Char('.')), b = server.split(QLatin1Char('.'));
+    return needs.isEmpty() || server.isEmpty() || a.size() < 2 || b.size() < 2 || (a.at(0) == b.at(0) && a.at(1) == b.at(1));
+}
 
 QString plainId(const QString& id) { return QString(id).remove(QLatin1Char('-')).toLower(); }
 

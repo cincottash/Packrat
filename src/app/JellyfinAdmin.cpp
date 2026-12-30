@@ -30,7 +30,6 @@
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QStyle>
-#include <QTimeEdit>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -107,14 +106,14 @@ public:
     DashboardPlace(P& c, Settings& s, JellyActions& a)
         : JellyPlace(c, s, a, q("jellyfin_dashboard"), {{P::Sessions, 5}, {P::Info, 30}, {P::Libraries, 30}, {P::Tasks, 10}, {P::Activity, 20}, {P::Counts, 300}, {P::Storage, 300}, {P::Users, 60}})
     {
-        m_board->grid()->setRowHeights(42, 72);
-        m_board->add(Kind{.id = q("watching"), .name = q("Watching Now"), .usual = QRect(0, 0, 8, 4), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
+        m_board->grid()->setRowHeights(44, 72);
+        m_board->add(Kind{.id = q("watching"), .name = q("Watching Now"), .usual = QRect(0, 0, 8, 3), .least = QSize(4, 2), .fill = [this](QVBoxLayout* l) {
             m_watching = new jellyparts::Watching(m_c);
             l->addWidget(dash::scrolled(m_watching), 1);
             connect(m_watching, &jellyparts::Watching::said, this, &JellyPlace::said);
             connect(m_watching, &jellyparts::Watching::opened, &m_do, &JellyActions::openWanted);
-        }, .tip = q("What is being played, for whom, and whether Jellyfin has to convert it.")});
-        m_board->add(Kind{.id = q("server"), .name = q("Server"), .usual = QRect(8, 0, 4, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
+        }, .tip = q("What is being played, for whom, and whether Jellyfin has to convert it."), .low = 2});
+        m_board->add(Kind{.id = q("server"), .name = q("Server"), .usual = QRect(8, 0, 4, 3), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
             m_server = new Rows(Rows::Facts);
             l->addWidget(dash::scrolled(m_server), 1);
             auto* row = new WrapRow(8);
@@ -126,12 +125,12 @@ public:
             });
             l->addLayout(row);
         }});
-        m_board->add(Kind{.id = q("libraries"), .name = q("Libraries"), .usual = QRect(0, 4, 8, 3), .least = QSize(4, 2), .fill = [this](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("libraries"), .name = q("Libraries"), .usual = QRect(0, 3, 8, 2), .least = QSize(4, 2), .fill = [this](QVBoxLayout* l) {
             m_libraries = new Rows(Rows::Table);
             l->addWidget(dash::scrolled(m_libraries), 1);
             connect(m_libraries, &Rows::opened, this, [this](const QString& id) { emit placeWanted(q("library/") + id); });
         }, .tip = q("What is in each library, its folder, and when it was looked through last."), .link = q("Add Library…"), .linked = [this] { emit placeWanted(q("libraries/add")); }});
-        m_board->add(Kind{.id = q("tasks"), .name = q("Running Tasks"), .usual = QRect(8, 4, 4, 3), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("tasks"), .name = q("Running Tasks"), .usual = QRect(8, 3, 4, 2), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
             QVBoxLayout* v = inside(l, 8);
             m_tasks = new Rows(Rows::Bars);
             m_tasks->setEmptyText(q("Nothing is running."));
@@ -141,21 +140,22 @@ public:
             v->addWidget(m_next);
             v->addStretch(1);
         }, .link = q("All Tasks"), .linked = [this] { emit placeWanted(q("tasks")); }});
-        m_board->add(Kind{.id = q("activity"), .name = q("Activity"), .usual = QRect(0, 7, 8, 5), .least = QSize(4, 2), .fill = [this](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("activity"), .name = q("Activity"), .usual = QRect(0, 5, 8, 6), .least = QSize(4, 2), .fill = [this](QVBoxLayout* l) {
             m_activity = new Rows(Rows::Table);
             m_activity->setPlain(true);
-            l->addWidget(dash::scrolled(m_activity), 1);
+            m_activity->setWhole(true);                           // the older ones are under All Activity
+            l->addWidget(m_activity, 1);
             connect(m_activity, &Rows::opened, this, [this](const QString& id) {
                 Item i;
                 i.id = id;
                 emit m_do.openWanted(i);
             });
         }, .link = q("All Activity"), .linked = [this] { emit placeWanted(q("activity")); }});
-        m_board->add(Kind{.id = q("space"), .name = q("Space"), .usual = QRect(8, 7, 4, 5), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("space"), .name = q("Space"), .usual = QRect(8, 5, 4, 3), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
             m_space = new Rows(Rows::Bars);
             l->addWidget(dash::scrolled(m_space), 1);
         }, .tip = q("The drives that Jellyfin's libraries and its own files are on.")});
-        m_board->add(Kind{.id = q("counts"), .name = q("In All Libraries"), .usual = QRect(0, 0, 4, 4), .atStart = false, .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("counts"), .name = q("In All Libraries"), .usual = QRect(8, 8, 4, 3), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
             m_counts = new Rows(Rows::Facts);
             l->addWidget(dash::scrolled(m_counts), 1);
         }, .tip = q("How many movies, shows, episodes, albums and songs there are.")});
@@ -186,13 +186,11 @@ public:
             may(m_scan, scanning ? q("It is being done right now.") : QString(), q("Looks for new, changed and removed files in every library."));
         }
         if (m_libraries) {
-            QHash<QString, int> kinds;
-            for (const Library& x : m_c.libraries()) ++kinds[x.kind];
             QList<Row> l;
             for (const Library& x : m_c.libraries()) {
-                const QString count = libraryCount(x, m_c.counts(), kinds.value(x.kind)), folder = x.folders.isEmpty() ? QString() : x.folders.first() + (x.folders.size() > 1 ? QStringLiteral(" and %1 more").arg(x.folders.size() - 1) : QString());
+                const QString count = m_c.countOf(x), folder = x.folders.isEmpty() ? QString() : x.folders.first() + (x.folders.size() > 1 ? QStringLiteral(" and %1 more").arg(x.folders.size() - 1) : QString());
                 l << Row{.name = x.name, .text = count.isEmpty() ? folder : folder.isEmpty() ? count : QStringLiteral("%1 in %2").arg(count, folder),
-                         .right = x.progress >= 0 ? percent(x.progress * 100) : scanning ? q("Being scanned") : scan && scan->to.isValid() ? ago(scan->to, now()) : QString(),
+                         .right = x.progress >= 0 ? percent(x.progress * 100) : scanning ? q("Being scanned") : scan && scan->to.isValid() ? QStringLiteral("Scanned %1").arg(agoIn(scan->to, now())) : QString(),
                          .share = x.progress, .key = x.id, .tip = x.folders.join(QLatin1Char('\n')), .icon = libraryIcon(x.kind)};
             }
             m_libraries->setRows(l);
@@ -243,7 +241,7 @@ public:
             QList<User> all = m_c.users();
             std::stable_sort(all.begin(), all.end(), [](const User& a, const User& b) { return a.seen > b.seen; });
             QList<Row> l;
-            for (const User& u : std::as_const(all)) l << Row{.name = u.name, .text = roleText(u), .right = ago(u.seen, now()), .tone = u.off ? q("idle") : u.seen.isValid() && u.seen.secsTo(now()) < 300 ? q("ok") : q("muted"), .dot = true, .key = u.id};
+            for (const User& u : std::as_const(all)) l << Row{.name = u.name, .text = roleText(u) + (u.off ? q(", turned off") : QString()), .right = ago(u.seen, now()), .tone = u.off ? q("idle") : u.seen.isValid() && u.seen.secsTo(now()) < 300 ? q("ok") : q("muted"), .dot = true, .key = u.id};
             m_users->setRows(l);
             empty(m_users, P::Users, q("There is no user yet."));
         }
@@ -262,7 +260,7 @@ private:
 List::Shape deviceShape(const char* key, bool search)
 {
     return {.key = q(key), .headers = {q("Device"), q("App"), q("User"), q("Last Seen"), QString()}, .kinds = {RowKind::Name, RowKind::Text, RowKind::Text, RowKind::Text, RowKind::Button},
-            .columns = {.widths = {260, 190, 130, 120, 110}, .sortColumn = 3, .sortOrder = Qt::DescendingOrder, .least = {0, 110, 70, 0, 0}}, .search = search ? q("Search for a device, an app or a user") : QString()};
+            .columns = {.widths = {260, 190, 130, 120, 110}, .sortColumn = 3, .sortOrder = Qt::DescendingOrder, .least = {0, 110, 70, 0, 0}, .goFirst = {1, 2}}, .search = search ? q("Search for a device, an app or a user") : QString()};
 }
 
 QList<QList<QStandardItem*>> deviceRows(const P& c)
@@ -282,7 +280,7 @@ void signOutDevice(P& c, const QString& id, const std::function<AskDialog*(const
 {
     for (const Device& d : c.devices()) {
         if (d.id != id || id == c.deviceId()) continue;
-        sure(QStringLiteral("Sign Out %1").arg(d.name), QStringLiteral("%1 is signed out on this device (%2). To watch there again, somebody signs in again.").arg(d.user.isEmpty() ? q("Its user") : d.user, d.app), q("Sign Out"),
+        sure(QStringLiteral("Sign Out %1").arg(d.name), QStringLiteral("%1 is signed out on this device (%2), and has to sign in there again to watch.").arg(d.user.isEmpty() ? q("Its user") : d.user, d.app), q("Sign Out"),
              [&c, id](P::Done done) { c.change("DELETE", q("/Devices"), {{q("id"), id}}, {}, {P::Devices, P::Sessions}, done); });
     }
 }
@@ -297,11 +295,14 @@ public:
         m_board->grid()->setRowHeights(42, 72);
         m_board->add(Kind{.id = q("users"), .name = q("Users"), .usual = QRect(0, 0, 7, 10), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
             m_list = list(l, {.key = q("jellyfin_users"), .headers = {q("Name"), q("Role"), q("Libraries"), q("Last Seen"), QString()}, .kinds = {RowKind::Name, RowKind::Text, RowKind::Text, RowKind::Text, RowKind::Menu},
-                              .columns = {.widths = {150, 130, 170, 110, 44}, .fillMin = 110, .sortColumn = 0, .least = {0, 90, 90, 0, 44}}});
+                              .columns = {.widths = {150, 130, 170, 110, 44}, .fillMin = 170, .sortColumn = 0, .least = {0, 90, 90, 0, 44}, .goFirst = {3, 2, 1}}});
             m_list->menuFor = [this](const QString& id) { return menuFor(id); };
+            m_list->rename = [this](const QString& id) { if (const User* u = user(id)) rename(*u); };
+            m_list->remove = [this](const QString& id) { if (const User* u = user(id)) remove(*u); };
             connect(m_list, &List::chosenChanged, this, [this] { showUser(); });
-        }, .link = q("Add User…"), .linked = [this] { addUser(); }});
-        m_board->add(Kind{.id = q("user"), .name = q("The Chosen User"), .usual = QRect(7, 0, 5, 10), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) { makeDetails(l); }});
+            connect(m_list, &List::clicked, this, [this](const QString&, int column) { if (column < 4) reveal(q("user")); });
+        }, .link = q("Add User…"), .linked = [this] { addUser(); }, .low = 5});
+        m_board->add(Kind{.id = q("user"), .name = q("The Chosen User"), .usual = QRect(7, 0, 5, 10), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) { makeDetails(l); }, .low = 8});
         m_board->add(Kind{.id = q("devices"), .name = q("Signed In"), .usual = QRect(0, 10, 12, 4), .least = QSize(5, 3), .fill = [this](QVBoxLayout* l) {
             m_devices = list(l, deviceShape("jellyfin_signed_in", false));
             connect(m_devices, &List::clicked, this, [this](const QString& id, int column) {
@@ -316,7 +317,12 @@ public:
         if (m_list) {
             QList<QList<QStandardItem*>> rows;
             for (const User& u : m_c.users()) {
-                QList<QStandardItem*> r = List::row(u.id, u.name, plainId(u.id) == plainId(m_c.userId()) ? QStringList{q("info|You")} : QStringList());
+                QStringList chips;
+                if (isMe(u)) chips << q("info|You");
+                if (u.off) chips << q("idle|Turned Off");
+                if (!u.password) chips << q("warn|No Password");
+                QList<QStandardItem*> r = List::row(u.id, u.name, chips);
+                if (!u.password) r.first()->setToolTip(q("Anybody who knows this name can sign in with it. New Password sets one."));
                 r << List::cell(roleText(u)) << List::cell(librariesText(u, m_c.libraries())) << List::cell(ago(u.seen, now()), u.seen.isValid() ? u.seen.toSecsSinceEpoch() : 0) << List::dots();
                 r.at(3)->setToolTip(day(u.seen));
                 rows << r;
@@ -376,9 +382,10 @@ private:
                 const auto set = [this, id = u->id, key = turned ? key.mid(1) : key, value = on != turned](P::Done done) {
                     policy(id, [key, value](QJsonObject& p) { p[key] = value; }, std::move(done));
                 };
-                if (key == QLatin1String("IsAdministrator") && !on && isMe(*u)) {
-                    // One's own right, which only another administrator can give back.
-                    AskDialog* d = sure(q("Stop Managing the Server"), q("This is your own account. Without this right the admin half of this page goes away, and only another administrator can give it back."), q("Give It Up"), set);
+                if (key == QLatin1String("IsAdministrator") && (on || isMe(*u))) {
+                    // The right to everything, and one's own, which only another administrator can give back.
+                    AskDialog* d = on ? sure(QStringLiteral("Let %1 Manage the Server").arg(u->name), QStringLiteral("%1 can then change and delete everything here: the users, the libraries and the settings.").arg(u->name), q("Allow It"), set, false)
+                                      : sure(q("Stop Managing the Server"), q("This is your own account. Without this right the admin half of this page goes away, and only another administrator can give it back."), q("Give It Up"), set);
                     connect(d, &QDialog::rejected, this, [this] { refill(); });
                     return;
                 }
@@ -428,7 +435,7 @@ private:
         for (const int n : {1, 2, 3, 4, 5, 8, 10}) m_atOnce->addItem(core::fmt::countOf(n, q("Device"), q("Devices")), n);
         form->addRow(q("Speed Outside"), m_speed);
         form->addRow(q("Highest Age Rating"), m_age);
-        form->addRow(q("Signed In On"), m_atOnce);
+        form->addRow(q("Devices at Once"), m_atOnce);
         in->addLayout(form);
         const auto pick = [this](QComboBox* b, const QString& key) {
             connect(b, &QComboBox::activated, this, [this, b, key] {
@@ -474,7 +481,7 @@ private:
         const QJsonObject p = u->all.value(q("Policy")).toObject();
         for (const Option& o : std::as_const(m_options)) {
             const bool turned = o.key.startsWith(QLatin1Char('!'));
-            o.line->setWhyNot(o.key == QLatin1String("!IsDisabled") && isMe(*u) ? q("Your own account stays on.") : QString());
+            o.line->setWhyNot(o.key == QLatin1String("!IsDisabled") ? whyStaysOn(*u) : QString());
             o.line->setOn(p.value(turned ? o.key.mid(1) : o.key).toBool() != turned);
         }
         QStringList ids;
@@ -523,6 +530,8 @@ private:
         may(m_delete, isMe(*u) ? q("This is the account you are signed in with.") : QString());
     }
 
+    QString whyStaysOn(const User& u) const { return isMe(u) ? q("Your own account stays on.") : u.admin ? q("Jellyfin doesn't turn off administrators. Take the right to manage the server away first.") : QString(); }
+
     // What a user may do: the newest rights are fetched, changed and sent back, one change after the other (two switches
     // clicked quickly would else undo each other).
     void policy(const QString& id, std::function<void(QJsonObject&)> edit, P::Done done)
@@ -558,7 +567,7 @@ private:
         auto* m = new QMenu(this);
         m->addAction(q("New &Password…"), m, [this, u = *u] { password(u); });
         m->addAction(q("&Rename…"), m, [this, u = *u] { rename(u); });
-        add(m, u->off ? q("&Turn On") : q("&Turn Off"), isMe(*u) ? q("Your own account stays on.") : QString(), [this, u = *u] { policy(u.id, [off = u.off](QJsonObject& p) { p[q("IsDisabled")] = !off; }, told({})); }, q("Off: the account stays, but nobody can use it."));
+        add(m, u->off ? q("&Turn On") : q("&Turn Off"), u->off ? QString() : whyStaysOn(*u), [this, u = *u] { policy(u.id, [off = u.off](QJsonObject& p) { p[q("IsDisabled")] = !off; }, told({})); }, q("Off: the account stays, but nobody can use it."));
         m->addSeparator();
         add(m, q("&Delete…"), isMe(*u) ? q("This is the account you are signed in with.") : QString(), [this, u = *u] { remove(u); });
         return m;
@@ -578,11 +587,15 @@ private:
         auto* outside = new QCheckBox(q("Can Connect From Outside"));
         outside->setChecked(true);
         d->body()->addWidget(outside);
-        d->say(q("The new user sees all libraries. What it may do is chosen beside the list."), true);
-        const auto check = [=] {
-            const QString n = name->text().trimmed();
-            d->setReady(!n.isEmpty() && one->text() == two->text(), n.isEmpty() ? q("Type a name first.") : q("The two passwords aren't the same."));
-            outside->setToolTip(one->text().isEmpty() ? q("Without a password anybody who knows the name gets in.") : QString());
+        auto* note = d->say(QString(), true);
+        const auto check = [=, others = names()] {
+            const QString n = name->text().trimmed(), bad = userNameProblem(n, others);
+            const bool same = one->text() == two->text();
+            // (the second password is said to be another one once it is as long as the first)
+            const QString wrong = !n.isEmpty() && !bad.isEmpty() ? bad : !same && two->text().size() >= one->text().size() ? q("The two passwords aren't the same.") : QString();
+            d->setReady(bad.isEmpty() && same, bad.isEmpty() ? q("The two passwords aren't the same.") : bad);
+            d->hint(wrong);
+            note->setText(one->text().isEmpty() ? q("Without a password, anybody who knows the name can sign in with it.") : q("The new user sees all libraries. The rights are beside the list."));
         };
         for (QLineEdit* e : {name, one, two}) connect(e, &QLineEdit::textChanged, d, check);
         check();
@@ -614,7 +627,11 @@ private:
         form->addRow(q("New Password Again"), two);
         d->body()->addLayout(form);
         if (!me) d->say(QStringLiteral("%1 signs in with it from now on.").arg(u.name), true);
-        const auto check = [=] { d->setReady(!one->text().isEmpty() && one->text() == two->text(), one->text().isEmpty() ? q("Type the new password first.") : q("The two passwords aren't the same.")); };
+        const auto check = [=] {
+            const bool same = one->text() == two->text();
+            d->setReady(!one->text().isEmpty() && same, one->text().isEmpty() ? q("Type the new password first.") : q("The two passwords aren't the same."));
+            d->hint(!same && two->text().size() >= one->text().size() ? q("The two passwords aren't the same.") : QString());
+        };
         for (QLineEdit* e : {one, two}) connect(e, &QLineEdit::textChanged, d, check);
         check();
         d->setWork([this, old, one, id = u.id, name = u.name](P::Done done) {
@@ -636,7 +653,13 @@ private:
         form->addRow(q("Name"), name);
         d->body()->addLayout(form);
         d->say(q("It is also the name to sign in with."), true);
-        const auto check = [=] { d->setReady(!name->text().trimmed().isEmpty() && name->text().trimmed() != u.name, q("Type another name first.")); };
+        QStringList others = names();
+        others.removeAll(u.name);                                 // (its own, in other letters: "Kim" for "kim")
+        const auto check = [=] {
+            const QString n = name->text().trimmed(), bad = n == u.name ? q("Type another name first.") : userNameProblem(n, others);
+            d->setReady(bad.isEmpty(), bad);
+            d->hint(n.isEmpty() || n == u.name ? QString() : bad);
+        };
         connect(name, &QLineEdit::textChanged, d, check);
         check();
         d->setWork([this, name, id = u.id](P::Done done) {
@@ -655,8 +678,21 @@ private:
     void remove(const User& u)
     {
         if (isMe(u)) return;
-        sure(QStringLiteral("Delete %1").arg(u.name), QStringLiteral("The account goes away, and with it what %1 has watched, its favorites and its playlists. The movies and shows stay.").arg(u.name), q("Delete User"),
-             [this, id = u.id](P::Done done) { m_c.change("DELETE", q("/Users/") + id, {}, {}, {P::Users, P::Devices}, done); });
+        sure(QStringLiteral("Delete %1").arg(u.name), QStringLiteral("The account goes away, and with it what %1 has watched, their favorites and their playlists. The movies and shows stay.").arg(u.name), q("Delete User"),
+             [this, u](P::Done done) {
+                 m_c.change("DELETE", q("/Users/") + u.id, {}, {}, {P::Users, P::Devices}, [self = QPointer<UsersPlace>(this), done, name = u.name](bool ok, const QString& why) {
+                     done(ok, why);
+                     if (!self || !ok) return;
+                     if (self->m_list) self->m_list->table()->setFocus();      // (not on Delete User any more: that is the next one's now)
+                     emit self->said(QStringLiteral("%1 was deleted.").arg(name), false);
+                 });
+             });
+    }
+    QStringList names() const
+    {
+        QStringList l;
+        for (const User& u : m_c.users()) l << u.name;
+        return l;
     }
 
     struct Edit {
@@ -714,8 +750,9 @@ protected:
         into->addWidget(f, 1);
         m_forms << qMakePair(part, f);
         connect(f, &Form::saveWanted, this, [this, f, part, good] {
+            const QString words = f->good ? f->good(f->changedKeys()) : good;
             f->setBusy(true);
-            m_c.changeSettings(part, [f = QPointer<Form>(f)](QJsonObject& o) { if (f) f->put(o); }, [self = QPointer<FormsPlace>(this), f = QPointer<Form>(f), good](bool ok, const QString& why) {
+            m_c.changeSettings(part, [f = QPointer<Form>(f)](QJsonObject& o) { if (f) f->put(o); }, [self = QPointer<FormsPlace>(this), f = QPointer<Form>(f), good = words](bool ok, const QString& why) {
                 if (!self || !f) return;
                 if (ok) f->saved();
                 f->setBusy(false);
@@ -749,17 +786,21 @@ public:
     PlaybackPlace(P& c, Settings& s, JellyActions& a) : FormsPlace(c, s, a, q("jellyfin_playback"), {{P::Encoding, 0}, {P::Config, 0}})
     {
         m_board->grid()->setRowHeights(46, 60);
-        m_board->add(Kind{.id = q("convert"), .name = q("Converting Video"), .usual = QRect(0, 0, 7, 11), .least = QSize(4, 4), .fill = [this](QVBoxLayout* l) {
+        // What only the graphics card does is greyed while the processor does the work.
+        const auto noCard = [](const QJsonObject& o) { const QString by = o.value(q("HardwareAccelerationType")).toString(); return by.isEmpty() || by == QLatin1String("none") ? q("The processor does the work now. Choose a graphics card at Done By first.") : QString(); };
+        const auto noVaapi = [](const QJsonObject& o) { return o.value(q("HardwareAccelerationType")).toString() == QLatin1String("vaapi") ? QString() : q("Only for Intel or AMD on Linux (VAAPI), at Done By."); };
+        m_board->add(Kind{.id = q("convert"), .name = q("Converting Video"), .usual = QRect(0, 0, 7, 12), .least = QSize(4, 4), .fill = [this, noCard, noVaapi](QVBoxLayout* l) {
             form(l, P::Encoding, {
                 {.type = Field::Choice, .key = q("HardwareAccelerationType"), .title = q("Done By"), .note = q("The graphics card is many times faster than the processor."),
                  .choices = {{q("The Processor"), q("none")}, {q("NVIDIA (NVENC)"), q("nvenc")}, {q("Intel (Quick Sync)"), q("qsv")}, {q("AMD (AMF)"), q("amf")}, {q("Intel or AMD on Linux (VAAPI)"), q("vaapi")}, {q("Apple (VideoToolbox)"), q("videotoolbox")}, {q("Rockchip (RKMPP)"), q("rkmpp")}, {q("Raspberry Pi (V4L2)"), q("v4l2m2m")}}},
+                {.type = Field::Text, .key = q("VaapiDevice"), .title = q("Its Device"), .note = q("As the server names the graphics card."), .hint = q("/dev/dri/renderD128"), .off = noVaapi},
                 {.type = Field::Ticks, .key = q("HardwareDecodingCodecs"), .title = q("Kinds of Video the Card Reads"), .note = q("One that it can't read makes playing fail."),
-                 .choices = {{q("H.264"), q("h264")}, {q("HEVC"), q("hevc")}, {q("AV1"), q("av1")}, {q("VP9"), q("vp9")}, {q("VP8"), q("vp8")}, {q("VC-1"), q("vc1")}, {q("MPEG-2"), q("mpeg2video")}}},
-                {.type = Field::Switch, .key = q("EnableDecodingColorDepth10Hevc"), .title = q("The Card Reads 10-Bit HEVC")},
-                {.type = Field::Switch, .key = q("EnableHardwareEncoding"), .title = q("The Card Writes the New Video Too")},
+                 .choices = {{q("H.264"), q("h264")}, {q("HEVC"), q("hevc")}, {q("AV1"), q("av1")}, {q("VP9"), q("vp9")}, {q("VP8"), q("vp8")}, {q("VC-1"), q("vc1")}, {q("MPEG-2"), q("mpeg2video")}}, .off = noCard},
+                {.type = Field::Switch, .key = q("EnableDecodingColorDepth10Hevc"), .title = q("The Card Reads 10-Bit HEVC"), .off = noCard},
+                {.type = Field::Switch, .key = q("EnableHardwareEncoding"), .title = q("The Card Writes the New Video Too"), .off = noCard},
                 {.type = Field::Switch, .key = q("AllowHevcEncoding"), .title = q("HEVC for Devices That Play It"), .note = q("Smaller than H.264 at the same quality.")},
                 {.type = Field::Switch, .key = q("AllowAv1Encoding"), .title = q("AV1 for Devices That Play It"), .note = q("Only the newest cards write it.")},
-                {.type = Field::Choice, .key = q("EncoderPreset"), .title = q("Speed or Quality"), .choices = {{q("Automatic"), q("auto")}, {q("Fastest"), q("ultrafast")}, {q("Very Fast"), q("veryfast")}, {q("Fast"), q("fast")}, {q("Medium"), q("medium")}, {q("Slow, Better"), q("slow")}, {q("Very Slow, Best"), q("veryslow")}}},
+                {.type = Field::Choice, .key = q("EncoderPreset"), .title = q("Speed or Quality"), .choices = {{q("Automatic"), q("auto")}, {q("Fastest"), q("ultrafast")}, {q("Very Fast"), q("veryfast")}, {q("Fast"), q("fast")}, {q("Medium"), q("medium")}, {q("Slow, Better"), q("slow")}, {q("Very Slow, Best"), q("veryslow")}}, .usual = q("auto")},
                 quality("H264Crf", "H.264 Quality", {18, 20, 23, 26, 28}),
                 quality("H265Crf", "HEVC Quality", {22, 25, 28, 31, 34}),
                 {.type = Field::Choice, .key = q("EncodingThreadCount"), .title = q("Processor Threads"), .choices = {{q("Automatic"), q("-1")}, {q("1"), q("1")}, {q("2"), q("2")}, {q("4"), q("4")}, {q("6"), q("6")}, {q("8"), q("8")}, {q("12"), q("12")}, {q("16"), q("16")}, {q("All"), q("0")}}},
@@ -767,12 +808,12 @@ public:
         }});
         m_board->add(Kind{.id = q("picture"), .name = q("HDR and Old Video"), .usual = QRect(7, 0, 5, 5), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
             form(l, P::Encoding, {
-                {.type = Field::Switch, .key = q("EnableTonemapping"), .title = q("HDR Looks Right on Other Screens"), .note = q("Else its colors are pale after converting.")},
+                {.type = Field::Switch, .key = q("EnableTonemapping"), .title = q("HDR Looks Right on Other Screens"), .note = q("Without this, its colors are pale after converting.")},
                 {.type = Field::Choice, .key = q("TonemappingAlgorithm"), .title = q("How HDR Is Changed"), .choices = {{q("BT.2390"), q("bt2390")}, {q("Hable"), q("hable")}, {q("Reinhard"), q("reinhard")}, {q("Mobius"), q("mobius")}, {q("Linear"), q("linear")}, {q("Gamma"), q("gamma")}, {q("Clip"), q("clip")}, {q("None"), q("none")}}},
-                {.type = Field::Choice, .key = q("DeinterlaceMethod"), .title = q("Old TV Recordings"), .note = q("How their stripes are taken out."), .choices = {{q("Yadif"), q("yadif")}, {q("Bwdif, Better"), q("bwdif")}}},
+                {.type = Field::Choice, .key = q("DeinterlaceMethod"), .title = q("Old TV Recordings"), .note = q("How the stripes of old recordings are removed."), .choices = {{q("Yadif"), q("yadif")}, {q("Bwdif, Better"), q("bwdif")}}},
             });
         }});
-        m_board->add(Kind{.id = q("work"), .name = q("While It Converts"), .usual = QRect(7, 5, 5, 6), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("work"), .name = q("While It Converts"), .usual = QRect(7, 5, 5, 7), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
             form(l, P::Encoding, {
                 {.type = Field::Switch, .key = q("EnableThrottling"), .title = q("Pause When Far Enough Ahead"), .note = q("Saves power, and space for the converted video.")},
                 pick("ThrottleDelaySeconds", "Ahead By", {60, 120, 180, 300, 600, 1800}, seconds),
@@ -781,7 +822,7 @@ public:
                 {.type = Field::Text, .key = q("TranscodingTempPath"), .title = q("Folder for Converted Video"), .hint = q("Jellyfin's own")},
             });
         }});
-        m_board->add(Kind{.id = q("resume"), .name = q("Continue Watching"), .usual = QRect(0, 11, 5, 8), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("resume"), .name = q("Continue Watching"), .usual = QRect(0, 12, 5, 8), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
             form(l, P::Config, {
                 pick("MinResumePct", "Begun After", {0, 1, 2, 5, 10, 15}, percent, "Below that it isn't kept in Continue Watching."),
                 pick("MaxResumePct", "Watched After", {80, 85, 90, 95, 98}, percent, "From there on it counts as watched."),
@@ -790,7 +831,7 @@ public:
                  .choices = {{q("No Limit"), q("0")}, {q("80 Mbit/s"), q("80000000")}, {q("60 Mbit/s"), q("60000000")}, {q("40 Mbit/s"), q("40000000")}, {q("25 Mbit/s"), q("25000000")}, {q("20 Mbit/s"), q("20000000")}, {q("15 Mbit/s"), q("15000000")}, {q("10 Mbit/s"), q("10000000")}, {q("8 Mbit/s"), q("8000000")}, {q("4 Mbit/s"), q("4000000")}, {q("2 Mbit/s"), q("2000000")}}},
             });
         }});
-        m_board->add(Kind{.id = q("trickplay"), .name = q("Pictures Over the Time Bar"), .usual = QRect(5, 11, 7, 8), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("trickplay"), .name = q("Pictures Over the Time Bar"), .usual = QRect(5, 12, 7, 8), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
             form(l, P::Config, {
                 {.type = Field::Switch, .key = q("TrickplayOptions.EnableHwAcceleration"), .title = q("The Graphics Card Reads the Video")},
                 {.type = Field::Switch, .key = q("TrickplayOptions.EnableHwEncoding"), .title = q("The Graphics Card Makes the Pictures")},
@@ -811,8 +852,16 @@ public:
     NetworkPlace(P& c, Settings& s, JellyActions& a) : FormsPlace(c, s, a, q("jellyfin_network"), {{P::Networking, 0}})
     {
         m_board->grid()->setRowHeights(46, 60);
-        const QString later = q("Saved. It counts after Jellyfin restarts.");
-        m_board->add(Kind{.id = q("server"), .name = q("Address and Ports"), .usual = QRect(0, 0, 6, 12), .least = QSize(4, 4), .fill = [this, later](QVBoxLayout* l) {
+        const QString later = q("Saved. This takes effect after a restart of Jellyfin.");
+        // An address, or a name such as that of a container. Something with digits and dots that isn't one was mistyped.
+        const auto place = [](const QString& x) { return core::jelly::isAddress(x, true) || (!x.contains(QLatin1Char(' ')) && !x.contains(QLatin1Char('/')) && std::any_of(x.cbegin(), x.cend(), [](QChar c) { return c.isLetter(); }) && !x.contains(QLatin1Char(':'))); };
+        const auto range = [](const QString& x) { return core::jelly::isAddress(x, true); };
+        const auto lines = [](const QJsonObject& o, const char* key, const std::function<bool(const QString&)>& good, const char* like) -> QPair<QString, QString> {
+            for (const QJsonValue& v : o.value(QLatin1String(key)).toArray())
+                if (const QString x = v.toString().trimmed(); !x.isEmpty() && !good(x)) return {QLatin1String(key), QStringLiteral("“%1” isn't an address. Type one such as %2.").arg(x, QLatin1String(like))};
+            return {};
+        };
+        m_board->add(Kind{.id = q("server"), .name = q("Address and Ports"), .usual = QRect(0, 0, 6, 12), .least = QSize(4, 4), .fill = [this, later, place, lines](QVBoxLayout* l) {
             Form* f = form(l, P::Networking, {
                 {.type = Field::Number, .key = q("InternalHttpPort"), .title = q("Port"), .least = 1, .most = 65535},
                 {.type = Field::Text, .key = q("BaseUrl"), .title = q("Path"), .note = q("Only when Jellyfin is behind a proxy under a path."), .hint = q("/jellyfin")},
@@ -823,17 +872,18 @@ public:
                 {.type = Field::Text, .key = q("CertificatePath"), .title = q("Certificate"), .note = q("A .pfx file on the server."), .hint = q("/config/certificate.pfx")},
                 {.type = Field::Secret, .key = q("CertificatePassword"), .title = q("Its Password")},
             }, later);
-            f->check = [](const QJsonObject& o) {
+            f->check = [place, lines](const QJsonObject& o) -> QPair<QString, QString> {
                 const QString base = o.value(q("BaseUrl")).toString();
-                if (o.value(q("EnableHttps")).toBool() && o.value(q("InternalHttpPort")).toInt() == o.value(q("InternalHttpsPort")).toInt()) return q("The two ports have to be different ones.");
-                if (o.value(q("RequireHttps")).toBool() && !o.value(q("EnableHttps")).toBool()) return q("Only HTTPS From Outside needs Jellyfin to speak HTTPS itself.");
-                if (o.value(q("EnableHttps")).toBool() && o.value(q("CertificatePath")).toString().isEmpty()) return q("HTTPS needs a certificate.");
-                if (base.contains(QLatin1Char(' ')) || base.contains(QLatin1String("://"))) return q("The path is only the part after the address: /jellyfin");
-                return QString();
+                if (base.contains(QLatin1Char(' ')) || base.contains(QLatin1String("://"))) return {q("BaseUrl"), q("The path is only the part after the address, such as /jellyfin.")};
+                if (const auto wrong = lines(o, "LocalNetworkAddresses", place, "192.168.1.20"); !wrong.second.isEmpty()) return wrong;
+                if (o.value(q("EnableHttps")).toBool() && o.value(q("InternalHttpPort")).toInt() == o.value(q("InternalHttpsPort")).toInt()) return {q("InternalHttpsPort"), q("The two ports have to be different ones.")};
+                if (o.value(q("RequireHttps")).toBool() && !o.value(q("EnableHttps")).toBool()) return {q("RequireHttps"), q("Only HTTPS From Outside needs Jellyfin to speak HTTPS itself.")};
+                if (o.value(q("EnableHttps")).toBool() && o.value(q("CertificatePath")).toString().isEmpty()) return {q("CertificatePath"), q("HTTPS needs a certificate.")};
+                return {};
             };
         }});
-        m_board->add(Kind{.id = q("outside"), .name = q("From Outside"), .usual = QRect(6, 0, 6, 12), .least = QSize(4, 4), .fill = [this, later](QVBoxLayout* l) {
-            form(l, P::Networking, {
+        m_board->add(Kind{.id = q("outside"), .name = q("From Outside"), .usual = QRect(6, 0, 6, 12), .least = QSize(4, 4), .fill = [this, later, place, range, lines](QVBoxLayout* l) {
+            Form* f = form(l, P::Networking, {
                 {.type = Field::Switch, .key = q("EnableRemoteAccess"), .title = q("Can Be Reached From Outside"), .note = q("Off: only from your home network. Tailscale counts as outside unless it is in the list under Home Network.")},
                 {.type = Field::Lines, .key = q("KnownProxies"), .title = q("Your Proxy's Address"), .note = q("So that Jellyfin sees who really connects. For Nginx Proxy Manager in Docker: its container's address or network."), .hint = q("172.18.0.0/16")},
                 {.type = Field::Lines, .key = q("RemoteIPFilter"), .title = q("Addresses From Outside"), .note = q("One in each line. Only these may connect, or all but these."), .hint = q("203.0.113.0/24")},
@@ -842,15 +892,27 @@ public:
                 {.type = Field::Number, .key = q("PublicHttpsPort"), .title = q("HTTPS Port on Your Router"), .least = 1, .most = 65535},
                 {.type = Field::Lines, .key = q("PublishedServerUriBySubnet"), .title = q("Address It Tells Apps"), .note = q("Per network: its range, =, the address."), .hint = q("all=https://jellyfin.example.com")},
             }, later);
+            f->check = [place, range, lines](const QJsonObject& o) -> QPair<QString, QString> {
+                if (const auto wrong = lines(o, "KnownProxies", place, "172.18.0.0/16"); !wrong.second.isEmpty()) return wrong;
+                if (const auto wrong = lines(o, "RemoteIPFilter", range, "203.0.113.0/24"); !wrong.second.isEmpty()) return wrong;
+                for (const QJsonValue& v : o.value(q("PublishedServerUriBySubnet")).toArray())
+                    if (const QString x = v.toString().trimmed(); !x.isEmpty() && x.indexOf(QLatin1Char('=')) < 1) return {q("PublishedServerUriBySubnet"), QStringLiteral("“%1” needs a =, such as all=https://jellyfin.example.com.").arg(x)};
+                return {};
+            };
         }});
-        m_board->add(Kind{.id = q("home"), .name = q("Home Network"), .usual = QRect(0, 12, 12, 7), .least = QSize(4, 3), .fill = [this, later](QVBoxLayout* l) {
-            form(l, P::Networking, {
+        m_board->add(Kind{.id = q("home"), .name = q("Home Network"), .usual = QRect(0, 12, 12, 7), .least = QSize(4, 3), .fill = [this, later, range, lines](QVBoxLayout* l) {
+            Form* f = form(l, P::Networking, {
                 {.type = Field::Lines, .key = q("LocalNetworkSubnets"), .title = q("What Counts as Home"), .note = q("One in each line. Empty: all private addresses. With 100.64.0.0/10 Tailscale counts as home."), .hint = q("192.168.1.0/24")},
                 {.type = Field::Switch, .key = q("AutoDiscovery"), .title = q("Apps Find It by Themselves"), .note = q("On the home network, without typing its address.")},
                 {.type = Field::Switch, .key = q("EnableIPv4"), .title = q("IPv4")},
                 {.type = Field::Switch, .key = q("EnableIPv6"), .title = q("IPv6")},
                 {.type = Field::Switch, .key = q("IgnoreVirtualInterfaces"), .title = q("Leave Out Virtual Networks"), .note = q("Docker's and virtual machines' own.")},
             }, later);
+            f->check = [range, lines](const QJsonObject& o) -> QPair<QString, QString> {
+                if (const auto wrong = lines(o, "LocalNetworkSubnets", range, "192.168.1.0/24"); !wrong.second.isEmpty()) return wrong;
+                if (!o.value(q("EnableIPv4")).toBool() && !o.value(q("EnableIPv6")).toBool()) return {q("EnableIPv4"), q("Jellyfin needs IPv4 or IPv6.")};
+                return {};
+            };
         }});
         start();
     }
@@ -860,7 +922,7 @@ class SettingsPlace : public FormsPlace {
 public:
     SettingsPlace(P& c, Settings& s, JellyActions& a) : FormsPlace(c, s, a, q("jellyfin_settings"), {{P::Config, 0}, {P::Branding, 0}})
     {
-        m_board->grid()->setRowHeights(46, 60);
+        m_board->grid()->setRowHeights(44, 60);
         m_board->add(Kind{.id = q("general"), .name = q("General"), .usual = QRect(0, 0, 6, 8), .least = QSize(4, 4), .fill = [this](QVBoxLayout* l) {
             Form* f = form(l, P::Config, {
                 {.type = Field::Text, .key = q("ServerName"), .title = q("Name of the Server"), .hint = q("The computer's name")},
@@ -889,18 +951,20 @@ public:
         m_board->add(Kind{.id = q("look"), .name = q("Sign-In Page and Look"), .usual = QRect(0, 8, 6, 7), .least = QSize(4, 4), .fill = [this](QVBoxLayout* l) {
             form(l, P::Branding, {
                 {.type = Field::Words, .key = q("LoginDisclaimer"), .title = q("Text on the Sign-In Page"), .hint = q("Welcome!")},
-                {.type = Field::Lines, .key = q("CustomCss"), .title = q("Own Look of Its Web Page (CSS)"), .hint = q("@import url(\"…\");")},
+                {.type = Field::Code, .key = q("CustomCss"), .title = q("Own Look of Its Web Page (CSS)"), .hint = q("@import url(\"…\");")},
                 {.type = Field::Switch, .key = q("SplashscreenEnabled"), .title = q("Posters Behind the Sign-In Page")},
             });
         }});
         m_board->add(Kind{.id = q("folders"), .name = q("Folders and Upkeep"), .usual = QRect(6, 8, 6, 7), .least = QSize(4, 4), .fill = [this](QVBoxLayout* l) {
-            form(l, P::Config, {
+            Form* f = form(l, P::Config, {
                 {.type = Field::Text, .key = q("CachePath"), .title = q("Folder for the Cache"), .hint = q("Jellyfin's own")},
                 {.type = Field::Text, .key = q("MetadataPath"), .title = q("Folder for Pictures and Facts"), .hint = q("Jellyfin's own")},
                 {.type = Field::Switch, .key = q("EnableSlowResponseWarning"), .title = q("Note Slow Answers in the Log")},
                 {.type = Field::Switch, .key = q("EnableMetrics"), .title = q("Numbers for Prometheus"), .note = q("At /metrics, for everybody who can reach the server.")},
                 {.type = Field::Lines, .key = q("CorsHosts"), .title = q("Web Pages That May Use It"), .note = q("One in each line. * allows all."), .hint = q("*")},
-            }, q("Saved. Other folders count after Jellyfin restarts."));
+            });
+            // Only what needs a restart says so.
+            f->good = [](const QStringList& keys) { return keys.contains(q("CachePath")) || keys.contains(q("MetadataPath")) ? q("Saved. The folder changes after a restart of Jellyfin.") : q("Saved."); };
         }});
         start();
     }
@@ -938,9 +1002,23 @@ public:
         connect(m_list, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* i) { go(i->data(Qt::UserRole).toString()); });
         connect(m_path, &QLineEdit::textChanged, this, [this] { setReady(!m_path->text().trimmed().isEmpty(), q("Choose a folder first.")); });
         setReady(!at.isEmpty(), q("Choose a folder first."));
+        m_path->setFocus();
         go(at);
     }
     QString path() const { return m_path->text().trimmed(); }
+    // What is done with it, once the server has said that it is there.
+    void whenChosen(std::function<void(P::Done)> then = {})
+    {
+        setWork([this, then](P::Done done) {
+            m_c.checkFolder(path(), [self = QPointer<FolderDialog>(this), then, done](bool ok, const QString& why) {
+                if (ok && then) return then(done);
+                done(ok, why);
+                if (ok || !self) return;
+                self->m_path->setFocus();                         // it is typed again
+                self->m_path->selectAll();
+            });
+        });
+    }
 
 private:
     void go(const QString& to)
@@ -977,27 +1055,34 @@ public:
             m_list = list(l, {.key = q("jellyfin_libraries"), .headers = {q("Name"), q("Kind"), q("In It"), QString()}, .kinds = {RowKind::Name, RowKind::Text, RowKind::Text, RowKind::Menu},
                               .columns = {.widths = {260, 100, 180, 44}, .fillMin = 160, .sortColumn = 0, .least = {0, 70, 90, 44}}});
             m_list->menuFor = [this](const QString& id) { return menuFor(id); };
+            m_list->rename = [this](const QString& id) { if (const Library* x = library(id)) rename(*x); };
+            m_list->remove = [this](const QString& id) { if (const Library* x = library(id)) remove(*x); };
             connect(m_list, &List::chosenChanged, this, [this] { showLibrary(); });
+            connect(m_list, &List::clicked, this, [this](const QString&, int column) { if (column < 3) reveal(q("library")); });
             connect(m_list, &List::opened, this, [this](const QString& id) { emit placeWanted(q("library/") + id); });
-        }, .link = q("Add Library…"), .linked = [this] { addLibrary(); }});
-        m_board->add(Kind{.id = q("library"), .name = q("The Chosen Library"), .usual = QRect(7, 0, 5, 11), .least = QSize(4, 4), .fill = [this](QVBoxLayout* l) { makeDetails(l); }});
+        }, .link = q("Add Library…"), .linked = [this] { addLibrary(); }, .low = 5});
+        m_board->add(Kind{.id = q("library"), .name = q("The Chosen Library"), .usual = QRect(7, 0, 5, 11), .least = QSize(4, 4), .fill = [this](QVBoxLayout* l) { makeDetails(l); }, .low = 10});
         start();
     }
 
     void refill() override
     {
         if (m_list) {
-            QHash<QString, int> kinds;
-            for (const Library& x : m_c.libraries()) ++kinds[x.kind];
             QList<QList<QStandardItem*>> rows;
             for (const Library& x : m_c.libraries()) {
                 QList<QStandardItem*> r = List::row(x.id, x.name, x.progress >= 0 ? QStringList{QStringLiteral("warn|Scanning, %1").arg(percent(x.progress * 100))} : QStringList(), x.folders.join(q(", ")));
                 r.first()->setToolTip(x.folders.join(QLatin1Char('\n')));
-                r << List::cell(libraryKind(x.kind)) << List::cell(libraryCount(x, m_c.counts(), kinds.value(x.kind))) << List::dots();
+                r << List::cell(libraryKind(x.kind)) << List::cell(m_c.countOf(x)) << List::dots();
                 rows << r;
             }
             m_list->put(rows, m_c.has(P::Libraries) ? q("There is no library yet. Add Library makes one.") : m_c.problemOf(P::Libraries));
-            if (m_list->chosen().isEmpty() && !m_c.libraries().isEmpty()) m_list->choose(m_c.libraries().first().id);
+            // The one just added or renamed is chosen as soon as the server has it (its id is another one then).
+            for (const Library& x : m_c.libraries()) {
+                if (m_wanted.isEmpty() || x.name != m_wanted || x.id.isEmpty()) continue;
+                m_list->choose(x.id);
+                m_wanted.clear();
+            }
+            if (m_wanted.isEmpty() && m_list->chosen().isEmpty() && !m_c.libraries().isEmpty()) m_list->chooseFirst();
         }
         showLibrary();
     }
@@ -1028,7 +1113,7 @@ private:
             const Library* x = chosen();
             if (!x) return;
             auto* d = new FolderDialog(m_c, x->folders.isEmpty() ? QString() : x->folders.first().section(QLatin1Char('/'), 0, -2), window());
-            d->setWork([this, d, name = x->name](P::Done done) { m_c.change("POST", q("/Library/VirtualFolders/Paths"), {{q("refreshLibrary"), q("true")}}, QJsonObject{{q("Name"), name}, {q("PathInfo"), QJsonObject{{q("Path"), d->path()}}}}, {P::Libraries}, done); });
+            d->whenChosen([this, d, name = x->name](P::Done done) { m_c.change("POST", q("/Library/VirtualFolders/Paths"), {{q("refreshLibrary"), q("true")}}, QJsonObject{{q("Name"), name}, {q("PathInfo"), QJsonObject{{q("Path"), d->path()}}}}, {P::Libraries}, done); });
             d->open();
         });
         button(row, q("Scan"), [this] { if (const Library* x = chosen()) scan(*x); }, "", q("Looks for new, changed and removed files in this library."));
@@ -1036,7 +1121,7 @@ private:
         button(row, q("Remove Library…"), [this] { if (const Library* x = chosen()) remove(*x); }, "", q("Takes it off Jellyfin's list. The files stay."));
         l->addLayout(row);
         m_form = new Form({
-            {.type = Field::Switch, .key = q("EnableRealtimeMonitor"), .title = q("Notice New Files at Once"), .note = q("Else with the next scan.")},
+            {.type = Field::Switch, .key = q("EnableRealtimeMonitor"), .title = q("Notice New Files at Once"), .note = q("Without this, they appear after the next scan.")},
             {.type = Field::Choice, .key = q("PreferredMetadataLanguage"), .title = q("Language"), .choices = {{q("The Server's"), QString()}}},
             {.type = Field::Choice, .key = q("MetadataCountryCode"), .title = q("Country"), .choices = {{q("The Server's"), QString()}}},
             {.type = Field::Choice, .key = q("AutomaticRefreshIntervalDays"), .title = q("Look Facts Up Again"), .choices = {{q("Never"), q("0")}, {q("Every 30 Days"), q("30")}, {q("Every 60 Days"), q("60")}, {q("Every 90 Days"), q("90")}}},
@@ -1065,7 +1150,7 @@ private:
                 if (!self || !self->m_form) return;
                 if (ok) self->m_form->saved();
                 self->m_form->setBusy(false);
-                emit self->said(ok ? q("Saved. It counts from the next scan.") : why, !ok);
+                emit self->said(ok ? q("Saved. This takes effect at the next scan.") : why, !ok);
             };
             // The newest options first, as for the server's settings.
             m_c.get(q("/Library/VirtualFolders"), {}, [self = QPointer<LibrariesPlace>(this), id = x->id, end](const P::Answer& a) {
@@ -1142,20 +1227,24 @@ private:
 
     void rename(const Library& x)
     {
-        QStringList others;
-        for (const Library& y : m_c.libraries()) others << y.name.toLower();
+        QStringList others = names();
+        others.removeAll(x.name);                                 // (its own, in other letters)
         AskDialog* d = ask(QStringLiteral("Rename %1").arg(x.name), q("Rename"));
         auto* form = new QFormLayout;
         auto* name = new QLineEdit(x.name);
         form->addRow(q("Name"), name);
         d->body()->addLayout(form);
         const auto check = [=] {
-            const QString n = name->text().trimmed();
-            d->setReady(!n.isEmpty() && n != x.name && !(others.contains(n.toLower()) && n.compare(x.name, Qt::CaseInsensitive)), n.isEmpty() || n == x.name ? q("Type another name first.") : q("Another library has this name."));
+            const QString n = name->text().trimmed(), bad = n == x.name ? q("Type another name first.") : core::jelly::libraryNameProblem(n, others);
+            d->setReady(bad.isEmpty(), bad);
+            d->hint(n.isEmpty() || n == x.name ? QString() : bad);
         };
         connect(name, &QLineEdit::textChanged, d, check);
         check();
-        d->setWork([this, name, x](P::Done done) { m_c.change("POST", q("/Library/VirtualFolders/Name"), {{q("name"), x.name}, {q("newName"), name->text().trimmed()}, {q("refreshLibrary"), q("true")}}, {}, {P::Libraries, P::Views}, done); });
+        d->setWork([this, name, x](P::Done done) {
+            const QString to = name->text().trimmed();
+            m_c.change("POST", q("/Library/VirtualFolders/Name"), {{q("name"), x.name}, {q("newName"), to}, {q("refreshLibrary"), q("true")}}, {}, {}, changed(done, QStringLiteral("%1 is called %2 now.").arg(x.name, to), to));
+        });
         d->open();
         name->selectAll();
         name->setFocus();
@@ -1164,7 +1253,27 @@ private:
     void remove(const Library& x)
     {
         sure(QStringLiteral("Remove %1").arg(x.name), QStringLiteral("%1 goes away from Jellyfin for everybody, with what it knows about the titles in it.\n\nThe files stay on the server's drive, and the library can be added again.").arg(x.name), q("Remove Library"),
-             [this, x](P::Done done) { m_c.change("DELETE", q("/Library/VirtualFolders"), {{q("name"), x.name}, {q("refreshLibrary"), q("true")}}, {}, {P::Libraries, P::Views}, done); });
+             [this, x](P::Done done) { m_c.change("DELETE", q("/Library/VirtualFolders"), {{q("name"), x.name}, {q("refreshLibrary"), q("true")}}, {}, {}, changed(done, QStringLiteral("%1 is removed. Its files stay on the server.").arg(x.name))); });
+    }
+
+    // After a library came, went or got another name: it is said, the lists and the menu follow, and chosen is the one meant.
+    P::Done changed(const P::Done& done, const QString& good, const QString& choose = {})
+    {
+        return [self = QPointer<LibrariesPlace>(this), done, good, choose](bool ok, const QString& why) {
+            done(ok, why);
+            if (!self || !ok) return;
+            self->m_wanted = choose;
+            QTimer::singleShot(30000, self, [self, choose] { if (self->m_wanted == choose) self->m_wanted.clear(); });
+            emit self->said(good, false);
+            self->m_c.followLibraries();
+        };
+    }
+
+    QStringList names() const
+    {
+        QStringList l;
+        for (const Library& x : m_c.libraries()) l << x.name;
+        return l;
     }
 
     void addLibrary()
@@ -1174,7 +1283,8 @@ private:
         auto* form = new QFormLayout;
         auto* kind = new QComboBox;
         for (const auto& k : libraryKinds()) kind->addItem(k.first, k.second);
-        auto* name = new QLineEdit(kind->currentText());
+        const QStringList others = names();
+        auto* name = new QLineEdit(core::jelly::freeName(kind->currentText(), others));
         form->addRow(q("Kind"), kind);
         form->addRow(q("Name"), name);
         d->body()->addLayout(form);
@@ -1191,17 +1301,15 @@ private:
         row->addStretch(1);
         d->body()->addLayout(row);
         d->say(q("Jellyfin reads what is in them and looks up its facts and pictures. The files aren't changed."), true);
-        QStringList others;
-        for (const Library& y : m_c.libraries()) others << y.name.toLower();
         const auto check = [=] {
-            const QString n = name->text().trimmed();
-            const bool twice = others.contains(n.toLower());
-            d->setReady(!n.isEmpty() && !twice && folders->count() > 0, n.isEmpty() ? q("Type a name first.") : twice ? q("Another library has this name.") : q("Add a folder first."));
+            const QString n = name->text().trimmed(), bad = core::jelly::libraryNameProblem(n, others);
+            d->setReady(bad.isEmpty() && folders->count() > 0, bad.isEmpty() ? q("Add a folder first.") : bad);
+            d->hint(n.isEmpty() ? QString() : bad);
             gone->setEnabled(folders->currentRow() >= 0);
         };
         connect(kind, &QComboBox::activated, d, [=] {
             for (const auto& k : libraryKinds())
-                if (name->text() == k.first || name->text().trimmed().isEmpty()) return name->setText(kind->currentText());
+                if (name->text() == core::jelly::freeName(k.first, others) || name->text().trimmed().isEmpty()) return name->setText(core::jelly::freeName(kind->currentText(), others));
         });
         connect(name, &QLineEdit::textChanged, d, check);
         connect(folders, &QListWidget::currentRowChanged, d, check);
@@ -1211,6 +1319,7 @@ private:
         });
         connect(more, &QPushButton::clicked, d, [=, this] {
             auto* f = new FolderDialog(m_c, folders->count() ? folders->item(folders->count() - 1)->text().section(QLatin1Char('/'), 0, -2) : QString(), d);
+            f->whenChosen();
             connect(f, &QDialog::accepted, d, [=] {
                 if (folders->findItems(f->path(), Qt::MatchExactly).isEmpty()) folders->addItem(f->path());
                 check();
@@ -1223,15 +1332,19 @@ private:
             QJsonArray paths;
             for (int i = 0; i < folders->count(); ++i) paths << QJsonObject{{q("Path"), folders->item(i)->text()}};
             query << qMakePair(q("collectionType"), kind->currentData().toString());
-            m_c.change("POST", q("/Library/VirtualFolders"), query, QJsonObject{{q("LibraryOptions"), QJsonObject{{q("PathInfos"), paths}, {q("EnableRealtimeMonitor"), true}}}}, {P::Libraries, P::Views, P::Tasks}, done);   // (as its own page adds one)
+            const QString added = name->text().trimmed();
+            m_c.change("POST", q("/Library/VirtualFolders"), query, QJsonObject{{q("LibraryOptions"), QJsonObject{{q("PathInfos"), paths}, {q("EnableRealtimeMonitor"), true}}}}, {P::Tasks},      // (as its own page adds one)
+                       changed(done, QStringLiteral("%1 is added. Jellyfin looks through its folders now.").arg(added), added));
         });
         d->open();
+        name->selectAll();
+        name->setFocus();
     }
 
     List* m_list = nullptr;
     Form* m_form = nullptr;
     QVBoxLayout* m_folders = nullptr;
-    QString m_shown, m_folderText;
+    QString m_shown, m_folderText, m_wanted;
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1246,7 +1359,7 @@ public:
             m_list = list(l, deviceShape("jellyfin_devices", true));
             m_list->menuFor = [this](const QString& id) { return menuFor(id); };
             connect(m_list, &List::clicked, this, [this](const QString& id, int column) { if (column == 4) signOut(id); });
-        }, .tip = q("Every device where somebody signed in.")});
+        }, .tip = q("Every device where somebody signed in."), .low = 5});
         m_board->add(Kind{.id = q("quick"), .name = q("Let a Device In"), .usual = QRect(8, 0, 4, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
             QVBoxLayout* v = inside(l);
             v->addWidget(text(q("A TV or a phone that shows a Quick Connect code: type the code here, and it is signed in as you, without a password."), "muted"));
@@ -1260,10 +1373,9 @@ public:
             m_said = text({}, "muted");
             v->addWidget(m_said);
             v->addStretch(1);
-            const auto check = [this] { may(m_let, m_code->text().trimmed().isEmpty() ? q("Type the code first.") : QString()); };
-            connect(m_code, &QLineEdit::textChanged, this, check);
+            connect(m_code, &QLineEdit::textChanged, this, [this] { showQuick(); });
             connect(m_code, &QLineEdit::returnPressed, this, [this] { if (m_let->isEnabled()) letIn(); });
-            check();
+            showQuick();
         }});
         m_board->add(Kind{.id = q("open"), .name = q("Open Now"), .usual = QRect(8, 4, 4, 8), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
             m_open = new Rows(Rows::Table);
@@ -1271,6 +1383,15 @@ public:
             l->addWidget(dash::scrolled(m_open), 1);
         }, .tip = q("Where Jellyfin is open right now.")});
         start();
+    }
+    void look() override
+    {
+        JellyPlace::look();
+        m_c.get(q("/QuickConnect/Enabled"), {}, [self = QPointer<DevicesPlace>(this)](const P::Answer& a) {
+            if (!self || !a.ok()) return;
+            self->m_off = a.body.trimmed().toLower() == "false";
+            self->showQuick();
+        });
     }
     void refill() override
     {
@@ -1303,20 +1424,38 @@ private:
                 AskDialog* a = tsdialogs::line(q("Rename a Device"), q("Name"), d.name, q("Rename"), [](const QString& t) { return t.trimmed().isEmpty() ? q("Type a name first.") : QString(); },
                                                [this, id](const QString& t, P::Done done) { m_c.change("POST", q("/Devices/Options"), {{q("id"), id}}, QJsonObject{{q("CustomName"), t.trimmed()}}, {P::Devices}, done); }, window());
                 a->setBusyText(q("Asking Jellyfin…"));
+                if (auto* name = a->findChild<QLineEdit*>()) {        // (a small correction shouldn't mean typing all of it)
+                    name->setText(d.name);
+                    name->selectAll();
+                }
                 return a->open();
             }
         });
         add(m, q("&Sign Out…"), own ? q("This is Packrat itself: More, Sign Out.") : QString(), [this, id] { signOut(id); });
         return m;
     }
+    // Where Quick Connect is turned off nothing can be typed, and the card says why.
+    void showQuick()
+    {
+        if (!m_code) return;
+        const QString off = q("Quick Connect is turned off on this server. It can be turned on under Settings.");
+        may(m_code, m_off ? off : QString());
+        may(m_let, m_off ? off : m_code->text().trimmed().isEmpty() ? q("Type the code first.") : QString());
+        if (m_off || m_said->text() == off) sayQuick(m_off ? off : QString(), {});
+    }
+    void sayQuick(const QString& t, const QString& tone = {})
+    {
+        m_said->setText(t);
+        jellyparts::tint(m_said, tone);
+    }
     void letIn()
     {
         const QString code = m_code->text().remove(QRegularExpression(q("\\s")));
-        m_said->setText(q("Asking Jellyfin…"));
+        sayQuick(q("Asking Jellyfin…"), {});
         m_c.send("POST", q("/QuickConnect/Authorize"), {{q("code"), code}, {q("userId"), m_c.userId()}}, {}, [self = QPointer<DevicesPlace>(this)](const P::Answer& a) {
             if (!self) return;
             const bool in = a.ok() && a.body.trimmed() != "false";
-            self->m_said->setText(in ? q("The device is signed in as you now.") : a.status == 404 || a.ok() ? q("No device waits with this code. A code counts for ten minutes.") : a.status == 401 ? q("Quick Connect is turned off on this server (Settings, General).") : a.error);
+            self->sayQuick(in ? q("The device is signed in as you now.") : a.status == 404 || a.ok() ? q("No device waits with this code. A code counts for ten minutes.") : a.status == 401 ? q("Quick Connect is turned off on this server (Settings, General).") : a.error);
             if (in) self->m_code->clear();
             if (in) QTimer::singleShot(3000, self, [self] { self->askAgain(P::Devices); });
         });
@@ -1326,6 +1465,7 @@ private:
     QPushButton* m_let = nullptr;
     QLabel* m_said = nullptr;
     Rows* m_open = nullptr;
+    bool m_off = false;                                           // Quick Connect
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1397,7 +1537,8 @@ public:
                               .shows = {{q("All"), q("all")}, {q("Running"), q("running")}, {q("Failed"), q("failed")}}, .sentence = true});
             connect(m_list, &List::clicked, this, [this](const QString& id, int column) { if (column == 3) toggle(id); });
             connect(m_list, &List::chosenChanged, this, [this] { showTask(); });
-        }});
+            connect(m_list, &List::clicked, this, [this](const QString&, int column) { if (column < 3) reveal(q("task")); });
+        }, .low = 6});
         m_board->add(Kind{.id = q("task"), .name = q("The Chosen Task"), .usual = QRect(8, 0, 4, 12), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
             QVBoxLayout* v = inside(l);
             m_about = text({}, "muted");
@@ -1412,7 +1553,7 @@ public:
             m_time = button(row, q("Add a Time…"), [this] { addTime(); });
             v->addLayout(row);
             v->addStretch(1);
-        }});
+        }, .low = 6});
         start();
     }
     void refill() override
@@ -1434,7 +1575,7 @@ public:
                 rows << r;
             }
             m_list->put(rows, m_c.has(P::Tasks) ? q("Jellyfin has no tasks.") : m_c.problemOf(P::Tasks));
-            if (m_list->chosen().isEmpty() && !m_c.tasks().isEmpty()) m_list->choose(m_c.tasks().first().id);
+            if (m_list->chosen().isEmpty() && !m_c.tasks().isEmpty()) m_list->chooseFirst();
         }
         showTask();
     }
@@ -1534,8 +1675,14 @@ private:
         kind->addItem(q("When Jellyfin Starts"), q("StartupTrigger"));
         auto* day = new QComboBox;
         for (const char* n : {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}) day->addItem(q(n), q(n));
-        auto* at = new QTimeEdit(QTime(3, 0));
-        at->setDisplayFormat(QLocale::system().timeFormat(QLocale::ShortFormat));
+        // Any time can be typed, and the full hours are in its list.
+        auto* at = new QComboBox;
+        at->setEditable(true);
+        at->setInsertPolicy(QComboBox::NoInsert);
+        at->setCompleter(nullptr);
+        at->lineEdit()->setTextMargins(-2, 0, 0, 0);              // in line with the words of the other boxes
+        for (int h = 0; h < 24; ++h) at->addItem(QLocale::system().toString(QTime(h, 0), QLocale::ShortFormat));
+        at->setCurrentIndex(3);
         auto* every = new QComboBox;
         for (const int m : {15, 30, 60, 120, 180, 240, 360, 480, 720, 1440}) every->addItem(m < 60 ? QStringLiteral("Every %1 Minutes").arg(m) : m == 60 ? q("Every Hour") : QStringLiteral("Every %1 Hours").arg(m / 60), m);
         every->setCurrentIndex(every->findData(720));
@@ -1555,14 +1702,25 @@ private:
             form->setRowVisible(at, k == QLatin1String("DailyTrigger") || k == QLatin1String("WeeklyTrigger"));
             form->setRowVisible(every, k == QLatin1String("IntervalTrigger"));
         };
-        connect(kind, &QComboBox::activated, d, show);
+        const auto check = [=] {
+            const bool bad = form->isRowVisible(at) && !core::jelly::readTime(at->currentText()).isValid();
+            const QString why = QStringLiteral("That isn't a time. It looks like %1.").arg(QLocale::system().toString(QTime(16, 30), QLocale::ShortFormat));
+            d->setReady(!bad, why);
+            d->hint(bad && !at->currentText().trimmed().isEmpty() ? why : QString());
+        };
+        connect(kind, &QComboBox::activated, d, [=] {
+            show();
+            check();
+        });
+        connect(at, &QComboBox::editTextChanged, d, check);
+        connect(at->lineEdit(), &QLineEdit::returnPressed, d, [d] { if (d->okButton()->isEnabled()) d->okButton()->click(); });
         show();
         d->setWork([this, id = t->id, kind, day, at, every, most](P::Done done) {
             const Task* x = task(id);
             if (!x) return done(false, q("Jellyfin doesn't have this task any more."));
             const QString k = kind->currentData().toString();
             QJsonObject o{{q("Type"), k}};
-            if (k == QLatin1String("DailyTrigger") || k == QLatin1String("WeeklyTrigger")) o[q("TimeOfDayTicks")] = double(QTime(0, 0).secsTo(at->time()) * kTicks);
+            if (k == QLatin1String("DailyTrigger") || k == QLatin1String("WeeklyTrigger")) o[q("TimeOfDayTicks")] = double(QTime(0, 0).secsTo(core::jelly::readTime(at->currentText())) * kTicks);
             if (k == QLatin1String("WeeklyTrigger")) o[q("DayOfWeek")] = day->currentData().toString();
             if (k == QLatin1String("IntervalTrigger")) o[q("IntervalTicks")] = double(every->currentData().toInt() * 60 * kTicks);
             if (most->currentData().toInt() > 0) o[q("MaxRuntimeTicks")] = double(most->currentData().toInt() * 3600 * kTicks);
@@ -1571,6 +1729,7 @@ private:
             setTriggers(id, l, done);
         });
         d->open();
+        kind->setFocus();
     }
     List* m_list = nullptr;
     QLabel *m_about = nullptr, *m_state = nullptr;
@@ -1590,11 +1749,11 @@ public:
         m_board->add(Kind{.id = q("plugins"), .name = q("Installed"), .usual = QRect(0, 0, 7, 6), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
             m_list = list(l, {.key = q("jellyfin_plugins"), .headers = {q("Name"), q("Version"), q("State"), QString()}, .kinds = {RowKind::Name, RowKind::Text, RowKind::Pill, RowKind::Menu}, .columns = {.widths = {280, 90, 140, 44}, .sortColumn = 0, .least = {0, 0, 0, 44}}, .sentence = true});
             m_list->menuFor = [this](const QString& id) { return menuFor(id); };
-        }});
+        }, .low = 5});
         m_board->add(Kind{.id = q("repositories"), .name = q("Where They Come From"), .usual = QRect(7, 0, 5, 6), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
             m_from = list(l, {.key = q("jellyfin_repositories"), .headers = {q("Name"), q("State"), QString()}, .kinds = {RowKind::Name, RowKind::Pill, RowKind::Menu}, .columns = {.widths = {260, 80, 44}, .sortColumn = 0, .least = {0, 0, 44}}});
             m_from->menuFor = [this](const QString& id) { return repositoryMenu(id); };
-        }, .tip = q("The lists that the catalog is made of."), .link = q("Add…"), .linked = [this] { addRepository(); }});
+        }, .tip = q("The lists that the catalog is made of."), .link = q("Add…"), .linked = [this] { addRepository(); }, .low = 4});
         m_board->add(Kind{.id = q("catalog"), .name = q("Catalog"), .usual = QRect(0, 6, 12, 7), .least = QSize(5, 3), .fill = [this](QVBoxLayout* l) {
             m_catalog = list(l, {.key = q("jellyfin_catalog"), .headers = {q("Name"), q("Kind"), q("Newest"), QString()}, .kinds = {RowKind::Name, RowKind::Text, RowKind::Text, RowKind::Button}, .columns = {.widths = {480, 130, 100, 110}, .sortColumn = 0, .least = {0, 80, 0, 0}},
                                  .search = q("Search the catalog"), .shows = {{q("All"), q("all")}, {q("Not Installed"), q("!installed")}, {q("Installed"), q("installed")}}, .sentence = true});
@@ -1633,10 +1792,13 @@ public:
             QList<QList<QStandardItem*>> rows;
             for (const Package& p : m_c.packages()) {
                 const bool in = have.contains(plainId(p.id));
-                const QString newest = p.versions.isEmpty() ? QString() : p.versions.first().version;
-                const bool newer = in && !newest.isEmpty() && newest != have.value(plainId(p.id));
+                const QList<Package::Version> good = fitting(p);
+                const QString newest = !good.isEmpty() ? good.first().version : p.versions.isEmpty() ? QString() : p.versions.first().version;
+                const bool newer = in && !good.isEmpty() && newest != have.value(plainId(p.id));
                 QList<QStandardItem*> r = List::row(p.id, p.name, in ? QStringList{q("ok|Installed")} : QStringList(), p.about.isEmpty() ? p.more : p.about, in ? QStringList{q("installed")} : QStringList(), p.owner + QLatin1Char(' ') + p.group);
-                r << List::cell(p.group) << List::cell(newest) << List::cell(!in ? q("Install") : newer ? q("Update") : QString());
+                r << List::cell(p.group) << List::cell(newest) << List::cell(good.isEmpty() ? QString() : !in ? q("Install") : newer ? q("Update") : QString());
+                if (good.isEmpty() && !in) r.at(2)->setText(q("Doesn't Fit"));
+                if (good.isEmpty() && !in) r.at(2)->setToolTip(QStringLiteral("None of its versions is made for Jellyfin %1.").arg(m_c.info().version));
                 r.first()->setToolTip(p.more.isEmpty() ? p.about : p.more);
                 rows << r;
             }
@@ -1658,19 +1820,50 @@ private:
             const bool off = p.status == QLatin1String("Disabled"), gone = p.status == QLatin1String("Deleted");
             const QString at = QStringLiteral("/Plugins/%1/%2").arg(p.id, p.version), later = gone ? q("It is removed when Jellyfin restarts.") : QString();
             m->addAction(q("Its &Settings in the Browser"), m, [this] { m_do.browse(QUrl(m_c.pageAddress() + q("#/dashboard/plugins"))); })->setToolTip(q("Every plugin has its own page for them."));
-            add(m, off ? q("Turn &On") : q("Turn &Off"), later, [this, at, off] { m_c.change("POST", at + (off ? q("/Enable") : q("/Disable")), {}, {}, {P::Plugins, P::Info}, told(q("It counts after Jellyfin restarts."))); });
+            // (Jellyfin turns its own ones on again at every start)
+            add(m, off ? q("Turn &On") : q("Turn &Off"), gone ? later : !off && !p.canRemove ? q("It is a part of Jellyfin and stays on. Which sources a library asks is chosen in the browser, for each library.") : QString(), [this, p, off] { turn(p, off); });
             m->addSeparator();
-            add(m, q("&Uninstall…"), gone ? later : p.canRemove ? QString() : q("It is a part of Jellyfin. It can be turned off."), [this, at, name = p.name] {
+            add(m, q("&Uninstall…"), gone ? later : p.canRemove ? QString() : q("It is a part of Jellyfin."), [this, at, name = p.name] {
                 sure(QStringLiteral("Uninstall %1").arg(name), q("The plugin and its settings go away when Jellyfin restarts. Your media stays."), q("Uninstall"), [this, at](P::Done done) { m_c.change("DELETE", at, {}, {}, {P::Plugins, P::Info}, done); });
             });
             return m;
         }
         return nullptr;
     }
+    QList<Package::Version> fitting(const Package& p) const
+    {
+        QList<Package::Version> l;
+        for (const Package::Version& v : p.versions)
+            if (core::jelly::fits(v.needs, m_c.info().version)) l << v;
+        return l;
+    }
+    // Jellyfin turns some of them on or off and says "not found" all the same: what the list says then is what counts.
+    void turn(const Plugin& p, bool on)
+    {
+        const P::Done said = told(QStringLiteral("%1 is turned %2. That takes effect after a restart of Jellyfin.").arg(p.name, on ? q("on") : q("off")));
+        m_c.send("POST", QStringLiteral("/Plugins/%1/%2/%3").arg(p.id, p.version, on ? q("Enable") : q("Disable")), {}, {}, [self = QPointer<PluginsPlace>(this), id = p.id, version = p.version, on, said](const P::Answer& a) {
+            if (!self) return;
+            self->m_c.load(P::Info);                              // is a restart needed now
+            if (a.status != 404) {
+                self->m_c.load(P::Plugins);
+                return said(a.ok(), a.error);
+            }
+            self->m_c.get(q("/Plugins"), {}, [self, id, version, on, said, why = a.error](const P::Answer& b) {
+                if (!self) return;
+                bool done = false;
+                for (const Plugin& x : parsePlugins(b.json()))
+                    if (x.id == id && x.version == version) done = (x.status != QLatin1String("Disabled")) == on;
+                self->m_c.load(P::Plugins);
+                said(done, why);
+            });
+        });
+    }
     void install(const QString& id)
     {
-        for (const Package& p : m_c.packages()) {
-            if (p.id != id || p.versions.isEmpty()) continue;
+        for (Package p : m_c.packages()) {
+            if (p.id != id) continue;
+            p.versions = fitting(p);                              // (another one would only say after the restart that it doesn't work)
+            if (p.versions.isEmpty()) return;
             AskDialog* d = ask(QStringLiteral("Install %1").arg(p.name), q("Install"));
             d->say(p.about.isEmpty() ? p.more : p.about);
             auto* form = new QFormLayout;
@@ -1777,22 +1970,32 @@ public:
                 auto* m = new QMenu(this);
                 m->addAction(q("&Copy the Key"), m, [this, id] { copy(id); });
                 m->addSeparator();
-                m->addAction(q("&Revoke…"), m, [this, id] {
-                    QString app = q("the app");
-                    for (const Key& k : m_c.keys())
-                        if (k.key == id) app = k.app;
-                    sure(QStringLiteral("Revoke the Key of %1").arg(app), QStringLiteral("Whatever uses this key can't reach Jellyfin any more, until it gets a new one."), q("Revoke Key"),
-                         [this, id](P::Done done) { m_c.change("DELETE", q("/Auth/Keys/") + path(id), {}, {}, {P::Keys}, done); });
-                });
+                m->addAction(q("&Revoke…"), m, [this, id] { m_list->remove(id); });
                 return m;
+            };
+            m_list->remove = [this](const QString& id) {
+                QString app = q("the app");
+                for (const Key& k : m_c.keys())
+                    if (k.key == id) app = k.app;
+                sure(QStringLiteral("Revoke the Key of %1").arg(app), QStringLiteral("Whatever uses the key that ends with %1 can't reach Jellyfin any more, until it gets a new one.").arg(id.right(4)), q("Revoke Key"),
+                     [this, id](P::Done done) { m_c.change("DELETE", q("/Auth/Keys/") + path(id), {}, {}, {P::Keys}, done); });
             };
             connect(m_list, &List::clicked, this, [this](const QString& id, int column) { if (column == 3) copy(id); });
         }, .link = q("New Key…"), .linked = [this] {
             AskDialog* d = tsdialogs::line(q("New API Key"), q("For Which App"), q("Sonarr"), q("Make Key"), [](const QString& t) { return t.trimmed().isEmpty() ? q("Type the app's name first.") : QString(); },
-                                           [this](const QString& t, P::Done done) { m_c.change("POST", q("/Auth/Keys"), {{q("app"), t.trimmed()}}, {}, {P::Keys}, done); }, window());
+                                           [this](const QString& t, P::Done done) {
+                                               m_c.change("POST", q("/Auth/Keys"), {{q("app"), t.trimmed()}}, {}, {P::Keys}, [self = QPointer<KeysPlace>(this), t, done](bool ok, const QString& why) {
+                                                   done(ok, why);
+                                                   if (!self || !ok) return;
+                                                   self->m_had.clear();
+                                                   for (const Key& k : self->m_c.keys()) self->m_had << k.key;
+                                                   self->m_new = true;
+                                                   emit self->said(QStringLiteral("The key for %1 is made. Copy takes it to the other program.").arg(t.trimmed()), false);
+                                               });
+                                           }, window());
             d->setBusyText(q("Asking Jellyfin…"));
             d->open();
-        }});
+        }, .low = 5});
         m_board->add(Kind{.id = q("about"), .name = q("What They Are For"), .usual = QRect(8, 0, 4, 5), .least = QSize(3, 2), .fill = [](QVBoxLayout* l) {
             QVBoxLayout* v = inside(l);
             v->addWidget(text(q("Other programs use Jellyfin with a key instead of a name and a password: Sonarr and Radarr, to say that something new is there, or a home automation.")));
@@ -1806,7 +2009,12 @@ public:
         if (!m_list) return;
         QList<QList<QStandardItem*>> rows;
         for (const Key& k : m_c.keys()) rows << (List::row(k.key, k.app, {}, {}, {}) << List::cell(k.key.left(4) + q("…") + k.key.right(4)) << List::cell(day(k.made), k.made.toSecsSinceEpoch()) << List::cell(q("Copy")) << List::dots());
-        m_list->put(rows, m_c.has(P::Keys) ? q("There is no key yet.") : m_c.problemOf(P::Keys));
+        m_list->put(rows, m_c.has(P::Keys) ? q("There is no key yet. New Key makes one.") : m_c.problemOf(P::Keys));
+        for (const Key& k : m_c.keys()) {
+            if (!m_new || m_had.contains(k.key)) continue;
+            m_list->choose(k.key);                                // the one just made
+            m_new = false;
+        }
     }
 
 private:
@@ -1816,6 +2024,8 @@ private:
         emit said(q("The key is copied."), false);
     }
     List* m_list = nullptr;
+    QStringList m_had;                                            // the keys before a new one was made
+    bool m_new = false;
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1829,7 +2039,7 @@ public:
         m_board->add(Kind{.id = q("backups"), .name = q("Backups"), .usual = QRect(0, 0, 8, 12), .least = QSize(5, 3), .fill = [this](QVBoxLayout* l) {
             m_list = list(l, {.key = q("jellyfin_backups"), .headers = {q("Made"), q("Jellyfin"), q("Holds"), QString()}, .kinds = {RowKind::Name, RowKind::Text, RowKind::Text, RowKind::Button}, .columns = {.widths = {260, 90, 240, 110}, .sortColumn = 0, .sortOrder = Qt::DescendingOrder, .least = {0, 0, 110, 0}}});
             connect(m_list, &List::clicked, this, [this](const QString& id, int column) { if (column == 3) restore(id); });
-        }});
+        }, .low = 4});
         m_board->add(Kind{.id = q("make"), .name = q("Make a Backup"), .usual = QRect(8, 0, 4, 6), .least = QSize(3, 4), .fill = [this](QVBoxLayout* l) {
             QVBoxLayout* v = inside(l);
             v->addWidget(text(q("Jellyfin's settings, its users and what everybody has watched. Your media isn't in it."), "muted"));
@@ -1837,7 +2047,7 @@ public:
             always->setChecked(true);
             may(always, q("They are always in it."));
             v->addWidget(always);
-            for (const auto& [key, name, tip] : std::initializer_list<std::tuple<const char*, const char*, const char*>>{{"Metadata", "Pictures and Facts", "Else Jellyfin fetches them again after restoring."}, {"Subtitles", "Subtitles It Took Out", ""}, {"Trickplay", "Pictures Over the Time Bar", "These can be large."}}) {
+            for (const auto& [key, name, tip] : std::initializer_list<std::tuple<const char*, const char*, const char*>>{{"Metadata", "Pictures and Facts", "Without them Jellyfin fetches them again after restoring."}, {"Subtitles", "Subtitles It Took Out", ""}, {"Trickplay", "Pictures Over the Time Bar", "These can be large."}}) {
                 auto* b = new QCheckBox(q(name));
                 b->setToolTip(q(tip));
                 b->setProperty("key", q(key));
@@ -1851,7 +2061,7 @@ public:
             m_said = text({}, "muted");
             v->addWidget(m_said);
             v->addStretch(1);
-        }});
+        }, .low = 6});
         start();
     }
     void refill() override
@@ -1910,7 +2120,8 @@ public:
         m_board->add(Kind{.id = q("files"), .name = q("Logs"), .usual = QRect(0, 0, 4, 12), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
             m_list = list(l, {.key = q("jellyfin_logs"), .headers = {q("Name"), q("Changed")}, .kinds = {RowKind::Name, RowKind::Text}, .columns = {.widths = {220, 110}, .fillMin = 120, .sortColumn = 1, .sortOrder = Qt::DescendingOrder, .least = {0, 0}}});
             connect(m_list, &List::chosenChanged, this, [this] { read(); });
-        }});
+            connect(m_list, &List::clicked, this, [this] { reveal(q("log")); });
+        }, .low = 4});
         m_board->add(Kind{.id = q("log"), .name = q("Contents"), .usual = QRect(4, 0, 8, 12), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
             auto* row = new WrapRow(8);
             m_only = new QLineEdit;
@@ -1923,7 +2134,7 @@ public:
             row->addWidget(m_only);
             row->addWidget(m_which);
             button(row, q("Refresh"), [this] { read(); });
-            button(row, q("Copy"), [this] {
+            m_copy = button(row, q("Copy"), [this] {
                 QApplication::clipboard()->setText(m_text->toPlainText());
                 emit said(q("What is shown is copied."), false);
             }, "", q("What is shown."));
@@ -1937,7 +2148,7 @@ public:
             connect(m_only, &QLineEdit::textChanged, this, [this] { showLines(); });
             connect(m_which, &QComboBox::activated, this, [this] { showLines(); });
             read();
-        }});
+        }, .low = 8});
         start();
     }
     void refill() override
@@ -1992,7 +2203,9 @@ private:
         constexpr int most = 5000;
         const qsizetype all = l.size();
         if (all > most) l = QStringList{QStringLiteral("(%1 earlier lines aren't shown)").arg(core::fmt::count(all - most))} + l.mid(all - most);
-        if (l.isEmpty()) l << (bad ? q("No warnings and no errors.") : q("No line has that."));
+        // (said in the box's own grey, not as if it were a line of the log)
+        m_text->setPlaceholderText(!only.isEmpty() ? QStringLiteral("Nothing %1 has “%2”.").arg(bad ? q("among the warnings and errors") : q("in this log"), only) : bad ? q("No warnings and no errors.") : q("The log is empty."));
+        may(m_copy, l.isEmpty() ? q("There is nothing to copy.") : QString(), q("What is shown."));
         const bool end = m_text->verticalScrollBar()->value() >= m_text->verticalScrollBar()->maximum() - 2 || m_text->blockCount() < 3;
         const int at = m_text->verticalScrollBar()->value();
         m_text->setPlainText(l.join(QLatin1Char('\n')));
@@ -2002,6 +2215,7 @@ private:
     QLineEdit* m_only = nullptr;
     QComboBox* m_which = nullptr;
     QPlainTextEdit* m_text = nullptr;
+    QPushButton* m_copy = nullptr;
     QStringList m_lines;
     QString m_name;
 };

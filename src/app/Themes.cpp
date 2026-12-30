@@ -98,6 +98,7 @@ QLineEdit, QSpinBox, QDateTimeEdit, QComboBox, QKeySequenceEdit QLineEdit {
     background: @input; border: 1px solid @border; border-radius: 6px; padding: 5px 8px; }   /* as high as a button */
 QLineEdit:focus, QSpinBox:focus, QDateTimeEdit:focus, QComboBox:focus { border: 1px solid @accent; }
 QLineEdit[tone="err"], QLineEdit[tone="err"]:focus { border: 1px solid @err; }
+QLineEdit[wrong="true"], QPlainTextEdit[wrong="true"] { border: 1px solid @err; }
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QDateTimeEdit:disabled, QComboBox:disabled,
 QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled { color: @muted; }
 QComboBox:disabled { background: transparent; }
@@ -168,6 +169,9 @@ QHeaderView::up-arrow, QHeaderView::down-arrow { image: none; width: 0; height: 
 QHeaderView { background: @card; border: none; border-bottom: 1px solid @border; border-top-left-radius: 5px; border-top-right-radius: 5px; }
 QTableCornerButton::section { background: @card; border: none; }
 QLabel#pill { border-radius: 11px; padding: 3px 12px; font-weight: 600; }
+/* A state that something can be done about: "Restart Needed". */
+QPushButton#pill { background: @warn_bg; color: @warn; border: 1px solid @warn_bg; border-radius: 6px; font-weight: 600; padding: 6px 14px; }
+QPushButton#pill:hover { border-color: @warn; }
 QLabel#smallPill { border-radius: 9px; padding: 1px 9px; font-size: 9pt; }
 QLabel#pill[tone="ok"], QLabel#smallPill[tone="ok"] { color: @ok; background: @ok_bg; }
 QLabel#pill[tone="warn"], QLabel#smallPill[tone="warn"] { color: @warn; background: @warn_bg; }
@@ -290,7 +294,7 @@ QLabel#quickCode { font-size: 24pt; font-weight: 700; letter-spacing: 5px; backg
 QListWidget#jellyMenu { background: transparent; border: none; border-radius: 0; }
 QListWidget#jellyMenu::item { border-radius: 6px; padding: 0 9px; color: @text; }
 QListWidget#jellyMenu::item:disabled { color: @muted; background: transparent; }
-QListWidget#jellyMenu::item:hover:!disabled { background: @faint; }
+QListWidget#jellyMenu::item:hover:!disabled:!selected { background: @faint; }
 QListWidget#jellyMenu::item:selected { background: @accent; color: @accent_text; }
 QLabel#vpnState { font-size: 14pt; font-weight: 600; background: transparent; }
 QLabel#guideTitle { font-size: 21pt; font-weight: 700; background: transparent; }
@@ -305,7 +309,7 @@ QLineEdit#guideSearch:focus { border-color: @accent; }
 QListWidget#guideContents { background: transparent; border: none; }
 QListWidget#guideContents::item { border-radius: 7px; padding: 0 10px; color: @text; }
 QListWidget#guideContents::item:disabled { color: @muted; padding: 0 10px 5px 10px; }
-QListWidget#guideContents::item:hover:!disabled { background: @faint; }
+QListWidget#guideContents::item:hover:!disabled:!selected { background: @faint; }
 QListWidget#guideContents::item:selected { background: @soft; color: @text; font-weight: 600; }
 )");
     // Cards as dark as the page (High Contrast): the chosen tab is told by its outline.

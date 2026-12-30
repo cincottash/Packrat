@@ -22,6 +22,7 @@ public:
     void setWork(std::function<void(Tailnet::Done)> work) { m_work = std::move(work); }
     void setBusyText(const QString& text) { m_busyText = text; }     // while the work goes on
     void setReady(bool ready, const QString& why = QString());        // may OK be pressed; why not, as its tooltip
+    void hint(const QString& text);                                  // what is wrong with what was typed, in red under it; empty: nothing
     QPushButton* okButton() const { return m_ok; }
 
 public slots:

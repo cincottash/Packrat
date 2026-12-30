@@ -198,16 +198,16 @@ HomePlace::HomePlace(JellyfinClient& c, Settings& s, JellyActions& a) : MediaPla
 {
     m_board->grid()->setRowHeights(46, 76);
     m_board->add(Kind{.id = q("resume"), .name = q("Continue Watching"), .usual = QRect(0, 0, 12, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) { 
-        onlyWithSomething(q("resume"), m_resume = shelf(l, Posters::Wide, Posters::Row, q("What you begin to watch is kept here, to go on with.")));
+        onlyWithSomething(q("resume"), m_resume = shelf(l, Posters::Wide, Posters::Row, q("Movies and episodes you have started appear here.")));
         m_resume->words = [](const Item& i) { return qMakePair(heading(i), left(i).isEmpty() ? under(i) : i.type == QLatin1String("Episode") ? QStringLiteral("%1, %2").arg(under(i), left(i)) : left(i)); };
     },
-                      .tip = q("What you began and haven't finished.")});
+                      .tip = q("What you have started and not finished.")});
     int y = 4;
     bool shows = false, first = true;
     for (const Item& v : c.views()) shows = shows || v.collection == QLatin1String("tvshows") || v.collection.isEmpty();
     const auto next = [&] {
         if (shows)
-            m_board->add(Kind{.id = q("next"), .name = q("Next Up"), .usual = QRect(0, y, 12, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) { onlyWithSomething(q("next"), m_next = shelf(l, Posters::Wide, Posters::Row, q("The next episodes of the shows you watch are here."))); },
+            m_board->add(Kind{.id = q("next"), .name = q("Next Up"), .usual = QRect(0, y, 12, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) { onlyWithSomething(q("next"), m_next = shelf(l, Posters::Wide, Posters::Row, q("The next episode of each show you watch appears here."))); },
                               .tip = q("The next episode of each show you watch.")});
         if (shows) y += 4;
         shows = false;
@@ -217,13 +217,13 @@ HomePlace::HomePlace(JellyfinClient& c, Settings& s, JellyActions& a) : MediaPla
         const Posters::Shape shape = v.collection == QLatin1String("music") ? Posters::Square : v.collection == QLatin1String("homevideos") || v.collection == QLatin1String("musicvideos") ? Posters::Wide : Posters::Tall;
         m_board->add(Kind{.id = q("latest_") + v.id, .name = QStringLiteral("Recently Added %1").arg(v.name), .group = q("Libraries"), .usual = QRect(0, y, 12, 5), .least = QSize(3, 4),
                           .fill = [this, id = v.id, shape](QVBoxLayout* l) { onlyWithSomething(q("latest_") + id, m_latest[id] = shelf(l, shape, Posters::Row, q("Nothing is in this library yet."))); },
-                          .tip = QStringLiteral("What came to %1 last.").arg(v.name), .link = q("See All"), .linked = [this, id = v.id] { emit placeWanted(q("library/") + id); }});
+                          .tip = QStringLiteral("What came to %1 last.").arg(v.name), .link = q("See All"), .linked = [this, id = v.id] { emit placeWanted(QStringLiteral("library/%1/new").arg(id)); }});
         y += 5;
         if (first) next();                                        // what comes next is looked at more often than the other libraries
         first = false;
     }
     next();
-    m_board->add(Kind{.id = q("favorites"), .name = q("Favorites"), .usual = QRect(0, 0, 12, 5), .atStart = false, .least = QSize(3, 4), .fill = [this](QVBoxLayout* l) { onlyWithSomething(q("favorites"), m_favorites = shelf(l, Posters::Tall, Posters::Row, q("Your favorites are kept here."))); },
+    m_board->add(Kind{.id = q("favorites"), .name = q("Favorites"), .usual = QRect(0, 0, 12, 5), .atStart = false, .least = QSize(3, 4), .fill = [this](QVBoxLayout* l) { onlyWithSomething(q("favorites"), m_favorites = shelf(l, Posters::Tall, Posters::Row, q("Your favorites appear here."))); },
                       .link = q("See All"), .linked = [this] { emit placeWanted(q("favorites")); }});
     setNothing(c.views().isEmpty() ? q("You see no library yet. An administrator adds one under Libraries.") : q("Nothing is in your libraries yet."));
     startWithSomething();
@@ -253,11 +253,16 @@ LibraryPlace::LibraryPlace(JellyfinClient& c, Settings& s, JellyActions& a) : Me
     m_board->grid()->setRowHeights(46, 104);
     m_board->add(Kind{.id = q("items"), .name = q("Library"), .usual = QRect(0, 0, 12, 11), .least = QSize(3, 4), .fill = [this](QVBoxLayout* l) {
         auto* row = new WrapRow(8);
-        const auto box = [&](const QString& name, const QString& tip) {
+        const auto box = [&](const QString& name, const QString& tip, const QStringList& widest) {
             auto* b = new QComboBox;
             b->setAccessibleName(name);
             b->setToolTip(tip);
-            b->setSizeAdjustPolicy(QComboBox::AdjustToContents);  // (the genres come later than the box)
+            // As wide in every library, whatever there is to choose from in this one.
+            b->ensurePolished();
+            b->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+            b->addItems(widest);
+            b->setFixedWidth(b->sizeHint().width());
+            b->clear();
             row->addWidget(b);
             connect(b, &QComboBox::activated, this, [this] {
                 keep();
@@ -265,13 +270,14 @@ LibraryPlace::LibraryPlace(JellyfinClient& c, Settings& s, JellyActions& a) : Me
             });
             return b;
         };
-        m_what = box(q("What"), q("What is listed."));
-        m_sort = box(q("Sort"), q("What it is sorted by."));
+        m_what = box(q("What"), q("What is listed."), {q("Music Videos"), q("Episodes")});
+        m_sort = box(q("Sort"), q("What it is sorted by."), {q("Last Episode Added")});
         m_down = new QPushButton;
         m_down->setToolTip(q("Click for the other way round."));
+        jellyparts::roomFor(m_down, {q("A to Z"), q("Best First"), q("Worst First"), q("Longest First"), q("Shortest First"), q("Newest First"), q("Oldest First")});
         row->addWidget(m_down);
-        m_show = box(q("Show"), q("Which of them."));
-        m_genre = box(q("Genre"), q("Only one kind."));
+        m_show = box(q("Show"), q("Which of them."), {q("Not Watched"), q("In Progress")});
+        m_genre = box(q("Genre"), q("Only one genre."), {q("Action & Adventure")});
         m_count = new QLabel;
         m_count->setObjectName(q("muted"));
         row->addWidget(m_count);
@@ -279,15 +285,24 @@ LibraryPlace::LibraryPlace(JellyfinClient& c, Settings& s, JellyActions& a) : Me
         m_posters = shelf(l, Posters::Tall, Posters::Grid, q("Nothing is in this library yet."));
         m_posters->setPosterWidth(m_s.jellyfinPoster);
         m_posters->setToolTip({});
+        m_all = new QPushButton(q("Show All"), m_posters);
+        m_all->hide();
+        m_posters->installEventFilter(this);
+        connect(m_all, &QPushButton::clicked, this, [this] {
+            m_show->setCurrentIndex(0);
+            m_genre->setCurrentIndex(0);
+            keep();
+            ask();
+        });
         connect(m_down, &QPushButton::clicked, this, [this] {
-            m_down->setProperty("down", !m_down->property("down").toBool());
+            m_downwards = !m_downwards;
             keep();
             ask();
         });
         connect(m_sort, &QComboBox::activated, this, [this] {
             // The way round that each is most useful in: names from A, dates and ratings from the newest and the best.
             const QString by = m_sort->currentData().toString();
-            m_down->setProperty("down", !(by == QLatin1String("SortName") || by == QLatin1String("AlbumArtist,SortName") || by == QLatin1String("Random")));
+            m_downwards = !(by == QLatin1String("SortName") || by == QLatin1String("AlbumArtist,SortName") || by == QLatin1String("Random"));
             keep();
             ask();
         });
@@ -298,6 +313,7 @@ LibraryPlace::LibraryPlace(JellyfinClient& c, Settings& s, JellyActions& a) : Me
         connect(m_posters, &Posters::filled, this, [this] {
             const int n = m_posters->total();
             m_count->setText(QStringLiteral("%1%2").arg(core::fmt::count(n), n == 1 ? q(" title") : q(" titles")));
+            m_all->setVisible(m_posters->items().isEmpty() && isFiltered());
         });
         if (!m_view.id.isEmpty()) {
             fillBoxes();
@@ -317,14 +333,28 @@ QStringList LibraryPlace::kept() const
 
 void LibraryPlace::keep()
 {
-    m_s.jellyfinSort[m_view.id] = {m_sort->currentData().toString(), m_down->property("down").toBool() ? q("down") : q("up"), m_show->currentData().toString(), m_what->currentData().toString()};
+    // (the genre with its name: the list of all of them comes later than the first movies)
+    m_s.jellyfinSort[m_view.id] = {m_sort->currentData().toString(), m_downwards ? q("down") : q("up"), m_show->currentData().toString(), m_what->currentData().toString(), m_genre->currentData().toString(),
+                                   m_genre->currentIndex() > 0 ? m_genre->currentText() : QString()};
     emit settingsChanged();
 }
 
-void LibraryPlace::openLibrary(const Item& view)
+bool LibraryPlace::isFiltered() const { return m_show && (m_show->currentIndex() > 0 || m_genre->currentIndex() > 0); }
+
+bool LibraryPlace::eventFilter(QObject* o, QEvent* e)
 {
-    const bool same = view.id == m_view.id && m_posters && !m_posters->items().isEmpty();
+    if (m_all && o == m_posters && (e->type() == QEvent::Resize || e->type() == QEvent::Show)) {      // under the words that say why the list is empty
+        const QSize s = m_all->sizeHint();
+        m_all->setGeometry((m_posters->width() - s.width()) / 2, m_posters->height() / 2 + 18, s.width(), s.height());
+    }
+    return MediaPlace::eventFilter(o, e);
+}
+
+void LibraryPlace::openLibrary(const Item& view, bool newest)
+{
+    const bool same = view.id == m_view.id && newest == m_newest && m_posters && !m_posters->items().isEmpty();
     m_view = view;
+    m_newest = newest;
     m_board->grid()->setTitle(q("items"), view.name);
     emit titleChanged(view.name);
     if (!m_posters) return;                                       // the card was taken away
@@ -358,15 +388,28 @@ void LibraryPlace::fillBoxes()
     if (movies) sort << qMakePair(q("Length"), q("Runtime,SortName"));
     sort << qMakePair(q("Last Played"), q("DatePlayed,SortName")) << qMakePair(q("Random"), q("Random"));
     set(m_sort, sort, was.value(0));
-    m_down->setProperty("down", was.value(1) == QLatin1String("down"));
-    set(m_show, {{q("All"), q("all")}, {q("Not Watched"), q("new")}, {q("Watched"), q("done")}, {q("Begun"), q("begun")}, {q("Favorites"), q("favorites")}}, was.value(2));
-    set(m_genre, {{q("All Genres"), QString()}}, {});
+    m_downwards = was.value(1) == QLatin1String("down");
+    set(m_show, {{q("All"), q("all")}, {q("Not Watched"), q("new")}, {q("Watched"), q("done")}, {q("In Progress"), q("begun")}, {q("Favorites"), q("favorites")}}, was.value(2));
+    QList<QPair<QString, QString>> genres{{q("All Genres"), QString()}};
+    if (!was.value(4).isEmpty() && !was.value(5).isEmpty() && !m_newest) genres << qMakePair(was.value(5), was.value(4));
+    set(m_genre, genres, m_newest ? QString() : was.value(4));
+    m_genre->setVisible(true);
+    if (m_newest) {                                               // "See All" of the ones added last
+        m_what->setCurrentIndex(0);
+        m_show->setCurrentIndex(0);
+        m_sort->setCurrentIndex(qMax(0, m_sort->findData(q("DateCreated"))));
+        m_downwards = true;
+    }
     m_c.get(q("/Items/Filters2"), {{q("userId"), m_c.userId()}, {q("parentId"), m_view.id}, {q("recursive"), q("true")}}, [self = QPointer<LibraryPlace>(this), id = m_view.id, set](const JellyfinClient::Answer& a) {
         if (!self || !self->m_genre || self->m_view.id != id || !a.ok()) return;
         QList<QPair<QString, QString>> l{{q("All Genres"), QString()}};
         for (const QJsonValue& v : a.json().object().value(QLatin1String("Genres")).toArray()) l << qMakePair(v.toObject().value(QLatin1String("Name")).toString(), v.toObject().value(QLatin1String("Id")).toString());
         std::sort(l.begin() + 1, l.end(), [](const auto& x, const auto& y) { return x.first.compare(y.first, Qt::CaseInsensitive) < 0; });
-        set(self->m_genre, l, self->m_genre->currentData().toString());
+        const QString chosen = self->m_genre->currentData().toString();
+        set(self->m_genre, l, chosen);
+        if (self->m_genre->currentData().toString() == chosen) return;
+        self->keep();                                             // one that there is no more
+        self->ask();
     });
 }
 
@@ -375,7 +418,7 @@ void LibraryPlace::ask()
     if (!m_posters || m_view.id.isEmpty()) return;
     m_when.start();
     const QString type = m_what->currentData().toString();
-    const bool down = m_down->property("down").toBool();
+    const bool down = m_downwards;
     const QString sorted = m_sort->currentData().toString().section(QLatin1Char(','), 0, 0);
     const bool names = sorted == QLatin1String("SortName") || sorted == QLatin1String("AlbumArtist"), best = sorted == QLatin1String("CommunityRating"), length = sorted == QLatin1String("Runtime");
     m_down->setText(names ? down ? q("Z to A") : q("A to Z") : best ? down ? q("Best First") : q("Worst First") : length ? down ? q("Longest First") : q("Shortest First") : down ? q("Newest First") : q("Oldest First"));
@@ -385,13 +428,19 @@ void LibraryPlace::ask()
     // A library of one kind lists all of that kind, whatever folders they are in; the others are folders, as they are.
     if (!type.isEmpty()) query << qMakePair(q("recursive"), q("true")) << qMakePair(q("includeItemTypes"), type);
     const QString by = m_sort->currentData().toString(), show = m_show->currentData().toString(), genre = m_genre->currentData().toString();
-    query << qMakePair(q("sortBy"), type.isEmpty() && by == QLatin1String("SortName") ? q("IsFolder,SortName") : by) << qMakePair(q("sortOrder"), down ? q("Descending") : q("Ascending"));
+    const bool episodes = type == QLatin1String("Episode");
+    // (episodes have numbers for names: they go show by show and season by season)
+    query << qMakePair(q("sortBy"), by != QLatin1String("SortName") ? by : episodes ? q("SeriesSortName,ParentIndexNumber,IndexNumber,SortName") : type.isEmpty() ? q("IsFolder,SortName") : by)
+          << qMakePair(q("sortOrder"), down ? q("Descending") : q("Ascending"));
+    m_posters->words = {};
+    if (episodes) m_posters->words = [](const Item& i) { return qMakePair(i.name, QStringList{i.series, i.season >= 0 && i.episode >= 0 ? QStringLiteral("S%1 E%2").arg(i.season).arg(i.episode) : under(i)}.join(q(" · "))); };
     if (show == QLatin1String("new")) query << qMakePair(q("isPlayed"), q("false"));
     if (show == QLatin1String("done")) query << qMakePair(q("isPlayed"), q("true"));
     if (show == QLatin1String("begun")) query << qMakePair(q("filters"), q("IsResumable"));
     if (show == QLatin1String("favorites")) query << qMakePair(q("isFavorite"), q("true"));
     if (!genre.isEmpty()) query << qMakePair(q("genreIds"), genre);
-    m_posters->setProperty("none", show == QLatin1String("all") && genre.isEmpty() ? q("Nothing is in this library yet.") : q("None of them."));
+    m_posters->setProperty("none", isFiltered() ? q("Nothing matches these filters.\n\n") : q("Nothing is in this library yet."));
+    m_all->hide();
     fill(m_posters, q("/Items"), query + usualFields(), kPage);
 }
 
@@ -501,11 +550,15 @@ protected:
         path.addRoundedRect(rect(), 7, 7);
         p.fillPath(path, dash::thin(palette(), 0.09));
         const QPixmap pm = m_c.picture(shape > 1.2 ? m_item.wide : m_item.poster, (QSizeF(size()) * devicePixelRatioF()).toSize());
-        if (pm.isNull()) return;
-        const double s = qMax(double(width()) / pm.width(), double(height()) / pm.height());
-        QBrush b(pm);
-        b.setTransform(QTransform::fromTranslate((width() - pm.width() * s) / 2, (height() - pm.height() * s) / 2).scale(s, s));
-        p.fillPath(path, b);
+        if (pm.isNull()) {
+            posters::noPicture(&p, rect(), m_item, palette());
+        } else {
+            const double s = qMax(double(width()) / pm.width(), double(height()) / pm.height());
+            QBrush b(pm);
+            b.setTransform(QTransform::fromTranslate((width() - pm.width() * s) / 2, (height() - pm.height() * s) / 2).scale(s, s));
+            p.fillPath(path, b);
+        }
+        posters::marks(&p, rect(), m_item, palette());
     }
 
 private:
@@ -519,15 +572,18 @@ About::About(JellyfinClient& c, JellyActions& a, QWidget* parent) : QWidget(pare
     outer->setContentsMargins(0, 0, 0, 0);
     auto* in = new QWidget;
     outer->addWidget(dash::scrolled(in));
-    auto* v = new QVBoxLayout(in);
-    v->setContentsMargins(0, 0, 0, 0);
-    v->setSpacing(12);
-    auto* h = new QHBoxLayout;
+    auto* h = new QHBoxLayout(in);
+    h->setContentsMargins(0, 0, 0, 0);
     h->setSpacing(18);
     m_picture = new Picture(c);
     h->addWidget(m_picture, 0, Qt::AlignTop);
     auto* right = new QVBoxLayout;
     right->setSpacing(8);
+    m_where = jellyparts::text({}, "muted");
+    m_where->setTextFormat(Qt::RichText);
+    m_where->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    connect(m_where, &QLabel::linkActivated, this, &About::opened);
+    right->addWidget(m_where);
     m_title = new QLabel;
     m_title->setObjectName(q("mediaTitle"));
     m_title->setTextFormat(Qt::RichText);
@@ -556,26 +612,40 @@ About::About(JellyfinClient& c, JellyActions& a, QWidget* parent) : QWidget(pare
     row->addWidget(m_play);
     m_buttons[q("watched")] = jellyparts::button(row, {}, [this] { m_do.setPlayed(m_item, !m_item.played); });
     m_buttons[q("favorite")] = jellyparts::button(row, {}, [this] { m_do.setFavorite(m_item, !m_item.favorite); });
-    m_buttons[q("files")] = jellyparts::button(row, q("Show in Files"), [this] { m_do.showInFiles(m_item); });
-    m_buttons[q("match")] = jellyparts::button(row, q("Fix Match…"), [this] { m_do.fixMatch(m_item); });
-    m_buttons[q("refresh")] = jellyparts::button(row, q("Refresh…"), [this] { m_do.refresh(m_item); });
+    // (their words change with a click: they keep their places)
+    roomFor(m_buttons[q("watched")], {q("Mark as Watched"), q("Mark as Unwatched")});
+    roomFor(m_buttons[q("favorite")], {q("Add to Favorites"), q("Remove From Favorites")});
+    m_more = menus::moreButton(row, [this] {
+        auto* m = new QMenu(this);
+        if (m_item.type != QLatin1String("Person")) {
+            add(m, q("&Show in Files"), whyNoFiles(), [this] { m_do.showInFiles(m_item); }, q("Opens its folder on the Files page."));
+            m->addSeparator();
+        }
+        m_do.addOthers(m, m_item);
+        return m;
+    });
+    m_play->ensurePolished();
+    m_play->setFixedHeight(m_buttons[q("watched")]->sizeHint().height());
     right->addSpacing(4);
     right->addLayout(row);
-    right->addStretch(1);
-    h->addLayout(right, 1);
-    v->addLayout(h);
+    right->addSpacing(8);
     m_rows = new Rows(Rows::Facts);
     connect(m_rows, &Rows::opened, this, &About::opened);
-    v->addWidget(m_rows);
-    v->addStretch(1);
+    right->addWidget(m_rows);
+    right->addStretch(1);
+    h->addLayout(right, 1);
 }
 
 void About::set(const Item& i)
 {
     m_item = i;
     m_picture->set(i);
-    const bool person = i.type == QLatin1String("Person");
-    const QString more = person ? QString() : under(i);
+    const bool person = i.type == QLatin1String("Person"), part = i.type == QLatin1String("Episode") || i.type == QLatin1String("Season");
+    // An episode's show and season are over its name, the year of the others is beside it.
+    const QString more = person || (part && !i.series.isEmpty()) ? QString() : under(i);
+    const QString show = part && !i.series.isEmpty() ? i.series.toHtmlEscaped() : QString();
+    m_where->setText(show.isEmpty() ? QString() : (i.seriesId.isEmpty() ? show : QStringLiteral("<a href=\"series\" style=\"text-decoration:none; font-weight:600\">%1</a>").arg(show)) + (i.type == QLatin1String("Season") ? QString() : QStringLiteral("&nbsp;&nbsp;%1").arg(under(i).toHtmlEscaped())));
+    m_where->setVisible(!m_where->text().isEmpty());
     m_title->setText(i.name.toHtmlEscaped() + (more.isEmpty() ? QString() : QStringLiteral(" <span style=\"font-weight:400; color:%1\">%2</span>").arg(palette().color(QPalette::PlaceholderText).name(), more.toHtmlEscaped())));
     m_facts->setText(facts(i));
     m_facts->setVisible(!m_facts->text().isEmpty());
@@ -587,35 +657,38 @@ void About::set(const Item& i)
     const bool sound = i.type == QLatin1String("MusicAlbum") || i.type == QLatin1String("Audio");
     m_buttons.value(q("watched"))->setText(sound ? i.played ? q("Mark as Not Played") : q("Mark as Played") : i.played ? q("Mark as Unwatched") : q("Mark as Watched"));
     m_buttons.value(q("watched"))->setVisible(!person && i.type != QLatin1String("Playlist") && i.type != QLatin1String("MusicArtist"));
-    m_buttons.value(q("favorite"))->setText(i.favorite ? q("Remove Favorite") : q("Favorite"));
-    const QString admin = m_c.isAdmin() ? QString() : q("Only an administrator can do that.");
-    m_buttons.value(q("files"))->setVisible(!person);
-    may(m_buttons.value(q("files")), m_c.isAdmin() || !i.path.isEmpty() ? QString() : q("Jellyfin tells the folder only to administrators."), q("Opens its folder on the Files page."));
-    m_buttons.value(q("match"))->setVisible(JellyActions::canMatch(i));
-    may(m_buttons.value(q("match")), admin, q("Choose which title this is, when Jellyfin took it for another one."));
-    may(m_buttons.value(q("refresh")), admin, q("Jellyfin looks for its facts and pictures again."));
+    m_buttons.value(q("favorite"))->setText(i.favorite ? q("Remove From Favorites") : q("Add to Favorites"));
+    m_buttons.value(q("favorite"))->setVisible(!person);
+    m_more->setVisible(!i.id.isEmpty());
     QList<Rows::Row> l;
     const auto line = [&l](const char* name, const QString& what, const char* key = "") {
         if (!what.isEmpty()) l << Rows::Row{.name = q(name), .text = what, .key = q(key)};
     };
-    if (i.type == QLatin1String("Episode") || i.type == QLatin1String("Season")) line("Show", i.series, i.seriesId.isEmpty() ? "" : "series");
     if (i.type == QLatin1String("MusicAlbum") || i.type == QLatin1String("Audio")) line("Artist", i.artist);
     line(i.directors.size() == 1 ? "Director" : "Directors", i.directors.join(q(", ")));
     line("With", i.cast.mid(0, 8).join(q(", ")));
     line(i.studios.size() == 1 ? "Studio" : "Studios", i.studios.mid(0, 4).join(q(", ")));
-    if (!person) line(i.folder ? "Folder" : "File", i.path);
+    if (!person && !i.path.isEmpty()) l << Rows::Row{.name = i.folder ? q("Folder") : q("File"), .text = i.path, .key = whyNoFiles().isEmpty() ? q("files") : QString(), .tip = i.path + (whyNoFiles().isEmpty() ? q("\nA click opens its folder on the Files page.") : QString())};
     m_rows->setRows(l);
     m_rows->setVisible(!l.isEmpty());
     fit();
 }
 
-QString About::text() const { return QStringList{m_title->text().remove(QRegularExpression(q("<[^>]*>"))), m_facts->text(), m_overview->text(), m_rows->shownText()}.join(QLatin1Char('\n')); }
+QString About::whyNoFiles() const { return m_c.isAdmin() || !m_item.path.isEmpty() ? QString() : q("Jellyfin tells the folder only to administrators."); }
+
+QString About::text() const
+{
+    static const QRegularExpression tags(q("<[^>]*>"));
+    return QStringList{m_where->text().remove(tags).replace(q("&nbsp;"), q(" ")), m_title->text().remove(tags), m_facts->text(), m_overview->text(), m_rows->shownText()}.join(QLatin1Char('\n'));
+}
 
 void About::fit()
 {
-    int w = qBound(84, qRound(width() * (m_picture->shape > 1.2 ? 0.42 : 0.35)), m_picture->shape > 1.2 ? 340 : 200);
+    // As high as the card, unless that takes the words their room.
+    const bool wide = m_picture->shape > 1.2;
+    int w = qBound(84, qRound(width() * (wide ? 0.46 : 0.36)), wide ? 560 : 320);
     int h = qRound(w / m_picture->shape);
-    const int most = qMax(120, qRound(height() * 0.68));          // in a low card the facts are in view too
+    const int most = qMax(120, height());
     if (h > most) {
         h = most;
         w = qRound(h * m_picture->shape);
@@ -659,7 +732,7 @@ void Checks::set(const Item& i)
         line("Subtitles", subtitleText(i));
     }
     if (i.size > 0) line("Size", core::fmt::size(i.size));
-    if (!i.container.isEmpty()) line("Kind of File", i.container.section(QLatin1Char(','), 0, 0).toUpper());
+    if (!i.folder) line("Kind of File", kindOfFile(i));
     if (i.type == QLatin1String("Series")) {
         line("State", i.status == QLatin1String("Continuing") ? q("More episodes are coming") : i.status == QLatin1String("Ended") ? q("Ended") : i.status);
         if (i.children > 0) line("Seasons", core::fmt::count(i.children));
@@ -676,9 +749,9 @@ void Checks::set(const Item& i)
     }
     for (int k = 0; k < all.size(); ++k) {
         QLabel* t = m_labels.at(k);
-        t->setText((all.at(k).ok ? q("✓ ") : q("! ")) + all.at(k).text);
+        t->setText((all.at(k).ok ? q("✓ ") : all.at(k).bad ? q("✕ ") : q("! ")) + all.at(k).text);
         t->setToolTip(all.at(k).tip);
-        const QString tone = all.at(k).ok ? q("ok") : q("warn");
+        const QString tone = all.at(k).ok ? q("ok") : all.at(k).bad ? q("err") : q("warn");
         if (t->property("tone").toString() == tone) continue;
         t->setProperty("tone", tone);
         t->style()->unpolish(t);
@@ -731,6 +804,7 @@ void PlayOn::set(const Item& i)
         h->addWidget(name, 1);
         const bool browser = t.id == QLatin1String("browser");
         QPushButton* b = jellyparts::button(h, browser ? q("Open") : q("Play"), [this, id = t.id] { m_do.play(m_item, id); });
+        roomFor(b, {q("Open"), q("Play")});
         may(b, t.whyNot, browser ? q("Opens its page of Jellyfin.") : t.id == QLatin1String("vlc") ? q("The file as it is, from the server. Jellyfin doesn't learn how far you watched.") : QString());
         m_buttons.insert(t.id, b);
         m_v->insertWidget(m_v->count() - 1, row);
@@ -748,6 +822,7 @@ void ItemPlace::addAbout(const QRect& usual)
         m_about = new jellyparts::About(m_c, m_do);
         l->addWidget(m_about, 1);
         connect(m_about, &jellyparts::About::opened, this, [this](const QString& what) {
+            if (what == QLatin1String("files")) return m_do.showInFiles(m_item);
             Item i;
             i.id = what == QLatin1String("series") ? m_item.seriesId : QString();
             i.type = q("Series");
@@ -762,9 +837,9 @@ void ItemPlace::addChecks(const QRect& usual, const QString& name)
     m_board->add(Kind{.id = q("check"), .name = name, .usual = usual, .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) { l->addWidget(m_checks = new jellyparts::Checks, 1); }, .tip = q("What the file is, whether Jellyfin knows which title it is, and whether devices can play it as it is.")});
 }
 
-void ItemPlace::addPlayOn(const QRect& usual)
+void ItemPlace::addPlayOn(const QRect& usual, bool atStart)
 {
-    m_board->add(Kind{.id = q("play"), .name = q("Play On"), .usual = usual, .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) { l->addWidget(m_playOn = new jellyparts::PlayOn(m_do), 1); }, .tip = q("This computer, the browser, and the devices where Jellyfin is open now.")});
+    m_board->add(Kind{.id = q("play"), .name = q("Play On"), .usual = usual, .atStart = atStart, .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) { l->addWidget(m_playOn = new jellyparts::PlayOn(m_do), 1); }, .tip = q("This computer, the browser, and the devices where Jellyfin is open now.")});
 }
 
 void ItemPlace::addLike(const QRect& usual, bool atStart)
@@ -785,7 +860,7 @@ void ItemPlace::showItem(const Item& i)
     m_whole = false;
     m_item = i;
     emit titleChanged(heading(i));
-    m_board->grid()->setTitle(q("about"), i.name);
+    m_board->grid()->setTitle(q("about"), kindName(i));
     for (Posters* p : shelves()) clear(p);
     refill();
     shown();
@@ -802,7 +877,7 @@ void ItemPlace::look()
         self->m_item = parseItem(a.json().object());
         self->m_whole = true;
         emit self->titleChanged(heading(self->m_item));
-        self->m_board->grid()->setTitle(q("about"), self->m_item.name);
+        self->m_board->grid()->setTitle(q("about"), kindName(self->m_item));
         self->refill();
         self->shown();
         self->related();
@@ -854,10 +929,10 @@ void ItemPlace::askLike() { fill(m_like, QStringLiteral("/Items/%1/Similar").arg
 TitlePlace::TitlePlace(JellyfinClient& c, Settings& s, JellyActions& a) : ItemPlace(c, s, a, q("jellyfin_title"), {{JellyfinClient::Sessions, 10}})
 {
     m_board->grid()->setRowHeights(46, 76);
-    addAbout(QRect(0, 0, 8, 9));
-    addChecks(QRect(8, 0, 4, 5), q("Check"));
-    addPlayOn(QRect(8, 5, 4, 4));
-    addLike(QRect(0, 9, 12, 5), true);
+    addAbout(QRect(0, 0, 8, 7));
+    addChecks(QRect(8, 0, 4, 4), q("Check"));
+    addPlayOn(QRect(8, 4, 4, 3));
+    addLike(QRect(0, 7, 12, 5), true);
     addCast(QRect(0, 0, 12, 5));
     start();
 }
@@ -867,13 +942,14 @@ void TitlePlace::related() { askLike(); }
 // ---- an episode ----
 EpisodePlace::EpisodePlace(JellyfinClient& c, Settings& s, JellyActions& a) : ItemPlace(c, s, a, q("jellyfin_episode"), {{JellyfinClient::Sessions, 10}})
 {
-    m_board->grid()->setRowHeights(46, 76);
-    addAbout(QRect(0, 0, 8, 9));
-    addChecks(QRect(8, 0, 4, 5), q("Check"));
-    addPlayOn(QRect(8, 5, 4, 4));
-    m_board->add(Kind{.id = q("season"), .name = q("More of This Season"), .usual = QRect(0, 9, 12, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
+    m_board->grid()->setRowHeights(46, 56);
+    addAbout(QRect(0, 0, 8, 7));
+    addChecks(QRect(8, 0, 4, 4), q("Check"));
+    addPlayOn(QRect(8, 4, 4, 3));
+    m_board->add(Kind{.id = q("season"), .name = q("More of This Season"), .usual = QRect(0, 7, 12, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
         m_others = shelf(l, Posters::Wide, Posters::Row, q("This season has no other episodes."));
         m_others->words = [](const Item& i) { return qMakePair(i.episode >= 0 ? QStringLiteral("%1. %2").arg(i.episode).arg(i.name) : i.name, left(i).isEmpty() ? length(i.ticks) : left(i)); };
+        connect(m_others, &Posters::filled, this, [this] { m_others->reveal(m_item.id); });
     }});
     addCast(QRect(0, 0, 12, 5));
     start();
@@ -881,7 +957,9 @@ EpisodePlace::EpisodePlace(JellyfinClient& c, Settings& s, JellyActions& a) : It
 
 void EpisodePlace::shown()
 {
-    if (m_others) m_others->setChosen(m_item.id);
+    if (!m_others) return;
+    m_others->setChosen(m_item.id);
+    m_others->reveal(m_item.id);
 }
 
 void EpisodePlace::related()
@@ -896,14 +974,14 @@ void EpisodePlace::related()
 // ---- a show ----
 ShowPlace::ShowPlace(JellyfinClient& c, Settings& s, JellyActions& a) : ItemPlace(c, s, a, q("jellyfin_show"), {{JellyfinClient::Sessions, 10}})
 {
-    m_board->grid()->setRowHeights(46, 76);
+    m_board->grid()->setRowHeights(38, 64);
     addAbout(QRect(0, 0, 8, 8));
     m_board->add(Kind{.id = q("next"), .name = q("Next Episode"), .usual = QRect(8, 0, 4, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
         m_next = shelf(l, Posters::Wide, Posters::Row, q("You have watched all of it."));
         m_next->words = [](const Item& i) { return qMakePair(i.name, under(i)); };
     }});
     addChecks(QRect(8, 4, 4, 4), q("Check"));
-    m_board->add(Kind{.id = q("seasons"), .name = q("Seasons"), .usual = QRect(0, 8, 8, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
+    m_board->add(Kind{.id = q("seasons"), .name = q("Seasons"), .usual = QRect(0, 8, 12, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
         m_seasons = shelf(l, Posters::Tall, Posters::Row, q("Jellyfin found no seasons."));
         m_seasons->words = [](const Item& i) { return qMakePair(i.name, i.unplayed > 0 ? QStringLiteral("%1 left").arg(i.unplayed) : i.played ? q("Watched") : QString()); };
         // A season isn't gone to: its episodes are shown under it.
@@ -923,17 +1001,24 @@ ShowPlace::ShowPlace(JellyfinClient& c, Settings& s, JellyActions& a) : ItemPlac
             chooseSeason(id);
         });
     }, .tip = q("A click shows a season's episodes.")});
-    m_board->add(Kind{.id = q("episodes"), .name = q("Episodes"), .usual = QRect(0, 12, 12, 6), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
-        m_episodes = shelf(l, Posters::Wide, Posters::Grid, q("Jellyfin found no episodes."));
+    m_board->add(Kind{.id = q("episodes"), .name = q("Episodes"), .usual = QRect(0, 12, 12, 5), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
+        m_episodes = shelf(l, Posters::Wide, Posters::Row, q("Jellyfin found no episodes."));
+        connect(m_episodes, &Posters::filled, this, [this] {      // where one goes on
+            for (const Item& i : m_episodes->items())
+                if (!i.played) return m_episodes->reveal(i.id);
+        });
         m_episodes->words = [](const Item& i) { return qMakePair(i.episode >= 0 ? QStringLiteral("%1. %2").arg(i.episode).arg(i.name) : i.name, left(i).isEmpty() ? length(i.ticks) : left(i)); };
     }});
-    addPlayOn(QRect(8, 8, 4, 4));
+    addPlayOn(QRect(0, 0, 4, 3), false);                          // (Play's own menu has the same choice)
     addLike(QRect(0, 0, 12, 5), false);
     addCast(QRect(0, 0, 12, 5));
     start();
 }
 
-void ShowPlace::shown() {}
+void ShowPlace::shown()
+{
+    if (m_whole) m_board->grid()->setAway(q("seasons"), m_item.children < 2);
+}
 
 void ShowPlace::related()
 {
@@ -1012,6 +1097,7 @@ void SetPlace::shown()
     const bool album = m_item.type == QLatin1String("MusicAlbum");
     m_board->grid()->setTitle(q("items"), album ? q("Songs") : m_item.type == QLatin1String("Person") ? q("In Your Libraries") : m_item.type == QLatin1String("MusicArtist") ? q("Albums") : q("In It"));
     if (m_stack) m_stack->setCurrentIndex(album ? 1 : 0);
+    m_board->grid()->setAway(q("play"), m_item.type == QLatin1String("Person"));      // (nobody can be played)
 }
 
 void SetPlace::related()

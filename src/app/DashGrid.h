@@ -45,6 +45,7 @@ public:
         bool plain = false;                              // no title of its own: the padlock comes with the pointer
         QString link = {};                               // at the right of its title: "See All"
         std::function<void()> linked = {};               // ... clicked
+        int low = 0;                                     // its rows at the start in a narrow window, where the next card is below it; 0: as in a wide one
     };
 
     DashGrid(Settings& s, const QString& key, QWidget* parent = nullptr);

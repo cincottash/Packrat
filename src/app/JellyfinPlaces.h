@@ -30,6 +30,7 @@ public:
     void play(const core::jelly::Item& i, const QString& where = {}, bool fromStart = false);
     QMenu* menuFor(const core::jelly::Item& i);
     void addTargets(QMenu* m, const core::jelly::Item& i);
+    void addOthers(QMenu* m, const core::jelly::Item& i);         // Fix Match, Refresh, Open in Browser
     void setPlayed(const core::jelly::Item& i, bool on);
     void setFavorite(const core::jelly::Item& i, bool on);
     void refresh(const core::jelly::Item& i);
@@ -89,6 +90,7 @@ protected:
     AskDialog* ask(const QString& title, const QString& yes, bool danger = false);   // empty, to be filled
     jellyparts::List* list(QVBoxLayout* into, const jellyparts::List::Shape& shape);
     void askAgain(JellyfinClient::Part p);                        // now, and its next turn counts from now
+    void reveal(const QString& card);                             // in a narrow window, where it is under the list: scrolled to it
 
     JellyfinClient& m_c;
     Settings& m_s;

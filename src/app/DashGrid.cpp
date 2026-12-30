@@ -114,6 +114,9 @@ void DashGrid::start()
     m_layout = wide;
     if (m_columns != kColumns) {
         const Layout own = fromText(m_s.boardCards[m_key + QStringLiteral("/narrow")], m_columns);
+        if (text.isEmpty())
+            for (Cell& c : wide)
+                if (const Kind* k = kind(c.id); k && k->low > 0) c.h = k->low;
         Layout all = narrowed(wide, kColumns, m_columns);
         for (Cell& c : all)
             if (const int i = indexOf(own, c.id); i >= 0) c = own.at(i);
@@ -130,7 +133,13 @@ void DashGrid::start()
 
 void DashGrid::arrange(bool slide)
 {
-    m_now = tidy(asShown(withLocks(m_layout)), m_columns);
+    Layout l = m_layout;
+    if (m_locked && !m_away.isEmpty()) {   // Lock Cards holds what is seen: a card with nothing to show leaves no hole
+        l.removeIf([this](const Cell& c) { return isAway(c.id); });
+        for (Cell& c : l) c.fixed = isCardLocked(c.id);
+        l = tidy(l, m_columns);
+    }
+    m_now = tidy(asShown(withLocks(l)), m_columns);
     shape();
     for (const Cell& c : std::as_const(m_layout)) {
         QFrame* f = card(c.id);

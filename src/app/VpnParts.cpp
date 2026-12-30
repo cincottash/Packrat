@@ -176,7 +176,9 @@ void Switch::paintEvent(QPaintEvent*)
     p.setBrush(on ? palette().color(QPalette::Highlight) : dash::thin(palette(), underMouse() ? 0.34 : 0.26));
     p.drawRoundedRect(r, r.height() / 2, r.height() / 2);
     const double d = r.height() - 5;
-    p.setBrush(on ? onAccent(palette()) : palette().color(QPalette::WindowText));
+    // (white in the light themes too: a dark knob looked like a hole)
+    const bool light = palette().color(QPalette::Window).lightness() > 140;
+    p.setBrush(on ? onAccent(palette()) : light ? QColor(Qt::white) : palette().color(QPalette::WindowText));
     p.drawEllipse(QRectF(on ? r.right() - d - 2.5 : r.left() + 2.5, r.top() + 2.5, d, d));
     if (hasFocus()) ring(p, this, QRectF(rect()).adjusted(0.75, 0.75, -0.75, -0.75), height() / 2.0);
 }

@@ -33,6 +33,11 @@ AskDialog::AskDialog(const QString& title, const QString& okText, QWidget* paren
     m_error->setTextFormat(Qt::PlainText);
     m_error->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_error->setWordWrap(true);
+    // Its line has its place from the start: what is above it doesn't move when there is something to say.
+    m_error->setMinimumHeight(m_error->fontMetrics().lineSpacing());
+    QSizePolicy stays = m_error->sizePolicy();
+    stays.setRetainSizeWhenHidden(true);
+    m_error->setSizePolicy(stays);
     m_error->hide();
     v->addWidget(m_error);
     auto* buttons = new QDialogButtonBox;
@@ -71,6 +76,16 @@ void AskDialog::setReady(bool ready, const QString& why)
     m_ready = ready;
     m_ok->setEnabled(ready && !m_busy);
     m_ok->setToolTip(ready ? QString() : why);
+}
+
+void AskDialog::hint(const QString& text)
+{
+    if (m_busy) return;
+    m_error->setProperty("tone", QStringLiteral("err"));
+    m_error->setText(text);
+    m_error->setVisible(!text.isEmpty());
+    m_error->style()->unpolish(m_error);
+    m_error->style()->polish(m_error);
 }
 
 void AskDialog::showBusy(bool on)
@@ -294,6 +309,7 @@ AskDialog* line(const QString& title, const QString& label, const QString& place
     QObject::connect(e, &QLineEdit::textChanged, d, check);
     check();
     d->setWork([work, e](Tailnet::Done done) { work(e->text().trimmed(), done); });
+    e->setFocus();                                                // what is typed goes into it at once
     return d;
 }
 

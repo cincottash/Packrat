@@ -70,7 +70,7 @@ class LibraryPlace : public MediaPlace {
     Q_OBJECT
 public:
     LibraryPlace(JellyfinClient& c, Settings& s, JellyActions& a);
-    void openLibrary(const core::jelly::Item& view);              // or a folder in one
+    void openLibrary(const core::jelly::Item& view, bool newest = false);   // or a folder in one; newest: what came last at the top, this time
     void look() override;
     Posters* posters() const { return m_posters; }
     QComboBox* sortBox() const { return m_sort; }
@@ -78,17 +78,23 @@ public:
     QComboBox* genreBox() const { return m_genre; }
     QComboBox* whatBox() const { return m_what; }
     QPushButton* directionButton() const { return m_down; }
+    QPushButton* allButton() const { return m_all; }              // there while the filters leave nothing
     QString countText() const;
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
     void ask();
     void fillBoxes();
     void keep();
-    QStringList kept() const;                                     // sort, "down", show, what
+    bool isFiltered() const;
+    QStringList kept() const;                                     // sort, "down", show, what, genre, its name
     core::jelly::Item m_view;
     Posters* m_posters = nullptr;
     QComboBox *m_what = nullptr, *m_sort = nullptr, *m_show = nullptr, *m_genre = nullptr;
-    QPushButton* m_down = nullptr;
+    QPushButton *m_down = nullptr, *m_all = nullptr;
+    bool m_downwards = false, m_newest = false;                   // from Z, from the newest, from the best
     QLabel* m_count = nullptr;
     QElapsedTimer m_when;
 };
@@ -126,8 +132,10 @@ class About : public QWidget {
 public:
     About(JellyfinClient& c, JellyActions& a, QWidget* parent = nullptr);
     void set(const core::jelly::Item& i);
-    QPushButton* button(const QString& id) const { return m_buttons.value(id); }   // watched, favorite, files, match, refresh
+    QPushButton* button(const QString& id) const { return m_buttons.value(id); }   // watched, favorite, files
     QToolButton* play() const { return m_play; }
+    QToolButton* more() const { return m_more; }
+    QLabel* where() const { return m_where; }                     // an episode's show (a link) and season, over its name
     QString text() const;                                         // tests
 
 signals:
@@ -137,14 +145,15 @@ protected:
     void resizeEvent(QResizeEvent* e) override;
 
 private:
+    QString whyNoFiles() const;
     class Picture;
     void fit();
     JellyfinClient& m_c;
     JellyActions& m_do;
     core::jelly::Item m_item;
     Picture* m_picture;
-    QLabel *m_title, *m_facts, *m_overview;
-    QToolButton* m_play;
+    QLabel *m_where, *m_title, *m_facts, *m_overview;
+    QToolButton *m_play, *m_more;
     QHash<QString, QPushButton*> m_buttons;
     dash::Rows* m_rows;
 };
@@ -199,7 +208,7 @@ protected:
     virtual void related() {}                                     // m_item is another one, or it's looked at again: its rows
     void addAbout(const QRect& usual);
     void addChecks(const QRect& usual, const QString& name);
-    void addPlayOn(const QRect& usual);
+    void addPlayOn(const QRect& usual, bool atStart = true);
     void addLike(const QRect& usual, bool atStart);
     void addCast(const QRect& usual);
     void askLike();
