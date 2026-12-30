@@ -340,7 +340,9 @@ QList<FilmSource::Next> JellyFilm::next() const
     QList<Next> l;
     for (qsizetype k = m_now + 1; k < m_items.size(); ++k) {
         const Item& i = m_items.at(k);
-        l << Next{i.id, i.type == QLatin1String("Episode") && i.episode >= 0 ? QStringLiteral("%1. %2").arg(i.episode).arg(i.name) : i.name, i.ticks > 0 ? isSound() ? clock(i.ticks) : length(i.ticks) : QString()};
+        QString name = i.type == QLatin1String("Episode") && i.episode >= 0 ? QStringLiteral("%1. %2").arg(i.episode).arg(i.name) : i.name;
+        if (i.type == QLatin1String("Episode") && i.season >= 0 && i.season != item().season) name.prepend(QStringLiteral("Season %1, ").arg(i.season));
+        l << Next{i.id, name, i.ticks > 0 ? isSound() ? clock(i.ticks) : length(i.ticks) : QString()};
     }
     return l;
 }

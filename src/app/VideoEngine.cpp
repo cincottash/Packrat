@@ -477,6 +477,12 @@ void VideoEngine::setSubtitleSize(double times)
     emit changed();
 }
 
+void VideoEngine::setSubtitleRoom(double share)
+{
+    const int at = 100 - qRound(qBound(0.0, share, 0.5) * 100);
+    if (std::exchange(m_subtitlePlace, at) != at) set("sub-pos", QString::number(at));
+}
+
 void VideoEngine::setSubtitleDelay(double seconds)
 {
     m_subtitleDelay = qBound(-600.0, seconds, 600.0);
@@ -521,7 +527,7 @@ void VideoEngine::drain()
             const QString its = m_reader ? m_reader->problem() : QString();
             letReaderGo();
             emit ended(End::Failed, !its.isEmpty()                         ? its
-                                    : code == MPV_ERROR_LOADING_FAILED      ? QStringLiteral("The film couldn't be opened.")
+                                    : code == MPV_ERROR_LOADING_FAILED      ? QStringLiteral("It couldn't be opened. The file may be damaged, or the server didn't send it.")
                                     : code == MPV_ERROR_UNKNOWN_FORMAT    ? QStringLiteral("This isn't a film or a sound the player knows.")
                                     : code == MPV_ERROR_NOTHING_TO_PLAY   ? QStringLiteral("There is no picture and no sound in it.")
                                                                           : QStringLiteral("It stopped: %1.").arg(QString::fromUtf8(g_lib.mpv_error_string(code))));

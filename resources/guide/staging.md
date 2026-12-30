@@ -11,7 +11,7 @@ for: pc
 Choose the folder your downloads land in. Every film and episode gets a match and a new name.
 open: staging
 ### Check the matches
-Right-click a wrong one and choose **Choose Match…**. **Show: Needs a Match** lists only those nothing was found for.
+Right-click a wrong one and choose **Choose Match…**. **Show: Needs a Match** lists only those nothing was found for. Not sure what a file is? Right-click it and choose **Play**.
 tip: **Download IMDb Titles** gets IMDb's free list once. The names then carry the film's ID, and Jellyfin can't mix up two films of the same name.
 ### Make the copies
 Click **Add to Ready Folder**. The downloads stay where they are and go on seeding. On the same drive the copies take no room.

@@ -212,6 +212,9 @@ public:
 
 protected:
     void fill() override;
+
+private:
+    QPushButton* m_new;
 };
 
 class VolumesTab : public DockerTab {
@@ -224,7 +227,7 @@ protected:
 
 private:
     void create();
-    QPushButton* m_measure;
+    QPushButton *m_measure, *m_new;
 };
 
 class NetworksTab : public DockerTab {
@@ -237,4 +240,5 @@ protected:
 
 private:
     void create();
+    QPushButton* m_new;
 };

@@ -470,7 +470,7 @@ void Player::place()
         emit changed();
         return;
     }
-    if (!m_film || !m_window || (m_step == Over && !m_countdown)) {
+    if (!m_film || !m_window || (m_step == Over && !m_countdown) || m_step == Failed) {
         const bool over = m_film;
         m_corner = false;
         m_box->hide();

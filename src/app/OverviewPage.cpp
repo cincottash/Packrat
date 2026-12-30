@@ -1,6 +1,7 @@
 #include "OverviewPage.h"
 
 #include "AppData.h"
+#include "ReadOnly.h"
 #include "DashParts.h"
 #include "Dashboard.h"
 #include "MenuHelp.h"
@@ -350,6 +351,7 @@ void OverviewPage::serversChanged()
     const QSignalBlocker quiet(m_servers);
     m_servers->clear();
     for (const core::SshProfile& p : m_s.servers) m_servers->addItem(p.name, p.name);
+    ReadOnly::mark(m_servers);
     const core::SshProfile* p = server();
     if (p) m_servers->setCurrentIndex(m_servers->findData(p->name));
     if (m_connectedHere && !m_sample && (!p || p->name != m_conn->profile().name)) disconnectNow();

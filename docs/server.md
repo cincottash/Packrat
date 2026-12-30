@@ -16,6 +16,13 @@ shows its key to trust.
 
 A server can have two addresses, at home and in Tailscale: [Network](network.md#away-from-home-tailscale).
 
+## Read Only
+
+**Read Only** (in the server's settings, or in the menu of the server's name on the Files page) lets the app look at a
+server and copy from it, but not change or delete anything on it. It takes effect at once, on every page: files, transfers
+to it and Docker; what changes something is greyed out, and a padlock marks the server in every list. What you type into
+the Console isn't covered, and neither are changes made in Jellyfin.
+
 ## Views
 
 Hold **Ctrl and turn the mouse wheel**: the pictures grow or shrink, and past the smallest the view changes to tiles, a list and
@@ -42,6 +49,7 @@ or a quiet one with just your files. In the quiet one a bar comes up when someth
   a drive's top there can't be one: then the app says how much would have to be copied to the system drive, and asks.
   An administrator can make it once: `sudo install -d -m 700 -o USER /DRIVE/.Trash-$(id -u USER)`.
 - **With Windows:** drop files and folders from Explorer to upload them, drag items onto Explorer to download them.
+- **Playing:** opening a film or a song plays it in Packrat, straight from the server. More: [Playing](jellyfin.md#playing).
 - **Details** (Alt+P): a picture, the text of a file, a video's length, what's in a folder and how big it is.
 - **Properties** (Alt+Enter): the size of a folder and how many files it holds, dates, free space, and the permissions and
   owner, which can be changed.

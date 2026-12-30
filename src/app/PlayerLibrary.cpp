@@ -27,7 +27,7 @@ PlayerLibrary::From PlayerLibrary::usual()
 {
 #ifdef Q_OS_WIN
     return {QStringLiteral("https://github.com/cincottash/Packrat/releases/download/player-1/packrat-player-1-windows.zip"),
-            QStringLiteral("@SHA@"), 0};
+            QStringLiteral("b84b8510fb0ae4ce25b2ad9b2e4f194d462c044dbb01e2f7cfd56be64279ce78"), 49567941};
 #else
     return {};
 #endif

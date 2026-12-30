@@ -185,7 +185,7 @@ void RemotePreview::showItem(const core::RemoteEntry& e, const QString& name, co
     const bool plays = !e.isDir && (kind == core::files::Kind::Video || kind == core::files::Kind::Music);
     m_open->setText(plays ? QStringLiteral("Play") : QStringLiteral("Open"));
     m_open->setVisible(e.isDir || plays);
-    m_download->setObjectName(e.isDir ? QString() : QStringLiteral("primary"));   // a file's first command
+    m_download->setObjectName(e.isDir || plays ? QString() : QStringLiteral("primary"));   // a file's first command
     m_download->style()->unpolish(m_download);
     m_download->style()->polish(m_download);
     writeFacts();

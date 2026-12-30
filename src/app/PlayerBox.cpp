@@ -85,6 +85,8 @@ private:
     QString m_icon, m_number;
 };
 
+constexpr int kRound = 6;
+
 // The dark ground under the controls, softly beginning.
 class Chrome : public QWidget {
 public:
@@ -94,6 +96,7 @@ protected:
     void paintEvent(QPaintEvent*) override
     {
         QPainter p(this);
+        if (m_box->says()) p.fillRect(rect(), QColor(0, 0, 0, 140));   // words in the middle can be read on any picture
         p.setOpacity(m_box->fade());
         const auto shade = [&](const QRect& r, bool down) {
             QLinearGradient g(r.topLeft(), r.bottomLeft());
@@ -103,7 +106,19 @@ protected:
         };
         if (m_box->shape() == PlayerBox::Corner) p.fillRect(rect(), QColor(0, 0, 0, 90));
         else shade(QRect(0, qMax(0, height() - 128), width(), qMin(height(), 128)), true);
-        if (m_box->shape() == PlayerBox::Full) shade(QRect(0, 0, width(), 90), false);
+        if (m_box->shape() == PlayerBox::Full) return shade(QRect(0, 0, width(), 90), false);
+        // Round corners like every card's. In the corner of the window it has an edge of its own.
+        p.setOpacity(1);
+        p.setRenderHint(QPainter::Antialiasing);
+        const bool corner = m_box->shape() == PlayerBox::Corner;
+        const QRectF r = QRectF(rect());
+        QPainterPath out, in;
+        out.addRect(r);
+        in.addRoundedRect(r, kRound, kRound);
+        p.fillPath(out.subtracted(in), QColor(themes::now()->c(corner ? "border" : "card")));
+        if (!corner) return;
+        p.setPen(QPen(QColor(themes::now()->c("border")), 1));
+        p.drawRoundedRect(r.adjusted(0.5, 0.5, -0.5, -0.5), kRound, kRound);
     }
 
 private:
@@ -250,6 +265,7 @@ PlayerBox::PlayerBox(Player& p) : m_p(p)
 
 void PlayerBox::engineCame() { m_view->setEngine(m_p.engine()); }
 void PlayerBox::setPicture(const QImage& i) { m_view->setPicture(i); }
+bool PlayerBox::says() const { return !m_middle->isHidden(); }
 QAbstractButton* PlayerBox::button(const QString& id) const { return m_buttons.value(id); }
 
 QString PlayerBox::clock(double seconds)
@@ -286,13 +302,14 @@ void PlayerBox::arrange()
     const auto show = [this](const char* id, bool on) { button(q(id))->setVisible(on); };
     const auto put = [this](const char* id, int x, int y) { button(q(id))->move(x, y); };
     if (m_shape == Corner) {
-        for (const char* id : {"volume", "captions", "sound", "settings", "corner", "full"}) show(id, false);
-        for (const char* id : {"play", "rewind", "skip", "close"}) show(id, true);
+        for (const char* id : {"volume", "captions", "sound", "settings", "corner"}) show(id, false);
+        for (const char* id : {"play", "rewind", "skip", "full", "close"}) show(id, true);
         m_volume->hide();
         m_time->hide();
         m_title->setVisible(true);
-        m_title->setGeometry(12, 6, qMax(0, r.width() - 12 - 44), 28);
+        m_title->setGeometry(12, 6, qMax(0, r.width() - 12 - 80), 28);
         put("close", r.width() - 38, 3);
+        put("full", r.width() - 74, 3);
         const int y = r.height() - 48, x = r.width() / 2;
         put("rewind", x - 17 - 44, y);
         put("play", x - 17, y);
@@ -333,11 +350,15 @@ void PlayerBox::arrange()
     }
     const int wide = qMin(r.width() - 16, 460);
     m_middle->setFixedWidth(qMax(120, wide));
-    const int high = m_middle->layout()->totalHeightForWidth(m_middle->width());
+    const int high = qMax(0, m_middle->layout()->totalHeightForWidth(m_middle->width()));
     m_middle->setFixedHeight(high);
     m_middle->move((r.width() - m_middle->width()) / 2, qMax(0, (r.height() - high) / 2 - (m_shape == Corner ? 10 : 0)));
     m_view->lower();
     m_cover->stackUnder(m_chrome);
+    if (m_shape != Corner) return clearMask();
+    QPainterPath round;                                       // (what is under its corners is any page)
+    round.addRoundedRect(QRectF(r), kRound, kRound);
+    setMask(QRegion(round.toFillPolygon().toPolygon()));
 }
 
 void PlayerBox::showState()
@@ -413,12 +434,15 @@ void PlayerBox::showState()
     m_first->setVisible(!first.isEmpty());
     m_second->setText(second);
     m_second->setVisible(!second.isEmpty());
-    m_middle->setVisible(!words.isEmpty() || !first.isEmpty() || !second.isEmpty());
+    if (const bool says = !words.isEmpty() || !first.isEmpty() || !second.isEmpty(); says == m_middle->isHidden()) {
+        m_middle->setVisible(says);
+        m_chrome->update();
+    }
     if (m_shape == Corner && !m_middle->isHidden())           // (the small one has no room for both)
         for (const char* id : {"play", "rewind", "skip"}) button(q(id))->setVisible(false);
     else if (m_shape == Corner)
         for (const char* id : {"play", "rewind", "skip"}) button(q(id))->setVisible(true);
-    const int high = m_middle->layout()->totalHeightForWidth(m_middle->width());
+    const int high = qMax(0, m_middle->layout()->totalHeightForWidth(m_middle->width()));
     m_middle->setFixedHeight(high);
     m_middle->move((width() - m_middle->width()) / 2, qMax(0, (height() - high) / 2 - (m_shape == Corner ? 0 : m_middle->isHidden() ? 0 : 14)));
     showTime();
@@ -451,6 +475,8 @@ bool PlayerBox::rests() const { return m_p.step() == Player::Playing && !m_p.pau
 
 void PlayerBox::fadeTo(double to)
 {
+    // The subtitles stand above the controls while those are there.
+    if (m_p.engine()) m_p.engine()->setSubtitleRoom(to > 0 && height() > 0 ? (m_shape == Corner ? 54.0 : m_shape == Full ? 92.0 : 78.0) / height() : 0);
     if (m_fading.state() == QAbstractAnimation::Running ? m_fading.endValue().toDouble() == to : m_fade == to) return;
     m_fading.stop();
     m_fading.setStartValue(m_fade);

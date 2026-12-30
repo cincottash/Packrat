@@ -11,4 +11,6 @@ been used on a real Linux desktop yet: please [report](https://github.com/cincot
 
 On a Wayland desktop it runs through XWayland.
 
+To play films in Packrat, install mpv's library: `libmpv2` on Debian and Ubuntu, `mpv-libs` on Fedora, `mpv` on Arch.
+
 Passwords are kept differently than on Windows: [Passwords and keys](reference.md#passwords-and-keys).

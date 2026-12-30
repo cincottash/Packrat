@@ -38,7 +38,9 @@ Android's backups.
 
 Built with [Qt](https://www.qt.io) (LGPL-3.0), [libtorrent](https://libtorrent.org), [libssh2](https://libssh2.org),
 [libvterm](https://www.leonerd.org.uk/code/libvterm/) (MIT, with [repairs](../third_party/libvterm/CHANGES.md)) and
-[OpenSSL](https://www.openssl.org); the phone app's editor and console use the font
+[OpenSSL](https://www.openssl.org). Films are played by [mpv](https://mpv.io) with [FFmpeg](https://ffmpeg.org) (GPL), which
+the app fetches from [its own release](https://github.com/cincottash/Packrat/releases/tag/player-1), unchanged, with where its
+source is. The phone app's editor and console use the font
 [JetBrains Mono](https://www.jetbrains.com/lp/mono/) (SIL Open Font License). Downloads from YouTube are made by
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) with [ffmpeg](https://ffmpeg.org) and [Deno](https://deno.com), which the app
 fetches from their own releases. Sponsor segments come from [SponsorBlock](https://sponsor.ajay.app).

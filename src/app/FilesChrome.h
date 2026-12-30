@@ -29,6 +29,7 @@ public:
 protected:
     void mousePressEvent(QMouseEvent* e) override;
     void mouseReleaseEvent(QMouseEvent* e) override;
+    void paintEvent(QPaintEvent* e) override;                 // the padlock of a server that is read only (ReadOnly::mark)
 };
 
 // A flat button with a line icon (and a text beside it); checked: tinted, its icon in the accent color.
@@ -76,6 +77,8 @@ public:
     // card: two lines, as wide as its column (the quiet look); else a pill in one line.
     explicit ServerButton(bool card, QWidget* parent = nullptr);
     void setServer(const QString& name, const QString& sub, const QString& tone);   // tone: ok, idle, err
+    void setLocked(bool on);                                  // Read Only: amber, with a padlock for the dot
+    bool isLocked() const { return m_locked; }
     QString name() const { return m_name; }
     QString sub() const { return m_sub; }
     QSize sizeHint() const override;
@@ -87,7 +90,8 @@ protected:
     void leaveEvent(QEvent* e) override;
 
 private:
-    bool m_card;
+    QString lockWords() const;
+    bool m_card, m_locked = false;
     QString m_name, m_sub, m_tone;
 };
 

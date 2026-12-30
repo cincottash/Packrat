@@ -82,3 +82,4 @@ Android's icon is drawn in `android/res/drawable` (`icon_foreground.xml`, and `i
 | `resources` | The icon, small pictures the themes use, and the editor and console font. |
 | `packaging` | The Windows icon and version info (`app.rc.in`), the icon tool, the Linux desktop entry and AppImage scripts, the Android app's libraries. |
 | `third_party/libvterm` | The Console's terminal: libvterm 0.3.3 with repairs, listed in its `CHANGES.md`. |
+| `third_party/mpv` | The headers of mpv's library. The library itself is loaded when a film is played (`VideoEngine`, `PlayerLibrary`). |

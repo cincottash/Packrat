@@ -50,6 +50,7 @@ signals:
 
 private:
     void showEmpty();
+    void showLock();                  // the line that says what Read Only doesn't cover, at a session on such a server
     struct First {                    // what a session starts with
         QString folder, command, typed;
     };
@@ -74,5 +75,7 @@ private:
     Notice* m_empty = nullptr;
     QLabel *m_note = nullptr, *m_found = nullptr;
     QLineEdit* m_find = nullptr;
+    QWidget* m_lock = nullptr;
+    QLabel* m_padlock = nullptr;
     QTimer m_saveTimer;               // the wheel changes the size many times a second: written once
 };

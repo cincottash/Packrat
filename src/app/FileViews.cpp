@@ -599,7 +599,9 @@ public:
                     p->setBrush(c);
                     p->drawRoundedRect(b.adjusted(1, 1, -1, -1), 7, 7);
                 }
-                icons::paint(p, actions.at(a), QRectF(b.center().x() - 8.5, b.center().y() - 8.5, 18, 18), pal.color(QPalette::Text));
+                QColor ink = pal.color(QPalette::Text);
+                if (m_table->rowActionOff && m_table->rowActionOff(actions.at(a))) ink.setAlphaF(0.35f);
+                icons::paint(p, actions.at(a), QRectF(b.center().x() - 8.5, b.center().y() - 8.5, 18, 18), ink);
                 right = qMax(right, r.right() - b.left() + 6);
             }
         }
@@ -785,6 +787,7 @@ void RemoteTable::dragEnterEvent(QDragEnterEvent* e)
 {
     if (!canDrop(e->mimeData())) {
         e->ignore();
+        refuse(e->mimeData());
         return;
     }
     e->acceptProposedAction();
@@ -1139,6 +1142,7 @@ void RemoteGrid::dragEnterEvent(QDragEnterEvent* e)
 {
     if (!m_hooks || !m_hooks->canDrop(e->mimeData())) {
         e->ignore();
+        if (m_hooks) m_hooks->refuse(e->mimeData());
         return;
     }
     e->acceptProposedAction();

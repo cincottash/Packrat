@@ -9,7 +9,9 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPainter>
+#include <QScrollArea>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QShortcut>
@@ -76,19 +78,32 @@ PlayerSlot::PlayerSlot(Player& p, const QString& page, QWidget* parent) : QWidge
     setMinimumSize(200, 120);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     p.addSlot(this);
+    connect(&p, &Player::changed, this, [this] {
+        setCursor(m_p && m_p->inCorner() ? Qt::PointingHandCursor : Qt::ArrowCursor);
+        update();
+    });
 }
 
 void PlayerSlot::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
-    p.fillRect(rect(), Qt::black);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(Qt::black);
+    p.drawRoundedRect(rect(), 6, 6);
     if (!m_p || (m_p->box() && m_p->box()->parentWidget() == this && m_p->box()->isVisible())) return;
     p.setPen(QColor(255, 255, 255, 150));
-    p.drawText(rect(), Qt::AlignCenter, m_p->isFull() ? q("It plays on the whole screen.") : m_p->inCorner() ? q("It plays in the corner.") : QString());
+    p.drawText(rect(), Qt::AlignCenter, m_p->isFull() ? q("It plays on the whole screen.") : m_p->inCorner() ? q("It plays in the corner. Click here to bring it back.") : QString());
+}
+
+void PlayerSlot::mouseReleaseEvent(QMouseEvent* e)
+{
+    if (e->button() == Qt::LeftButton && rect().contains(e->position().toPoint()) && m_p && m_p->inCorner()) m_p->goBack();
 }
 
 void PlayerSlot::resizeEvent(QResizeEvent*)
 {
+    setMaximumHeight(qMax(minimumHeight(), width() * 9 / 16));   // the shape of a film: no black bars above and below it
     if (m_p && m_p->box() && m_p->box()->parentWidget() == this) m_p->box()->setGeometry(rect());
 }
 
@@ -163,7 +178,7 @@ PlayerCards::PlayerCards(Dashboard* board, Player& p, const QString& page) : QOb
     board->grid()->setRowHeights(44, 64);
     board->add(Kind{.id = q("film"), .name = q("Now Playing"), .usual = QRect(0, 0, 8, 12), .least = QSize(4, 5), .fill = [this](QVBoxLayout* l) {
         m_slot = new PlayerSlot(m_p, m_page);
-        l->addWidget(m_slot, 1);
+        l->addWidget(m_slot, 1000);
         l->addSpacing(8);
         m_title = new QLabel;
         m_title->setObjectName(q("filmTitle"));
@@ -179,6 +194,7 @@ PlayerCards::PlayerCards(Dashboard* board, Player& p, const QString& page) : QOb
         m_row = new WrapRow(8);
         row->setLayout(m_row);
         l->addWidget(row);
+        l->addStretch(1);
         showFilm();
     }, .low = 8});
     board->add(Kind{.id = q("sound"), .name = q("Sound and Subtitles"), .usual = QRect(8, 0, 4, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
@@ -207,12 +223,12 @@ PlayerCards::PlayerCards(Dashboard* board, Player& p, const QString& page) : QOb
         l->addWidget(dash::scrolled(in), 1);
         showBoxes();
     }});
-    board->add(Kind{.id = q("chapters"), .name = q("Chapters"), .usual = QRect(8, 4, 4, 5), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
+    board->add(Kind{.id = q("chapters"), .name = q("Chapters"), .usual = QRect(8, 4, 4, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
         l->addWidget(m_chapters = new FilmList, 1);
         connect(m_chapters, &FilmList::chosen, this, [this](const QString& key) { m_p.seek(key.toDouble()); });
         showLists();
     }});
-    board->add(Kind{.id = q("next"), .name = q("Up Next"), .usual = QRect(8, 9, 4, 5), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
+    board->add(Kind{.id = q("next"), .name = q("Up Next"), .usual = QRect(8, 8, 4, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
         l->addWidget(m_next = new FilmList, 1);
         connect(m_next, &FilmList::chosen, this, [this](const QString& key) { m_p.next(key); });
         showLists();
@@ -250,8 +266,8 @@ void PlayerCards::showFilm()
     if (m_about->text() != cut) {
         m_about->setText(cut);
         m_about->setToolTip(cut == about ? QString() : about);
-        m_about->setVisible(!about.isEmpty());
     }
+    m_about->setVisible(!about.isEmpty());
     const QList<FilmSource::Act> acts = f->acts();
     QStringList ids;
     for (const FilmSource::Act& a : acts) ids << a.id;
@@ -370,6 +386,7 @@ FilmPage::FilmPage(Settings& s, Player& p, QWidget* parent) : Page(parent), m_p(
     QFont bold = m_name->font();
     bold.setWeight(QFont::DemiBold);
     m_name->setFont(bold);
+    m_name->setContentsMargins(6, 0, 0, 0);
     row->addWidget(m_name, 1);
     v->addLayout(row);
     m_board = new Dashboard(s, q("player"));

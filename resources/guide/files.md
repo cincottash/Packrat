@@ -5,7 +5,7 @@ minutes: 4
 for: pc
 
 ## Get Around
-Click a folder in the path at the top, or type one with Ctrl+L. The mouse's side buttons go back and forward. At the left are your home folder, every drive of the server with its free space, and what you pin there. A middle click opens a folder in a new tab.
+Click a folder in the path at the top, or type one with Ctrl+L. The mouse's side buttons go back and forward. At the left are your home folder, every drive of the server with its free space, and what you pin there. A middle click opens a folder in a new tab. Open a film or a song, and it plays in Packrat, without copying it first.
 open: server
 ## Change the View
 Hold Ctrl and turn the mouse wheel: the pictures grow and shrink, then the list changes from tiles to details, as in Windows. The buttons at the top right do the same. Folders of films show their posters.
@@ -18,6 +18,8 @@ Drag files from Explorer into the list to upload them. Drag items onto Explorer,
 ## Delete, and Get It Back
 Delete moves items to the **Trash** of the drive they are on, so it takes no time and no room. Open **Trash** at the left and click **Restore** to put them back. It shows the Trash of all drives. Shift+Delete is for good, and asks first.
 If you may not make folders at the top of a drive, it can't have a Trash. Packrat then asks before it copies anything to the system drive.
+## Make Sure Nothing Gets Changed
+Click the server's name at the top right and choose **Read Only**. Nothing on that server can be changed or deleted from Packrat then; you can still open, search and download. The same entry turns it off again.
 ## See How Big a Folder Is
 Alt+Enter opens **Properties**: how much a folder holds, how many files, and who may read or change it.
 ## Change How the Page Looks

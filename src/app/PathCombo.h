@@ -21,7 +21,8 @@ public:
     {
         QStyleOptionComboBox o;
         initStyleOption(&o);
-        const int room = style()->subControlRect(QStyle::CC_ComboBox, &o, QStyle::SC_ComboBoxEditField, this).width() - 4;
+        const int icon = o.currentIcon.isNull() ? 0 : o.iconSize.width() + 4;   // (a padlock, at a server that is read only)
+        const int room = style()->subControlRect(QStyle::CC_ComboBox, &o, QStyle::SC_ComboBoxEditField, this).width() - 4 - icon;
         return fontMetrics().elidedText(currentText(), Qt::ElideMiddle, room);
     }
 
