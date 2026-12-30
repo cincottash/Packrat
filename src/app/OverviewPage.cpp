@@ -10,6 +10,7 @@
 #include "ServerDialog.h"
 #include "SshConnection.h"
 #include "core/Format.h"
+#include "core/Ssh.h"
 
 #include <QFrame>
 #include <QHBoxLayout>
@@ -22,6 +23,7 @@
 #include <QVBoxLayout>
 
 #include <cmath>
+#include <utility>
 
 using namespace core::facts;
 using dash::Number;
@@ -93,9 +95,10 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_about->setTextFormat(Qt::PlainText);
     m_about->setWordWrap(true);
     const auto pill = [] {
-        auto* l = new QLabel;
+        auto* l = new QPushButton;
         l->setObjectName(QStringLiteral("pill"));
         l->setProperty("tone", QStringLiteral("warn"));
+        l->setCursor(Qt::PointingHandCursor);
         l->hide();
         return l;
     };
@@ -103,8 +106,11 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_failed->setProperty("tone", QStringLiteral("err"));
     m_restart = pill();
     m_restart->setText(QStringLiteral("Restart needed"));
-    m_restart->setToolTip(QStringLiteral("An update that was installed only counts after the server restarts."));
+    m_restart->setToolTip(QStringLiteral("An update that was installed only counts after the server restarts. A click types the command for it into the Console; it runs when you press Enter there."));
     m_updates = pill();
+    connect(m_failed, &QPushButton::clicked, this, &OverviewPage::failedMenu);
+    connect(m_restart, &QPushButton::clicked, this, [this] { emit consoleWanted(QStringLiteral("sudo reboot")); });
+    connect(m_updates, &QPushButton::clicked, this, [this] { emit consoleWanted(QStringLiteral("sudo apt update && sudo apt upgrade")); });
     m_servers = new PathCombo(18);
     m_servers->setToolTip(QStringLiteral("Which of your servers."));
     m_customize = new QPushButton(QStringLiteral("Customize"));
@@ -203,6 +209,16 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     connect(&m_lost, &QTimer::timeout, this, [this] {
         if (isVisible() && !m_connecting) connectNow(true);
     });
+    // The password was typed on another page: the one this page waits for too.
+    connect(&SignIns::all(), &SignIns::worked, this, [this](const QString& name) {
+        const core::SshProfile* p = server();
+        if (!p || p->name != name || !m_asksSecret || m_connecting || m_sample) return;
+        m_asksSecret = false;
+        m_signedIn = true;                          // out of sight: as soon as the page is opened
+        m_error.clear();
+        if (isVisible()) connectNow(true);
+        else showAll();
+    });
     serversChanged();
 }
 
@@ -259,7 +275,7 @@ void OverviewPage::addCards()
     m_board->add(Kind{.id = q("speed"), .name = q("Network Speed"), .group = server, .usual = QRect(0, 0, 5, 3), .atStart = false, .fill = number(&m_speed), .tip = q("What comes in and goes out, in one card.")});
     m_board->add(Kind{.id = q("in"), .name = q("Coming In"), .group = server, .usual = QRect(7, 3, 2, 2), .fill = number(&m_in), .tip = q("How fast data arrives at the server.")});
     m_board->add(Kind{.id = q("out"), .name = q("Going Out"), .group = server, .usual = QRect(9, 3, 3, 2), .fill = number(&m_out), .tip = q("How fast data leaves the server.")});
-    m_board->add(Kind{.id = q("hardware"), .name = q("Hardware"), .group = server, .usual = QRect(0, 7, 7, 4), .least = QSize(3, 2), .fill = list(&m_hardware, Rows::Facts),
+    m_board->add(Kind{.id = q("hardware"), .name = q("Hardware"), .group = server, .usual = QRect(0, 7, 7, 3), .least = QSize(3, 2), .fill = list(&m_hardware, Rows::Facts),
                       .parts = {{q("processor"), q("Processor")}, {q("graphics"), q("Graphics")}, {q("memory"), q("Memory")}, {q("board"), q("Board")}, {q("system"), q("System")}, {q("kernel"), q("Kernel")}},
                       .tip = q("What is built in, and the system it runs.")});
     m_board->add(Kind{.id = q("up"), .name = q("Up For"), .group = server, .usual = QRect(9, 5, 3, 2), .fill = number(&m_up), .tip = q("How long it has been running since its last restart.")});
@@ -287,7 +303,7 @@ void OverviewPage::addCards()
     m_board->add(Kind{.id = q("people"), .name = q("Signed In"), .group = activity, .usual = QRect(0, 0, 4, 3), .atStart = false, .least = QSize(3, 2),
                       .fill = list(&m_people, Rows::Table, "Nobody is signed in on the server's console."), .tip = q("Who has a console open on the server, and from where.")});
     // Services
-    m_board->add(Kind{.id = q("connections"), .name = q("Connections"), .group = services, .usual = QRect(7, 7, 5, 4), .least = QSize(3, 2), .fill = list(&m_connections, Rows::Facts),
+    m_board->add(Kind{.id = q("connections"), .name = q("Connections"), .group = services, .usual = QRect(7, 7, 5, 3), .least = QSize(3, 2), .fill = list(&m_connections, Rows::Facts),
                       .parts = {{q("way"), q("Connected Through")}, {q("tailscale"), q("Tailscale")}, {q("internet"), q("Internet")}, {q("jellyfin"), q("Jellyfin")}, {q("docker"), q("Docker")}, {q("sharing"), q("File Sharing")}},
                       .tip = q("How this PC reaches the server, and which of its services run.")});
     m_board->add(Kind{.id = q("containers"), .name = q("Docker Containers"), .group = services, .usual = QRect(0, 0, 5, 4), .atStart = false, .least = QSize(3, 2),
@@ -335,6 +351,12 @@ void OverviewPage::serversChanged()
     const core::SshProfile* p = server();
     if (p) m_servers->setCurrentIndex(m_servers->findData(p->name));
     if (m_connectedHere && !m_sample && (!p || p->name != m_conn->profile().name)) disconnectNow();
+    if ((m_asksSecret || m_firstTime) && !m_connecting) {   // its password may be saved now, or it's another one
+        m_asksSecret = m_firstTime = false;
+        m_signedIn = true;
+        m_error.clear();
+        if (isVisible()) return connectNow(true);
+    }
     showAll();
 }
 
@@ -344,28 +366,29 @@ void OverviewPage::connectNow(bool quiet)
     if (!chosen || m_connecting || m_sample) return;
     const core::SshProfile p = *chosen;
     m_connecting = true;
-    m_firstTime = false;
+    m_firstTime = m_asksSecret = m_signedIn = false;
     m_error.clear();
     showAll();
+    emit statusChanged();
     if (quiet) {
-        m_conn->open(p, secrets::load(serverSecretName(p)), knownHostsFile(), false, [this, p](const SshConnection::Opened& o) {
-            m_firstTime = !o.ok && o.hostKey == core::SshSession::HostKey::Unknown;
-            connected(o.ok, o.error, p);
-        });
+        connectQuietly(m_conn, p, [this, p](bool ok, const QString& error) { connected(ok, error, p); });
         return;
     }
     connectServer(m_conn, p, this, [this, p](bool ok, const QString& error) { connected(ok, error, p); }, [this](const core::SshProfile& changed) {
         storeServer(m_s.servers, changed);
         saveSettingsSoon();
         emit serverEdited();
-    });
+    }, true);
 }
 
 void OverviewPage::connected(bool ok, const QString& error, const core::SshProfile& p)
 {
     m_connecting = false;
     if (!ok) {
-        m_error = error;
+        m_firstTime = error == notTrusted();
+        m_asksSecret = wantsSecret(p, error);
+        m_error = wasCancelled(error) ? QString() : error;
+        if (m_asksSecret || m_firstTime) m_connectedHere = false;   // only its user can help now: trying again by itself would be refused each time
         if (m_connectedHere) m_lost.start(20000);   // it was connected a moment ago: tried again as long as the page is open
         showAll();
         emit statusChanged();
@@ -396,6 +419,7 @@ void OverviewPage::disconnectNow()
     if (m_sample) return;
     m_lost.stop();
     m_connectedHere = m_askedFacts = m_askedSample = false;
+    m_firstTime = m_asksSecret = m_signedIn = false;
     m_error.clear();
     m_facts = {};
     m_meter.clear();
@@ -417,10 +441,12 @@ void OverviewPage::askFacts()
     m_conn->run<QString>([](core::SshSession& s) { return ask(s, factsCommand()); }, [this, name = m_conn->profile().name](const QString& out) {
         if (!m_connectedHere || m_conn->profile().name != name) return;
         m_askedFacts = false;
+        const bool byHand = std::exchange(m_refreshing, false);
         const Facts f = parseFacts(out);
         if (f.ok) {
             m_error.clear();
             take(f);
+            if (byHand) tell(QStringLiteral("Asked %1 again.").arg(name), QStringLiteral("ok"));
         } else if (!m_connecting && !m_lost.isActive()) {   // the server restarted, or the PC slept
             m_error = QStringLiteral("The server didn't answer.");
             m_lost.start(3000);
@@ -461,6 +487,7 @@ void OverviewPage::take(const Sample& s)
     if (m_lastSample.isValid() && m_lastSample.elapsed() > 5 * kSampleEvery) m_meter.clear();   // the page was closed: a line with a hole in it would be wrong
     m_lastSample.start();
     m_meter.add(s);
+    if (!m_meter.ready()) QTimer::singleShot(1000, this, &OverviewPage::askSample);   // how busy it is takes two looks: not a whole turn of "…"
     showHead();
     showCards();
 }
@@ -469,6 +496,7 @@ void OverviewPage::refresh()
 {
     if (m_sample) return;
     if (!m_connectedHere) return connectNow();
+    m_refreshing = true;
     askFacts();
     askSample();
     emit lookWanted();
@@ -491,6 +519,7 @@ void OverviewPage::showAll()
     m_bannerText->setText(m_connecting ? QStringLiteral("The connection broke. Connecting again…") : QStringLiteral("%1 What's shown is from before; it's tried again by itself.").arg(m_error));
     m_board->setVisible(there);
     m_notice->setVisible(!there);
+    m_name->parentWidget()->setVisible(p || m_sample);   // (without a server the page says so once, in its middle)
     m_customize->setVisible(there);
     m_refresh->setVisible(there);
     if (!there) {
@@ -498,6 +527,7 @@ void OverviewPage::showAll()
         s.server = p;
         s.connecting = m_connecting;
         s.firstTime = m_firstTime;
+        s.asksSecret = m_asksSecret;
         s.error = m_error;
         s.what = QStringLiteral("How your server is doing, at a glance: its drives, how busy it is, what is being copied and who is watching.");
         if (p) s.what += QStringLiteral(" It only reads there.");
@@ -531,13 +561,28 @@ void OverviewPage::showHead()
     m_restart->setVisible(there && m_facts.restartNeeded);
     m_updates->setVisible(there && m_facts.updates > 0);
     m_updates->setText(m_facts.updates == 1 ? QStringLiteral("1 update waiting") : QStringLiteral("%1 updates waiting").arg(core::fmt::count(m_facts.updates)));
-    m_updates->setToolTip(m_facts.securityUpdates > 0 ? QStringLiteral("%1 for security").arg(core::fmt::countOf(m_facts.securityUpdates, QStringLiteral("of them is"), QStringLiteral("of them are"))) : QString());
+    m_updates->setToolTip((m_facts.securityUpdates > 0 ? QStringLiteral("%1 for security. ").arg(core::fmt::countOf(m_facts.securityUpdates, QStringLiteral("of them is"), QStringLiteral("of them are"))) : QString()) +
+                          QStringLiteral("A click types the command that installs them into the Console; it runs when you press Enter there."));
     const qsizetype failed = m_facts.failedServices.size();
     m_failed->setVisible(there && failed > 0);
     m_failed->setText(failed == 1 ? QStringLiteral("%1 failed").arg(m_facts.failedServices.value(0)) : QStringLiteral("%1 services failed").arg(failed));
-    m_failed->setToolTip(QStringLiteral("Services of the server that stopped with an error: %1").arg(m_facts.failedServices.join(QStringLiteral(", "))));
+    m_failed->setToolTip(QStringLiteral("Services of the server that stopped with an error: %1. A click shows what can be done.").arg(m_facts.failedServices.join(QStringLiteral(", "))));
     m_servers->setVisible(m_servers->count() > 1);
     m_servers->setEnabled(!m_connecting);
+}
+
+void OverviewPage::failedMenu()
+{
+    auto* m = new QMenu(this);
+    m->setAttribute(Qt::WA_DeleteOnClose);
+    const bool one = m_facts.failedServices.size() == 1;
+    for (const QString& name : std::as_const(m_facts.failedServices)) {
+        QMenu* to = one ? m : m->addMenu(QString(name).replace(QLatin1Char('&'), QLatin1String("&&")));
+        const QString unit = core::shellQuote(name);
+        to->addAction(QStringLiteral("Show Why in the Console"), this, [this, unit] { emit consoleWanted(QStringLiteral("systemctl status --no-pager --lines=30 %1").arg(unit)); });
+        to->addAction(QStringLiteral("Start It Again in the Console"), this, [this, unit] { emit consoleWanted(QStringLiteral("sudo systemctl restart %1").arg(unit)); });
+    }
+    m->popup(m_failed->mapToGlobal(QPoint(0, m_failed->height() + 4)));
 }
 
 void OverviewPage::showCards()
@@ -557,6 +602,7 @@ void OverviewPage::showCards()
                 l << Row{.name = d.title(), .text = d.about(), .right = QStringLiteral("%1 free of %2").arg(core::fmt::size(d.free), core::fmt::size(d.total)),
                          .tone = d.nearlyFull() ? QStringLiteral("err") : d.used() > 0.85 ? QStringLiteral("warn") : QString(), .share = d.used(),
                          .tip = QStringLiteral("%1\n%2% in use%3").arg(d.mount).arg(qRound(d.used() * 100)).arg(d.model.isEmpty() ? QString() : QLatin1Char('\n') + d.model)};
+        m_drives->setEmptyText(m_facts.drives.isEmpty() ? QStringLiteral("This server doesn't say what drives it has.") : QStringLiteral("No drive is chosen. What It Shows, in this card's menu, has them all."));
         m_drives->setRows(l);
     }
     // Numbers
@@ -672,7 +718,8 @@ void OverviewPage::showCards()
     if (m_watching) {
         QList<Row> l;
         for (const Watcher& w : jf.watching) l << Row{.name = w.title, .text = w.who, .right = w.paused ? q("Paused") : QString(), .share = w.share, .key = q("jellyfin"), .tip = w.detail};
-        m_watching->setEmptyText(jf.known ? QStringLiteral("Nobody is watching right now.") : jf.hint);
+        if (jf.known) m_watching->setEmptyText(QStringLiteral("Nobody is watching right now."));
+        else m_watching->setEmptyText(jf.hint, QStringLiteral("Open the Jellyfin Page"), q("jellyfin"));
         m_watching->setRows(l);
     }
     if (m_people) {
@@ -707,15 +754,18 @@ void OverviewPage::showCards()
         QList<Row> l;
         for (const Container& c : std::as_const(m_facts.containers)) {
             const bool sick = c.status.contains(QLatin1String("unhealthy")) || c.state == QLatin1String("restarting") || c.state == QLatin1String("dead");
-            l << Row{.name = c.name, .text = c.image, .right = c.status, .tone = sick ? q("err") : c.state == QLatin1String("running") ? q("ok") : q("muted"), .dot = true, .key = q("docker")};
+            // Where the image is from is said by the tip: "public.ecr.aws/docker/library/nginx:1.27" is nginx:1.27 here.
+            l << Row{.name = c.name, .text = c.image.section(QLatin1Char('/'), -1), .right = c.status, .tone = sick ? q("err") : c.state == QLatin1String("running") ? q("ok") : q("muted"), .dot = true, .key = q("docker"),
+                     .tip = QStringLiteral("%1\n%2\n%3").arg(c.name, c.image, c.status)};
         }
-        m_containers->setEmptyText(m_facts.dockerDenied ? QStringLiteral("Docker is there, but this user name may not ask it. The Docker page says how.") : m_facts.docker ? QStringLiteral("No containers.") : QStringLiteral("There is no Docker on this server."));
+        if (m_facts.dockerDenied) m_containers->setEmptyText(QStringLiteral("Docker is there, but this user name may not ask it. The Docker page says how."), QStringLiteral("Open the Docker Page"), q("docker"));
+        else m_containers->setEmptyText(m_facts.docker ? QStringLiteral("No containers.") : QStringLiteral("There is no Docker on this server."));
         m_containers->setRows(l);
     }
     if (m_jellyfinRows) {
         bool runs = false;
         const QString state = m_facts.jellyfin(&runs);
-        QList<Row> l{{.name = q("State"), .text = state.isEmpty() ? q("Not found") : state, .tone = runs ? q("ok") : q("err"), .key = q("jellyfin")}};
+        QList<Row> l{{.name = q("State"), .text = state.isEmpty() ? q("Not found on this server") : state, .tone = runs ? q("ok") : q("err"), .key = q("jellyfin")}};
         const QString version = jf.version.isEmpty() ? m_facts.jellyfinVersion : jf.version;
         if (!version.isEmpty()) l << Row{.name = q("Version"), .text = version};
         if (!jf.libraries.isEmpty()) l << Row{.name = q("Libraries"), .text = jf.libraries};
@@ -763,7 +813,7 @@ void OverviewPage::showEvent(QShowEvent* e)
     if (m_connectedHere) {
         if (!m_lastFacts.isValid() || m_lastFacts.elapsed() > 20000) askFacts();
         askSample();
-    } else if (m_s.overviewConnects && !m_connecting && m_error.isEmpty()) {
+    } else if ((m_s.overviewConnects || m_signedIn) && !m_connecting && !m_asksSecret && !m_firstTime && m_error.isEmpty()) {
         connectNow(true);
     }
     emit lookWanted();

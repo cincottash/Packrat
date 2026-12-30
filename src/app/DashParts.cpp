@@ -113,10 +113,12 @@ void Rows::setRows(const QList<Row>& rows)
     update();
 }
 
-void Rows::setEmptyText(const QString& text)
+void Rows::setEmptyText(const QString& text, const QString& link, const QString& key)
 {
-    if (text == m_empty) return;
+    if (text == m_empty && link == m_link && key == m_linkKey) return;
     m_empty = text;
+    m_link = link;
+    m_linkKey = key;
     updateGeometry();
     update();
 }
@@ -128,13 +130,21 @@ QString Rows::shownText() const
     return m_rows.isEmpty() ? m_empty : l.join(QLatin1Char('\n'));
 }
 
+QRect Rows::linkRect() const
+{
+    if (!m_rows.isEmpty() || m_link.isEmpty()) return {};
+    const QFontMetrics fm = fontMetrics();
+    const int top = m_empty.isEmpty() ? 0 : fm.boundingRect(QRect(0, 0, qMax(80, width()), 1000), Qt::TextWordWrap, m_empty).height() + 8;
+    return QRect(0, top, qMin(width(), fm.horizontalAdvance(m_link) + 2), fm.height() + 4);
+}
+
 QSize Rows::sizeHint() const { return QSize(220, minimumSizeHint().height()); }
 
 QSize Rows::minimumSizeHint() const
 {
     if (!m_rows.isEmpty()) return QSize(80, m_whole ? rowHeight() : int(m_rows.size()) * least());
     if (m_empty.isEmpty()) return QSize(80, 0);
-    return QSize(80, fontMetrics().boundingRect(QRect(0, 0, qMax(80, width()), 1000), Qt::TextWordWrap, m_empty).height() + 4);
+    return QSize(80, fontMetrics().boundingRect(QRect(0, 0, qMax(80, width()), 1000), Qt::TextWordWrap, m_empty).height() + 4 + (m_link.isEmpty() ? 0 : fontMetrics().height() + 8));
 }
 
 int Rows::rowAt(int y) const
@@ -151,6 +161,13 @@ void Rows::paintEvent(QPaintEvent*)
     if (m_rows.isEmpty()) {
         p.setPen(muted);
         p.drawText(rect().adjusted(0, 2, 0, 0), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_empty);
+        if (const QRect link = linkRect(); !link.isEmpty()) {
+            QFont f = font();
+            f.setUnderline(m_hover == -2);           // (the pointer is on it)
+            p.setFont(f);
+            p.setPen(tone(palette(), QStringLiteral("accent")));
+            p.drawText(link, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, fontMetrics().elidedText(m_link, Qt::ElideRight, width()));
+        }
         return;
     }
     m_cut = QList<bool>(m_rows.size(), false);
@@ -219,7 +236,8 @@ void Rows::paintEvent(QPaintEvent*)
             const int left = w - x - (rights ? right + gap : 0), bar = bars && left > 300 ? qBound(70, left / 4, 240) : 0;
             const int room = left - (bar ? bar + gap : 0);
             const bool one = texts == 0, named = r.dot || !r.icon.isEmpty();
-            const int name = one ? room : qMin(names, qMax(room * 45 / 100, room - gap - texts));
+            // Where the name says it all (a container, a user) the text behind it makes room first.
+            const int name = one ? room : qMin(names, qMax(room * 45 / 100, room - gap - (r.dot && !m_plain ? qMin(texts, room / 4) : texts)));
             draw(i, QRect(x, y, name + 1, h), r.name, named ? text : muted, named && !m_plain ? strong() : font());
             if (!one) draw(i, QRect(x + name + gap, y, room - name - gap, h), r.text, named ? muted : text, font());
             if (bar && r.share >= 0) drawBar(p, QRectF(x + room + gap, y + h / 2.0 - 4, bar, 8), r.share, tone(palette(), QStringLiteral("accent")), palette());
@@ -251,30 +269,32 @@ bool Rows::event(QEvent* e)
 
 void Rows::mouseMoveEvent(QMouseEvent* e)
 {
-    const int i = rowAt(e->position().toPoint().y());
-    const bool opens = i >= 0 && !m_rows.at(i).key.isEmpty();
+    const int i = linkRect().contains(e->position().toPoint()) ? -2 : rowAt(e->position().toPoint().y());
+    const bool opens = i == -2 || (i >= 0 && !m_rows.at(i).key.isEmpty());
     if (i != m_hover) {
         m_hover = i;
         update();
     }
     if (opens) setCursor(Qt::PointingHandCursor);
     else unsetCursor();
-    if (!(e->buttons() & Qt::LeftButton) || m_pressed < 0) e->ignore();   // (the card is dragged by its empty parts)
+    if (!(e->buttons() & Qt::LeftButton) || m_pressed == -1) e->ignore();   // (the card is dragged by its empty parts)
 }
 
 void Rows::mousePressEvent(QMouseEvent* e)
 {
     const int i = rowAt(e->position().toPoint().y());
-    m_pressed = e->button() == Qt::LeftButton && i >= 0 && !m_rows.at(i).key.isEmpty() ? i : -1;
-    if (m_pressed < 0) e->ignore();
+    m_pressed = e->button() != Qt::LeftButton ? -1 : linkRect().contains(e->position().toPoint()) ? -2 : i >= 0 && !m_rows.at(i).key.isEmpty() ? i : -1;
+    if (m_pressed == -1) e->ignore();
 }
 
 void Rows::mouseReleaseEvent(QMouseEvent* e)
 {
     const int i = m_pressed;
     m_pressed = -1;
-    if (i < 0) e->ignore();
-    else if (rowAt(e->position().toPoint().y()) == i && rect().contains(e->position().toPoint())) emit opened(m_rows.at(i).key);
+    if (i == -1) e->ignore();
+    else if (i == -2) {
+        if (linkRect().contains(e->position().toPoint())) emit opened(m_linkKey);
+    } else if (rowAt(e->position().toPoint().y()) == i && rect().contains(e->position().toPoint())) emit opened(m_rows.at(i).key);
 }
 
 void Rows::leaveEvent(QEvent*)
@@ -351,7 +371,20 @@ void Number::paintEvent(QPaintEvent*)
     p.setFont(bigFont());
     p.setPen(text);
     const int big = bm.horizontalAdvance(m_big);
-    p.drawText(QRect(0, 0, width(), bm.height()), Qt::AlignLeft | Qt::AlignVCenter, bm.elidedText(m_big, Qt::ElideRight, width()));
+    const QString shown = bm.elidedText(m_big, Qt::ElideRight, width());
+    const auto piece = [&](qsizetype from, qsizetype n, const QColor& c) {
+        p.setPen(c);
+        p.drawText(QRect(bm.horizontalAdvance(shown.left(from)), 0, width(), bm.height()), Qt::AlignLeft | Qt::AlignVCenter, shown.mid(from, n));
+    };
+    qsizetype done = 0;
+    if (m_lines.size() == 2)                         // two lines and their numbers: each arrow in the color of its line
+        for (int i = 0; i < 2; ++i)
+            if (const qsizetype at = shown.indexOf(i ? QChar(0x2191) : QChar(0x2193), done); at >= 0) {
+                if (at > done) piece(done, at - done, text);
+                piece(at, 1, tone(palette(), m_lines.at(i).tone));
+                done = at + 1;
+            }
+    piece(done, shown.size() - done, text);
     if (!m_small.isEmpty()) {
         p.setFont(font());
         p.setPen(muted);

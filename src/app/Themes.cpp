@@ -133,7 +133,7 @@ QPushButton#primary:disabled { background: @track; color: @muted; }
 /* In the two rows of buttons of a narrow card (Docker's ButtonRows) there is less room around the words. */
 QPushButton[tight="true"] { padding-left: 10px; padding-right: 10px; }
 QPushButton#primary[tight="true"] { padding: 7px 12px; }
-QPushButton#record { background: @err_bg; color: @err; border: 1px solid @err; font-weight: 600; padding: 7px 18px; }
+QPushButton#record { background: @err_bg; color: @err; border: 1px solid @err; font-weight: 600; padding: 6px 18px; }   /* (as high as the others) */
 QPushButton#record:disabled { background: @track; color: @muted; border-color: @border; }
 QToolButton#link { border: none; color: @accent; padding: 2px 0; background: transparent; }
 /* The header's flat button that folds the sidebar: no taller than the header's text, so the header doesn't grow. */
@@ -172,6 +172,10 @@ QLabel#pill { border-radius: 11px; padding: 3px 12px; font-weight: 600; }
 /* A state that something can be done about: "Restart Needed". */
 QPushButton#pill { background: @warn_bg; color: @warn; border: 1px solid @warn_bg; border-radius: 6px; font-weight: 600; padding: 6px 14px; }
 QPushButton#pill:hover { border-color: @warn; }
+QPushButton#pill[tone="err"] { background: @err_bg; color: @err; border-color: @err_bg; }
+QPushButton#pill[tone="err"]:hover { border-color: @err; }
+QPushButton#pill[tone="idle"] { background: @track; color: @text; border-color: @track; }
+QPushButton#pill[tone="idle"]:hover { border-color: @accent; }
 QLabel#smallPill { border-radius: 9px; padding: 1px 9px; font-size: 9pt; }
 QLabel#pill[tone="ok"], QLabel#smallPill[tone="ok"] { color: @ok; background: @ok_bg; }
 QLabel#pill[tone="warn"], QLabel#smallPill[tone="warn"] { color: @warn; background: @warn_bg; }

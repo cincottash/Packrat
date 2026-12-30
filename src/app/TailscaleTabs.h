@@ -8,9 +8,13 @@
 #include <QJsonObject>
 #include <QWidget>
 
+#include <functional>
+
 class AskDialog;
 class CardBoard;
+class DaysBox;
 class ListTable;
+class Notice;
 class QCheckBox;
 class QComboBox;
 class QFrame;
@@ -25,13 +29,14 @@ class QVBoxLayout;
 class TailTab : public QWidget {
     Q_OBJECT
 public:
-    // needsKey: what's said while there is no key; empty: the tab has something to show without one.
+    // needsKey: what a key shows here, said while there is none; empty: the tab has something to show without one.
     TailTab(Tailnet& net, Settings& s, const QString& needsKey, const QList<Tailnet::Part>& parts, QWidget* parent = nullptr);
     void opened();                            // it's looked at: asks for what isn't there yet or is older than a minute
     void load();                              // asks again
     void refresh();                           // shows what's there
     const QList<Tailnet::Part>& parts() const { return m_parts; }
     QWidget* content() const { return m_content; }
+    bool showsNotice() const;                 // nothing to show yet: its middle says why, with the button that leads on
     virtual void resetView();                 // its cards; a tab adds its list
     virtual void saveState() {}
     virtual void applyLook() {}
@@ -49,7 +54,9 @@ protected:
     Tailnet::Done told(const QString& done);
     // Shows a dialog; what's said once it worked.
     void open(AskDialog* d, const QString& done);
+    void copy(const QString& text, const QString& what = QString());   // to the clipboard, and says so
     ListTable* keep(ListTable* t);             // its layout is saved when it changes
+    void onKeys(ListTable* t, std::function<void()> enter, std::function<void()> del);   // Enter and Delete in a list
     CardBoard* board(const QString& key);      // the tab's cards (once, before anything is put in)
 
     Tailnet& m_net;
@@ -60,9 +67,7 @@ private:
     QList<Tailnet::Part> m_parts;
     QWidget* m_content;
     CardBoard* m_board = nullptr;
-    QWidget* m_notice;
-    QLabel* m_noticeText;
-    QPushButton* m_noticeButton;
+    Notice* m_notice;
     QDateTime m_asked;
 };
 
@@ -100,6 +105,10 @@ protected:
     void fill() override;
 
 private:
+    void menuAt(int row, const QPoint& at);
+    void showAll(const core::ts::Machine& m);  // everything about it, in a window
+    void changeAddress(const core::ts::Machine& m);
+    QString whyNoTest(const core::ts::Machine& m) const;
     const core::SshProfile* serverOf(const core::ts::Machine& m) const;
     QString serverText(const core::ts::Machine& m) const;   // "Media Server in Packrat"
     void showDetails();
@@ -124,6 +133,8 @@ private:
     QLabel* m_neverNote = nullptr;
     QLabel* m_test = nullptr;
     QString m_testOf;                          // the machine m_test is about
+    QString m_choice;                          // the machine the user chose: still that one when a search hid it for a while
+    bool m_filling = false;
     QPushButton *m_console = nullptr, *m_copy = nullptr, *m_ping = nullptr, *m_rename = nullptr, *m_remove = nullptr;
     QToolButton* m_more = nullptr;
 };

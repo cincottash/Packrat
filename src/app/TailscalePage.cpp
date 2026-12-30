@@ -2,6 +2,8 @@
 
 #include "AppData.h"
 #include "Asks.h"
+#include "FilesChrome.h"
+#include "ListTable.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "NetworkPage.h"
@@ -30,9 +32,13 @@ namespace {
 const QString kSecret = QStringLiteral("tailscale-key");
 constexpr int kKeySoon = 14;     // days before a key's end that the page says so
 
-void setTone(QLabel* l, const char* tone)
+// Without a tone a label is muted (or as it always is, with muted off).
+void setTone(QLabel* l, const char* tone, bool muted = true)
 {
+    const QString name = *tone || !muted ? QString() : QStringLiteral("muted");
+    if (l->property("tone").toString() == QLatin1String(tone) && l->objectName() == name) return;
     l->setProperty("tone", QLatin1String(tone));
+    l->setObjectName(name);
     l->style()->unpolish(l);
     l->style()->polish(l);
 }
@@ -60,7 +66,7 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     auto* body = new QWidget;
     auto* b = new QVBoxLayout(body);
     b->setContentsMargins(12, 12, 12, 12);
-    b->setSpacing(10);
+    b->setSpacing(12);
     v->addWidget(body, 1);
 
     // This computer
@@ -72,13 +78,23 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     m_dot = new QLabel(QStringLiteral("●"));
     m_state = new QLabel(QStringLiteral("Not checked yet"));
     m_state->setObjectName(QStringLiteral("value"));
-    m_me = new QLabel;
+    m_me = new ElideLabel;
     m_me->setObjectName(QStringLiteral("muted"));
     m_me->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_me->setMinimumWidth(0);
-    m_me->setWordWrap(true);
+    m_exit = new QPushButton;
+    m_shields = new QPushButton(QStringLiteral("Incoming Connections Off ✕"));
+    m_shields->setToolTip(QStringLiteral("Your other machines can't reach this computer. A click allows it again."));
+    m_shields->setProperty("tone", QStringLiteral("idle"));
+    for (QPushButton* pill : {m_exit, m_shields}) {
+        pill->setObjectName(QStringLiteral("pill"));
+        pill->setCursor(Qt::PointingHandCursor);
+        pill->hide();
+    }
     m_up = new QPushButton(QStringLiteral("Connect"));
+    m_up->setObjectName(QStringLiteral("primary"));
+    m_up->setToolTip(QStringLiteral("Turns Tailscale on, on this computer."));
     m_down = new QPushButton(QStringLiteral("Disconnect"));
+    m_down->setToolTip(QStringLiteral("Turns Tailscale off, on this computer only."));
     m_mine = new QToolButton;
     m_mine->setObjectName(QStringLiteral("tool"));
     m_mine->setText(QStringLiteral("This Computer"));
@@ -90,6 +106,8 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     h->addWidget(m_dot);
     h->addWidget(m_state);
     h->addWidget(m_me, 1);
+    h->addWidget(m_exit);
+    h->addWidget(m_shields);
     h->addWidget(m_up);
     h->addWidget(m_down);
     h->addWidget(m_mine);
@@ -97,6 +115,8 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     b->addWidget(top);
     connect(m_up, &QPushButton::clicked, this, [this] { upDown(true); });
     connect(m_down, &QPushButton::clicked, this, [this] { upDown(false); });
+    connect(m_exit, &QPushButton::clicked, this, [this] { setPref(QStringLiteral("--exit-node="), QStringLiteral("This computer goes to the internet directly.")); });
+    connect(m_shields, &QPushButton::clicked, this, [this] { setPref(QStringLiteral("--shields-up=false"), QStringLiteral("Your other machines can reach this computer.")); });
     connect(m_mine->menu(), &QMenu::aboutToShow, this, &TailscalePage::fillMine);
     connect(m_site, &QPushButton::clicked, this, [this] {
         static const char* const pages[TabCount] = {"machines", "services", "dns", "users", "acls", "logs", "settings/general"};
@@ -112,9 +132,9 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     m_bannerText->setWordWrap(true);
     m_bannerText->setTextFormat(Qt::PlainText);
     m_bannerButton = new QPushButton;
+    m_bannerButton->setObjectName(QStringLiteral("primary"));
     bh->addWidget(m_bannerText, 1);
     bh->addWidget(m_bannerButton);
-    b->addWidget(m_banner);
     connect(m_bannerButton, &QPushButton::clicked, this, [this] {
         if (m_bannerButton->property("again").toBool()) refreshAll();
         else connectWithKey();
@@ -127,6 +147,7 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     m_bar->setElideMode(Qt::ElideNone);
     for (const char* t : {"Machines", "Services", "DNS", "Users", "Access Rules", "Change Log", "Settings"}) m_bar->addTab(QLatin1String(t));
     b->addWidget(m_bar);
+    b->addWidget(m_banner);                // below the tabs: they stay where they are, whatever it has to say
     m_stack = new QStackedWidget;
     m_machines = new MachinesTab(*m_net, s);
     m_tabs = {m_machines, tailtabs::services(*m_net, s), tailtabs::dns(*m_net, s), tailtabs::users(*m_net, s), tailtabs::rules(*m_net, s), tailtabs::log(*m_net, s), tailtabs::settings(*m_net, s)};
@@ -140,6 +161,9 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     connect(m_bar, &QTabBar::currentChanged, this, [this](int i) {
         m_stack->setCurrentIndex(i);
         if (isVisible()) m_tabs.at(i)->opened();
+        if (m_saidProblem) m_said.clear();               // the next step
+        showTop();
+        showBottom();
     });
     connect(m_machines, &MachinesTab::serverEdited, this, &TailscalePage::serverEdited);
     connect(m_machines, &MachinesTab::openConsole, this, [this](const core::SshProfile& p) { emit openConsole(p, QString()); });
@@ -157,8 +181,7 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     m_keyButton = new QToolButton;
     m_keyButton->setObjectName(QStringLiteral("link"));
     m_keyButton->setPopupMode(QToolButton::InstantPopup);
-    m_refresh = new QPushButton(QStringLiteral("Refresh All"));
-    m_refresh->setObjectName(QStringLiteral("primary"));
+    m_refresh = new QPushButton(QStringLiteral("Refresh All"));   // (not in blue: a tab has its own main button)
     m_refresh->setToolTip(QStringLiteral("Asks Tailscale again (F5)."));
     bb->addWidget(m_read, 1);
     bb->addWidget(m_keyButton);
@@ -166,12 +189,16 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     v->addWidget(bar);
     auto* keyMenu = new QMenu(m_keyButton);
     keyMenu->addAction(QStringLiteral("Use Another Key…"), this, &TailscalePage::connectWithKey);
-    keyMenu->addAction(QStringLiteral("Look at Your Keys on the Website"), this,
+    keyMenu->addAction(QStringLiteral("Look at the Keys on the Website"), this,
                        [this] { QDesktopServices::openUrl(QUrl(Tailnet::page(m_net->isPersonal() ? "settings/keys" : "settings/trust-credentials"))); });
     keyMenu->addSeparator();
     keyMenu->addAction(QStringLiteral("Forget the Key…"), this, &TailscalePage::takeKeyAway);
     m_keyButton->setMenu(keyMenu);
-    connect(m_refresh, &QPushButton::clicked, this, &TailscalePage::refreshAll);
+    connect(m_refresh, &QPushButton::clicked, this, [this] {
+        m_said.clear();
+        refreshAll();
+        showBottom();
+    });
 
     m_menu = new QMenu(QStringLiteral("&Tailscale"), this);
     m_menu->addAction(QStringLiteral("&Refresh All"), this, &TailscalePage::refreshAll)->setShortcut(QKeySequence(Qt::Key_F5));
@@ -246,6 +273,7 @@ void TailscalePage::lookHere()
         if (m_sample) return;
         m_prefs = QJsonDocument::fromJson(out.toUtf8()).object();
         m_machines->setPrefs(m_prefs);
+        showTop();
     });
 }
 
@@ -282,6 +310,17 @@ void TailscalePage::showTop()
     m_up->setVisible(s.ok && !running && !signIn);
     m_down->setVisible(running);
     m_mine->setVisible(s.ok && !signIn);
+    // What was switched on once and is easily forgotten: all traffic through another machine, or nobody let in.
+    QString through;
+    const QString exitId = m_prefs.value(QLatin1String("ExitNodeID")).toString();
+    for (const core::TailscaleDevice& d : s.peers)
+        if (d.exitNodeUsed || (!exitId.isEmpty() && d.id == exitId)) through = m_net->machine(d.id).name.isEmpty() ? d.name : m_net->machine(d.id).name;
+    if (!through.isEmpty()) {
+        m_exit->setText(QStringLiteral("Internet Through %1 ✕").arg(through));
+        m_exit->setToolTip(QStringLiteral("All of this computer's internet traffic goes through %1. A click sends it directly again.").arg(through));
+    }
+    m_exit->setVisible(running && !through.isEmpty());
+    m_shields->setVisible(running && m_prefs.value(QLatin1String("ShieldsUp")).toBool());
 
     // The key
     QString text, button;
@@ -289,7 +328,8 @@ void TailscalePage::showTop()
     bool again = false;
     const QString problem = m_net->problem(Tailnet::Machines);
     if (!m_net->hasKey()) {
-        text = QStringLiteral("With a key from Tailscale's website this page does what the website does: rename and remove machines, turn key expiry off, change DNS, users and rules.");
+        text = QStringLiteral("These are the machines this computer knows. With a key from Tailscale's website, this page does what the website does: rename and remove machines, let a sign-in "
+                              "never end, change DNS, users and rules.");
         button = QStringLiteral("Connect With a Key…");
     } else if (!problem.isEmpty()) {
         text = problem;
@@ -299,20 +339,18 @@ void TailscalePage::showTop()
     } else if (m_net->keyEnds().isValid()) {
         const qint64 days = QDateTime::currentDateTimeUtc().daysTo(m_net->keyEnds());
         if (days <= kKeySoon) {
-            text = days < 1 ? QStringLiteral("The key this app uses ends today.")
-                            : QStringLiteral("The key this app uses ends in %1.").arg(core::fmt::countOf(days, QStringLiteral("day"), QStringLiteral("days")));
+            text = days < 1 ? QStringLiteral("The key this app uses ends today. Make a new one, so this page goes on working.")
+                            : QStringLiteral("The key this app uses ends in %1. Make a new one, so this page goes on working.").arg(core::fmt::countOf(days, QStringLiteral("day"), QStringLiteral("days")));
             tone = "warn";
             button = QStringLiteral("Use Another Key…");
         }
     }
     m_bannerText->setText(text);
-    setTone(m_bannerText, tone);
+    setTone(m_bannerText, tone, false);
     m_bannerButton->setText(button);
     m_bannerButton->setProperty("again", again);
-    m_bannerButton->setObjectName(m_net->hasKey() ? QString() : QStringLiteral("primary"));
-    m_bannerButton->style()->unpolish(m_bannerButton);
-    m_bannerButton->style()->polish(m_bannerButton);
-    m_banner->setVisible(!text.isEmpty());
+    // (A tab that has nothing to show yet says why in its middle, with a button of its own: one of them is enough.)
+    m_banner->setVisible(!text.isEmpty() && !m_tabs.at(m_bar->currentIndex())->showsNotice());
 }
 
 void TailscalePage::upDown(bool up)
@@ -320,12 +358,12 @@ void TailscalePage::upDown(bool up)
     const QString tool = NetworkPage::tailscaleTool();
     if (tool.isEmpty() || m_sample) return;
     (up ? m_up : m_down)->setEnabled(false);
-    say(up ? QStringLiteral("Connecting…") : QStringLiteral("Disconnecting…"), false);
+    progress(up ? QStringLiteral("Connecting…") : QStringLiteral("Disconnecting…"));
     runTool(this, tool, {up ? QStringLiteral("up") : QStringLiteral("down")}, 30000, [this, up](int code, const QString& out, const QString& err) {
         m_up->setEnabled(true);
         m_down->setEnabled(true);
         if (code == 0) say(up ? QStringLiteral("Tailscale is connected.") : QStringLiteral("Tailscale is disconnected on this computer."), false);
-        else say(QStringLiteral("Tailscale said: %1").arg((err + out).trimmed().left(300)), true);
+        else say((up ? QStringLiteral("Tailscale couldn't be connected. It said: %1") : QStringLiteral("Tailscale couldn't be disconnected. It said: %1")).arg((err + out).trimmed().left(300)), true);
         lookHere();
     });
 }
@@ -336,7 +374,7 @@ void TailscalePage::setPref(const QString& flag, const QString& done)
     if (tool.isEmpty() || m_sample) return;
     runTool(this, tool, {QStringLiteral("set"), flag}, 30000, [this, done](int code, const QString& out, const QString& err) {
         if (code == 0) say(done, false);
-        else say(QStringLiteral("Tailscale said: %1").arg((err + out).trimmed().left(300)), true);
+        else say(QStringLiteral("Nothing was changed. Tailscale said: %1").arg((err + out).trimmed().left(300)), true);
         lookHere();
     });
 }
@@ -384,7 +422,8 @@ void TailscalePage::fillMine()
     for (const core::TailscaleDevice& d : m_net->here().peers) {
         if (!d.exitNode) continue;
         ++offered;
-        QAction* a = use->addAction(d.name, this, [this, d] { setPref(QStringLiteral("--exit-node=") + d.ip, QStringLiteral("This computer goes to the internet through %1.").arg(d.name)); });
+        const QString known = m_net->machine(d.id).name, name = known.isEmpty() ? d.name : known;     // (renamed on the website)
+        QAction* a = use->addAction(name, this, [this, ip = d.ip, name] { setPref(QStringLiteral("--exit-node=") + ip, QStringLiteral("This computer goes to the internet through %1.").arg(name)); });
         a->setCheckable(true);
         a->setChecked(d.exitNodeUsed || (!now.isEmpty() && now == d.id));
     }
@@ -401,8 +440,9 @@ void TailscalePage::connectWithKey()
     connect(d, &AskDialog::worked, this, [this] {
         const bool kept = secrets::save(kSecret, m_net->key());
         say(!kept ? QStringLiteral("Connected, but the key couldn't be kept: it's needed again after the next start.")
-            : m_net->mayChange() ? QStringLiteral("Connected to Tailscale: this page may look and change.") : QStringLiteral("Connected to Tailscale: this page may look."), !kept);
+            : m_net->mayChange() ? QStringLiteral("Connected to Tailscale. This page may look and change.") : QStringLiteral("Connected to Tailscale. This page may look, not change."), !kept);
         refreshAll();
+        if (m_bar->currentIndex() == Machines) m_machines->list()->setFocus();
     });
     d->open();
 }
@@ -422,10 +462,19 @@ void TailscalePage::takeKeyAway()
 
 void TailscalePage::say(const QString& text, bool problem)
 {
-    m_said = text;
+    if (!problem && text.endsWith(QStringLiteral("…"))) return progress(text);
+    tell(text, problem ? QStringLiteral("err") : QStringLiteral("ok"));
+    m_said = problem ? text : QString();
     m_saidProblem = problem;
-    if (problem) tell(text, QStringLiteral("err"));
-    m_saidTimer.start(problem ? 30000 : 10000);
+    m_saidTimer.stop();
+    showBottom();
+}
+
+void TailscalePage::progress(const QString& text)
+{
+    m_said = text;
+    m_saidProblem = false;
+    m_saidTimer.start(30000);
     showBottom();
 }
 
@@ -442,11 +491,12 @@ void TailscalePage::showBottom()
         else if (!m_net->readAt().isValid()) text = m_net->isLoading() ? QStringLiteral("Asking Tailscale…") : QString();
         else text = QStringLiteral("Read from Tailscale %1").arg(ago(m_net->readAt()));
     }
-    m_read->setText(text);
+    if (m_read->text() != text) m_read->setText(text);
     setTone(m_read, m_said.isEmpty() || !m_saidProblem ? "" : "err");
     m_keyButton->setVisible(m_net->hasKey());
-    m_keyButton->setText(m_net->mayChange() ? QStringLiteral("Your Key: Look and Change ▾") : QStringLiteral("Your Key: Look Only ▾"));
-    m_keyButton->setToolTip(m_net->keyEnds().isValid() ? QStringLiteral("It ends on %1.").arg(QLocale::system().toString(m_net->keyEnds().toLocalTime().date(), QLocale::ShortFormat)) : QString());
+    const QString key = m_net->mayChange() ? QStringLiteral("Key: Look and Change ▾") : QStringLiteral("Key: Look Only ▾");
+    if (m_keyButton->text() != key) m_keyButton->setText(key);
+    m_keyButton->setToolTip(m_net->keyEnds().isValid() ? QStringLiteral("What to do with the key this app uses. It ends on %1.").arg(core::fmt::when(m_net->keyEnds())) : QString());
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -477,6 +527,12 @@ void TailscalePage::showEvent(QShowEvent* e)
     }
     m_again.start();
     m_minute.start();
+}
+
+void TailscalePage::resizeEvent(QResizeEvent* e)
+{
+    Page::resizeEvent(e);
+    m_site->setVisible(width() >= 760);      // (else it's in the Tools menu only: the state and what can be done about it come first)
 }
 
 void TailscalePage::hideEvent(QHideEvent* e)

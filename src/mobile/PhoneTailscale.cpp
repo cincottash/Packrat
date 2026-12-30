@@ -241,9 +241,12 @@ QString PhoneTailscale::keyNotice() const
 QVariantList PhoneTailscale::keyKinds() const
 {
     QVariantList l;
-    for (const ts::KeyKind& k : ts::keyKinds())
-        l << QVariantMap{{QStringLiteral("title"), k.title}, {QStringLiteral("about"), k.about}, {QStringLiteral("steps"), k.steps},
+    for (const ts::KeyKind& k : ts::keyKinds()) {
+        QStringList steps = k.steps;
+        steps.last() += QStringLiteral(" It starts with %1.").arg(k.begins);
+        l << QVariantMap{{QStringLiteral("title"), k.title}, {QStringLiteral("about"), k.about}, {QStringLiteral("steps"), steps},
                          {QStringLiteral("page"), QLatin1String(k.page)}, {QStringLiteral("button"), k.button}};
+    }
     return l;
 }
 
@@ -456,7 +459,7 @@ void PhoneTailscale::fillMachine()
         const core::SshProfile p = serverOf(m);
         QVariantList facts;
         for (const auto& f : ts::facts(m, p.name.isEmpty() ? QString() : QStringLiteral("%1 in " APP_NAME).arg(p.name), true)) {
-            const bool soon = f.first == QLatin1String("Sign-In Ends") && (m.expired() || m.expiresSoon());
+            const bool soon = f.first.startsWith(QLatin1String("Sign-In End")) && (m.expired() || m.expiresSoon());
             const bool copies = f.first == QLatin1String("Address") || f.first == QLatin1String("IPv6") || f.first == QLatin1String("Name");
             facts << QVariantMap{{QStringLiteral("name"), f.first}, {QStringLiteral("value"), f.second}, {QStringLiteral("copies"), copies},
                                  {QStringLiteral("tone"), soon ? QStringLiteral("warn") : f.first == QLatin1String("Status") && m.online ? QStringLiteral("ok") : QString()}};
@@ -827,7 +830,7 @@ void PhoneTailscale::act(const QString& kind, const QString& id, const QString& 
         }
         if (key == QLatin1String("signInDays")) {
             f.title = QStringLiteral("How Long a Sign-In Lasts");
-            f.text = QStringLiteral("After that somebody signs in on the machine again. For a server, Key Never Expires is the better way.");
+            f.text = QStringLiteral("After that somebody signs in on the machine again. For a server, Sign-In Never Ends is the better way.");
             f.yes = QStringLiteral("Save");
             f.done = QStringLiteral("A new sign-in lasts that long now.");
             f.fields << numberField("days", QStringLiteral("Days"), m_net.options().value(QLatin1String("devicesKeyDurationDays")).toInt(180), QStringLiteral("1 to 180"));

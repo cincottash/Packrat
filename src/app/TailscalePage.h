@@ -59,6 +59,7 @@ signals:
 protected:
     void showEvent(QShowEvent* e) override;
     void hideEvent(QHideEvent* e) override;
+    void resizeEvent(QResizeEvent* e) override;
 
 private:
     void lookHere();                                                  // `tailscale status` and this computer's own settings
@@ -67,7 +68,8 @@ private:
     void fillMine();                                                  // the This Computer menu
     void showTop();
     void showBottom();
-    void say(const QString& text, bool problem);
+    void say(const QString& text, bool problem);                      // what a click came to: in a bubble; a problem in the bottom line too, until the next step
+    void progress(const QString& text);                               // what goes on right now: in the bottom line
     void takeKeyAway();
     void saveSettingsSoon();
 
@@ -81,6 +83,7 @@ private:
     bool m_sample = false;
     QLabel *m_dot, *m_state, *m_me;
     QPushButton *m_up, *m_down, *m_site;
+    QPushButton *m_exit, *m_shields;                                  // states of this computer that are easily forgotten; a click ends them
     QToolButton* m_mine;
     QFrame* m_banner;
     QLabel* m_bannerText;

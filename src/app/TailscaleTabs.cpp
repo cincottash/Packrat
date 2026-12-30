@@ -3,7 +3,9 @@
 #include "CardBoard.h"
 
 #include "MenuHelp.h"
+#include "Notice.h"
 #include "PageTable.h"
+#include "RowList.h"
 #include "TailscaleDialogs.h"
 #include "WrapRow.h"
 #include "core/Format.h"
@@ -13,8 +15,8 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDesktopServices>
-#include <QFormLayout>
 #include <QFrame>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLineEdit>
@@ -23,8 +25,8 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QSignalBlocker>
-#include <QSpinBox>
 #include <QStyle>
 #include <QToolButton>
 #include <QUrl>
@@ -43,25 +45,9 @@ TailTab::TailTab(Tailnet& net, Settings& s, const QString& needsKey, const QList
     v->setContentsMargins(0, 0, 0, 0);
     m_content = new QWidget;
     v->addWidget(m_content, 1);
-    m_notice = new QWidget;
-    auto* n = new QVBoxLayout(m_notice);
-    n->setSpacing(14);
-    n->addStretch(2);
-    m_noticeText = new QLabel;
-    m_noticeText->setObjectName(QStringLiteral("emptyText"));
-    m_noticeText->setAlignment(Qt::AlignCenter);
-    m_noticeText->setWordWrap(true);
-    m_noticeText->setTextFormat(Qt::PlainText);
-    n->addWidget(m_noticeText);
-    m_noticeButton = new QPushButton;
-    n->addWidget(m_noticeButton, 0, Qt::AlignHCenter);
-    n->addStretch(3);
+    m_notice = new Notice;
     v->addWidget(m_notice, 1);
     m_notice->hide();
-    connect(m_noticeButton, &QPushButton::clicked, this, [this] {
-        if (m_net.hasKey()) load();
-        else emit keyWanted();
-    });
     connect(&net, &Tailnet::changed, this, [this](int part) {
         if (m_parts.contains(Tailnet::Part(part))) refresh();
     });
@@ -82,29 +68,24 @@ void TailTab::opened()
     refresh();
 }
 
+bool TailTab::showsNotice() const { return !m_needsKey.isEmpty() && (!m_net.hasKey() || !m_net.has(m_parts.first())); }
+
 void TailTab::refresh()
 {
-    QString text, button;
-    if (!m_needsKey.isEmpty()) {
+    const bool notice = showsNotice();
+    if (notice) {
         const Tailnet::Part first = m_parts.first();
-        if (!m_net.hasKey()) {
-            text = m_needsKey;
-            button = QStringLiteral("Connect With a Key…");
-        } else if (!m_net.has(first)) {
-            const QString problem = m_net.problem(first);
-            text = m_net.isLoading(first) || problem.isEmpty() ? QStringLiteral("Asking Tailscale…") : problem;
-            if (!m_net.isLoading(first) && !problem.isEmpty()) button = QStringLiteral("Try Again");
-        }
+        const QString problem = m_net.problem(first);
+        const Notice::Button key{QStringLiteral("Connect With a Key…"), [this] { emit keyWanted(); }, QStringLiteral("The key is made once, on Tailscale's website.")};
+        const Notice::Button other{QStringLiteral("Use Another Key…"), [this] { emit keyWanted(); }, {}};
+        const Notice::Button again{QStringLiteral("Try Again"), [this] { load(); }, {}};
+        if (!m_net.hasKey()) m_notice->say(QStringLiteral("Not Connected With a Key Yet"), m_needsKey, {key});
+        else if (m_net.isLoading(first) || problem.isEmpty()) m_notice->say(QStringLiteral("Asking Tailscale…"), QString());
+        else m_notice->say(QStringLiteral("Tailscale Didn't Show It"), problem, problem.contains(QLatin1String("key")) ? QList<Notice::Button>{other, again} : QList<Notice::Button>{again}, true);
     }
-    m_noticeText->setText(text);
-    m_noticeButton->setText(button);
-    m_noticeButton->setObjectName(m_net.hasKey() ? QString() : QStringLiteral("primary"));
-    m_noticeButton->style()->unpolish(m_noticeButton);
-    m_noticeButton->style()->polish(m_noticeButton);
-    m_noticeButton->setVisible(!button.isEmpty());
-    m_notice->setVisible(!text.isEmpty());
-    m_content->setVisible(text.isEmpty());
-    if (text.isEmpty()) fill();
+    m_notice->setVisible(notice);
+    m_content->setVisible(!notice);
+    if (!notice) fill();
 }
 
 Tailnet::Done TailTab::told(const QString& done)
@@ -116,6 +97,28 @@ void TailTab::open(AskDialog* d, const QString& done)
 {
     connect(d, &AskDialog::worked, this, [this, done] { emit said(done, false); });
     d->open();
+}
+
+void TailTab::copy(const QString& text, const QString& what)
+{
+    QApplication::clipboard()->setText(text);
+    emit said(QStringLiteral("Copied %1.").arg(what.isEmpty() ? text : what), false);
+}
+
+void TailTab::onKeys(ListTable* t, std::function<void()> enter, std::function<void()> del)
+{
+    const auto on = [t](const QKeySequence& key, const std::function<void()>& run) {
+        auto* k = new QShortcut(key, t);
+        k->setContext(Qt::WidgetShortcut);
+        QObject::connect(k, &QShortcut::activated, t, [t, run] {
+            if (t->selectionModel()->selectedRows().size() == 1) run();
+        });
+    };
+    if (enter) {
+        on(QKeySequence(Qt::Key_Return), enter);
+        on(QKeySequence(Qt::Key_Enter), enter);
+    }
+    if (del) on(QKeySequence(Qt::Key_Delete), del);
 }
 
 ListTable* TailTab::keep(ListTable* t)
@@ -141,14 +144,77 @@ void TailTab::resetView()
 
 namespace {
 
-QString dateText(const QDateTime& t) { return t.isValid() ? QLocale::system().toString(t.toLocalTime(), QLocale::ShortFormat) : QString(); }
-QString dayOf(const QDateTime& t) { return t.isValid() ? QLocale::system().toString(t.toLocalTime().date(), QLocale::ShortFormat) : QString(); }
+QString dateText(const QDateTime& t) { return core::fmt::moment(t); }
+QString dayOf(const QDateTime& t) { return core::fmt::when(t); }
 QString dateKey(const QDateTime& t) { return t.isValid() ? t.toUTC().toString(Qt::ISODateWithMs) : QString(); }
 
 void may(QWidget* w, const QString& whyNot, const QString& usual = QString())
 {
     w->setEnabled(whyNot.isEmpty());
     w->setToolTip(whyNot.isEmpty() ? usual : whyNot);
+}
+
+// A box to tick and what it means: under its words, close to it, and away from the next one.
+void withNote(QVBoxLayout* v, QCheckBox* box, QLabel* about)
+{
+    auto* both = new QVBoxLayout;
+    both->setContentsMargins(0, 0, 0, 6);
+    both->setSpacing(3);
+    both->addWidget(box);
+    about->setContentsMargins(26, 0, 0, 0);
+    both->addWidget(about);
+    v->addLayout(both);
+}
+
+// Rows of a few words with links behind them: the links stand under each other, not each where its words end.
+// They are made anew only when something changed.
+struct LinkRow {
+    QString text, more, tip, id;
+    QList<QPair<QString, std::function<void()>>> links;
+};
+void linkRows(QWidget* holder, const QList<LinkRow>& all, const QString& none, const QString& why)
+{
+    QStringList now{none, why};
+    for (const LinkRow& r : all) now << r.text << r.more << r.tip << r.id;
+    const bool same = holder->property("rows").toStringList() == now;
+    if (same) return;
+    holder->setProperty("rows", now);
+    while (QLayoutItem* it = holder->layout()->takeAt(0)) {
+        if (it->widget()) {
+            it->widget()->hide();
+            it->widget()->deleteLater();
+        }
+        delete it;
+    }
+    if (all.isEmpty()) return holder->layout()->addWidget(note(none));
+    auto* w = new QWidget;
+    auto* g = new QGridLayout(w);
+    g->setContentsMargins(0, 0, 0, 0);
+    g->setHorizontalSpacing(16);
+    g->setVerticalSpacing(6);
+    int row = 0;
+    for (const LinkRow& r : all) {
+        auto* text = new QLabel(r.text);
+        text->setTextFormat(Qt::PlainText);
+        text->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        text->setToolTip(r.tip);
+        g->addWidget(text, row, 0, Qt::AlignVCenter);
+        QLabel* more = note(r.more);
+        more->setToolTip(r.tip);
+        g->addWidget(more, row, 1, Qt::AlignVCenter);
+        int column = 2;
+        for (const auto& l : r.links) {
+            auto* x = new QToolButton;
+            x->setObjectName(QStringLiteral("link"));
+            x->setText(l.first);
+            may(x, why);
+            QObject::connect(x, &QToolButton::clicked, holder, l.second);
+            g->addWidget(x, row, column++, Qt::AlignVCenter);
+        }
+        ++row;
+    }
+    g->setColumnStretch(1, 1);
+    holder->layout()->addWidget(w);
 }
 
 // The row a menu was asked for becomes the selection; -1: no row there.
@@ -199,26 +265,29 @@ QLineEdit* searchField(const QString& hint)
     return e;
 }
 
+constexpr int kRow = 36;           // the height of a row with one line and the three dots
+
 // ---------------------------------------------------------------------------------------------------------------
 // Services
 
 class ServicesTab : public TailTab {
 public:
     ServicesTab(Tailnet& net, Settings& s)
-        : TailTab(net, s, QStringLiteral("Services give something your machines offer a name and an address of its own, whichever machine runs it. "
-                                         "A key shows them here."), {Tailnet::Services})
+        : TailTab(net, s, QStringLiteral("Services: Jellyfin or a website gets its own name and address, whichever machine it runs on. With a key, they are shown and made here."), {Tailnet::Services})
     {
         CardBoard* cards = board(QStringLiteral("tailscale_services"));
         QVBoxLayout* v = nullptr;
         cards->add(CardBoard::Left, QStringLiteral("SERVICES"), &v);
         auto* top = new QHBoxLayout;
-        top->addWidget(note(QStringLiteral("A service has a name and an address of its own, whichever machine runs it: jellyfin instead of media:8096.")), 1);
+        top->addWidget(note(QStringLiteral("Gives Jellyfin or a website its own name and address, whichever machine it runs on: jellyfin instead of media:8096.")), 1);
         m_add = new QPushButton(QStringLiteral("Add a Service…"));
         m_add->setObjectName(QStringLiteral("primary"));
         top->addWidget(m_add, 0, Qt::AlignTop);
         v->addLayout(top);
-        m_table = table(this, {QStringLiteral("Service"), QStringLiteral("Address"), QStringLiteral("Ports"), QStringLiteral("Tags"), QStringLiteral("Comment")}, &m_model);
-        m_table->setColumns({QStringLiteral("tailscale_services"), {220, 150, 130, 160, 260}, 4, 160, 50, 0, Qt::AscendingOrder, {110, 0, 80, 80, 0}},
+        m_table = table(this, {QStringLiteral("Service"), QStringLiteral("Address"), QStringLiteral("Ports"), QStringLiteral("Tags"), QStringLiteral("Comment"), QString()}, &m_model);
+        m_table->setItemDelegate(new RowDelegate(m_table, s, {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu}));
+        m_table->verticalHeader()->setDefaultSectionSize(kRow);
+        m_table->setColumns({QStringLiteral("tailscale_services"), {220, 150, 130, 160, 260, 48}, 4, 160, 44, 0, Qt::AscendingOrder, {110, 0, 80, 80, 0, 44}, {3, 4, 2}},
                             &s.tailscaleServicesTableState, &s.tablesKeepWidths);
         m_table->setContextMenuPolicy(Qt::CustomContextMenu);
         keep(m_table);
@@ -227,25 +296,14 @@ public:
         cards->finish({QStringLiteral("SERVICES")});
         connect(m_add, &QPushButton::clicked, this, [this] { open(tsdialogs::service(m_net, {}, this), QStringLiteral("The service is added.")); });
         connect(m_table, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex& i) {
-            if (m_net.whyNot("services").isEmpty()) change(i.siblingAtColumn(0).data(kIdRole).toString());
+            if (i.column() != 5) change(selectedIds(m_table).value(0));
+        });
+        onKeys(m_table, [this] { change(selectedIds(m_table).value(0)); }, [this] { remove(selectedIds(m_table).value(0)); });
+        connect(m_table, &QAbstractItemView::clicked, this, [this](const QModelIndex& i) {
+            if (i.column() == 5) menuAt(i.row(), m_table->viewport()->mapToGlobal(m_table->visualRect(i).bottomLeft()));
         });
         connect(m_table, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
-            const int row = rowFor(m_table, pos);
-            if (row < 0) return;
-            const QString id = m_table->model()->index(row, 0).data(kIdRole).toString();
-            const core::ts::Service s = find(id);
-            QMenu m(this);
-            m.setToolTipsVisible(true);
-            const QString why = m_net.whyNot("services");
-            m.addAction(QStringLiteral("Copy Address"), this, [s] { QApplication::clipboard()->setText(s.addresses.value(0)); });
-            m.addAction(QStringLiteral("Copy Name"), this, [s] { QApplication::clipboard()->setText(QString(s.name).remove(QLatin1String("svc:"))); });
-            m.addSeparator();
-            menus::setAvailable(m.addAction(QStringLiteral("Change…"), this, [this, id] { change(id); }), why.isEmpty(), why);
-            menus::setAvailable(m.addAction(QStringLiteral("Remove…"), this, [this, s] {
-                open(tsdialogs::sure(core::ts::askRemove(s), [this, name = s.name](Tailnet::Done done) { m_net.removeService(name, done); }, this),
-                     QStringLiteral("%1 is removed.").arg(s.shown()));
-            }), why.isEmpty(), why);
-            m.exec(m_table->viewport()->mapToGlobal(pos));
+            menuAt(rowFor(m_table, pos), m_table->viewport()->mapToGlobal(pos));
         });
     }
     void resetView() override
@@ -263,10 +321,12 @@ protected:
             QStandardItem* name = cell(s.shown());
             name->setData(s.name, kIdRole);
             name->setToolTip(s.name);
-            rows << QList<QStandardItem*>{name, cell(s.addresses.value(0), addressKey(s.addresses.value(0))), cell(core::ts::withoutPrefix(s.ports, "tcp:")), cell(core::ts::withoutPrefix(s.tags, "tag:")), cell(s.comment)};
+            QStandardItem* comment = cell(s.comment);
+            comment->setToolTip(s.comment);
+            rows << QList<QStandardItem*>{name, cell(s.addresses.value(0), addressKey(s.addresses.value(0))), cell(core::ts::withoutPrefix(s.ports, "tcp:")), cell(core::ts::withoutPrefix(s.tags, "tag:")), comment, cell(QString(), 0)};
         }
         refill(m_table, m_model, rows);
-        m_empty->show(QStringLiteral("No Services Yet"), rows.isEmpty());
+        m_empty->show(QStringLiteral("No Services Yet\nAdd a Service… makes the first one."), rows.isEmpty());
         may(m_add, m_net.whyNot("services"));
     }
 
@@ -277,7 +337,34 @@ private:
             if (s.name == name) return s;
         return {};
     }
-    void change(const QString& name) { open(tsdialogs::service(m_net, find(name), this), QStringLiteral("The service is saved.")); }
+    void menuAt(int row, const QPoint& at)
+    {
+        if (row < 0) return;
+        const QString id = m_table->model()->index(row, 0).data(kIdRole).toString();
+        const core::ts::Service s = find(id);
+        auto* m = new QMenu(this);
+        m->setAttribute(Qt::WA_DeleteOnClose);
+        m->setToolTipsVisible(true);
+        const QString why = m_net.whyNot("services"), address = s.addresses.value(0), name = QString(s.name).remove(QLatin1String("svc:"));
+        menus::setAvailable(m->addAction(QStringLiteral("Copy Address"), this, [this, address] { copy(address); }), !address.isEmpty(), QStringLiteral("Tailscale hasn't given it an address yet."), address);
+        m->addAction(QStringLiteral("Copy Name"), this, [this, name] { copy(name); });
+        m->addSeparator();
+        menus::setAvailable(m->addAction(QStringLiteral("Change…"), this, [this, id] { change(id); }), why.isEmpty(), why);
+        menus::setAvailable(m->addAction(QStringLiteral("Remove…"), this, [this, id] { remove(id); }), why.isEmpty(), why);
+        m->popup(at);
+    }
+    void change(const QString& name)
+    {
+        const core::ts::Service s = find(name);
+        if (s.name.isEmpty() || !m_net.whyNot("services").isEmpty()) return;
+        open(tsdialogs::service(m_net, s, this), QStringLiteral("%1 is saved.").arg(s.shown()));
+    }
+    void remove(const QString& name)
+    {
+        const core::ts::Service s = find(name);
+        if (s.name.isEmpty() || !m_net.whyNot("services").isEmpty()) return;
+        open(tsdialogs::sure(core::ts::askRemove(s), [this, name](Tailnet::Done done) { m_net.removeService(name, done); }, this), QStringLiteral("%1 is removed.").arg(s.shown()));
+    }
 
     ListTable* m_table;
     QStandardItemModel* m_model;
@@ -291,7 +378,7 @@ private:
 class DnsTab : public TailTab {
 public:
     DnsTab(Tailnet& net, Settings& s)
-        : TailTab(net, s, QStringLiteral("How your machines find each other by name, and who is asked for all other names. A key shows and changes it here."), {Tailnet::Dns, Tailnet::Options})
+        : TailTab(net, s, QStringLiteral("DNS: how your machines find each other by name, and who is asked for all other names. With a key, it's shown and changed here."), {Tailnet::Dns, Tailnet::Options})
     {
         CardBoard* cards = board(QStringLiteral("tailscale_dns"));
         QVBoxLayout* b = nullptr;
@@ -303,21 +390,19 @@ public:
         row->addWidget(m_name);
         auto* site = new QToolButton;
         site->setObjectName(QStringLiteral("link"));
-        site->setText(QStringLiteral("Pick Another on the Website"));
+        site->setText(QStringLiteral("Choose Another on the Website"));
         site->setToolTip(QStringLiteral("Tailscale offers new names only on its website."));
         row->addWidget(site);
         row->addStretch();
         b->addLayout(row);
         m_magic = new QCheckBox(QStringLiteral("MagicDNS: Reach Machines by Their Names"));
-        b->addWidget(m_magic);
-        b->addWidget(note(QStringLiteral("On: http://media:8096 works on every machine, without its address.")));
-        m_https = new QCheckBox(QStringLiteral("HTTPS Certificates for Your Machines' Names"));
-        b->addWidget(m_https);
-        b->addWidget(note(QStringLiteral("Lets a machine get a real certificate for its name (tailscale cert, tailscale serve). The names of those machines are then in the public "
-                                         "list of certificates.")));
+        m_magicNote = note(QString());
+        withNote(b, m_magic, m_magicNote);
+        m_https = new QCheckBox(QStringLiteral("HTTPS Certificates for the Machines' Names"));
+        withNote(b, m_https, note(QStringLiteral("Lets a machine get a real certificate for its name (tailscale cert, tailscale serve). The names of those machines are then in the public "
+                                                 "list of certificates.")));
         cards->add(CardBoard::Left, QStringLiteral("NAMESERVERS"), &b);
         b->addWidget(note(QStringLiteral("Who is asked for the names of the internet.")));
-        m_servers = b;
         m_serverRows = new QWidget;
         b->addWidget(m_serverRows);
         m_override = new QCheckBox(QStringLiteral("Use These Instead of Each Machine's Own"));
@@ -341,13 +426,13 @@ public:
                                      Dns d = m_net.dns();
                                      core::ts::addResolver(d.nameservers, t);
                                      m_net.setDns(d, done);
-                                 }, this),
+                                 }, this, QStringLiteral("Its address, or one that starts with https://.")),
                  QStringLiteral("The nameserver is added."));
         });
         m_addServer->setMenu(known);
 
         cards->add(CardBoard::Right, QStringLiteral("NAMESERVERS FOR CERTAIN DOMAINS"), &b);
-        b->addWidget(note(QStringLiteral("Names that end in one of these are asked of their own server, for example a home network's.")));
+        b->addWidget(note(QStringLiteral("Names that end in one of these are asked of a server of their own, for example the home network's.")));
         m_splitRows = new QWidget;
         b->addWidget(m_splitRows);
         m_addSplit = new QPushButton(QStringLiteral("Add a Domain…"));
@@ -392,7 +477,7 @@ public:
                                      Dns d = m_net.dns();
                                      if (!d.searchPaths.contains(t)) d.searchPaths << t;
                                      m_net.setDns(d, done);
-                                 }, this),
+                                 }, this, QStringLiteral("Short names are tried with it at their end.")),
                  QStringLiteral("The search domain is added."));
         });
     }
@@ -411,6 +496,9 @@ protected:
                 }
         m_name->setText(suffix.isEmpty() ? QStringLiteral("Your network's name isn't known yet.") : suffix);
         set(m_magic, d.magicDns, why);
+        const QString text = d.magicDns ? QStringLiteral("On: http://media:8096 works on every machine, without its address.")
+                                        : QStringLiteral("Off: machines are reached by their addresses only. When it's on, http://media:8096 works too.");
+        if (m_magicNote->text() != text) m_magicNote->setText(text);
         set(m_override, d.overrideLocal, !why.isEmpty() ? why : d.nameservers.isEmpty() ? QStringLiteral("Add a nameserver first.") : QString());
         const bool known = m_net.has(Tailnet::Options);
         set(m_https, m_net.options().value(QLatin1String("httpsEnabled")).toBool(),
@@ -418,30 +506,35 @@ protected:
         may(m_addServer, why);
         may(m_addSplit, why);
         may(m_addSearch, why);
-        rows(m_serverRows, d.nameservers.size(), QStringLiteral("None: every machine asks its own."), why,
-             [&](int i) { return d.nameservers.at(i).address + (d.nameservers.at(i).withExitNode ? QStringLiteral(" (also with an exit node)") : QString()); },
-             [this](int i) {
-                 Dns n = m_net.dns();
-                 if (i >= n.nameservers.size()) return;
-                 const QString gone = n.nameservers.takeAt(i).address;
-                 if (n.nameservers.isEmpty()) n.overrideLocal = false;
-                 save(n, QStringLiteral("%1 isn't asked any more.").arg(gone));
-             });
-        rows(m_splitRows, d.split.size(), QStringLiteral("None."), why,
-             [&](int i) { return core::ts::splitText(d.split.at(i)); },
-             [this](int i) {
-                 Dns n = m_net.dns();
-                 if (i >= n.split.size()) return;
-                 const QString gone = n.split.takeAt(i).first;
-                 save(n, QStringLiteral("%1 has no nameserver of its own any more.").arg(gone));
-             });
-        rows(m_searchRows, d.searchPaths.size(), QStringLiteral("None."), why, [&](int i) { return d.searchPaths.at(i); },
-             [this](int i) {
-                 Dns n = m_net.dns();
-                 if (i >= n.searchPaths.size()) return;
-                 const QString gone = n.searchPaths.takeAt(i);
-                 save(n, QStringLiteral("%1 isn't a search domain any more.").arg(gone));
-             });
+        // Each is taken away for the whole network, so it's asked first; by its name, not its place in a list that may have changed.
+        const QString remove = QStringLiteral("Remove…");
+        QList<LinkRow> servers, domains, search;
+        for (const core::ts::Resolver& r : d.nameservers) {
+            QStringList more;
+            if (const QString who = core::ts::resolverName(r.address); !who.isEmpty()) more << who;
+            if (r.withExitNode) more << QStringLiteral("also with an exit node");
+            servers << LinkRow{r.address, more.join(QStringLiteral(", ")), {}, {}, {{remove, [this, address = r.address] {
+                ask(QStringLiteral("Remove %1?").arg(address), QStringLiteral("Every machine in the network stops asking it for the names of the internet."), [address](Dns& n) {
+                    n.nameservers.removeIf([&address](const core::ts::Resolver& one) { return one.address == address; });
+                    if (n.nameservers.isEmpty()) n.overrideLocal = false;
+                }, QStringLiteral("%1 isn't asked any more.").arg(address));
+            }}}};
+        }
+        for (const auto& one : d.split)
+            domains << LinkRow{core::ts::splitText(one), {}, {}, {}, {{remove, [this, domain = one.first] {
+                ask(QStringLiteral("Remove %1?").arg(domain), QStringLiteral("Names that end in it are asked like all others again, on every machine in the network."), [domain](Dns& n) {
+                    n.split.removeIf([&domain](const auto& s) { return s.first == domain; });
+                }, QStringLiteral("%1 has no nameserver of its own any more.").arg(domain));
+            }}}};
+        for (const QString& domain : d.searchPaths)
+            search << LinkRow{domain, {}, {}, {}, {{remove, [this, domain] {
+                ask(QStringLiteral("Remove %1?").arg(domain), QStringLiteral("Short names aren't tried with it at their end any more, on every machine in the network."), [domain](Dns& n) {
+                    n.searchPaths.removeAll(domain);
+                }, QStringLiteral("%1 isn't a search domain any more.").arg(domain));
+            }}}};
+        linkRows(m_serverRows, servers, QStringLiteral("None: every machine asks its own."), why);
+        linkRows(m_splitRows, domains, QStringLiteral("None yet."), why);
+        linkRows(m_searchRows, search, QStringLiteral("None yet."), why);
     }
 
 private:
@@ -451,34 +544,14 @@ private:
         b->setChecked(on);
         may(b, why);
     }
-    static void rows(QWidget* holder, qsizetype n, const QString& none, const QString& why, const std::function<QString(int)>& text, const std::function<void(int)>& remove)
+    // A question, then the change to the settings as they are by then.
+    void ask(const QString& title, const QString& text, const std::function<void(Dns&)>& change, const QString& done)
     {
-        while (QLayoutItem* it = holder->layout()->takeAt(0)) {
-            if (it->widget()) {
-                it->widget()->setParent(nullptr);
-                it->widget()->deleteLater();
-            }
-            delete it;
-        }
-        if (n == 0) holder->layout()->addWidget(note(none));
-        for (int i = 0; i < n; ++i) {
-            auto* row = new QWidget;
-            auto* h = new QHBoxLayout(row);
-            h->setContentsMargins(0, 0, 0, 0);
-            h->setSpacing(12);
-            auto* l = new QLabel(text(i));
-            l->setTextFormat(Qt::PlainText);
-            l->setTextInteractionFlags(Qt::TextSelectableByMouse);
-            h->addWidget(l);
-            auto* x = new QToolButton;
-            x->setObjectName(QStringLiteral("link"));
-            x->setText(QStringLiteral("Remove"));
-            may(x, why);
-            QObject::connect(x, &QToolButton::clicked, holder, [remove, i] { remove(i); });
-            h->addWidget(x);
-            h->addStretch();
-            holder->layout()->addWidget(row);
-        }
+        open(tsdialogs::sure({title, text, QStringLiteral("Remove")}, [this, change](Tailnet::Done then) {
+            Dns n = m_net.dns();
+            change(n);
+            m_net.setDns(n, then);
+        }, this), done);
     }
     Tailnet::Done after(const QString& done)
     {
@@ -498,17 +571,19 @@ private:
     void addDomain()
     {
         auto* d = new AskDialog(QStringLiteral("Add a Domain"), QStringLiteral("Add"), this);
-        auto* f = new QFormLayout;
+        QFormLayout* f = d->form();
         auto* domain = new QLineEdit;
         domain->setPlaceholderText(QStringLiteral("example.org"));
         auto* server = new QLineEdit;
         server->setPlaceholderText(QStringLiteral("192.168.1.1"));
-        f->addRow(QStringLiteral("Names That End in"), domain);
-        f->addRow(QStringLiteral("Are Asked of"), server);
-        d->body()->addLayout(f);
+        const QString hint = QStringLiteral("Every name that ends in it."), hint2 = QStringLiteral("Who is asked for them.");
+        QLabel *under = d->row(f, QStringLiteral("Domain"), domain, hint), *under2 = d->row(f, QStringLiteral("Nameserver"), server, hint2);
         auto check = [=] {
-            const QString a = core::ts::domainProblem(domain->text().trimmed()), b = core::ts::resolverProblem(server->text().trimmed());
+            const QString one = domain->text().trimmed(), two = server->text().trimmed();
+            const QString a = core::ts::domainProblem(one), b = core::ts::resolverProblem(two);
             d->setReady(a.isEmpty() && b.isEmpty(), a.isEmpty() ? b : a);
+            AskDialog::setHint(under, one.isEmpty() || a.isEmpty() ? hint : a, !one.isEmpty() && !a.isEmpty());
+            AskDialog::setHint(under2, two.isEmpty() || b.isEmpty() ? hint2 : b, !two.isEmpty() && !b.isEmpty());
         };
         connect(domain, &QLineEdit::textChanged, d, check);
         connect(server, &QLineEdit::textChanged, d, check);
@@ -521,9 +596,8 @@ private:
         open(d, QStringLiteral("The domain is added."));
     }
 
-    QLabel* m_name;
+    QLabel *m_name, *m_magicNote;
     QCheckBox *m_magic, *m_https, *m_override;
-    QVBoxLayout* m_servers;
     QWidget *m_serverRows, *m_splitRows, *m_searchRows;
     QToolButton* m_addServer;
     QPushButton *m_addSplit, *m_addSearch;
@@ -535,7 +609,8 @@ private:
 
 class UsersTab : public TailTab {
 public:
-    UsersTab(Tailnet& net, Settings& s) : TailTab(net, s, QStringLiteral("Who is in your network, and what they may do. A key shows it here."), {Tailnet::Users, Tailnet::Invites})
+    UsersTab(Tailnet& net, Settings& s)
+        : TailTab(net, s, QStringLiteral("Users: who is in the network, and what they may do. With a key, they are shown and invited here."), {Tailnet::Users, Tailnet::Invites})
     {
         CardBoard* cards = board(QStringLiteral("tailscale_users"));
         QVBoxLayout* v = nullptr;
@@ -549,10 +624,12 @@ public:
         m_invite->setObjectName(QStringLiteral("primary"));
         top->addWidget(m_invite);
         v->addLayout(top);
-        m_table = table(this, {QStringLiteral("User"), QStringLiteral("Signs In As"), QStringLiteral("Role"), QStringLiteral("Status"), QStringLiteral("Machines"), QStringLiteral("Joined"), QStringLiteral("Last Seen")},
+        m_table = table(this, {QStringLiteral("User"), QStringLiteral("Signs In As"), QStringLiteral("Role"), QStringLiteral("Status"), QStringLiteral("Machines"), QStringLiteral("Joined"), QStringLiteral("Last Seen"), QString()},
                         &m_model, filter);
-        m_table->setColumns({QStringLiteral("tailscale_users"), {200, 230, 130, 150, 90, 100, 150}, 0, 160, 50, 0, Qt::AscendingOrder, {0, 120, 0, 0, 0, 0, 0}}, &s.tailscaleUsersTableState,
-                            &s.tablesKeepWidths);
+        m_table->setItemDelegate(new RowDelegate(m_table, s, {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::State, RowDelegate::Text, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu}));
+        m_table->verticalHeader()->setDefaultSectionSize(kRow);
+        m_table->setColumns({QStringLiteral("tailscale_users"), {200, 230, 130, 160, 90, 100, 150, 48}, 0, 160, 44, 0, Qt::AscendingOrder, {0, 120, 0, 0, 0, 0, 0, 44}, {5, 4, 6, 1}},
+                            &s.tailscaleUsersTableState, &s.tablesKeepWidths);
         m_table->setContextMenuPolicy(Qt::CustomContextMenu);
         keep(m_table);
         m_empty = new EmptyText(m_table);
@@ -566,17 +643,30 @@ public:
             AskDialog* d = tsdialogs::invite(m_net, this);
             connect(d, &AskDialog::worked, this, [this](const QString& link) {
                 if (!link.isEmpty())
-                    tsdialogs::once(QStringLiteral("Invite Someone"), QStringLiteral("Send this link to the person. It's in the list under Invited until they have joined."), link, this)->open();
+                    tsdialogs::once(QStringLiteral("Invite Someone"), QStringLiteral("Whoever opens this link can join the network. If an email address was given, Tailscale sends the invite there too. "
+                                                                                     "Until they have joined, the link stays in the list: Copy Link in the row's menu."), link, this, {}, false)->open();
             });
             open(d, QStringLiteral("The invite is made."));
         });
-        connect(m_table, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
-            const int row = rowFor(m_table, pos);
+        const auto menuAt = [this](int row, const QPoint& at) {
             if (row < 0) return;
             QMenu* m = userMenu(m_table->model()->index(row, 0).data(kIdRole).toString());
             m->setAttribute(Qt::WA_DeleteOnClose);
-            m->popup(m_table->viewport()->mapToGlobal(pos));
+            m->popup(at);
+        };
+        connect(m_table, &QWidget::customContextMenuRequested, this, [this, menuAt](const QPoint& pos) { menuAt(rowFor(m_table, pos), m_table->viewport()->mapToGlobal(pos)); });
+        connect(m_table, &QAbstractItemView::clicked, this, [this, menuAt](const QModelIndex& i) {
+            if (i.column() == 7) menuAt(i.row(), m_table->viewport()->mapToGlobal(m_table->visualRect(i).bottomLeft()));
         });
+        // There is nothing to open about a user: what can be done with them is in the menu.
+        const auto menuUnder = [this, menuAt] {
+            const QModelIndex i = m_table->currentIndex();
+            if (i.isValid()) menuAt(i.row(), m_table->viewport()->mapToGlobal(m_table->visualRect(i.siblingAtColumn(0)).bottomLeft() + QPoint(24, 0)));
+        };
+        connect(m_table, &QAbstractItemView::doubleClicked, this, [menuUnder](const QModelIndex& i) {
+            if (i.column() != 7) menuUnder();
+        });
+        onKeys(m_table, menuUnder, [this] { remove(selectedIds(m_table).value(0)); });
     }
     void resetView() override
     {
@@ -593,22 +683,50 @@ protected:
         for (const core::ts::User& u : m_net.users()) {
             QStandardItem* name = cell(u.shown());
             name->setData(u.id, kIdRole);
-            rows << QList<QStandardItem*>{name, cell(u.login), cell(u.roleText()), cell(u.statusText()), cell(core::fmt::count(u.devices), u.devices), cell(dayOf(u.created), dateKey(u.created)),
-                                          cell(u.online ? QStringLiteral("Now") : dateText(u.lastSeen), u.online ? QStringLiteral("9") : dateKey(u.lastSeen))};
+            rows << QList<QStandardItem*>{name, cell(u.login), cell(u.roleText()), state(u.statusText(), u.status == QLatin1String("needs-approval") || u.status == QLatin1String("over-billing-limit") ? "warn"
+                                                                                                             : u.status == QLatin1String("suspended") ? "idle" : u.online ? "ok" : "idle"),
+                                          cell(core::fmt::count(u.devices), u.devices), cell(dayOf(u.created), dateKey(u.created)),
+                                          cell(u.online ? QStringLiteral("Now") : dateText(u.lastSeen), u.online ? QStringLiteral("9") : dateKey(u.lastSeen)), cell(QString(), 0)};
         }
         for (const core::ts::Invite& i : m_net.invites()) {
             QStandardItem* name = cell(i.email.isEmpty() ? QStringLiteral("(Whoever Has the Link)") : i.email);
             name->setData(QStringLiteral("invite:") + i.id, kIdRole);
             core::ts::User as;
             as.role = i.role;
-            rows << QList<QStandardItem*>{name, cell(i.email), cell(as.roleText()), cell(QStringLiteral("Invited")), cell(QString(), -1), cell(QString()), cell(QString())};
+            rows << QList<QStandardItem*>{name, cell(i.email), cell(as.roleText()), state(QStringLiteral("Invited"), "idle"), cell(QString(), -1), cell(QString()), cell(QString()), cell(QString(), 0)};
         }
         refill(m_table, m_model, rows);
-        m_empty->show(QStringLiteral("No Users Found"), m_table->model()->rowCount() == 0);
+        m_empty->show(m_search->text().trimmed().isEmpty() ? QStringLiteral("No Users Yet\nInvite Someone… makes a link to join the network with.") : QStringLiteral("No Users Found"), m_table->model()->rowCount() == 0);
         may(m_invite, m_net.isPersonal() ? QString() : QStringLiteral("Tailscale lets only an access token invite people, not a trust credential."));
     }
 
 private:
+    static QStandardItem* state(const QString& text, const char* tone)
+    {
+        QStandardItem* it = cell(text);
+        it->setData(QLatin1String(tone), kMoreRole);
+        return it;
+    }
+    core::ts::User find(const QString& id) const
+    {
+        for (const core::ts::User& one : m_net.users())
+            if (one.id == id) return one;
+        return {};
+    }
+    QString whyNot(const core::ts::User& u) const
+    {
+        return u.role == QLatin1String("owner") ? QStringLiteral("The owner can't be changed here.")
+               : u.type == QLatin1String("shared") ? QStringLiteral("Not a member: a machine was shared with them.") : m_net.whyNot("users");
+    }
+    void remove(const QString& id)
+    {
+        if (id.startsWith(QLatin1String("invite:")))
+            return open(tsdialogs::sure({QStringLiteral("Cancel the Invite?"), QStringLiteral("Its link doesn't work any more after that."), QStringLiteral("Cancel the Invite")},
+                                        [this, id](Tailnet::Done done) { m_net.cancelInvite(id.mid(7), done); }, this), QStringLiteral("The invite is cancelled."));
+        const core::ts::User u = find(id);
+        if (u.id.isEmpty() || !whyNot(u).isEmpty()) return;
+        open(tsdialogs::sure(core::ts::askRemove(u), [this, id](Tailnet::Done done) { m_net.userAction(id, "delete", done); }, this), QStringLiteral("%1 is removed.").arg(u.shown()));
+    }
     QMenu* userMenu(const QString& id)
     {
         auto* m = new QMenu(this);
@@ -622,22 +740,18 @@ private:
             core::ts::Invite i;
             for (const core::ts::Invite& one : m_net.invites())
                 if (one.id == id.mid(7)) i = one;
-            add(m, QStringLiteral("Copy Link"), i.url.isEmpty() ? QStringLiteral("Tailscale didn't say the link.") : QString(), [i] { QApplication::clipboard()->setText(i.url); });
-            add(m, QStringLiteral("Cancel the Invite"), QString(), [this, i] { m_net.cancelInvite(i.id, told(QStringLiteral("The invite is cancelled: its link doesn't work any more."))); });
+            add(m, QStringLiteral("Copy Link"), i.url.isEmpty() ? QStringLiteral("Tailscale didn't say the link.") : QString(), [this, i] { copy(i.url, QStringLiteral("the link")); });
+            add(m, QStringLiteral("Cancel the Invite…"), QString(), [this, id] { remove(id); });
             return m;
         }
-        core::ts::User u;
-        for (const core::ts::User& one : m_net.users())
-            if (one.id == id) u = one;
-        const QString name = u.shown();
-        const QString why = u.role == QLatin1String("owner") ? QStringLiteral("The owner can't be changed here.")
-                            : u.type == QLatin1String("shared") ? QStringLiteral("Not a member: a machine was shared with them.") : m_net.whyNot("users");
-        add(m, QStringLiteral("Copy Email"), u.login.isEmpty() ? QStringLiteral("It isn't known.") : QString(), [u] { QApplication::clipboard()->setText(u.login); });
+        const core::ts::User u = find(id);
+        const QString name = u.shown(), why = whyNot(u);
+        add(m, QStringLiteral("Copy Email"), u.login.isEmpty() ? QStringLiteral("It isn't known.") : QString(), [this, u] { copy(u.login); });
         m->addSeparator();
         QMenu* role = m->addMenu(QStringLiteral("Role"));
         for (const auto& r : core::ts::roles()) {
             if (r.first == QLatin1String("owner")) continue;
-            QAction* a = role->addAction(r.second, this, [this, u, name, r] { m_net.setRole(u.id, r.first, told(QStringLiteral("%1 is now: %2.").arg(name, r.second))); });
+            QAction* a = role->addAction(r.second, this, [this, u, name, r] { m_net.setRole(u.id, r.first, told(QStringLiteral("The role of %1 is now %2.").arg(name, r.second))); });
             a->setCheckable(true);
             a->setChecked(r.first == u.role);
         }
@@ -651,10 +765,7 @@ private:
                 open(tsdialogs::sure(core::ts::askSuspend(u), [this, id = u.id](Tailnet::Done done) { m_net.userAction(id, "suspend", done); }, this),
                      QStringLiteral("%1 is suspended.").arg(name));
             });
-        add(m, QStringLiteral("Remove…"), why, [this, u, name] {
-            open(tsdialogs::sure(core::ts::askRemove(u), [this, id = u.id](Tailnet::Done done) { m_net.userAction(id, "delete", done); }, this),
-                 QStringLiteral("%1 is removed.").arg(name));
-        });
+        add(m, QStringLiteral("Remove…"), why, [this, id] { remove(id); });
         return m;
     }
 
@@ -670,7 +781,7 @@ private:
 
 class RulesTab : public TailTab {
 public:
-    RulesTab(Tailnet& net, Settings& s) : TailTab(net, s, QStringLiteral("Which machine may reach which. A key shows the rules here."), {Tailnet::Rules})
+    RulesTab(Tailnet& net, Settings& s) : TailTab(net, s, QStringLiteral("Access rules: which machine may reach which. With a key, they are shown and changed here."), {Tailnet::Rules})
     {
         CardBoard* cards = board(QStringLiteral("tailscale_rules"));
         QVBoxLayout* v = nullptr;
@@ -684,7 +795,7 @@ public:
         m_result->setWordWrap(true);
         m_result->setTextFormat(Qt::PlainText);
         m_result->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        m_result->hide();
+        m_result->setMinimumHeight(m_result->fontMetrics().lineSpacing());   // its line is there from the start: the text above it doesn't move
         v->addWidget(m_result);
         auto* row = new QHBoxLayout;
         m_save = new QPushButton(QStringLiteral("Save"));
@@ -705,13 +816,13 @@ public:
         cards->finish({QStringLiteral("ACCESS RULES")});
         connect(m_edit, &QPlainTextEdit::textChanged, this, [this] {
             if (!m_filling) {
-                m_result->hide();
+                m_result->clear();
                 buttons();
             }
         });
         connect(m_check, &QPushButton::clicked, this, [this] {
             busy(QStringLiteral("Asking Tailscale…"));
-            m_net.checkRules(m_edit->toPlainText(), [this](bool ok, const QString& text) { result(ok ? QStringLiteral("The rules are right.") : text, ok ? "ok" : "err"); });
+            m_net.checkRules(m_edit->toPlainText(), [this](bool ok, const QString& text) { result(ok ? QStringLiteral("✓ Tailscale found no mistakes. Nothing is saved yet.") : text, ok ? "ok" : "err"); });
         });
         connect(m_save, &QPushButton::clicked, this, [this] {
             busy(QStringLiteral("Saving…"));
@@ -721,7 +832,7 @@ public:
                     m_base = text;
                     m_tag = m_net.rulesTag();
                 }
-                result(ok ? QStringLiteral("Saved: the rules count from now on.") : error, ok ? "ok" : "err");
+                result(ok ? QStringLiteral("✓ Saved. The rules count from now on.") : error, ok ? "ok" : "err");
                 if (ok) fill();
             });
         });
@@ -729,7 +840,7 @@ public:
             m_base = m_net.rules();
             m_tag = m_net.rulesTag();
             put(m_base);
-            m_result->hide();
+            m_result->clear();
             load();
         });
         connect(help, &QToolButton::clicked, this, [] { QDesktopServices::openUrl(QUrl(QStringLiteral("https://tailscale.com/kb/1337/policy-syntax"))); });
@@ -776,7 +887,6 @@ private:
         m_result->setProperty("tone", QLatin1String(tone));
         m_result->style()->unpolish(m_result);
         m_result->style()->polish(m_result);
-        m_result->show();
     }
     void buttons()
     {
@@ -802,7 +912,7 @@ private:
 
 class LogTab : public TailTab {
 public:
-    LogTab(Tailnet& net, Settings& s) : TailTab(net, s, QStringLiteral("What was changed in your network, when and by whom. A key shows it here."), {Tailnet::Log})
+    LogTab(Tailnet& net, Settings& s) : TailTab(net, s, QStringLiteral("Change log: what was changed in the network, when and by whom. A key shows it here."), {Tailnet::Log})
     {
         CardBoard* cards = board(QStringLiteral("tailscale_log"));
         QVBoxLayout* v = nullptr;
@@ -819,7 +929,7 @@ public:
         top->addStretch(1);
         v->addLayout(top);
         m_table = table(this, {QStringLiteral("When"), QStringLiteral("Who"), QStringLiteral("What"), QStringLiteral("On"), QStringLiteral("Details")}, &m_model, filter);
-        m_table->setColumns({QStringLiteral("tailscale_log"), {150, 150, 240, 170, 320}, 4, 180, 50, 0, Qt::DescendingOrder, {0, 90, 130, 90, 0}}, &s.tailscaleLogTableState, &s.tablesKeepWidths);
+        m_table->setColumns({QStringLiteral("tailscale_log"), {170, 150, 240, 170, 300}, 4, 180, 50, 0, Qt::DescendingOrder, {0, 90, 130, 90, 0}, {1, 4}}, &s.tailscaleLogTableState, &s.tablesKeepWidths);
         keep(m_table);
         m_empty = new EmptyText(m_table);
         v->addWidget(m_table, 1);
@@ -845,11 +955,13 @@ protected:
         for (const core::ts::LogEntry& e : m_net.log()) {
             QStandardItem* at = cell(dateText(e.time), dateKey(e.time));
             at->setData(dateKey(e.time) + e.who + e.what + e.on, kIdRole);
-            rows << QList<QStandardItem*>{at, cell(e.who), cell(e.what), cell(e.on), cell(e.detailText())};
+            QStandardItem* details = cell(e.detailText());
+            details->setToolTip(e.detailText());
+            rows << QList<QStandardItem*>{at, cell(e.who), cell(e.what), cell(e.on), details};
         }
         refill(m_table, m_model, rows);
         const QString problem = m_net.problem(Tailnet::Log);
-        m_empty->show(!problem.isEmpty() ? problem : rows.isEmpty() ? QStringLiteral("Nothing Was Changed") : QStringLiteral("No Changes Found"), m_table->model()->rowCount() == 0);
+        m_empty->show(!problem.isEmpty() ? problem : rows.isEmpty() ? QStringLiteral("Nothing Was Changed in This Time") : QStringLiteral("No Changes Found"), m_table->model()->rowCount() == 0);
     }
 
 private:
@@ -866,7 +978,7 @@ private:
 class SettingsTab : public TailTab {
 public:
     SettingsTab(Tailnet& net, Settings& s)
-        : TailTab(net, s, QStringLiteral("The settings of your whole network: approval, updates, how long a sign-in lasts, keys and webhooks. A key shows them here."),
+        : TailTab(net, s, QStringLiteral("Settings of the whole network: approval, updates, how long a sign-in lasts, keys and webhooks. With a key, they are shown and changed here."),
                   {Tailnet::Options, Tailnet::Keys, Tailnet::Webhooks})
     {
         CardBoard* cards = board(QStringLiteral("tailscale_settings"));
@@ -875,15 +987,11 @@ public:
         settingsOf(b, "Machines");
         auto* row = new QHBoxLayout;
         row->addWidget(new QLabel(QStringLiteral("A Sign-In Lasts")));
-        m_days = new QSpinBox;
-        m_days->setRange(1, 180);
-        m_days->setSuffix(QStringLiteral(" days"));
-        m_saveDays = new QPushButton(QStringLiteral("Save"));
+        m_days = new DaysBox(QStringLiteral("A Sign-In Lasts"), {30, 60, 90, 180}, 180, 180);
         row->addWidget(m_days);
-        row->addWidget(m_saveDays);
         row->addStretch();
         b->addLayout(row);
-        b->addWidget(note(QStringLiteral("After that somebody signs in on the machine again. For a server, Disable Key Expiry in its menu is the better way.")));
+        b->addWidget(note(QStringLiteral("After that somebody signs in on the machine again. For a server, Sign-In Never Ends in its menu is the better way.")));
         cards->add(CardBoard::Left, QStringLiteral("USERS"), &b);
         settingsOf(b, "Users");
         cards->add(CardBoard::Left, QStringLiteral("NETWORK"), &b);
@@ -892,7 +1000,7 @@ public:
         cards->add(CardBoard::Right, QStringLiteral("KEYS"), &b);
         b->addWidget(note(QStringLiteral("Auth keys sign machines in without a browser. Access tokens and trust credentials let programs such as this one look at the network.")));
         m_keys = table(this, {QStringLiteral("Kind"), QStringLiteral("Description"), QStringLiteral("Made"), QStringLiteral("Ends"), QStringLiteral("What It May Do")}, &m_keyModel);
-        m_keys->setColumns({QStringLiteral("tailscale_keys"), {210, 200, 100, 110, 220}, 4, 120, 50, 0, Qt::AscendingOrder, {0, 90, 0, 0, 0}}, &s.tailscaleKeysTableState, &s.tablesKeepWidths);
+        m_keys->setColumns({QStringLiteral("tailscale_keys"), {180, 110, 90, 100, 260}, 4, 200, 50, 0, Qt::AscendingOrder, {0, 80, 0, 0, 0}, {2, 1, 4}}, &s.tailscaleKeysTableState, &s.tablesKeepWidths);
         m_keys->setMinimumHeight(170);
         m_keys->setContextMenuPolicy(Qt::CustomContextMenu);
         keep(m_keys);
@@ -923,18 +1031,18 @@ public:
         cards->cards()->setEven(true);
         cards->finish({QStringLiteral("KEYS")});
 
-        connect(m_saveDays, &QPushButton::clicked, this, [this] { option("devicesKeyDurationDays", m_days->value(), QStringLiteral("A new sign-in lasts %1 now.").arg(core::fmt::countOf(m_days->value(), QStringLiteral("day"), QStringLiteral("days")))); });
-        connect(m_days, &QSpinBox::valueChanged, this, [this] { days(); });
+        connect(m_days, &DaysBox::picked, this, [this](int days) { option("devicesKeyDurationDays", days, QStringLiteral("A new sign-in lasts %1 now.").arg(core::fmt::countOf(days, QStringLiteral("day"), QStringLiteral("days")))); });
         connect(site, &QToolButton::clicked, this, [] { QDesktopServices::openUrl(QUrl(Tailnet::page("settings/keys"))); });
         connect(m_makeKey, &QPushButton::clicked, this, [this] {
             AskDialog* d = tsdialogs::authKey(m_net, this);
             connect(d, &AskDialog::worked, this, [this](const QString& key) {
-                tsdialogs::once(QStringLiteral("Your New Auth Key"), QStringLiteral("Copy it now: Tailscale shows it only this once. On the new machine: tailscale up --auth-key=<the key>"), key, this)->open();
+                tsdialogs::once(QStringLiteral("The New Auth Key"), QStringLiteral("Copy it now: Tailscale shows it only this once."), key, this, QStringLiteral("tailscale up --auth-key=%1"))->open();
             });
             open(d, QStringLiteral("The auth key is made."));
         });
         connect(m_removeKey, &QPushButton::clicked, this, [this] { removeKey(); });
         connect(m_keys->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] { keyButtons(); });
+        onKeys(m_keys, {}, [this] { removeKey(); });
         connect(m_keys, &QWidget::customContextMenuRequested, this, [this](const QPoint& pos) {
             if (rowFor(m_keys, pos) < 0) return;
             QMenu m(this);
@@ -977,22 +1085,20 @@ protected:
             one.box->setCurrentIndex(i);
             may(one.box, v.isString() ? why(one.scope) : core::ts::kOptionUnknown);
         }
-        const int was = o.value(QLatin1String("devicesKeyDurationDays")).toInt(180);
-        if (was != m_wasDays) {
-            const QSignalBlocker quiet(m_days);
-            m_wasDays = was;
-            m_days->setValue(was);
-        }
+        const int days = o.value(QLatin1String("devicesKeyDurationDays")).toInt(180);
+        if (days != m_days->days() && !m_busy) m_days->setDays(days);
         may(m_days, why("feature_settings"));
-        days();
 
         QList<QList<QStandardItem*>> rows;
         const QString own = m_net.key().section(QLatin1Char('-'), 2, 2);
         for (const core::ts::Key& k : m_net.keys()) {
             QStandardItem* kind = cell(k.kindText() + (k.id == own ? QStringLiteral(" (This App's)") : QString()));
             kind->setData(k.id, kIdRole);
-            rows << QList<QStandardItem*>{kind, cell(k.description), cell(dayOf(k.created), dateKey(k.created)),
-                                          cell(k.over() ? QStringLiteral("Ended") : k.expires.isValid() ? dayOf(k.expires) : QStringLiteral("Never"), k.expires.isValid() ? dateKey(k.expires) : QStringLiteral("9")), cell(k.traits())};
+            QStandardItem *about = cell(k.description), *may = cell(k.traits());
+            about->setToolTip(k.description);
+            may->setToolTip(k.traits());
+            rows << QList<QStandardItem*>{kind, about, cell(dayOf(k.created), dateKey(k.created)),
+                                          cell(k.over() ? QStringLiteral("Ended") : k.expires.isValid() ? dayOf(k.expires) : QStringLiteral("Never"), k.expires.isValid() ? dateKey(k.expires) : QStringLiteral("9")), may};
         }
         refill(m_keys, m_keyModel, rows);
         const QString problem = m_net.problem(Tailnet::Keys);
@@ -1019,8 +1125,7 @@ private:
             if (qstrcmp(o.group, group) != 0) continue;
             if (o.choices.isEmpty()) {
                 auto* c = new QCheckBox(o.title);
-                b->addWidget(c);
-                b->addWidget(note(o.about));
+                withNote(b, c, note(o.about));
                 m_boxes << Box{c, o.name, o.scope};
                 connect(c, &QCheckBox::clicked, this, [this, o](bool on) { option(o.name, on, QStringLiteral("%1: %2.").arg(o.title, on ? QStringLiteral("on") : QStringLiteral("off"))); });
             } else {
@@ -1041,15 +1146,9 @@ private:
         m_net.setOption(QLatin1String(name), value, [this, say = told(done)](bool ok, const QString& text) {
             m_busy = false;
             say(ok, text);
-            m_wasDays = -1;          // as Tailscale has it again
-            fill();
+            fill();                  // as Tailscale has it, also when it said no
         });
         fill();
-    }
-    void days()
-    {
-        const QString no = why("feature_settings");
-        may(m_saveDays, !no.isEmpty() ? no : m_days->value() == m_wasDays ? QStringLiteral("Nothing was changed.") : QString());
     }
     core::ts::Key chosen() const
     {
@@ -1075,55 +1174,27 @@ private:
     }
     void hooks()
     {
-        while (QLayoutItem* it = m_hookRows->layout()->takeAt(0)) {
-            if (it->widget()) {
-                it->widget()->setParent(nullptr);
-                it->widget()->deleteLater();
-            }
-            delete it;
-        }
         const QString no = m_net.whyNot("webhooks"), problem = m_net.problem(Tailnet::Webhooks);
         may(m_addHook, no);
-        const QList<core::ts::Webhook> all = m_net.webhooks();
-        if (all.isEmpty()) m_hookRows->layout()->addWidget(note(problem.isEmpty() ? QStringLiteral("None yet.") : problem));
-        for (const core::ts::Webhook& w : all) {
-            auto* one = new QWidget;
-            auto* h = new QHBoxLayout(one);
-            h->setContentsMargins(0, 0, 0, 0);
-            h->setSpacing(12);
-            auto* text = new QLabel(QStringLiteral("%1, %2").arg(w.host(), core::fmt::countOf(w.events.size(), QStringLiteral("kind of event"), QStringLiteral("kinds of events"))));
-            text->setToolTip(w.events.join(QStringLiteral(", ")));
-            h->addWidget(text);
-            auto* test = new QToolButton;
-            test->setObjectName(QStringLiteral("link"));
-            test->setText(QStringLiteral("Send a Test"));
-            auto* gone = new QToolButton;
-            gone->setObjectName(QStringLiteral("link"));
-            gone->setText(QStringLiteral("Remove"));
-            may(test, no);
-            may(gone, no);
-            connect(test, &QToolButton::clicked, this, [this, w] { m_net.testWebhook(w.id, told(QStringLiteral("A test message is on its way to %1.").arg(w.host()))); });
-            connect(gone, &QToolButton::clicked, this, [this, w] {
-                open(tsdialogs::sure(core::ts::askRemove(w), [this, id = w.id](Tailnet::Done done) { m_net.removeWebhook(id, done); }, this),
-                     QStringLiteral("The webhook is removed."));
-            });
-            h->addWidget(test);
-            h->addWidget(gone);
-            h->addStretch();
-            m_hookRows->layout()->addWidget(one);
+        QList<LinkRow> rows;
+        for (const core::ts::Webhook& w : m_net.webhooks()) {
+            rows << LinkRow{w.host(), core::ts::eventsText(w.events), {}, w.id, {{QStringLiteral("Send a Test"), [this, w] {
+                m_net.testWebhook(w.id, told(QStringLiteral("A test message is on its way to %1.").arg(w.host())));
+            }}, {QStringLiteral("Remove…"), [this, w] {
+                open(tsdialogs::sure(core::ts::askRemove(w), [this, id = w.id](Tailnet::Done done) { m_net.removeWebhook(id, done); }, this), QStringLiteral("The webhook is removed."));
+            }}}};
         }
+        linkRows(m_hookRows, rows, problem.isEmpty() ? QStringLiteral("None yet.") : problem, no);
     }
 
     QList<Box> m_boxes;
     QList<Choice> m_choices;
-    QSpinBox* m_days;
-    QPushButton* m_saveDays;
+    DaysBox* m_days;
     ListTable* m_keys;
     QStandardItemModel* m_keyModel;
     EmptyText* m_keysEmpty;
     QPushButton *m_makeKey, *m_removeKey, *m_addHook;
     QWidget* m_hookRows;
-    int m_wasDays = -1;
     bool m_busy = false;
 };
 

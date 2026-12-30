@@ -98,6 +98,7 @@ private:
     void addCards();
     void askFacts();
     void askSample();
+    void failedMenu();                        // why a service stopped, and starting it again
     void showHead();
     void showCards();
     void showParts(const QString& id);
@@ -110,13 +111,15 @@ private:
     QList<QPointer<Page>> m_pages;
     std::function<Side()> m_vpn, m_tailscale;
     std::function<Jellyfin()> m_jellyfin;
-    bool m_firstTime = false, m_connecting = false, m_connectedHere = false, m_sample = false, m_askedFacts = false, m_askedSample = false;
+    bool m_firstTime = false, m_asksSecret = false, m_signedIn = false, m_connecting = false, m_connectedHere = false, m_sample = false, m_askedFacts = false, m_askedSample = false;
     QString m_error;
     core::facts::Facts m_facts;
     core::facts::Meter m_meter;
     QElapsedTimer m_lastSample, m_lastFacts;
+    bool m_refreshing = false;                // asked for by hand: what comes of it is said
 
-    QLabel *m_dot, *m_name, *m_about, *m_restart, *m_updates, *m_failed;
+    QLabel *m_dot, *m_name, *m_about;
+    QPushButton *m_restart, *m_updates, *m_failed;   // what the server needs; a click leads on
     PathCombo* m_servers;
     QPushButton *m_customize, *m_refresh;
     QFrame* m_banner;

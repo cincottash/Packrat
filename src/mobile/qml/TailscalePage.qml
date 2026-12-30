@@ -201,7 +201,7 @@ AppPage {
                     width: parent.width
                     wrapMode: Text.Wrap
                     lineHeight: 1.1
-                    text: page.ts.hasKey ? page.ts.keyNotice : "With a key from Tailscale's website this screen does what the website does: rename and remove machines, turn key expiry off, change DNS, users and rules."
+                    text: page.ts.hasKey ? page.ts.keyNotice : "With a key from Tailscale's website this screen does what the website does: rename and remove machines, let a sign-in never end, change DNS, users and rules."
                     color: page.ts.hasKey ? Theme.warn : Theme.muted
                 }
                 PillButton { primary: !page.ts.hasKey; iconName: "key"; text: page.ts.hasKey ? "Use Another Key" : "Connect With a Key"; onClicked: page.win.go("TailscaleKey") }

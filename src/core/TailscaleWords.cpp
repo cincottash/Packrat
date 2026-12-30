@@ -11,7 +11,7 @@
 namespace core::ts {
 
 const QString kTheirs = QStringLiteral("It belongs to somebody else's network, which shares it with you.");
-const QString kOptionUnknown = QStringLiteral("Tailscale doesn't say this one: your plan or your key doesn't include it.");
+const QString kOptionUnknown = QStringLiteral("Tailscale leaves this one out of its answer: the plan or the key doesn't include it.");
 
 namespace {
 
@@ -42,7 +42,7 @@ QString tagProblem(const QStringList& tags)
 {
     static const QRegularExpression ok(QStringLiteral("^tag:[A-Za-z][A-Za-z0-9-]*$"));
     for (const QString& t : tags)
-        if (!ok.match(t).hasMatch()) return QStringLiteral("\"%1\" isn't a tag: letters, digits and \"-\", starting with a letter.").arg(t);
+        if (!ok.match(t).hasMatch()) return QStringLiteral("\"%1\" isn't a tag: only letters, digits and dashes, a letter first.").arg(QString(t).remove(QLatin1String("tag:")));
     return {};
 }
 
@@ -143,6 +143,13 @@ const QList<KnownResolver>& knownResolvers()
     return all;
 }
 
+QString resolverName(const QString& address)
+{
+    for (const KnownResolver& k : knownResolvers())
+        if (k.addresses.contains(address)) return k.name;
+    return {};
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // A machine
 
@@ -152,18 +159,18 @@ QList<QPair<QString, QString>> facts(const Machine& m, const QString& usedFor, b
     auto add = [&f](const char* k, const QString& v) {
         if (!v.isEmpty()) f << qMakePair(QString::fromLatin1(k), v);
     };
-    auto date = [](const QDateTime& t) { return t.isValid() ? QLocale::system().toString(t.toLocalTime(), QLocale::ShortFormat) : QString(); };
     add("Status", m.statusText());
     if (!m.self) add("Way There", !m.direct.isEmpty() ? QStringLiteral("Direct") : !m.relay.isEmpty() && m.online ? QStringLiteral("Not used right now") : QString());
     add("Address", m.ip);
     add("IPv6", m.ip6);
     add("Name", m.dnsName);
-    if (all && m.hostname != m.name) add("Calls Itself", m.hostname);
+    if (all && m.hostname != m.name) add("Computer Name", m.hostname);
     add("System", m.system);
     add("Tailscale", m.version.isEmpty() ? QString() : m.version + (m.updateAvailable ? QStringLiteral(", update available") : QString()));
-    add("Sign-In Ends", m.keyKnown || m.expires.isValid() ? m.keyText() : QString());
-    add("Added", date(m.created));
-    if (all) add("Last Seen", date(m.lastSeen));
+    if (m.expired()) add("Sign-In Ended", m.keyEndText());
+    else add("Sign-In Ends", m.keyKnown || m.expires.isValid() ? m.keyText() : QString());
+    add("Added", fmt::when(m.created));
+    if (all) add("Last Seen", fmt::moment(m.lastSeen));
     add("Owner", m.tags.isEmpty() ? m.user : m.tags.join(QStringLiteral(", ")));
     if (m.keyKnown) {
         add("Tailscale SSH", m.sshOn ? QStringLiteral("On") : QStringLiteral("Off"));
@@ -199,7 +206,7 @@ QStringList routesOffered(const Machine& m)
 
 Ask askRemove(const Machine& m, const QString& server, const QString& self)
 {
-    QString text = QStringLiteral("%1 can't reach your other machines any more, and they can't reach it. Nothing on the machine itself is deleted. To have it back, sign in to "
+    QString text = QStringLiteral("After that, %1 can't reach your other machines, and they can't reach it. Nothing on the machine itself is deleted. To have it back, sign in to "
                                   "Tailscale on it again.").arg(m.name);
     if (m.self) text += QStringLiteral("\n\nIt's %1: away from home it loses the way to your server.").arg(self);
     if (!server.isEmpty()) text += QStringLiteral("\n\nIt's the way to %1 when you aren't at home: that stops working too.").arg(server);
@@ -222,8 +229,9 @@ Ask askSuspend(const User& u)
 Ask askRemove(const User& u)
 {
     return {QStringLiteral("Remove %1 From Your Network?").arg(u.shown()),
-            u.devices > 0 ? QStringLiteral("Their %1 are removed too. Nothing on the machines themselves is deleted.").arg(machines(u.devices))
-                          : QStringLiteral("They have no machines in it. To come back they need a new invite."),
+            u.devices == 1 ? QStringLiteral("Their machine is removed too. Nothing on the machine itself is deleted. To come back they need a new invite.")
+            : u.devices > 1 ? QStringLiteral("Their %1 are removed too. Nothing on the machines themselves is deleted. To come back they need a new invite.").arg(machines(u.devices))
+                            : QStringLiteral("They have no machines in it. To come back they need a new invite."),
             QStringLiteral("Remove")};
 }
 
@@ -251,13 +259,13 @@ Ask askRemove(const Webhook& w)
 const QList<Option>& options()
 {
     static const QList<Option> all{
-        {"Machines", "devicesApprovalOn", "feature_settings", QStringLiteral("New Machines Need Your Approval"),
+        {"Machines", "devicesApprovalOn", "feature_settings", QStringLiteral("New Machines Need Approval"),
          QStringLiteral("A machine that signs in can reach nothing until you approve it."), {}},
         {"Machines", "devicesAutoUpdatesOn", "feature_settings", QStringLiteral("Machines Update Tailscale by Themselves"),
          QStringLiteral("For machines added from now on. Each machine can still say otherwise."), {}},
-        {"Users", "usersApprovalOn", "feature_settings", QStringLiteral("New Users Need Your Approval"),
+        {"Users", "usersApprovalOn", "feature_settings", QStringLiteral("New Users Need Approval"),
          QStringLiteral("Somebody who joins can reach nothing until you approve them."), {}},
-        {"Users", "usersRoleAllowedToJoinExternalTailnets", "feature_settings", QStringLiteral("Your Users May Join Other Networks"), QString(),
+        {"Users", "usersRoleAllowedToJoinExternalTailnets", "feature_settings", QStringLiteral("Users May Join Other Networks"), QString(),
          {{QStringLiteral("none"), QStringLiteral("Nobody")}, {QStringLiteral("admin"), QStringLiteral("Admins Only")}, {QStringLiteral("member"), QStringLiteral("Everybody")}}},
         {"Network", "routeSelection", "feature_settings", QStringLiteral("When Several Machines Offer the Same Route"), QString(),
          {{QStringLiteral("active-passive-failover"), QStringLiteral("The First, the Others When It Fails")},
@@ -288,6 +296,14 @@ const QList<EventGroup>& eventGroups()
     return all;
 }
 
+QString eventsText(const QStringList& events)
+{
+    QStringList about;
+    for (const EventGroup& g : eventGroups())
+        if (std::any_of(g.events.begin(), g.events.end(), [&events](const QString& e) { return events.contains(e); })) about << g.title;
+    return about.isEmpty() ? fmt::countOf(events.size(), QStringLiteral("Kind of Event"), QStringLiteral("Kinds of Events")) : about.join(QStringLiteral("; "));
+}
+
 QList<QPair<QString, QString>> webhookKinds()
 {
     return {{QString(), QStringLiteral("Any Program")},
@@ -304,14 +320,14 @@ const QList<KeyKind>& keyKinds()
 {
     static const QList<KeyKind> all{
         {QStringLiteral("Look and Change"),
-         QStringLiteral("Also renames and removes machines, turns key expiry off, and changes DNS, users, rules and settings. The key runs out after 90 days at most; you're told in time."),
+         QStringLiteral("Also renames and removes machines, lets a sign-in never end, and changes DNS, users, rules and settings. The key runs out after 90 days at most; you're told in time."),
          {QStringLiteral("Open the website: the Keys page of its settings."), QStringLiteral("Under API access tokens, choose Generate access token."),
-          QStringLiteral("Give it a name (Packrat) and 90 days, then copy it. It starts with tskey-api-.")},
-         "settings/keys", QStringLiteral("Open the Keys Page")},
+          QStringLiteral("Give it a name (Packrat) and 90 days, then copy it.")},
+         "settings/keys", QStringLiteral("Open the Keys Page"), QStringLiteral("tskey-api-")},
         {QStringLiteral("Look Only"), QStringLiteral("Shows everything and changes nothing. This key never runs out."),
          {QStringLiteral("Open the website: the Trust credentials page of its settings."), QStringLiteral("Choose Credential, then OAuth."),
-          QStringLiteral("Tick Read beside All, then Generate credential."), QStringLiteral("Copy the client secret. It starts with tskey-client-.")},
-         "settings/trust-credentials", QStringLiteral("Open the Trust Credentials Page")}};
+          QStringLiteral("Tick Read beside All, then Generate credential."), QStringLiteral("Copy the client secret.")},
+         "settings/trust-credentials", QStringLiteral("Open the Trust Credentials Page"), QStringLiteral("tskey-client-")}};
     return all;
 }
 

@@ -6,8 +6,8 @@ for: pc, phone
 note: Changing something needs [a key](#tailscale-key). Without one, you see your machines and who is connected.
 
 ## Keep a machine signed in
-pc: Right-click it and choose **Disable Key Expiry**.
-phone: Tap it and turn on **Key Never Expires**.
+pc: Right-click it and choose **Sign-In Never Ends**.
+phone: Tap it and turn on **Sign-In Never Ends**.
 Without this it drops out after about 180 days. Do it for your server; a laptop that could be lost is safer with the end date.
 open: tailscale
 ## Remove an old machine

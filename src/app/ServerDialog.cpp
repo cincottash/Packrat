@@ -450,8 +450,13 @@ void ServerDialog::accept()
 }
 
 QString notSignedIn() { return QStringLiteral("Not signed in."); }
-static QString notTrusted() { return QStringLiteral("Not connected: the server's key wasn't trusted."); }
+QString notTrusted() { return QStringLiteral("Not connected: the server's key wasn't trusted."); }
 bool wasCancelled(const QString& error) { return error == notSignedIn() || error == notTrusted(); }
+bool wantsSecret(const core::SshProfile& p, const QString& error)
+{
+    if (error == notSignedIn()) return true;
+    return p.auth == QLatin1String("password") ? secretHelps(p, error, QString()) : error.contains(QLatin1String("passphrase"), Qt::CaseInsensitive);
+}
 
 namespace {
 QHash<QString, QString>& typedSecrets()
@@ -486,6 +491,22 @@ SignIns& SignIns::all()
     return one;
 }
 
+void connectQuietly(SshConnection* conn, const core::SshProfile& p, std::function<void(bool, QString)> done)
+{
+    const QString secret = serverSecret(p);
+    if (secret.isEmpty() && p.auth == QLatin1String("password")) {
+        done(false, notSignedIn());
+        return;
+    }
+    conn->open(p, secret, knownHostsFile(), false, [conn, p, secret, done](const SshConnection::Opened& o) {
+        if (!o.ok && wantsSecret(p, o.error) && serverSecret(p) != secret) {   // typed on another page meanwhile
+            connectQuietly(conn, p, done);
+            return;
+        }
+        done(o.ok, !o.ok && o.hostKey == core::SshSession::HostKey::Unknown ? notTrusted() : o.error);
+    });
+}
+
 void storeServer(QList<core::SshProfile>& servers, const core::SshProfile& p)
 {
     for (core::SshProfile& s : servers)
@@ -497,15 +518,15 @@ void storeServer(QList<core::SshProfile>& servers, const core::SshProfile& p)
 }
 
 void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* parent, std::function<void(bool, QString)> done,
-                   std::function<void(const core::SshProfile&)> updated)
+                   std::function<void(const core::SshProfile&)> updated, bool whileShown)
 {
     struct Try {
         // typed: the secret was typed now, not taken from the password store; keep: into the store once it has worked
         static void go(SshConnection* conn, core::SshProfile p, QWidget* parent, std::function<void(bool, QString)> done,
-                       std::function<void(const core::SshProfile&)> updated, QString secret, bool accept, int round, bool typed = false, bool keep = false)
+                       std::function<void(const core::SshProfile&)> updated, bool whileShown, QString secret, bool accept, int round, bool typed = false, bool keep = false)
         {
             QPointer<QWidget> w(parent);
-            conn->open(p, secret, knownHostsFile(), accept, [conn, p, w, done, updated, secret, accept, round, typed, keep](SshConnection::Opened o) {
+            conn->open(p, secret, knownHostsFile(), accept, [conn, p, w, done, updated, whileShown, secret, accept, round, typed, keep](SshConnection::Opened o) {
                 if (o.ok) {
                     if (typed) serverSecretWorked(p, secret, keep);
                     done(true, QString());
@@ -515,12 +536,13 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                     done(false, o.error);
                     return;
                 }
+                const bool unseen = whileShown && !w->isVisible();
                 if (o.hostKey == core::SshSession::HostKey::Unknown) {
-                    if (!askTrust(w, p, o.fingerprint)) {
+                    if (unseen || !askTrust(w, p, o.fingerprint)) {
                         done(false, notTrusted());
                         return;
                     }
-                    go(conn, p, w, done, updated, secret, true, round + 1, typed, keep);
+                    go(conn, p, w, done, updated, whileShown, secret, true, round + 1, typed, keep);
                     return;
                 }
                 // Key sign-in that can't work yet: no key on this PC, or the server doesn't know the key (libssh2's
@@ -531,7 +553,7 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                 const bool unknownKey = o.error.contains(QLatin1String("combination invalid"), Qt::CaseInsensitive);
                 if (p.auth == QLatin1String("key") && (noKey || unknownKey)) {
                     const QString keyPath = keySetupPath(p.keyFile);
-                    const QString password = askKeySetupPassword(
+                    const QString password = unseen ? QString() : askKeySetupPassword(
                         w, p, keyPath,
                         noKey ? QStringLiteral("There's no SSH key on this PC yet, so key sign-in can't work. Set it up now?")
                               : QStringLiteral("%1 doesn't know this PC's key yet. Add it now?").arg(p.address()));
@@ -539,7 +561,7 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                         done(false, notSignedIn());
                         return;
                     }
-                    setUpKeySignIn(w, p, password, keyPath, secret, [conn, p, w, done, updated, round](KeySetup r) {
+                    setUpKeySignIn(w, p, password, keyPath, secret, [conn, p, w, done, updated, whileShown, round](KeySetup r) {
                         if (!r.ok) {
                             done(false, r.error);
                             return;
@@ -548,23 +570,23 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                         withKey.keyFile = r.keyPath;
                         if (r.wsl) withKey.wslKey = true;
                         if (updated) updated(withKey);
-                        go(conn, withKey, w, done, updated, r.made ? QString() : serverSecret(p), false, round + 1);
+                        go(conn, withKey, w, done, updated, whileShown, r.made ? QString() : serverSecret(p), false, round + 1);
                     });
                     return;
                 }
                 if (secretHelps(p, o.error, secret)) {
                     if (!secret.isEmpty()) forgetTypedSecret(p);
-                    const auto t = askSecret(w, p, secret, typed, keep);
+                    const auto t = unseen ? std::nullopt : askSecret(w, p, secret, typed, keep);
                     if (!t) {
                         done(false, notSignedIn());
                         return;
                     }
-                    go(conn, p, w, done, updated, t->text, accept, round + 1, true, t->keep);
+                    go(conn, p, w, done, updated, whileShown, t->text, accept, round + 1, true, t->keep);
                     return;
                 }
                 done(false, o.error);
             });
         }
     };
-    Try::go(conn, p, parent, done, updated, serverSecret(p), false, 0);
+    Try::go(conn, p, parent, done, updated, whileShown, serverSecret(p), false, 0);
 }

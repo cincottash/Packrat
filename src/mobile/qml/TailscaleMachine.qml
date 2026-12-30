@@ -60,7 +60,7 @@ AppPage {
             visible: !!page.m.neverShown
             Toggle {
                 width: parent.width
-                text: "Key Never Expires"
+                text: "Sign-In Never Ends"
                 info: page.m.whyNot ? page.m.whyNot : page.m.neverText || ""
                 on: !!page.m.never
                 enabled: !page.m.whyNot && !page.ts.busy

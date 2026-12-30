@@ -37,6 +37,7 @@ public:
         const core::SshProfile* server = nullptr;   // nullptr: none has been added
         bool connecting = false;
         bool firstTime = false;                     // its key has to be confirmed once
+        bool asksSecret = false;                    // it only waits for its password (or its key's passphrase)
         QString error;                              // why it couldn't be connected
         QString what;                               // what the page is for: a sentence or two
         std::function<void()> connectNow, add, edit, guide;

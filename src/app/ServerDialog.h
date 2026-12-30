@@ -102,8 +102,16 @@ signals:
 // done(ok, error) on the window's thread.
 // Cancel in one of the questions: done() gets one of these as its error.
 QString notSignedIn();                  // "Not signed in."
+QString notTrusted();
 bool wasCancelled(const QString& error);
+// Does the server only want the password (or the key its passphrase)? Then a page says so (Notice::Server::asksSecret).
+bool wantsSecret(const core::SshProfile& p, const QString& error);
+// For a page that connects by itself when it's opened: with what is known, asking nothing. done()'s error is notTrusted()
+// for a server that was never connected to, notSignedIn() for one whose password nobody has typed yet (it isn't even
+// contacted then: a sign-in without a password would only be a refused one in its log).
+void connectQuietly(SshConnection* conn, const core::SshProfile& p, std::function<void(bool, QString)> done);
 // The server of that name in the list replaced by p (added if there's none).
 void storeServer(QList<core::SshProfile>& servers, const core::SshProfile& p);
+// whileShown: the questions only while parent can be seen; if it can't be by then, that's a Cancel.
 void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* parent, std::function<void(bool, QString)> done,
-                   std::function<void(const core::SshProfile&)> updated = {});
+                   std::function<void(const core::SshProfile&)> updated = {}, bool whileShown = false);
