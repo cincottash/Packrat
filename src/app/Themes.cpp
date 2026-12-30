@@ -10,6 +10,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <optional>
 
 namespace themes {
 
@@ -401,7 +402,7 @@ void apply(const Theme& t)
     qApp->setStyleSheet(styleSheet(t));
 }
 
-static QPalette s_windowHad;               // before the preview
+static std::optional<QPalette> s_windowHad;   // before the preview
 
 void preview(const Theme& t, const QList<QWidget*>& parts)
 {
@@ -410,7 +411,7 @@ void preview(const Theme& t, const QList<QWidget*>& parts)
     const QPalette pal = palette(t);
     QApplication::setPalette(pal);
     QWidget* window = parts.first()->window();
-    if (!parts.first()->autoFillBackground()) s_windowHad = window->palette();
+    if (!s_windowHad) s_windowHad = window->palette();
     QPalette windows = pal;                // (as the style sheet's "QMainWindow { background }" makes it: these have the background)
     for (const auto role : {QPalette::Base, QPalette::Button}) windows.setColor(role, pal.color(QPalette::Window));
     window->setPalette(windows);
@@ -426,7 +427,8 @@ void endPreview(const Theme& t, const QList<QWidget*>& parts)
 {
     s_now = &t;
     QApplication::setPalette(palette(t));
-    parts.first()->window()->setPalette(s_windowHad);
+    if (s_windowHad) parts.first()->window()->setPalette(*s_windowHad);
+    s_windowHad.reset();
     for (QWidget* w : parts) {
         w->setAutoFillBackground(false);
         w->setPalette(QPalette());
