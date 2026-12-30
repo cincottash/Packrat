@@ -900,6 +900,7 @@ void PhoneFiles::connectionChanged()
         return;
     }
     if (!m_resting) {
+        if (offline && t->goesOn && !*t->stop) showWait();   // (said at once; if the network was gone for a moment only, it just goes on)
         // No network: it's cut now, not when its connection has waited long enough.
         if (offline && m_server.state() == PhoneServer::State::Failed && m_side) return m_side->cut();
         // The server had to be connected anew. If nothing gets through here either, this one is as dead.
@@ -922,7 +923,7 @@ void PhoneFiles::connectionChanged()
 void PhoneFiles::finish(const QString& error)
 {
     const Work t = std::exchange(m_now, nullptr);
-    const bool underWay = m_progress > 0 || !m_server.isOn();
+    const bool underWay = m_progress > 0 || t->moved > 0 || !m_server.isOn();
     const QString left = std::exchange(m_resting, false) && t->left ? t->left() : QString();
     m_next.stop();
     m_server.keepTrying(false);

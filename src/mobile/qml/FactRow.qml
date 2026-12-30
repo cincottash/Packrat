@@ -29,7 +29,7 @@ AbstractButton {
             id: value
             anchors { left: name.right; leftMargin: 14; right: copyMark.left; rightMargin: row.fact.copies ? 8 : 0; verticalCenter: parent.verticalCenter }
             horizontalAlignment: Text.AlignRight
-            text: row.fact.value || ""
+            text: Theme.whole(row.fact.value)
             wrapMode: Text.WrapAtWordBoundaryOrAnywhere
             color: ({ ok: Theme.ok, warn: Theme.warn, err: Theme.err })[row.fact.tone] || Theme.text
         }

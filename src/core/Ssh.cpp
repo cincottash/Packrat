@@ -60,6 +60,7 @@ void closeSocket(qintptr s)
 #ifdef Q_OS_WIN
     closesocket(SOCKET(s));
 #else
+    ::shutdown(int(s), SHUT_RDWR);   // close() alone doesn't wake a call that waits on it in another thread (abort())
     ::close(int(s));
 #endif
 }
@@ -189,6 +190,15 @@ QString sftpError(LIBSSH2_SFTP* sftp, LIBSSH2_SESSION* s)
     case LIBSSH2_FX_WRITE_PROTECT: return QStringLiteral("The drive is read-only.");
     default: return SshSession::lastError(s);
     }
+}
+
+// Why a write failed. For a full drive OpenSSH says no more than "failure": how much room there is tells.
+QString whyNotWritten(LIBSSH2_SFTP* sftp, LIBSSH2_SESSION* s, const QByteArray& path)
+{
+    if (libssh2_session_last_errno(s) != LIBSSH2_ERROR_SFTP_PROTOCOL || libssh2_sftp_last_error(sftp) != LIBSSH2_FX_FAILURE) return sftpError(sftp, s);
+    LIBSSH2_SFTP_STATVFS v{};
+    if (libssh2_sftp_statvfs(sftp, path.constData(), size_t(path.size()), &v) == 0 && v.f_bavail * v.f_frsize < 1024 * 1024) return QStringLiteral("The server's drive is full.");
+    return QStringLiteral("The server couldn't write it.");
 }
 
 }  // namespace
@@ -1039,7 +1049,7 @@ bool SshSession::upload(const QString& local, const QString& remote, const std::
         while (left > 0) {
             const ssize_t n = libssh2_sftp_write(h, p, size_t(left));
             if (n < 0) {
-                if (error) *error = sftpError(s, m_session);
+                if (error) *error = whyNotWritten(s, m_session, r);
                 ok = false;
                 break;
             }
