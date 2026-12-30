@@ -1,4 +1,5 @@
 #include "AppData.h"
+#include "Asks.h"
 #include "FileDialogs.h"
 #include "PathField.h"
 
@@ -103,9 +104,7 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
         const QString p = path->text().trimmed();
         if (p.isEmpty()) return;
         if (!QDir(p).exists()) {
-            if (QMessageBox::question(&d, QStringLiteral("Create Folder?"),
-                                      QStringLiteral("This folder doesn't exist. Create it?\n\n%1").arg(p)) != QMessageBox::Yes)
-                return;
+            if (!asks::sure(&d, {QStringLiteral("Make this folder?"), QStringLiteral("%1 doesn't exist yet.").arg(p), QStringLiteral("Make Folder")})) return;
             if (!QDir().mkpath(p)) {
                 QMessageBox::warning(&d, QStringLiteral("Couldn't Create Folder"), QStringLiteral("Couldn't create %1.").arg(p));
                 return;

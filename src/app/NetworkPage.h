@@ -13,7 +13,7 @@
 class QLabel;
 class QLineEdit;
 class QNetworkAccessManager;
-class QPlainTextEdit;
+class ActivityLog;
 class QPushButton;
 class QScrollArea;
 class QStandardItemModel;
@@ -98,6 +98,6 @@ private:
     ListTable* m_hosts = nullptr;
     QStandardItemModel* m_hostModel = nullptr;
     QLabel* m_hostsEmpty = nullptr;
-    QPlainTextEdit* m_log = nullptr;
+    ActivityLog* m_log = nullptr;
     QTimer m_saveTimer;
 };

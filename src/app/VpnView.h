@@ -14,7 +14,7 @@ class Dashboard;
 class QLabel;
 class QLineEdit;
 class QListWidget;
-class QPlainTextEdit;
+class ActivityLog;
 class QPushButton;
 class QRadioButton;
 class QStackedWidget;
@@ -116,7 +116,7 @@ private:
     dash::Rows* m_about = nullptr;
     QHash<QString, QRadioButton*> m_protocols;
     QWidget* m_again = nullptr;
-    QPlainTextEdit* m_log = nullptr;
+    ActivityLog* m_log = nullptr;
     QStringList m_lines;
     QList<qint64> m_days;
     QStringList m_dayNames;

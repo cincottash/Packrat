@@ -145,7 +145,7 @@ void ServerPage::workAt(qint64 done, qint64 total)
         m_workMark = done;
         m_workMarkAt = now;
     }
-    QStringList facts{QStringLiteral("%1 %").arg(done * 100 / total)};
+    QStringList facts{core::fmt::percent(double(done * 100 / total))};
     if (m_workSpeed > 0) {
         facts << core::fmt::speed(m_workSpeed);
         if (now > 2500 && done < total) facts << QStringLiteral("%1 left").arg(core::fmt::timeLeft(qint64((total - done) / m_workSpeed)));
@@ -1554,7 +1554,7 @@ void ServerPage::showSampleForScreenshot()
     lookAtChosen();
     log(QStringLiteral("Connected to Media Server."));
     m_note->clear();
-    m_toast->hide();
+    untell();
     // Something on its way, so the bar at the bottom shows how that looks.
     m_workIcon->setPixmap(icons::pixmap(QStringLiteral("upload"), icons::colorOf(files::Kind::Folder, palette()), 15, devicePixelRatioF()));
     m_workText->setText(QStringLiteral("Uploading Big Buck Bunny (2008)"));

@@ -40,9 +40,9 @@ QString size(qint64 bytes, const QString& unitIn)
     if (unit == QLatin1String("MB")) return number(b / mb, b < 10 * mb ? 1 : 0) + QStringLiteral(" MB");
     if (unit == QLatin1String("GB")) return number(b / gb, 2) + QStringLiteral(" GB");
     if (unit == QLatin1String("TB")) return number(b / tb, b < 10 * gb ? 3 : 2) + QStringLiteral(" TB");
-    if (b >= tb) return number(b / tb, 2) + QStringLiteral(" TB");
-    if (b >= gb) return number(b / gb, b >= 100 * gb ? 0 : 1) + QStringLiteral(" GB");
-    if (b >= mb) return number(b / mb, b >= 100 * mb ? 0 : 1) + QStringLiteral(" MB");
+    if (b >= 1000 * gb) return number(b / tb, 2) + QStringLiteral(" TB");
+    if (b >= 1000 * mb) return number(b / gb, b >= 100 * gb ? 0 : 1) + QStringLiteral(" GB");
+    if (b >= 1000 * kb) return number(b / mb, b >= 100 * mb ? 0 : 1) + QStringLiteral(" MB");
     if (b >= kb) return number(b / kb, 0) + QStringLiteral(" KB");
     return number(b, 0) + QStringLiteral(" B");
 }
@@ -54,9 +54,11 @@ QString speed(double bps, const QString& unitIn)
     if (unit == QLatin1String("Mbit/s")) return number(bps * 8 / 1e6, 1) + QStringLiteral(" Mbit/s");
     if (unit == QLatin1String("MB/s")) return number(bps / (1024.0 * 1024), 1) + QStringLiteral(" MB/s");
     if (unit == QLatin1String("KB/s")) return number(bps / 1024.0, 0) + QStringLiteral(" KB/s");
-    if (bps >= 1024.0 * 1024) return number(bps / (1024.0 * 1024), 1) + QStringLiteral(" MB/s");
+    if (bps >= 1000.0 * 1024) return number(bps / (1024.0 * 1024), 1) + QStringLiteral(" MB/s");
     return number(bps / 1024.0, 0) + QStringLiteral(" KB/s");
 }
+
+QString percent(double hundredths, int decimals) { return number(hundredths, decimals) + QLatin1Char('%'); }
 
 QString length(int seconds)
 {

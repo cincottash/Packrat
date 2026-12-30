@@ -14,6 +14,7 @@
 #include <QToolTip>
 
 #include <numeric>
+#include <utility>
 
 namespace {
 constexpr int kArrow = 14;        // the sort arrow beside a heading's words, with its gap
@@ -177,6 +178,7 @@ void ListTable::setColumns(const ListColumns& columns, QByteArray* state, QStrin
         else sortByColumn(m_cols.sortColumn, m_cols.sortOrder);
     }
     applyHeaderModes();
+    allBack();
     takeWidths();
     m_dragged.clear();
     if (m_keep && !m_cols.key.isEmpty())
@@ -240,6 +242,7 @@ void ListTable::resetColumns(bool sortToo)
 {
     QHeaderView* hh = horizontalHeader();
     m_loading = true;
+    allBack();
     for (int i = 0; i < hh->count(); ++i)
         if (hh->visualIndex(i) != i) hh->moveSection(hh->visualIndex(i), i);
     for (int i = 0; i < m_cols.widths.size() && i < hh->count(); ++i)
@@ -406,8 +409,39 @@ int ListTable::rightReserve() const { return m_reserve ? qMax(0, m_reserve(viewp
 void ListTable::takeWidths()
 {
     const QHeaderView* hh = horizontalHeader();
-    m_want.clear();
-    for (int i = 0; i < hh->count(); ++i) m_want << hh->sectionSize(i);
+    const QList<int> was = std::exchange(m_want, {});
+    for (int i = 0; i < hh->count(); ++i) m_want << (hh->isSectionHidden(i) && i < was.size() ? was.at(i) : hh->sectionSize(i));
+}
+
+// Kept with the header's state, but not a choice: after a start all are there until there is too little room.
+void ListTable::allBack()
+{
+    for (int c : std::as_const(m_cols.goFirst))
+        if (c < horizontalHeader()->count()) horizontalHeader()->setSectionHidden(c, false);
+    m_away.clear();
+}
+
+void ListTable::giveWay(int room)
+{
+    if (m_cols.goFirst.isEmpty()) return;
+    QHeaderView* hh = horizontalHeader();
+    QSet<int> away;
+    const auto need = [&] {
+        int sum = m_fit ? m_cols.fillMin : qMin(m_cols.fillMin, m_want.value(m_cols.fill));
+        for (int i = 0; i < m_want.size(); ++i)
+            if (i != m_cols.fill && !away.contains(i) && (!hh->isSectionHidden(i) || m_away.contains(i))) sum += leastOf(i);   // (hidden, but not by the list: by its page)
+        return sum;
+    };
+    for (int c : std::as_const(m_cols.goFirst)) {
+        if (need() <= room) break;
+        away.insert(c);
+    }
+    if (away == m_away) return;
+    const bool fitting = std::exchange(m_fitting, true);   // not a width given by hand
+    for (int c : std::as_const(m_cols.goFirst))
+        if (c < hh->count()) hh->setSectionHidden(c, away.contains(c));
+    m_fitting = fitting;
+    m_away = away;
 }
 
 int ListTable::headingWidth(const QHeaderView* header, int column)
@@ -425,7 +459,9 @@ int ListTable::contentWidth(int column) const
         // heading's own size hint keeps up to 25 px for an arrow in every column, which the names can have instead.
         const int heading = headingWidth(horizontalHeader(), column) + 22 + (horizontalHeader()->sortIndicatorSection() == column ? kArrow : 0);
         // Not less than a column can be: the header makes it that wide anyway, and the last one ended outside the list.
-        it = m_need.insert(column, qMax(m_cols.minWidth, qMax(heading, sizeHintForColumn(column))));
+        int values = sizeHintForColumn(column);
+        if (const QString longest = m_cols.longest.value(column); !longest.isEmpty()) values = qMax(values, fontMetrics().horizontalAdvance(longest) + 20);
+        it = m_need.insert(column, qMax(m_cols.minWidth, qMax(heading, values)));
     }
     return *it;
 }
@@ -516,6 +552,7 @@ void ListTable::fitColumns()
     if (m_slack > 0 && more > 0) m_slack = qMax(0, m_slack - more);
     if (m_slack < 0 && more < 0) m_slack = qMin(0, m_slack - more);
     room += m_slack;
+    giveWay(room);
     QList<int> w = m_want;
     QList<int> beside;   // the columns beside the wide one
     for (int i = 0; i < w.size(); ++i)

@@ -37,7 +37,7 @@ class QBoxLayout;
 class QVBoxLayout;
 class QFrame;
 class QLabel;
-class QPlainTextEdit;
+class ActivityLog;
 class QProgressBar;
 class QPushButton;
 class QSplitter;
@@ -252,7 +252,6 @@ private:
     // What's wrong with a new name in that folder, for the window that asks for it.
     std::function<QString(const QString&)> takenHere(const QString& folder) const;
     void problem(const QString& text);                        // something didn't work: said over the list, and in Activity
-    void sayOver(const QString& text, bool bad);
     void openTyped(const QString& text);                      // the address bar: a path, "~", a name in this folder
     QString typedPath(const QString& text) const;
     void suggestFolders(const QString& typedFolder);
@@ -390,7 +389,6 @@ private:
     ColumnsView* m_columns = nullptr;
     GalleryView* m_gallery = nullptr;
     ChosenBar* m_chosen = nullptr;
-    QLabel* m_toast = nullptr;                                // the quiet look has no status bar: what happened, for a moment
     RemotePreview* m_preview = nullptr;
     RemoteModel* m_model = nullptr;
     RemoteSort* m_sort = nullptr;
@@ -398,7 +396,7 @@ private:
 
     // Below
     QFrame* m_activity = nullptr;
-    QPlainTextEdit* m_log = nullptr;
+    ActivityLog* m_log = nullptr;
     QFrame* m_bar = nullptr;
     ElideLabel* m_summary = nullptr;
     ElideLabel* m_note = nullptr;

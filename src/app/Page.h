@@ -7,8 +7,10 @@
 #include <QString>
 #include <QWidget>
 
+#include <functional>
+#include <utility>
+
 class QMenu;
-class QPlainTextEdit;
 
 class Page : public QWidget {
     Q_OBJECT
@@ -25,7 +27,6 @@ public:
     virtual QString statusText() const { return QStringLiteral("● Ready"); }
     virtual QString statusTone() const { return QStringLiteral("ok"); }   // ok, warn, err, idle
     virtual void applyLook() {}                    // after a theme change
-    static void followEnd(QPlainTextEdit* log);    // an Activity list at its newest line stays there while its size changes
     virtual void setCardsLocked(bool locked);      // Lock Cards: every card of the page, on its tabs too
     // The width the page needs for its cards (-1: it has none), at least or with the names in its lists whole.
     virtual int cardsNeed(bool good) const;
@@ -46,9 +47,22 @@ public:
     };
     virtual QList<Doing> doing() const { return {}; }
     virtual void log(const QString& text, bool detailed = false) = 0;
+    // What came of a click, in a bubble above the page's bottom bar (Bubble.h): tone "ok" (with a tick), "warn" or none; with a
+    // link, if there is something to do about it ("Undo", "Show in Folder"). It isn't written into Activity.
+    void tell(const QString& text, const QString& tone = {}, const QString& action = {}, std::function<void()> run = {});
+    // What didn't work: in the bubble, in red, and in red in Activity (or whatever the page's log() writes to).
+    void fail(const QString& text);
+    void untell();                                 // what was told isn't true any more
 
 signals:
     void badgeChanged();
     void statusChanged();
     void activityToggled(bool shown);              // its Activity card was folded or unfolded
+
+protected:
+    // The color of the line log() writes now: "err" while fail() writes it. A page's log() hands it to its ActivityLog.
+    QString takeTone() { return std::exchange(m_tone, QString()); }
+
+private:
+    QString m_tone;
 };

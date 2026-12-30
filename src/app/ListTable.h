@@ -46,6 +46,12 @@ struct ListColumns {
     // How narrow the other columns may get by themselves (logical order): a width, their longer texts then shortened;
     // 0 or missing: never narrower than their heading and values.
     QList<int> least = {};
+    // Where even that isn't enough, these go away, the first named first, and come back with more room: a list in a small
+    // window shows its name and its status, not half of all columns and a scroll bar.
+    QList<int> goFirst = {};
+    // The longest text a column shows now and then ("● Restarting…"): room for it from the start, so that the columns don't
+    // jump with every change of a status.
+    QHash<int, QString> longest = {};
 };
 
 class ListTable : public QTableView {
@@ -107,6 +113,8 @@ private:
     void updateBand();
     void setHover(int row);
     void setFit(bool on);
+    void giveWay(int room);                   // the columns that can be missed, away or back
+    void allBack();
     void takeWidths();
     int contentWidth(int column) const;       // of its heading and values
     int grown(int column) const;              // its own width, or more when its values need it
@@ -138,6 +146,7 @@ private:
     mutable QHash<int, int> m_need;      // contentWidth(), worked out once until the values change
     mutable QHash<int, int> m_grown;     // the width a column has grown to: a little less need doesn't move it back
     QSet<int> m_dragged;                 // given a width by hand: neither widened nor narrowed by the list
+    QSet<int> m_away;                    // hidden by the list itself: no room
     QTimer m_refit;
     bool m_fit = false;
     bool m_fitting = false;              // the list sizes its wide column itself

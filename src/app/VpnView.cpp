@@ -1,5 +1,7 @@
 #include "VpnView.h"
 
+#include "ActivityLog.h"
+#include "Asks.h"
 #include "DashParts.h"
 #include "Dashboard.h"
 #include "VpnParts.h"
@@ -19,7 +21,6 @@
 #include <QListWidget>
 #include <QLocale>
 #include <QMessageBox>
-#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QResizeEvent>
@@ -214,8 +215,7 @@ void VpnView::addMain()
                 });
             }, .plain = true});
     d->add({.id = q("activity"), .name = q("Activity"), .usual = QRect(0, 0, 6, 5), .atStart = false, .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
-                m_log = new QPlainTextEdit;
-                m_log->setReadOnly(true);
+                m_log = new ActivityLog;
                 m_log->setMinimumHeight(40);
                 l->addWidget(m_log, 1);
                 setLines(m_lines);
@@ -233,8 +233,7 @@ void VpnView::setLines(const QStringList& lines)
 {
     m_lines = lines;
     if (!m_log) return;
-    m_log->setPlainText(lines.join(QLatin1Char('\n')));
-    m_log->moveCursor(QTextCursor::End);
+    m_log->setLines(lines);
 }
 
 void VpnView::power()
@@ -564,8 +563,9 @@ void VpnView::addAccount()
                 l->addWidget(m_signOut, 0, Qt::AlignLeft);
                 l->addStretch(1);
                 connect(m_signOut, &QPushButton::clicked, this, [this] {
-                    if (QMessageBox::question(this, m_c->name(), QStringLiteral("Sign out of %1 on this computer? The VPN is disconnected, and you'll need %2 to sign in again.")
-                                                                     .arg(m_c->name(), m_code ? q("your activation code, or your email and password,") : q("your user name and password"))) == QMessageBox::Yes)
+                    if (asks::sure(this, {QStringLiteral("Sign out of %1 on this computer?").arg(m_c->name()),
+                                          QStringLiteral("The VPN is disconnected. Signing in again takes %1.").arg(m_code ? q("the activation code, or the email and password") : q("the user name and password")),
+                                          q("Sign Out"), true, m_c->name()}))
                         m_c->signOut();
                 });
             }});

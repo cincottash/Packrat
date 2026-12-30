@@ -39,7 +39,7 @@ void setTone(QLabel* l, const QString& tone)
     l->style()->polish(l);
 }
 
-QString percent(double v) { return QStringLiteral("%1 %").arg(v < 9.95 && v > 0 ? QString::number(v, 'f', v < 0.95 ? 1 : 0) : QString::number(qRound(v))); }
+QString percent(double v) { return core::fmt::percent(v, v > 0 && v < 0.95 ? 1 : 0); }
 QString degrees(double v) { return QStringLiteral("%1 °C").arg(qRound(v)); }
 QString heatTone(double v) { return v >= 90 ? QStringLiteral("err") : v >= 80 ? QStringLiteral("warn") : QString(); }
 

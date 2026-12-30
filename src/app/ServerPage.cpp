@@ -1,6 +1,8 @@
 #include "ServerPage.h"
 
+#include "ActivityLog.h"
 #include "AppData.h"
+#include "Asks.h"
 #include "FileDialogs.h"
 #include "FileIcons.h"
 #include "FilesChrome.h"
@@ -33,7 +35,6 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPlainTextEdit>
 #include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
@@ -239,7 +240,7 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_noteTimer.setSingleShot(true);
     connect(&m_noteTimer, &QTimer::timeout, this, [this] {
         m_note->clear();
-        m_toast->hide();
+        untell();
     });
     connect(m_thumbs, &Thumbs::arrived, this, [this](const QString& path) {
         if (m_fileView == FileView::Details) m_table->viewport()->update();
@@ -309,10 +310,7 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     head->addStretch(1);
     head->addWidget(close);
     a->addLayout(head);
-    m_log = new QPlainTextEdit;
-    m_log->setReadOnly(true);
-    m_log->setMaximumBlockCount(5000);
-    followEnd(m_log);
+    m_log = new ActivityLog;
     m_log->setFixedHeight(130);
     a->addWidget(m_log);
     m_activity->setVisible(m_s.filesActivity);
@@ -641,11 +639,6 @@ QWidget* ServerPage::buildMiddle()
     m_chosen->add(QStringLiteral("restore"), QStringLiteral("Restore"), [this] { restoreSelection(); });
     m_chosen->add(QStringLiteral("trash"), QStringLiteral("Trash"), [this] { if (m_view == View::Trash) deleteSelectedForever(); else trashSelection(); })->setDanger(true);
     m_chosen->finish([this] { m_table->clearSelection(); });
-    m_toast = new QLabel(m_views);
-    m_toast->setObjectName(QStringLiteral("toast"));
-    m_toast->setTextFormat(Qt::PlainText);
-    m_toast->setAttribute(Qt::WA_TransparentForMouseEvents);
-    m_toast->hide();
 
     m_preview = new RemotePreview;
     connect(m_preview, &RemotePreview::openWanted, this, [this] { openChosen(false); });
@@ -868,7 +861,7 @@ void ServerPage::arrange()
     for (QWidget* w : QList<QWidget*>{m_backBtn, m_forwardBtn, m_pathBar, m_filter, m_viewSwitch}) w->show();
     m_bar->setVisible(row || m_transferring);
     if (row) m_chosen->hide();
-    m_toast->hide();
+    untell();
     fitPanes();
 }
 
@@ -1582,8 +1575,8 @@ void ServerPage::removeServer()
     const core::SshProfile* cur = currentProfile();
     if (!cur) return;
     const QString name = cur->name;
-    if (QMessageBox::question(this, QStringLiteral("Remove Server"),
-                              QStringLiteral("Remove %1 from the list? Nothing on the server changes.").arg(name)) != QMessageBox::Yes)
+    if (!asks::sure(this, {QStringLiteral("Remove %1 from the list?").arg(name), QStringLiteral("Its tabs, pinned folders and saved password go too. Nothing on the server changes."),
+                           QStringLiteral("Remove"), true, QStringLiteral("Remove Server")}))
         return;
     if (m_conn->isOpen()) disconnect();
     secrets::remove(serverSecretName(*cur));
@@ -2426,8 +2419,8 @@ void ServerPage::selectAll() { currentView()->selectAll(); }
 bool ServerPage::canClose()
 {
     if (!m_transferring) return true;
-    if (QMessageBox::question(this, QStringLiteral("Quit"), QStringLiteral("Files are being worked on on the server. Stop and quit?"))
-        != QMessageBox::Yes)
+    if (!asks::sure(this, {QStringLiteral("Stop working on files and quit?"), QStringLiteral("Files are being copied, moved or changed on the server. What isn't finished may be left half done."),
+                           QStringLiteral("Stop and Quit"), true, QStringLiteral("Quit")}))
         return false;
     m_conn->stop();
     return true;
@@ -2440,41 +2433,20 @@ void ServerPage::saveState()
     m_s.filesInnerSplit = m_inner->saveState();
 }
 
-// Over the list, at its bottom: a word on what was done, or (bad) what didn't work.
-void ServerPage::sayOver(const QString& text, bool bad)
-{
-    m_toast->setProperty("tone", bad ? QStringLiteral("err") : QString());
-    m_toast->setWordWrap(bad);                                  // an error is read to its end
-    repolish(m_toast);
-    const QString s = text.simplified();
-    const int most = qMax(200, qMin(m_views->width() - 80, bad ? 720 : 4000));
-    m_toast->setText(bad ? s : m_toast->fontMetrics().elidedText(s, Qt::ElideRight, most));
-    if (bad) {
-        const int w = qMin(most, m_toast->fontMetrics().horizontalAdvance(s) + 40);
-        m_toast->resize(w, m_toast->heightForWidth(w));
-    } else {
-        m_toast->adjustSize();
-    }
-    m_toast->move((m_views->width() - m_toast->width()) / 2, m_views->height() - m_toast->height() - (m_chosen->isVisible() ? m_chosen->height() + 28 : 18));
-    m_toast->show();
-    m_toast->raise();
-}
-
 void ServerPage::problem(const QString& text)
 {
-    log(text);
-    if (m_conn->isOpen()) sayOver(text, true);
+    fail(text);
 }
 
 void ServerPage::log(const QString& text, bool detailed)
 {
     if (detailed && !m_s.detailedLog) return;
-    m_log->appendPlainText(QLocale::system().toString(QTime::currentTime(), QLocale::ShortFormat) + QStringLiteral("  ") + text);
+    m_log->add(text, takeTone());
     // Said at the bottom too, for a while: the Activity is usually put away.
     m_note->setText(text.simplified());
     m_noteTimer.start(9000);
-    if (!m_s.filesCommandRow && (m_conn->isOpen() || m_connecting)) sayOver(text, false);
-    else m_toast->hide();                                       // (an error from before)
+    if (!m_s.filesCommandRow && (m_conn->isOpen() || m_connecting)) tell(text);
+    else untell();                                              // (an error from before)
 }
 
 void ServerPage::saveSettingsSoon() { m_saveTimer.start(); }

@@ -7,6 +7,7 @@
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QStyle>
 #include <QVBoxLayout>
@@ -114,6 +115,19 @@ std::optional<QString> name(QWidget* parent, const Name& n)
     if (p.d->exec() == QDialog::Accepted) out = p.field->text().trimmed();
     p.d->deleteLater();
     return out;
+}
+
+bool sure(QWidget* parent, const Sure& s)
+{
+    QMessageBox box(s.harm ? QMessageBox::Warning : QMessageBox::Question, s.title.isEmpty() ? QStringLiteral(APP_NAME) : s.title, s.text, QMessageBox::NoButton, parent);
+    box.setTextFormat(Qt::PlainText);
+    box.setInformativeText(s.more);
+    QPushButton* yes = box.addButton(s.yes, s.harm ? QMessageBox::DestructiveRole : QMessageBox::AcceptRole);
+    QPushButton* no = box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
+    box.setDefaultButton(s.harm ? no : yes);
+    box.setEscapeButton(no);
+    box.exec();
+    return box.clickedButton() == yes;
 }
 
 std::optional<Typed> secret(QWidget* parent, const Secret& s)

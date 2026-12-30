@@ -1,6 +1,7 @@
 #include "TailscalePage.h"
 
 #include "AppData.h"
+#include "Asks.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "NetworkPage.h"
@@ -423,6 +424,7 @@ void TailscalePage::say(const QString& text, bool problem)
 {
     m_said = text;
     m_saidProblem = problem;
+    if (problem) tell(text, QStringLiteral("err"));
     m_saidTimer.start(problem ? 30000 : 10000);
     showBottom();
 }
@@ -517,8 +519,7 @@ void TailscalePage::focusSearch() { m_tabs.at(m_bar->currentIndex())->focusSearc
 bool TailscalePage::canClose()
 {
     if (!m_tabs.at(Rules)->unsaved()) return true;
-    return QMessageBox::question(this, QStringLiteral("Tailscale"), QStringLiteral("The access rules have changes that aren't saved. Close " APP_NAME " without them?"),
-                                 QMessageBox::Close | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Close;
+    return asks::sure(this, {QStringLiteral("Quit without saving?"), QStringLiteral("The changes to Tailscale's access rules aren't saved."), QStringLiteral("Quit Without Saving"), true, QStringLiteral("Quit")});
 }
 
 void TailscalePage::saveSettingsSoon() { m_saveTimer.start(); }

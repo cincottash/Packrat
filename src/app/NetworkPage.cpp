@@ -1,5 +1,6 @@
 #include "NetworkPage.h"
 
+#include "ActivityLog.h"
 #include "AppData.h"
 #include "Cards.h"
 #include "DashParts.h"
@@ -30,7 +31,6 @@
 #include <QMessageBox>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
-#include <QPlainTextEdit>
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
@@ -315,10 +315,7 @@ QWidget* NetworkPage::buildRight()
     setEmpty(m_devicesEmpty, m_devices, QStringLiteral("No Devices Found"), true);
     setEmpty(m_hostsEmpty, m_hosts, QStringLiteral("No Proxy Hosts"), true);
     lay->addWidget(m_cards->make(kActivity, &b), 1);
-    m_log = new QPlainTextEdit;
-    m_log->setReadOnly(true);
-    m_log->setMaximumBlockCount(5000);
-    followEnd(m_log);
+    m_log = new ActivityLog;
     m_log->setMinimumHeight(60);
     b->addWidget(m_log, 1);
     lay->addStretch(0);
@@ -690,7 +687,7 @@ bool NetworkPage::eventFilter(QObject* watched, QEvent* e)
 void NetworkPage::log(const QString& text, bool detailed)
 {
     if (detailed && !m_s.detailedLog) return;
-    m_log->appendPlainText(QLocale::system().toString(QTime::currentTime(), QLocale::ShortFormat) + QStringLiteral("  ") + text);
+    m_log->add(text, takeTone());
 }
 
 void NetworkPage::saveSettingsSoon() { m_saveTimer.start(); }

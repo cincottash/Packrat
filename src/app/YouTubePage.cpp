@@ -1,6 +1,8 @@
 #include "YouTubePage.h"
 
+#include "ActivityLog.h"
 #include "AppData.h"
+#include "Asks.h"
 #include "Cards.h"
 #include "Choices.h"
 #include "FileDialogs.h"
@@ -49,7 +51,6 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPainter>
-#include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScreen>
@@ -741,10 +742,7 @@ QWidget* YouTubePage::buildRight()
     // ACTIVITY
     m_activityCard = makeCard(kActivity, &b);
     m_rightCol->addWidget(m_activityCard, 1);
-    m_log = new QPlainTextEdit;
-    m_log->setReadOnly(true);
-    m_log->setMaximumBlockCount(5000);
-    followEnd(m_log);
+    m_log = new ActivityLog;
     m_log->setMinimumHeight(60);
     b->addWidget(m_log, 1);
 
@@ -1559,10 +1557,7 @@ void YouTubePage::openFolder(const QString& folder)
             log(QStringLiteral("%1 doesn't exist yet. (Preview build: nothing is created.)").arg(QDir::toNativeSeparators(folder)));
             return;
         }
-        if (QMessageBox::question(this, QStringLiteral("Create Folder?"),
-                                  QStringLiteral("This folder doesn't exist. Create it?\n\n%1").arg(QDir::toNativeSeparators(folder)))
-            != QMessageBox::Yes)
-            return;
+        if (!asks::sure(this, {QStringLiteral("Make this folder?"), QStringLiteral("%1 doesn't exist yet.").arg(QDir::toNativeSeparators(folder)), QStringLiteral("Make Folder")})) return;
         if (!QDir().mkpath(folder)) {
             log(QStringLiteral("Couldn't create %1.").arg(QDir::toNativeSeparators(folder)));
             return;
@@ -2187,7 +2182,7 @@ void YouTubePage::updateProgress()
     QStringList now;
     for (const auto& a : active) {
         const int pct = a.total > 0 ? int(a.done * 100 / a.total) : 0;
-        now << QStringLiteral("%1 · %2 (%3 %)").arg(a.job.channelName, a.job.title, QLocale::system().toString(pct));
+        now << QStringLiteral("%1 · %2 (%3)").arg(a.job.channelName, a.job.title, core::fmt::percent(pct));
     }
     if (st == core::DownloadQueue::State::Paused) m_progTitle->setText(QStringLiteral("Paused."));
     else m_progTitle->setText(now.isEmpty() ? QStringLiteral("Starting…") : now.join(QLatin1Char('\n')));
@@ -2274,8 +2269,7 @@ void YouTubePage::log(const QString& text, bool detailed)
         fflush(stdout);
     }
     if (detailed && !m_s.detailedLog) return;
-    const QString time = QLocale::system().toString(QTime::currentTime(), QLocale::ShortFormat);
-    m_log->appendPlainText(time + QStringLiteral("  ") + text);
+    m_log->add(text, takeTone());
 }
 
 void YouTubePage::runUnattended()
@@ -2317,10 +2311,8 @@ void YouTubePage::finishUnattended(int code)
 bool YouTubePage::canClose()
 {
     if (m_queue->state() == core::DownloadQueue::State::Idle) return true;
-    if (QMessageBox::question(this, QStringLiteral("Quit"),
-                              QStringLiteral("A YouTube download is running. Stop it and quit? Videos not downloaded yet "
-                                             "stay chosen for the next time."))
-        != QMessageBox::Yes)
+    if (!asks::sure(this, {QStringLiteral("Stop the YouTube downloads and quit?"), QStringLiteral("Videos that aren't downloaded yet stay chosen for the next time."),
+                           QStringLiteral("Stop and Quit"), true, QStringLiteral("Quit")}))
         return false;
     m_queue->stop();
     return true;

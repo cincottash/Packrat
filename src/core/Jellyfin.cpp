@@ -825,7 +825,7 @@ QString ago(const QDateTime& t, const QDateTime& now)
 QString taskState(const Task& t, const QDateTime& now)
 {
     if (t.stopping) return q("Stopping");
-    if (t.running) return t.progress > 0 ? QStringLiteral("Running, %1 %").arg(qRound(t.progress * 100)) : q("Running");
+    if (t.running) return t.progress > 0 ? QStringLiteral("Running, %1%").arg(qRound(t.progress * 100)) : q("Running");
     if (t.ended.isEmpty()) return q("Never ran");
     const QString when = ago(t.to, now);
     const QString when2 = when == QLatin1String("Now") ? q("just now") : when == QLatin1String("Yesterday") ? q("yesterday") : when;

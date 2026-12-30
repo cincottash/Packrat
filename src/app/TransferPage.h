@@ -15,7 +15,7 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
-class QPlainTextEdit;
+class ActivityLog;
 class QProgressBar;
 class QPushButton;
 class QRadioButton;
@@ -126,7 +126,7 @@ private:
     QLabel* m_current = nullptr;
     QProgressBar* m_bar = nullptr;
     QLabel* m_stats = nullptr;
-    QPlainTextEdit* m_log = nullptr;
+    ActivityLog* m_log = nullptr;
     QPushButton* m_refreshBtn = nullptr;
     QPushButton* m_previewBtn = nullptr;
     QPushButton* m_startBtn = nullptr;

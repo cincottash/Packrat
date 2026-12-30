@@ -81,6 +81,7 @@ public:
             return true;
         case QEvent::Show:
             if (auto* m = qobject_cast<QMenu*>(w)) keepInside(m);
+            else if (w->inherits("QComboBoxPrivateContainer")) widen(w);
             return false;
         case QEvent::Hide:
             if (qobject_cast<QMenu*>(w)) QTimer::singleShot(0, this, &Events::letGo);
@@ -109,6 +110,23 @@ private:
             if (const int x = edgeOf(at); x >= 0) right = x;
         if ((QCursor::pos() - r.topLeft()).manhattanLength() < 6) right = QCursor::pos().x();   // a right-click
         m->move(qMax(room.left(), right - r.width() + 1), r.top());
+    }
+    // The list of a drop-down is as wide as its longest entry (and inside the window), not as its box: what told the
+    // entries apart was cut out of them.
+    static void widen(QWidget* list)
+    {
+        auto* box = qobject_cast<QComboBox*>(list->parentWidget());
+        QAbstractItemView* view = box ? box->view() : nullptr;
+        if (!view || box->count() == 0) return;
+        const int beside = list->width() - view->viewport()->width() + (box->count() > box->maxVisibleItems() ? 0 : 2);
+        const QWidget* win = box->window();
+        const QRect room(win->mapToGlobal(QPoint(0, 0)), win->size());
+        const int need = qMin(view->sizeHintForColumn(0) + beside + 12, qMax(box->width(), room.width() - 40));
+        if (need <= list->width()) return;
+        QRect r = list->geometry();
+        r.setWidth(need);
+        if (r.right() > room.right() - 8) r.moveRight(qMax(room.right() - 8, r.left() + box->width()));
+        list->setGeometry(r);
     }
     // While a menu is open its button doesn't hear the pointer leave, and stayed lit until it was passed again.
     void letGo()
@@ -270,6 +288,23 @@ public:
                 p->restore();
             }
             icons::paint(p, QStringLiteral("close"), r, themeColor(over ? "text" : "muted", Qt::gray));
+            return;
+        }
+        if (what == PE_FrameFocusRect) {                   // Fusion: a dull box behind the letters, like marked text
+            if (!(option->state & State_KeyboardFocusChange) || !widget) return;
+            const bool words = widget->inherits("QCheckBox") || widget->inherits("QRadioButton");
+            if (!words && !widget->inherits("QAbstractButton")) return QProxyStyle::drawPrimitive(what, option, p, widget);
+            const QString name = widget->objectName();
+            const bool filled = name == QLatin1String("primary");
+            const QRectF r = words ? QRectF(option->rect).adjusted(-3, 0, 3, 0) : QRectF(widget->rect());
+            const qreal in = filled ? 3 : 1;
+            p->save();
+            p->setClipping(false);
+            p->setRenderHint(QPainter::Antialiasing);
+            p->setPen(QPen(themeColor(filled ? "accent_text" : "accent", Qt::blue), filled ? 1.4 : 2));
+            p->setBrush(Qt::NoBrush);
+            p->drawRoundedRect(r.adjusted(in, in, -in, -in), words ? 4 : 5, words ? 4 : 5);
+            p->restore();
             return;
         }
         QProxyStyle::drawPrimitive(what, option, p, widget);

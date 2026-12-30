@@ -1,6 +1,7 @@
 #include "DockerPage.h"
 
 #include "AppData.h"
+#include "Asks.h"
 #include "DockerDialogs.h"
 #include "DockerSample.h"
 #include "DockerTabs.h"
@@ -485,6 +486,7 @@ void DockerPage::say(const QString& text, bool problem)
 {
     m_said = text;
     m_saidProblem = problem;
+    if (problem) tell(text, QStringLiteral("err"));
     m_saidTimer.start(problem ? 60000 : 15000);
     showBottom();
 }
@@ -563,8 +565,7 @@ bool DockerPage::canClose()
 {
     const QString doing = m_docker->doingNow();
     if (doing.isEmpty()) return true;
-    return QMessageBox::question(this, QStringLiteral("Docker"), QStringLiteral("%1 isn't finished. Close " APP_NAME " anyway? What Docker had begun may be left half done.").arg(doing),
-                                 QMessageBox::Close | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Close;
+    return asks::sure(this, {QStringLiteral("Quit while Docker is working?"), QStringLiteral("%1 isn't finished. What Docker had begun may be left half done.").arg(doing), QStringLiteral("Quit Anyway"), true, QStringLiteral("Quit")});
 }
 
 void DockerPage::saveSettingsSoon()

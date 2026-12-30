@@ -148,6 +148,8 @@ QToolButton#link::menu-indicator { image: none; width: 0; }
 QPlainTextEdit { background: @log_bg; border: 1px solid @border; border-radius: 6px;
     font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; padding: 4px; }
 QPlainTextEdit[words="true"] { font-family: "@family"; font-size: @sizept; }
+QTextEdit#activity { background: @log_bg; border: 1px solid @border; border-radius: 6px;
+    font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; padding: 4px; }
 QTableView { background: @input; alternate-background-color: @log_bg; border: 1px solid @border; border-radius: 6px;
     gridline-color: @border; selection-background-color: @accent; selection-color: @accent_text; outline: none; }
 QTableView::item { padding: 2px 6px; }
@@ -250,8 +252,10 @@ QLabel#folderTitle { font-size: 16pt; font-weight: 700; background: transparent;
 QLabel#detailsName { font-size: 13pt; font-weight: 600; }
 QLabel#chip { background: @track; color: @muted; border-radius: 10px; padding: 2px 10px; font-size: 9pt; }
 QFrame#chosenBar QLabel { background: transparent; }
-QLabel#toast { background: @card; color: @text; border: 1px solid @border; border-radius: 15px; padding: 7px 16px; }
-QLabel#toast[tone="err"] { background: @err_bg; color: @err; border-color: @err; border-radius: 9px; }
+/* What came of a click (Bubble.cpp paints the bubble itself). */
+QFrame#bubble { background: transparent; border: none; }
+QLabel#bubbleText { background: transparent; color: @text; }
+QLabel#bubbleText[tone="err"] { color: @err; }
 QFrame#pathBar[bad="true"] { border: 1px solid @err; }
 /* Thin scroll bars without arrows, everywhere. */
 QScrollBar:vertical { width: 12px; background: transparent; border: none; margin: 0; }

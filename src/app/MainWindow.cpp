@@ -507,7 +507,7 @@ void MainWindow::buildMenus()
     m_opacitySlider->setValue(m_s.windowOpacity);
     m_opacitySlider->setMinimumWidth(160);
     oh->addWidget(m_opacitySlider);
-    m_opacityValue = new QLabel(QStringLiteral("%1 %").arg(m_s.windowOpacity));
+    m_opacityValue = new QLabel(core::fmt::percent(m_s.windowOpacity));
     m_opacityValue->setMinimumWidth(42);
     oh->addWidget(m_opacityValue);
     auto* wa = new QWidgetAction(opacity);
@@ -515,7 +515,7 @@ void MainWindow::buildMenus()
     opacity->addAction(wa);
     connect(m_opacitySlider, &QSlider::valueChanged, this, [this](int v) {
         m_s.windowOpacity = v;
-        m_opacityValue->setText(QStringLiteral("%1 %").arg(v));
+        m_opacityValue->setText(core::fmt::percent(v));
         applyOpacity();
         saveSettingsSoon();
     });
@@ -917,7 +917,7 @@ void MainWindow::resetView()
         const QSignalBlocker b1(m_detailedAct), b2(m_opacitySlider);
         m_detailedAct->setChecked(m_s.detailedLog);
         m_opacitySlider->setValue(m_s.windowOpacity);
-        m_opacityValue->setText(QStringLiteral("%1 %").arg(m_s.windowOpacity));
+        m_opacityValue->setText(core::fmt::percent(m_s.windowOpacity));
     }
     if (m_topAct->isChecked()) m_topAct->setChecked(false);
     if (m_lockAct->isChecked()) m_lockAct->setChecked(false);

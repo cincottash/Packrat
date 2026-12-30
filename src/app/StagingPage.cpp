@@ -1,6 +1,8 @@
 #include "StagingPage.h"
 
+#include "ActivityLog.h"
 #include "AppData.h"
+#include "Asks.h"
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "ListTable.h"
@@ -36,7 +38,6 @@
 #include <QMessageBox>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
-#include <QPlainTextEdit>
 #include <QPointer>
 #include <QProgressBar>
 #include <QRegularExpression>
@@ -547,10 +548,7 @@ QWidget* StagingPage::buildRight()
     });
 
     m_rightCol->addWidget(makeCard(kActivity, &b), 1);
-    m_log = new QPlainTextEdit;
-    m_log->setReadOnly(true);
-    m_log->setMaximumBlockCount(5000);
-    followEnd(m_log);
+    m_log = new ActivityLog;
     m_log->setMinimumHeight(60);
     b->addWidget(m_log, 1);
     m_rightCol->addStretch(0);
@@ -1117,11 +1115,8 @@ void StagingPage::undoLast(bool ask)
     QStringList created, folders;
     for (const QJsonValue& v : run.value(QLatin1String("created")).toArray()) created << v.toString();
     for (const QJsonValue& v : run.value(QLatin1String("folders")).toArray()) folders << v.toString();
-    if (ask && QMessageBox::question(this, QStringLiteral("Undo Last Run"),
-                                     QStringLiteral("Take away the %1 the last run made in the Ready folder? The files in the "
-                                                    "staging folder aren't touched.")
-                                         .arg(core::fmt::countOf(created.size(), QStringLiteral("file"), QStringLiteral("files"))))
-                   != QMessageBox::Yes)
+    if (ask && !asks::sure(this, {QStringLiteral("Take the %1 of the last run out of the Ready folder?").arg(core::fmt::countOf(created.size(), QStringLiteral("file"), QStringLiteral("files"))),
+                                  QStringLiteral("The files in the staging folder aren't touched."), QStringLiteral("Take Out"), false, QStringLiteral("Undo Last Run")}))
         return;
     QStringList errors;
     const int removed = core::undoReady(created, folders, &errors);
@@ -1138,10 +1133,8 @@ void StagingPage::undoLast(bool ask)
 void StagingPage::downloadImdb()
 {
     if (m_imdbBusy) return;
-    if (QMessageBox::question(this, QStringLiteral("IMDb Titles"),
-                              QStringLiteral("Download IMDb's title list? It's about 250 MB to download, kept as a file of "
-                                             "about 60 MB in the app data folder, and takes a minute or two to prepare."))
-        != QMessageBox::Yes)
+    if (!asks::sure(this, {QStringLiteral("Download IMDb's title list?"), QStringLiteral("It's a download of about 250 MB, kept as a file of about 60 MB in the app data folder, and takes a minute or two to prepare."),
+                           QStringLiteral("Download"), false, QStringLiteral("IMDb Titles")}))
         return;
     QDir().mkpath(m_imdbDir);
     m_imdbBusy = true;
@@ -1302,10 +1295,8 @@ void StagingPage::selectAll() { m_table->selectAll(); }
 bool StagingPage::canClose()
 {
     if (!m_working) return true;
-    if (QMessageBox::question(this, QStringLiteral("Quit"),
-                              QStringLiteral("Files are being added to the Ready folder. Stop and quit? What's made so far "
-                                             "stays, and Undo Last Run can take it away next time."))
-        != QMessageBox::Yes)
+    if (!asks::sure(this, {QStringLiteral("Stop adding files and quit?"), QStringLiteral("What is in the Ready folder so far stays. Undo Last Run can take it out the next time."),
+                           QStringLiteral("Stop and Quit"), true, QStringLiteral("Quit")}))
         return false;
     if (m_stop) *m_stop = true;
     return true;
@@ -1320,5 +1311,5 @@ void StagingPage::saveState()
 void StagingPage::log(const QString& text, bool detailed)
 {
     if (detailed && !m_s.detailedLog) return;
-    m_log->appendPlainText(QLocale::system().toString(QTime::currentTime(), QLocale::ShortFormat) + QStringLiteral("  ") + text);
+    m_log->add(text, takeTone());
 }

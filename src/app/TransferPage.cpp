@@ -1,6 +1,8 @@
 #include "TransferPage.h"
 
+#include "ActivityLog.h"
 #include "AppData.h"
+#include "Asks.h"
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "ListTable.h"
@@ -32,7 +34,6 @@
 #include <QLocale>
 #include <QMenu>
 #include <QMessageBox>
-#include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
@@ -309,10 +310,7 @@ QWidget* TransferPage::buildRight()
     b->addWidget(m_stats);
 
     lay->addWidget(m_cards->make(kActivity, &b), 1);
-    m_log = new QPlainTextEdit;
-    m_log->setReadOnly(true);
-    m_log->setMaximumBlockCount(5000);
-    followEnd(m_log);
+    m_log = new ActivityLog;
     m_log->setMinimumHeight(60);
     b->addWidget(m_log, 1);
     lay->addStretch(0);
@@ -880,8 +878,7 @@ void TransferPage::saveState() { m_files->keepState(); }
 bool TransferPage::canClose()
 {
     if (!m_running) return true;
-    if (QMessageBox::question(this, QStringLiteral("Quit"), QStringLiteral("A transfer is running. Stop it and quit? The next run "
-                                                                           "carries on where it stopped.")) != QMessageBox::Yes)
+    if (!asks::sure(this, {QStringLiteral("Stop the transfer and quit?"), QStringLiteral("The next run carries on where it stopped."), QStringLiteral("Stop and Quit"), true, QStringLiteral("Quit")}))
         return false;
     stop();
     return true;
@@ -890,7 +887,7 @@ bool TransferPage::canClose()
 void TransferPage::log(const QString& text, bool detailed)
 {
     if (detailed && !m_s.detailedLog) return;
-    m_log->appendPlainText(QLocale::system().toString(QTime::currentTime(), QLocale::ShortFormat) + QStringLiteral("  ") + text);
+    m_log->add(text, takeTone());
 }
 
 void TransferPage::saveSettingsSoon() { m_saveTimer.start(); }

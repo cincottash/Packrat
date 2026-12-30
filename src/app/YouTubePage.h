@@ -26,7 +26,7 @@ class QLineEdit;
 class QListWidget;
 class SlidingList;
 class QMenu;
-class QPlainTextEdit;
+class ActivityLog;
 class QProgressBar;
 class QPushButton;
 class QScrollArea;
@@ -246,7 +246,7 @@ private:
     QLabel* m_progStats = nullptr;
     QLabel* m_progBytes = nullptr;
     QLabel* m_banner = nullptr;
-    QPlainTextEdit* m_log = nullptr;
+    ActivityLog* m_log = nullptr;
 
     // Menus
     QMenu* m_menu = nullptr;

@@ -1,5 +1,6 @@
 #include "TorrentsPage.h"
 
+#include "ActivityLog.h"
 #include "AppData.h"
 #include "BuiltinTorrents.h"
 #include "Cards.h"
@@ -36,7 +37,6 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
-#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QScrollArea>
@@ -171,7 +171,7 @@ QVariant TorrentModel::data(const QModelIndex& index, int role) const
         switch (c) {
         case Name: return t->name;
         case Size: return core::fmt::size(t->size);
-        case Progress: return QStringLiteral("%1 %").arg(QLocale::system().toString(t->progress * 100, 'f', t->progress >= 1 ? 0 : 1));
+        case Progress: return core::fmt::percent(t->progress * 100, t->progress >= 1 ? 0 : 1);
         case Down: return t->dlSpeed > 0 ? core::fmt::speed(double(t->dlSpeed)) : QString();
         case Up: return t->upSpeed > 0 ? core::fmt::speed(double(t->upSpeed)) : QString();
         case Eta: return t->isDone() || t->eta < 0 || t->eta >= 8640000 ? QString() : core::fmt::timeLeft(t->eta);
@@ -516,10 +516,7 @@ QWidget* TorrentsPage::buildRight()
     buildSearch(b);
 
     lay->addWidget(m_cards->make(kActivity, &b), 1);
-    m_log = new QPlainTextEdit;
-    m_log->setReadOnly(true);
-    m_log->setMaximumBlockCount(5000);
-    followEnd(m_log);
+    m_log = new ActivityLog;
     m_log->setMinimumHeight(60);
     b->addWidget(m_log, 1);
     lay->addStretch(0);
@@ -1211,7 +1208,7 @@ void TorrentsPage::saveState() { m_table->keepState(); }
 void TorrentsPage::log(const QString& text, bool detailed)
 {
     if (detailed && !m_s.detailedLog) return;
-    m_log->appendPlainText(QLocale::system().toString(QTime::currentTime(), QLocale::ShortFormat) + QStringLiteral("  ") + text);
+    m_log->add(text, takeTone());
 }
 
 void TorrentsPage::saveSettingsSoon() { m_saveTimer.start(); }

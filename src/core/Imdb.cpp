@@ -269,7 +269,7 @@ bool ImdbIndex::build(const QString& basicsGz, const QString& ratingsGz, const Q
                 while (in.next(&line)) {
                     if (++lines % 250000 == 0 && progress) {
                         const int pct = in.size() > 0 ? int(in.position() * 100 / in.size()) : 0;
-                        if (!progress(QStringLiteral("Making the title list: %1 % (%2 titles kept)").arg(pct).arg(kept))) {
+                        if (!progress(QStringLiteral("Making the title list: %1% (%2 titles kept)").arg(pct).arg(kept))) {
                             stopped = true;
                             break;
                         }

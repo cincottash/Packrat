@@ -70,7 +70,7 @@ QString seconds(double s)
     return n >= 60 && n % 60 == 0 ? core::fmt::countOf(n / 60, q("Minute"), q("Minutes")) : core::fmt::countOf(n, q("Second"), q("Seconds"));
 }
 QString thousandths(double ms) { return ms / 1000 == qRound(ms / 1000) ? seconds(ms / 1000) : QStringLiteral("%1 Seconds").arg(QLocale().toString(ms / 1000, 'f', 1)); }
-QString percent(double p) { return QStringLiteral("%1 %").arg(qRound(p)); }
+QString percent(double p) { return core::fmt::percent(p); }
 QString days(double d)
 {
     const int n = qRound(d);
@@ -192,7 +192,7 @@ public:
             for (const Library& x : m_c.libraries()) {
                 const QString count = libraryCount(x, m_c.counts(), kinds.value(x.kind)), folder = x.folders.isEmpty() ? QString() : x.folders.first() + (x.folders.size() > 1 ? QStringLiteral(" and %1 more").arg(x.folders.size() - 1) : QString());
                 l << Row{.name = x.name, .text = count.isEmpty() ? folder : folder.isEmpty() ? count : QStringLiteral("%1 in %2").arg(count, folder),
-                         .right = x.progress >= 0 ? QStringLiteral("%1 %").arg(qRound(x.progress * 100)) : scanning ? q("Being scanned") : scan && scan->to.isValid() ? ago(scan->to, now()) : QString(),
+                         .right = x.progress >= 0 ? percent(x.progress * 100) : scanning ? q("Being scanned") : scan && scan->to.isValid() ? ago(scan->to, now()) : QString(),
                          .share = x.progress, .key = x.id, .tip = x.folders.join(QLatin1Char('\n')), .icon = libraryIcon(x.kind)};
             }
             m_libraries->setRows(l);
@@ -201,7 +201,7 @@ public:
         if (m_tasks) {
             QList<Row> l;
             for (const Task& t : m_c.tasks())
-                if (t.running) l << Row{.name = t.name, .right = t.stopping ? q("Stopping") : t.progress >= 0 ? QStringLiteral("%1 %").arg(qRound(t.progress * 100)) : QString(), .share = qMax(0.0, t.progress), .key = t.id};
+                if (t.running) l << Row{.name = t.name, .right = t.stopping ? q("Stopping") : t.progress >= 0 ? percent(t.progress * 100) : QString(), .share = qMax(0.0, t.progress), .key = t.id};
             m_tasks->setRows(l);
             empty(m_tasks, P::Tasks, q("Nothing is running."));
             QString at;
@@ -991,7 +991,7 @@ public:
             for (const Library& x : m_c.libraries()) ++kinds[x.kind];
             QList<QList<QStandardItem*>> rows;
             for (const Library& x : m_c.libraries()) {
-                QList<QStandardItem*> r = List::row(x.id, x.name, x.progress >= 0 ? QStringList{QStringLiteral("warn|Scanning, %1 %").arg(qRound(x.progress * 100))} : QStringList(), x.folders.join(q(", ")));
+                QList<QStandardItem*> r = List::row(x.id, x.name, x.progress >= 0 ? QStringList{QStringLiteral("warn|Scanning, %1").arg(percent(x.progress * 100))} : QStringList(), x.folders.join(q(", ")));
                 r.first()->setToolTip(x.folders.join(QLatin1Char('\n')));
                 r << List::cell(libraryKind(x.kind)) << List::cell(libraryCount(x, m_c.counts(), kinds.value(x.kind))) << List::dots();
                 rows << r;

@@ -28,6 +28,16 @@ QString nameProblem(const QString& name);
 // How many letters of a file's name are before its ending: "Film.tar.gz" 4, ".bashrc" 7, "README" 6.
 int stemLength(const QString& name);
 
+// A question before something is done: the button says what it does, never "Yes".
+struct Sure {
+    QString text;                                         // "Remove Media Server from the list?"
+    QString more;                                         // what that means: "Nothing on the server changes."
+    QString yes;                                          // "Remove"
+    bool harm = false;                                    // something is lost for good: red, and Enter is Cancel
+    QString title = {};                                   // of the window; empty: the app's name
+};
+bool sure(QWidget* parent, const Sure& s);
+
 struct Secret {
     QString title;                                        // "Sign In to Media Server"
     QString label;                                        // "Password"

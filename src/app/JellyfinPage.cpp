@@ -1,6 +1,7 @@
 #include "JellyfinPage.h"
 
 #include "AppData.h"
+#include "Asks.h"
 #include "DashParts.h"
 #include "Dashboard.h"
 #include "FileIcons.h"
@@ -879,6 +880,7 @@ void JellyfinPage::say(const QString& text, bool problem)
     if (text.isEmpty()) return;
     m_said = text;
     m_problem = problem;
+    if (problem) tell(text, QStringLiteral("err"));
     m_saidTimer.start(problem ? 20000 : 12000);
     showHead();
 }
@@ -1017,7 +1019,7 @@ bool JellyfinPage::canClose()
         QString name = it.key();
         for (const jellyadmin::Entry& e : jellyadmin::entries())
             if (e.id == it.key()) name = e.name;
-        return QMessageBox::question(this, q("Jellyfin"), QStringLiteral("Jellyfin's page %1 has changes that aren't saved. Close " APP_NAME " without them?").arg(name), QMessageBox::Close | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Close;
+        return asks::sure(this, {q("Quit without saving?"), QStringLiteral("The changes on Jellyfin's page %1 aren't saved.").arg(name), q("Quit Without Saving"), true, q("Quit")});
     }
     return true;
 }

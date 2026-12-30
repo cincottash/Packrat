@@ -18,7 +18,7 @@ class QComboBox;
 class QFormLayout;
 class QLabel;
 class QLineEdit;
-class QPlainTextEdit;
+class ActivityLog;
 class QPushButton;
 class QScrollArea;
 class QSpinBox;
@@ -177,7 +177,7 @@ private:
     QSortFilterProxyModel* m_filter = nullptr;
     QLabel* m_summary = nullptr;
     QLabel* m_emptyText = nullptr;
-    QPlainTextEdit* m_log = nullptr;
+    ActivityLog* m_log = nullptr;
     QPushButton* m_pauseBtn = nullptr;
     QPushButton* m_resumeBtn = nullptr;
     QPushButton* m_removeBtn = nullptr;

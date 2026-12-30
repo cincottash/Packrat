@@ -24,7 +24,7 @@ class QFrame;
 class QLabel;
 class QLineEdit;
 class QNetworkAccessManager;
-class QPlainTextEdit;
+class ActivityLog;
 class QProgressBar;
 class QPushButton;
 class QScrollArea;
@@ -177,7 +177,7 @@ private:
     QLineEdit* m_search = nullptr;
     QLabel* m_summary = nullptr;
     QLabel* m_emptyText = nullptr;
-    QPlainTextEdit* m_log = nullptr;
+    ActivityLog* m_log = nullptr;
     QPushButton* m_refreshBtn = nullptr;
     QPushButton* m_addBtn = nullptr;
     QPushButton* m_stopBtn = nullptr;
