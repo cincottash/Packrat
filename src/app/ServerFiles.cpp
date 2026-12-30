@@ -1838,7 +1838,7 @@ void ServerPage::loadPreview()
         if (!self || seq != self->m_previewSeq) return;   // another item was chosen meanwhile
         RemotePreview* pane = self->m_preview;
         if (!p.about.owner.isEmpty())
-            pane->addFacts({qMakePair(QStringLiteral("Owner"), p.about.owner + (p.about.writable ? QStringLiteral(", can be changed") : QStringLiteral(", can't be changed by you")))});
+            pane->addFacts({qMakePair(QStringLiteral("Owner"), p.about.owner + (!self->lockedWhy().isEmpty() ? QString() : p.about.writable ? QStringLiteral(", can be changed") : QStringLiteral(", can't be changed by you")))});
         if (!p.text.isEmpty() && !p.text.contains('\0')) pane->setText(QString::fromUtf8(p.text));
         if (!p.media.isEmpty()) {
             const files::MediaFacts m = files::parseMedia(QString::fromUtf8(p.media));

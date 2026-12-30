@@ -282,7 +282,9 @@ void ServerButton::paintEvent(QPaintEvent*)
         p.drawText(QRect(left, height() / 2 - fm.height(), right - left, fm.height()), Qt::AlignVCenter | Qt::AlignLeft, bm.elidedText(m_name, Qt::ElideRight, right - left));
         p.setFont(font());
         p.setPen(m_locked ? amber : pal.color(QPalette::PlaceholderText));
-        p.drawText(QRect(left, height() / 2, right - left, fm.height()), Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(m_locked ? lockWords() : m_sub, Qt::ElideRight, right - left));
+        QString sub = m_locked ? lockWords() : m_sub;
+        if (m_locked && fm.horizontalAdvance(sub) > right - left) sub = QStringLiteral("Read Only");   // the one thing to know, whole
+        p.drawText(QRect(left, height() / 2, right - left, fm.height()), Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(sub, Qt::ElideRight, right - left));
         return;
     }
     p.setPen(pal.color(QPalette::Text));
