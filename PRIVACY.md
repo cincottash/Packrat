@@ -1,6 +1,6 @@
 # Packrat privacy policy
 
-*Last updated: December 29, 2026.*
+*Last updated: December 30, 2026.*
 
 Packrat looks after your own media server from an Android phone, and brings media home to it from a Windows or Linux
 computer. It is made by cincottash. This page says what happens to your information when you use it. In short: **the
