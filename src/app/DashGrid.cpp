@@ -628,11 +628,7 @@ void DashGrid::paintEvent(QPaintEvent* e)
     QWidget::paintEvent(e);
     if (m_held.isEmpty()) return;
     QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(palette().color(QPalette::PlaceholderText), 1.5, Qt::DashLine));
-    p.setBrush(palette().color(QPalette::Base));
-    p.drawRoundedRect(QRectF(m_spot).adjusted(1, 1, -1, -1), 8, 8);
-    if (!m_corner) p.drawText(m_spot.adjusted(10, 6, -10, -6), Qt::AlignCenter | Qt::TextWordWrap, QStringLiteral("%1 lands here").arg(kind(m_held)->name));
+    cardlock::paintPlace(p, m_spot, palette(), !m_corner);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

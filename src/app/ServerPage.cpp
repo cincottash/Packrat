@@ -15,6 +15,7 @@
 #include "ServerDialog.h"
 #include "SidePanels.h"
 #include "SshConnection.h"
+#include "Themes.h"
 #include "Thumbs.h"
 #include "core/FileKinds.h"
 #include "core/Jellyfin.h"
@@ -126,7 +127,8 @@ public:
             const double part = qBound(0.0, used.toDouble(), 1.0);
             const QRectF bar(r.left() + 38, r.bottom() - 11, qMax(10.0, r.width() - 48), 5);
             p->setPen(Qt::NoPen);
-            p->setBrush(pal.color(QPalette::Mid));
+            const themes::Theme* theme = themes::now();
+            p->setBrush(theme && theme->c(QStringLiteral("bg")) == theme->c(QStringLiteral("card")) ? QColor(theme->c(QStringLiteral("track"))) : pal.color(QPalette::Mid));
             p->drawRoundedRect(bar, 2.5, 2.5);
             p->setBrush(part > 0.93 ? QColor(0xe5, 0x6b, 0x5c) : accent);   // nearly full: in the color of a warning
             p->drawRoundedRect(QRectF(bar.left(), bar.top(), qMax(5.0, bar.width() * part), bar.height()), 2.5, 2.5);

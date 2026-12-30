@@ -6,8 +6,10 @@
 #include "LimitCombo.h"
 #include "Net.h"
 #include "PathField.h"
+#include "Notice.h"
 #include "Shortcuts.h"
 #include "Tools.h"
+#include "core/Folders.h"
 #include "core/Library.h"
 #include "core/Naming.h"
 
@@ -17,7 +19,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
-#include <QFormLayout>
+#include <QGridLayout>
 #include <QHash>
 #include <QStyle>
 #include <QHBoxLayout>
@@ -28,11 +30,11 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
-#include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -52,6 +54,64 @@ QLabel* note(const QString& text)
     l->setObjectName(QStringLiteral("muted"));
     l->setWordWrap(true);
     return l;
+}
+
+// Labels and fields, in the same two columns on every page of the window, the short fields all as wide.
+class Rows : public QGridLayout {
+public:
+    static constexpr int kShort = 260, kLong = 400;
+    Rows()
+    {
+        setHorizontalSpacing(12);
+        setVerticalSpacing(8);
+        setColumnMinimumWidth(0, 190);
+        setColumnStretch(1, 1);
+    }
+    void add(const QString& label, QWidget* field, int width = kShort)   // width 0: to the end of the page
+    {
+        addWidget(new QLabel(label), m_row, 0);
+        if (width > 0) {
+            field->setFixedWidth(width);
+            addWidget(field, m_row++, 1, Qt::AlignLeft);
+        } else {
+            addWidget(field, m_row++, 1);
+        }
+    }
+    void under(QWidget* w) { addWidget(w, m_row++, 1); }                 // below a field: what it means
+
+private:
+    int m_row = 0;
+};
+
+// A number as a drop-down of the usual ones (the user, 2026-12-29, of number boxes: "I prefer these to be drop downs").
+// One an earlier version let the user type is in the list too.
+QComboBox* numbers(QList<int> usual, int now, const std::function<QString(int)>& words)
+{
+    if (!usual.contains(now)) usual << now;
+    std::sort(usual.begin(), usual.end());
+    auto* c = new QComboBox;
+    for (int n : std::as_const(usual)) c->addItem(words(n), n);
+    c->setCurrentIndex(c->findData(now));
+    return c;
+}
+
+void markBad(QWidget* field, bool bad)
+{
+    if (field->property("bad").toBool() == bad) return;
+    field->setProperty("bad", bad);
+    field->style()->unpolish(field);
+    field->style()->polish(field);
+}
+
+// What is wrong with the address of a Jellyfin server; empty: nothing (also for none).
+QString addressProblem(const QString& typed)
+{
+    const QString t = typed.trimmed();
+    if (t.isEmpty()) return {};
+    const QUrl u = QUrl::fromUserInput(t);
+    const bool web = u.scheme() == QLatin1String("http") || u.scheme() == QLatin1String("https");
+    if (u.isValid() && web && !u.host().isEmpty() && !t.contains(QLatin1Char(' '))) return {};
+    return QStringLiteral("That can't be a server's address. It looks like http://192.168.1.20:8096.");
 }
 
 QWidget* row(std::initializer_list<QWidget*> widgets, bool stretch = true)
@@ -128,11 +188,7 @@ SettingsDialog::SettingsDialog(Settings& s, bool sample, std::function<void()> o
     m_tabs->addTab(toolsPage(), QStringLiteral("Download Tools"));
     m_tabs->addTab(shortcutsPage(), QStringLiteral("Keyboard Shortcuts"));
     lay->addWidget(m_tabs, 1);
-    m_message = new QLabel;
-    m_message->setWordWrap(true);
-    m_message->hide();
-    lay->addWidget(m_message);
-    connect(m_tabs, &QTabWidget::currentChanged, m_message, &QWidget::hide);
+    connect(m_tabs, &QTabWidget::currentChanged, this, [this] { m_message->hide(); });
     // Reset to Defaults… at the left, OK and Cancel at the right. What Reset does, Cancel undoes too.
     auto* bottom = new QHBoxLayout;
     auto* reset = new QPushButton(QStringLiteral("Reset to Defaults…"));
@@ -141,12 +197,20 @@ SettingsDialog::SettingsDialog(Settings& s, bool sample, std::function<void()> o
                                      "library folder, a saved Jellyfin key and the download tools stay."));
     connect(reset, &QPushButton::clicked, this, [this] { resetToDefaults(true); });
     bottom->addWidget(reset);
-    bottom->addStretch(1);
+    // Between the buttons, so that nothing moves when there is something to say.
+    m_message = new QLabel;
+    m_message->setWordWrap(true);
+    m_message->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    m_message->hide();
+    auto* say = new QHBoxLayout;
+    say->setContentsMargins(16, 0, 8, 0);
+    say->addWidget(m_message, 1);
+    bottom->addLayout(say, 1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Cancel)->setToolTip(
         QStringLiteral("Puts back the settings as they were when this window opened. A saved Jellyfin key and downloaded "
                        "tools stay."));
-    connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::accepted, this, &SettingsDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     bottom->addWidget(buttons);
     lay->addLayout(bottom);
@@ -154,6 +218,28 @@ SettingsDialog::SettingsDialog(Settings& s, bool sample, std::function<void()> o
 }
 
 void SettingsDialog::showPage(Page p) { m_tabs->setCurrentIndex(int(p)); }
+
+// Nothing that can't be right is kept: the page with it opens, its field is marked, and the window says why.
+void SettingsDialog::accept()
+{
+    struct Check {
+        Page page;
+        QLineEdit* field;
+        QString problem;
+    };
+    const QString folder = m_folder->text().trimmed();
+    for (const Check& c : {Check{LibraryPage, m_folder, folder.isEmpty() ? QString() : core::folderProblem(folder)},
+                           Check{JellyfinPage, m_address, addressProblem(m_address->text())}}) {
+        markBad(c.field, !c.problem.isEmpty());
+        if (c.problem.isEmpty()) continue;
+        m_tabs->setCurrentIndex(int(c.page));
+        showMessage(c.problem, true);
+        c.field->setFocus();
+        c.field->selectAll();
+        return;
+    }
+    QDialog::accept();
+}
 
 void SettingsDialog::reject()
 {
@@ -235,14 +321,17 @@ QWidget* SettingsDialog::libraryPage()
                                      "channel gets a folder of its own inside it. New channels start with this folder; "
                                      "each channel's own folder can be changed in its Channel Settings.")));
     auto* folder = new PathField(QDir::toNativeSeparators(m_s.defaults.folder));
+    m_folder = folder;
     folder->setPlaceholderText(QStringLiteral("Choose the Library Folder"));
-    auto* browse = new QPushButton(QStringLiteral("Browse…"));
+    auto* browse = new QPushButton(QStringLiteral("Choose…"));
     auto* fr = new QHBoxLayout;
     fr->addWidget(folder, 1);
     fr->addWidget(browse);
     v->addLayout(fr);
-    connect(folder, &QLineEdit::textChanged, this, [this](const QString& t) {
+    connect(folder, &QLineEdit::textChanged, this, [this, folder](const QString& t) {
         m_s.defaults.folder = QDir::fromNativeSeparators(t.trimmed());
+        markBad(folder, false);
+        m_message->hide();
         changed();
     });
     connect(browse, &QPushButton::clicked, this, [this, folder] {
@@ -253,18 +342,18 @@ QWidget* SettingsDialog::libraryPage()
 
     v->addSpacing(6);
     v->addWidget(heading(QStringLiteral("FOLDERS AND FILE NAMES")));
-    auto* form = new QFormLayout;
+    auto* form = new Rows;
     auto* layout = choice({{QStringLiteral("title"), core::naming::namingLabel(QStringLiteral("title"))},
                            {QStringLiteral("tv"), core::naming::namingLabel(QStringLiteral("tv"))}},
                           m_s.defaults.naming);
     layout->setToolTip(QStringLiteral("How new channels name their videos; each channel's own choice is in its Channel Settings.\n"
                                       "Video Title: each file is the video's title.\n"
                                       "TV Episodes: each channel is a series and each year a season (a Jellyfin Shows library)."));
-    form->addRow(QStringLiteral("Naming for New Channels"), layout);
-    v->addLayout(form);
+    form->add(QStringLiteral("Naming for New Channels"), layout);
     auto* example = note(QString());
     example->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    v->addWidget(example);
+    form->under(example);
+    v->addLayout(form);
     auto updateExample = [this, example] {
         core::Channel c;
         c.name = QStringLiteral("Orbital Workshop");
@@ -316,12 +405,12 @@ QWidget* SettingsDialog::newChannelsPage()
     v->addWidget(heading(QStringLiteral("STARTING OPTIONS")));
     v->addWidget(note(QStringLiteral("A channel added from now on starts with these. Each channel's own options are in "
                                      "its Channel Settings card.")));
-    auto* form = new QFormLayout;
+    auto* form = new Rows;
     auto bind = [&](const QString& label, const QList<QPair<QString, QString>>& items, QString& value, const QString& tip) {
         auto* c = choice(items, value);
         c->setToolTip(tip);
         connect(c, &QComboBox::currentIndexChanged, this, [this, c, &value] { value = c->currentData().toString(); changed(); });
-        form->addRow(label, c);
+        form->add(label, c);
     };
     bind(QStringLiteral("Quality"), qualityChoices(), m_s.defaults.quality,
          QStringLiteral("The highest quality downloaded. A video that has less comes in the best it has."));
@@ -365,58 +454,51 @@ QWidget* SettingsDialog::downloadsPage()
     auto* v = new QVBoxLayout(page);
     v->setSpacing(10);
     v->addWidget(heading(QStringLiteral("SPEED")));
-    auto* form = new QFormLayout;
-    form->setFieldGrowthPolicy(QFormLayout::FieldsStayAtSizeHint);
-    auto spin = [&](int lo, int hi, int& value, const QString& suffix, const QString& special, const QString& tip) {
-        auto* s = new QSpinBox;
-        s->setRange(lo, hi);
-        s->setValue(value);
-        if (!suffix.isEmpty()) s->setSuffix(suffix);
-        if (!special.isEmpty()) s->setSpecialValueText(special);
-        s->setMinimumWidth(110);
-        s->setToolTip(tip);
-        connect(s, &QSpinBox::valueChanged, this, [this, &value](int x) { value = x; changed(); });
-        return s;
+    auto* form = new Rows;
+    const auto bind = [&](const QString& label, QComboBox* c, const std::function<void(int)>& take, const QString& tip) {
+        c->setToolTip(tip);
+        connect(c, &QComboBox::currentIndexChanged, this, [this, c, take] {
+            take(c->currentData().toInt());
+            changed();
+        });
+        form->add(label, c);
     };
-    form->addRow(QStringLiteral("Parallel Downloads"),
-                 spin(1, 4, m_s.parallel, {}, {}, QStringLiteral("Videos downloaded at once. Changes apply during a download too.")));
+    bind(QStringLiteral("Parallel Downloads"),
+         numbers({1, 2, 3, 4}, m_s.parallel, [](int n) { return n == 1 ? QStringLiteral("One at a Time") : QStringLiteral("%1 at Once").arg(n); }),
+         [this](int n) { m_s.parallel = n; }, QStringLiteral("Videos downloaded at once. Changes apply during a download too."));
     auto* limit = new LimitCombo(QStringLiteral("Download Limit"), m_s.limitMBps * 1024, true);
-    limit->setMinimumWidth(110);
     limit->setToolTip(QStringLiteral("The most the downloads may use together, to leave room for others on the network."));
     connect(limit, &LimitCombo::picked, this, [this](int kib) {
         m_s.limitMBps = kib / 1024;
         changed();
     });
-    form->addRow(QStringLiteral("Download Limit"), limit);
-    form->addRow(QStringLiteral("Pause Between Videos"),
-                 spin(0, 600, m_s.pauseSeconds, QStringLiteral(" s"), {},
-                      QStringLiteral("A short wait between two videos makes YouTube less likely to slow the downloads down.")));
-    auto* retries = spin(0, 10, m_s.retries, {}, {}, QStringLiteral("How often a failed download is tried again before it's marked Failed."));
-    auto* timesUnit = new QLabel(m_s.retries == 1 ? QStringLiteral("Time") : QStringLiteral("Times"));
-    connect(retries, &QSpinBox::valueChanged, timesUnit, [timesUnit](int x) {
-        timesUnit->setText(x == 1 ? QStringLiteral("Time") : QStringLiteral("Times"));
-    });
-    form->addRow(QStringLiteral("Try Failed Videos Again"), row({retries, timesUnit}));
+    form->add(QStringLiteral("Download Limit"), limit);
+    bind(QStringLiteral("Pause Between Videos"), numbers({0, 2, 5, 10, 30, 60, 300}, m_s.pauseSeconds, [](int s) {
+             if (s == 0) return QStringLiteral("None");
+             if (s % 60 == 0) return s == 60 ? QStringLiteral("1 Minute") : QStringLiteral("%1 Minutes").arg(s / 60);
+             return s == 1 ? QStringLiteral("1 Second") : QStringLiteral("%1 Seconds").arg(s);
+         }),
+         [this](int s) { m_s.pauseSeconds = s; }, QStringLiteral("A short wait between two videos makes YouTube less likely to slow the downloads down."));
+    bind(QStringLiteral("Try Failed Videos Again"),
+         numbers({0, 1, 2, 3, 5, 10}, m_s.retries, [](int n) { return n == 0 ? QStringLiteral("Never") : n == 1 ? QStringLiteral("Once") : QStringLiteral("%1 Times").arg(n); }),
+         [this](int n) { m_s.retries = n; }, QStringLiteral("How often a failed download is tried again before it's marked Failed."));
     v->addLayout(form);
 
     v->addSpacing(6);
     v->addWidget(heading(QStringLiteral("CHECKING FOR NEW VIDEOS")));
-    auto* auto_ = new QCheckBox(QStringLiteral("Check Every"));
-    auto_->setChecked(m_s.autoCheck);
-    auto_->setToolTip(QStringLiteral("While the app is open, every channel is checked this often, and new videos it "
-                                     "chooses are downloaded."));
-    auto* hours = new QSpinBox;
-    hours->setRange(1, 168);
-    hours->setValue(m_s.autoCheckHours);
-    auto* hoursUnit = new QLabel(m_s.autoCheckHours == 1 ? QStringLiteral("Hour") : QStringLiteral("Hours"));
-    connect(auto_, &QCheckBox::toggled, this, [this](bool on) { m_s.autoCheck = on; changed(); });
-    connect(hours, &QSpinBox::valueChanged, this, [this, auto_, hoursUnit](int x) {
-        m_s.autoCheckHours = x;
-        hoursUnit->setText(x == 1 ? QStringLiteral("Hour") : QStringLiteral("Hours"));
-        auto_->setChecked(true);   // typing a number turns the check on
-        changed();
-    });
-    v->addWidget(row({auto_, hours, hoursUnit}));
+    form = new Rows;
+    bind(QStringLiteral("Check for New Videos"), numbers({0, 1, 3, 6, 12, 24, 72, 168}, m_s.autoCheck ? m_s.autoCheckHours : 0, [](int h) {
+             if (h == 0) return QStringLiteral("By Hand Only");
+             if (h == 168) return QStringLiteral("Every Week");
+             if (h % 24 == 0) return h == 24 ? QStringLiteral("Every Day") : QStringLiteral("Every %1 Days").arg(h / 24);
+             return h == 1 ? QStringLiteral("Every Hour") : QStringLiteral("Every %1 Hours").arg(h);
+         }),
+         [this](int h) {
+             m_s.autoCheck = h > 0;
+             if (h > 0) m_s.autoCheckHours = h;
+         },
+         QStringLiteral("While the app is open, every channel is checked this often, and new videos it chooses are downloaded."));
+    v->addLayout(form);
     v->addWidget(note(QStringLiteral("To check while the app is closed, Windows' Task Scheduler can run "
                                      "Packrat.exe --update-all: it checks every channel, downloads what's chosen and "
                                      "quits, with no window. Its log is update-all.log in the app data folder.")));
@@ -437,16 +519,21 @@ QWidget* SettingsDialog::jellyfinPage()
     refresh->setChecked(m_s.jellyfinRefresh);
     connect(refresh, &QCheckBox::toggled, this, [this](bool on) { m_s.jellyfinRefresh = on; changed(); });
     v->addWidget(refresh);
-    auto* form = new QFormLayout;
+    auto* form = new Rows;
     auto* url = new QLineEdit(m_s.jellyfinUrl);
-    url->setPlaceholderText(QStringLiteral("http://localhost:8096"));
-    connect(url, &QLineEdit::textChanged, this, [this](const QString& t) { m_s.jellyfinUrl = t.trimmed(); changed(); });
-    form->addRow(QStringLiteral("Server Address"), url);
+    m_address = url;
+    url->setPlaceholderText(QStringLiteral("http://192.168.1.20:8096"));
+    connect(url, &QLineEdit::textChanged, this, [this, url](const QString& t) {
+        m_s.jellyfinUrl = t.trimmed();
+        markBad(url, false);
+        m_message->hide();
+        changed();
+    });
+    form->add(QStringLiteral("Server Address"), url, Rows::kLong);
     auto* key = new QLineEdit(m_key);
     key->setEchoMode(QLineEdit::Password);
     key->setPlaceholderText(QStringLiteral("Paste an API Key"));
     key->setToolTip(QStringLiteral("Kept in %1 when OK is clicked.").arg(secrets::where()));
-    connect(key, &QLineEdit::textChanged, this, [this](const QString& t) { m_key = t.trimmed(); });
     auto* show = new QToolButton;
     show->setObjectName(QStringLiteral("link"));
     show->setText(QStringLiteral("Show"));
@@ -455,14 +542,30 @@ QWidget* SettingsDialog::jellyfinPage()
         key->setEchoMode(on ? QLineEdit::Normal : QLineEdit::Password);
         show->setText(on ? QStringLiteral("Hide") : QStringLiteral("Show"));
     });
-    auto* keyRow = new QWidget;
-    auto* kr = new QHBoxLayout(keyRow);
-    kr->setContentsMargins(0, 0, 0, 0);
-    kr->addWidget(key, 1);
-    kr->addWidget(show);
-    form->addRow(QStringLiteral("API Key"), keyRow);
+    auto* forget = new QToolButton;
+    forget->setObjectName(QStringLiteral("link"));
+    forget->setText(QStringLiteral("Remove"));
+    connect(forget, &QToolButton::clicked, key, &QLineEdit::clear);
+    key->setFixedWidth(Rows::kLong);
+    form->add(QStringLiteral("API Key"), row({key, show, forget}), 0);
+    // Whether one is kept is said, not only shown as dots.
+    auto* state = note(QString());
+    form->under(state);
+    const auto say = [this, state, show, forget] {
+        const bool any = !m_key.isEmpty(), kept = any && m_key == m_keyAtStart;
+        show->setVisible(any);
+        forget->setVisible(any);
+        state->setText(kept ? QStringLiteral("Kept in %1.").arg(secrets::where())
+                       : any ? QStringLiteral("OK keeps it in %1.").arg(secrets::where())
+                       : !m_keyAtStart.isEmpty() ? QStringLiteral("OK removes the key from %1.").arg(secrets::where())
+                                                 : QStringLiteral("To make a key: in Jellyfin, open Dashboard, then API Keys, and click the + button."));
+    };
+    say();
+    connect(key, &QLineEdit::textChanged, this, [this, say](const QString& t) {
+        m_key = t.trimmed();
+        say();
+    });
     v->addLayout(form);
-    v->addWidget(note(QStringLiteral("To make a key: in Jellyfin, open Dashboard, then API Keys, and click the + button.")));
     auto* test = new QPushButton(QStringLiteral("Test Connection"));
     test->setEnabled(!m_sample && m_net);
     if (m_sample || !m_net) test->setToolTip(QStringLiteral("The sample channels don't connect to anything."));
@@ -502,7 +605,7 @@ QWidget* SettingsDialog::signInPage()
     v->addWidget(note(QStringLiteral("Only needed for age-restricted videos and videos for channel members. The sign-in "
                                      "of a browser on this computer is used while downloading; nothing is copied or saved. "
                                      "Most videos need none.")));
-    auto* form = new QFormLayout;
+    auto* form = new Rows;
     auto* browser = choice({{QStringLiteral("none"), QStringLiteral("None (Signed Out)")},
                             {QStringLiteral("firefox"), QStringLiteral("Firefox")},
                             {QStringLiteral("chrome"), QStringLiteral("Chrome")},
@@ -515,10 +618,9 @@ QWidget* SettingsDialog::signInPage()
         m_s.cookiesBrowser = browser->currentData().toString();
         changed();
     });
-    form->addRow(QStringLiteral("Use the Sign-In From"), browser);
+    form->add(QStringLiteral("Use the Sign-In From"), browser);
+    form->under(note(QStringLiteral("Firefox can stay open. The others must be closed while downloading, or their sign-in can't be read.")));
     v->addLayout(form);
-    v->addWidget(note(QStringLiteral("Chrome, Edge, Brave and Vivaldi must be closed while downloading for this to work. "
-                                     "Firefox can stay open.")));
     v->addStretch();
     return page;
 }
@@ -616,11 +718,12 @@ QWidget* SettingsDialog::shortcutsPage()
                                      "right-click a command to change its shortcut there. A page's commands work only while "
                                      "that page is shown, so two pages may use the same keys.")));
     m_keySearch = new QLineEdit;
-    m_keySearch->setPlaceholderText(QStringLiteral("Search Commands"));
+    m_keySearch->setPlaceholderText(QStringLiteral("Search by Command, Menu or Keys"));
     m_keySearch->setClearButtonEnabled(true);
     v->addWidget(m_keySearch);
     connect(m_keySearch, &QLineEdit::textChanged, this, &SettingsDialog::filterShortcuts);
     m_keyList = new QTreeWidget;
+    m_keyList->setObjectName(QStringLiteral("shortcutList"));
     m_keyList->setColumnCount(2);
     m_keyList->setHeaderLabels({QStringLiteral("Command"), QStringLiteral("Shortcut")});
     m_keyList->setRootIsDecorated(false);
@@ -630,6 +733,9 @@ QWidget* SettingsDialog::shortcutsPage()
     m_keyList->header()->resizeSection(1, 220);
     m_keyList->header()->setStretchLastSection(false);
     v->addWidget(m_keyList, 1);
+    m_noKeys = new Notice;
+    m_noKeys->hide();
+    v->addWidget(m_noKeys, 1);
     auto* resetKeys = new QPushButton(QStringLiteral("Reset Shortcuts"));
     resetKeys->setToolTip(QStringLiteral("Every command gets its original keys back."));
     connect(resetKeys, &QPushButton::clicked, this, [this] {
@@ -679,8 +785,6 @@ void SettingsDialog::fillShortcuts()
         auto* edit = new QKeySequenceEdit(c->keys);
         edit->setMaximumSequenceLength(1);
         edit->setClearButtonEnabled(true);
-        // Qt's own hint is "Press shortcut": in Title Case, like every label.
-        if (auto* box = edit->findChild<QLineEdit*>()) box->setPlaceholderText(QStringLiteral("Press a Shortcut"));
         edit->setProperty("commandId", c->id);
         it->setSizeHint(1, QSize(220, edit->sizeHint().height() + 6));
         m_keyList->setItemWidget(it, 1, edit);
@@ -707,10 +811,10 @@ void SettingsDialog::fillShortcuts()
 void SettingsDialog::filterShortcuts()
 {
     if (!m_keyList) return;
-    // The commands whose name has every word typed; a heading shows while one of its commands does.
+    // The commands whose name, menu or keys have every word typed; a heading shows while one of its commands does.
     const QStringList words = m_keySearch ? m_keySearch->text().split(QLatin1Char(' '), Qt::SkipEmptyParts) : QStringList();
     QTreeWidgetItem* head = nullptr;
-    bool any = false;
+    bool any = false, found = false;
     auto close = [&] {
         if (head) head->setHidden(!any);
     };
@@ -722,10 +826,17 @@ void SettingsDialog::filterShortcuts()
             any = false;
             continue;
         }
-        bool show = true;
-        for (const QString& w : words) show = show && it->text(0).contains(w, Qt::CaseInsensitive);
+        QString all = it->text(0);
+        if (head) all += QLatin1Char(' ') + head->text(0);
+        if (const Command* c = m_shortcuts->find(it->data(0, Qt::UserRole).toString())) all += QLatin1Char(' ') + c->keys.toString(QKeySequence::NativeText);
+        const bool show = std::all_of(words.cbegin(), words.cend(), [&all](const QString& w) { return all.contains(w, Qt::CaseInsensitive); });
         it->setHidden(!show);
         any = any || show;
+        found = found || show;
     }
     close();
+    m_keyList->setVisible(found);
+    m_noKeys->setVisible(!found);
+    if (!found) m_noKeys->say(QStringLiteral("Nothing Found"), QStringLiteral("No command, menu or key has “%1”.").arg(m_keySearch->text().trimmed()),
+                              {{QStringLiteral("Show All"), [this] { m_keySearch->clear(); }, {}}});
 }

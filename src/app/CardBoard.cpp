@@ -51,7 +51,8 @@ void CardBoard::finish(const QStringList& tall)
 void CardBoard::setCardShown(const QString& title, bool shown)
 {
     QFrame* f = m_frames.value(title);
-    if (!f || f->isHidden() == !shown) return;
-    f->setVisible(shown);
-    m_cards->fitNow();
+    if (!f || shown != m_away.contains(title)) return;       // (not the frame's own state: a card in the hand is hidden too)
+    if (shown) m_away.remove(title);
+    else m_away.insert(title);
+    m_cards->setCardShown(title, shown);
 }

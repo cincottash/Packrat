@@ -2,12 +2,46 @@
 // Keep every theme visibly different from the others and readable (contrast); see the README credits.
 #include "Themes.h"
 
+#include <QColor>
+
+#include <cmath>
+
 namespace themes {
+
+static double light(const QColor& c)
+{
+    const auto part = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * part(c.redF()) + 0.7152 * part(c.greenF()) + 0.0722 * part(c.blueF());
+}
+
+static QColor mixed(const QColor& a, const QColor& b, double part)
+{
+    const auto one = [part](int x, int y) { return int(x * part + y * (1 - part) + 0.5); };
+    return QColor(one(a.red(), b.red()), one(a.green(), b.green()), one(a.blue(), b.blue()));
+}
+
+// What lies behind a state's words ("Ready") was made for a white card: a cold mint and a pale yellow, hardly seen on a
+// warm one. There it is mixed from the state's color and the card, and the words are made as dark as they need to be.
+static void fitStates(Theme& t)
+{
+    const QColor card(t.colors.value(QStringLiteral("card")));
+    if (light(card) < 0.4 || card == QColor(Qt::white)) return;
+    for (const char* key : {"ok", "warn", "err"}) {
+        const QString k = QString::fromLatin1(key);
+        QColor words(t.colors.value(k));
+        const QColor soft = mixed(words, card, 0.17);
+        while ((light(soft) + 0.05) / (light(words) + 0.05) < 4.6 && words.lightness() > 10) words = mixed(QColor(Qt::black), words, 0.04);
+        t.colors.insert(k, words.name());
+        t.colors.insert(k + QStringLiteral("_bg"), soft.name());
+    }
+    t.colors.insert(QStringLiteral("warn_border"), mixed(QColor(t.colors.value(QStringLiteral("warn"))), card, 0.5).name());
+}
 
 static Theme make(const char* group, const char* name, const char* key, std::initializer_list<std::pair<const char*, const char*>> c)
 {
     Theme t{QString::fromUtf8(group), QString::fromUtf8(name), QString::fromUtf8(key), {}};
     for (const auto& [k, v] : c) t.colors.insert(QString::fromLatin1(k), QString::fromLatin1(v));
+    fitStates(t);
     return t;
 }
 

@@ -259,8 +259,7 @@ bool Settings::save(const QString& path) const
 void Settings::resetView()
 {
     const Settings d;
-    resetLayout();
-    theme = d.theme;
+    resetLayout();                         // (the theme stays: it isn't something that got into disorder)
     foldedCards = d.foldedCards;
     serverPreview = d.serverPreview;
     filesQuietDetails = d.filesQuietDetails;

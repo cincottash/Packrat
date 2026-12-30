@@ -28,7 +28,7 @@ public:
     void set(const QString& title, const QString& info = {}, const QString& foot = {}, const QString& picture = {});   // picture: a drawing's or an icon's name
     QString title() const { return m_title; }
     QString foot() const { return m_foot; }
-    void setHere(bool on);                                       // Heading: the part being read
+    void setHere(bool on);                                       // Heading: the part being read; Result: the one that Enter opens
     bool isHere() const { return m_here; }
     bool hasHeightForWidth() const override { return true; }
     int heightForWidth(int w) const override;

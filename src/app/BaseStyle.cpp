@@ -11,13 +11,17 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
+#include <QFocusEvent>
 #include <QFontMetrics>
 #include <QHeaderView>
 #include <QHelpEvent>
 #include <QInputDialog>
+#include <QItemSelection>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
@@ -25,8 +29,10 @@
 #include <QProxyStyle>
 #include <QPushButton>
 #include <QScreen>
+#include <QScrollArea>
 #include <QStyleFactory>
 #include <QTabBar>
+#include <QTableView>
 #include <QTextLayout>
 #include <QTimer>
 #include <QToolTip>
@@ -86,11 +92,73 @@ public:
         case QEvent::Hide:
             if (qobject_cast<QMenu*>(w)) QTimer::singleShot(0, this, &Events::letGo);
             return false;
+        case QEvent::ShortcutOverride:
+        case QEvent::KeyPress: return key(w, static_cast<QKeyEvent*>(e));
+        case QEvent::FocusIn:
+        case QEvent::FocusOut:
+            if (auto* view = qobject_cast<QAbstractItemView*>(w)) {
+                const Qt::FocusReason why = static_cast<QFocusEvent*>(e)->reason();
+                reached(view, e->type() == QEvent::FocusIn && (why == Qt::TabFocusReason || why == Qt::BacktabFocusReason));
+            }
+            return false;
         default: return false;
         }
     }
 
 private:
+    static bool key(QWidget* w, QKeyEvent* k)
+    {
+        // Escape empties a search field, everywhere; pressed again it is the window's.
+        if (k->key() == Qt::Key_Escape && k->modifiers() == Qt::NoModifier) {
+            auto* field = qobject_cast<QLineEdit*>(w);
+            if (!field || field->text().isEmpty() || field->isReadOnly() || !field->placeholderText().startsWith(QLatin1String("Search"))) return false;
+            if (k->type() == QEvent::KeyPress) field->clear();
+            k->accept();
+            return true;
+        }
+        // Home and End go to the first and the last row, as in File Explorer. Qt's go to the first and last column, and
+        // stopped at a list's heading, which can't be chosen.
+        if (k->type() != QEvent::KeyPress || (k->key() != Qt::Key_Home && k->key() != Qt::Key_End)) return false;
+        if (k->modifiers() & ~(Qt::ShiftModifier | Qt::KeypadModifier)) return false;
+        auto* view = qobject_cast<QAbstractItemView*>(w);
+        if (!view || !view->model() || (!qobject_cast<QTableView*>(w) && !qobject_cast<QListWidget*>(w))) return false;
+        toEnd(view, k->key() == Qt::Key_Home, k->modifiers() & Qt::ShiftModifier);
+        k->accept();
+        return true;
+    }
+    static void toEnd(QAbstractItemView* view, bool first, bool extend)
+    {
+        const QAbstractItemModel* m = view->model();
+        const QModelIndex now = view->currentIndex();
+        const auto* table = qobject_cast<const QTableView*>(view);
+        const auto* list = qobject_cast<const QListWidget*>(view);
+        int column = now.isValid() ? now.column() : 0;
+        while (table && table->isColumnHidden(column) && column + 1 < m->columnCount()) ++column;
+        const int rows = m->rowCount();
+        for (int n = 0; n < rows; ++n) {
+            const int r = first ? n : rows - 1 - n;
+            const QModelIndex at = m->index(r, column);
+            if ((table && table->isRowHidden(r)) || (list && list->isRowHidden(r)) || !(m->flags(at) & Qt::ItemIsEnabled)) continue;
+            if (extend && now.isValid() && view->selectionMode() == QAbstractItemView::ExtendedSelection) {
+                const QItemSelection all(m->index(qMin(r, now.row()), column), m->index(qMax(r, now.row()), column));
+                view->selectionModel()->select(all, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                view->selectionModel()->setCurrentIndex(at, QItemSelectionModel::NoUpdate);
+            } else {
+                view->setCurrentIndex(at);
+            }
+            view->scrollTo(at);
+            return;
+        }
+    }
+    // Reached with the Tab key, a list shows that the keys are its own now.
+    static void reached(QAbstractItemView* view, bool on)
+    {
+        if (view->property("keys").toBool() == on) return;
+        view->setProperty("keys", on);
+        view->style()->unpolish(view);
+        view->style()->polish(view);
+        view->viewport()->update();
+    }
     // A menu near the window's right edge opens to the left of its button: Windows moves it only at the screen's edge.
     static void keepInside(QMenu* m)
     {
@@ -244,6 +312,11 @@ public:
         QProxyStyle::polish(widget);
         if (qobject_cast<QAbstractSpinBox*>(widget)) {   // a style sheet's padding doesn't reach their text
             if (auto* field = widget->findChild<QLineEdit*>()) field->setTextMargins(6, 0, 0, 0);
+        } else if (auto* table = qobject_cast<QTableView*>(widget)) {
+            table->setTabKeyNavigation(false);           // Tab leaves the list; the arrow keys move in it
+        } else if (auto* area = qobject_cast<QScrollArea*>(widget)) {
+            // Tab goes to what is in it, not to the area itself, where nothing shows that it was reached.
+            if (area->focusPolicy() == Qt::StrongFocus && area->objectName() != QLatin1String("guideScroll")) area->setFocusPolicy(Qt::ClickFocus);
         } else if (auto* menu = qobject_cast<QMenu*>(widget)) {
             once(menu, [menu] {
                 if (!menu->isVisible()) {                  // round corners: what is outside of them is see-through
@@ -290,6 +363,24 @@ public:
             icons::paint(p, QStringLiteral("close"), r, themeColor(over ? "text" : "muted", Qt::gray));
             return;
         }
+        if (what == PE_IndicatorItemViewItemCheck) {       // in a list: also on a chosen row, whose color is the box's own
+            const bool chosen = option->state & State_Selected, on = option->state & (State_On | State_NoChange);
+            const QColor accent = themeColor("accent", Qt::blue), over = themeColor("accent_text", Qt::white);
+            const QColor edge = !(option->state & State_Enabled) ? themeColor("border", Qt::gray) : chosen ? over : on ? accent : themeColor("muted", Qt::gray);
+            QRectF r(0, 0, 15, 15);
+            r.moveCenter(QRectF(option->rect).center());
+            p->save();
+            p->setRenderHint(QPainter::Antialiasing);
+            p->setPen(QPen(edge, 1));
+            p->setBrush(on ? (chosen ? over : accent) : chosen ? QColor(Qt::transparent) : themeColor("input", Qt::white));
+            p->drawRoundedRect(r, 3.5, 3.5);
+            p->setPen(QPen(chosen ? accent : over, 1.9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            const QPointF c = r.center();
+            if (option->state & State_On) p->drawPolyline(QPolygonF{{c.x() - 3.6, c.y() + 0.2}, {c.x() - 1.1, c.y() + 2.8}, {c.x() + 3.8, c.y() - 2.7}});
+            else if (on) p->drawLine(QPointF(c.x() - 3, c.y()), QPointF(c.x() + 3, c.y()));   // some of them
+            p->restore();
+            return;
+        }
         if (what == PE_FrameFocusRect) {                   // Fusion: a dull box behind the letters, like marked text
             if (!(option->state & State_KeyboardFocusChange) || !widget) return;
             const bool words = widget->inherits("QCheckBox") || widget->inherits("QRadioButton");
@@ -313,6 +404,7 @@ public:
     {
         if (metric == PM_TabCloseIndicatorWidth || metric == PM_TabCloseIndicatorHeight) return 18;
         if (metric == PM_MessageBoxIconSize) return 40;
+        if ((metric == PM_IndicatorWidth || metric == PM_IndicatorHeight) && qobject_cast<const QAbstractItemView*>(widget)) return 16;
         return QProxyStyle::pixelMetric(metric, option, widget);
     }
     int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override
@@ -391,12 +483,14 @@ private:
     }
 };
 
-// Qt writes "Return" and "Del" beside a menu's commands; on the keyboard the keys are Enter and Delete.
+// Qt writes "Return" and "Del" beside a menu's commands; on the keyboard the keys are Enter and Delete. And its hint in a
+// field for a shortcut is no title.
 class KeyNames : public QTranslator {
 public:
     using QTranslator::QTranslator;
     QString translate(const char* context, const char* source, const char*, int) const override
     {
+        if (qstrcmp(source, "Press shortcut") == 0) return QStringLiteral("Press a Shortcut");
         if (qstrcmp(context, "QShortcut") != 0) return {};
         const std::pair<const char*, const char*> names[] = {{"Return", "Enter"}, {"Del", "Delete"}, {"Ins", "Insert"}, {"PgUp", "Page Up"}, {"PgDown", "Page Down"}};
         for (const auto& [qt, key] : names)

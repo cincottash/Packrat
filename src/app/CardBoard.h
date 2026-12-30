@@ -5,6 +5,8 @@
 
 #include "Cards.h"
 
+#include <QSet>
+
 class QScrollArea;
 
 class CardBoard : public QWidget {
@@ -33,4 +35,5 @@ private:
     CardStack *m_leftStack, *m_rightStack;
     QStringList m_titles[2];
     QHash<QString, QFrame*> m_frames;
+    QSet<QString> m_away;                                  // hidden by the page
 };

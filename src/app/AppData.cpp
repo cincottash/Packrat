@@ -2,6 +2,7 @@
 #include "Asks.h"
 #include "FileDialogs.h"
 #include "PathField.h"
+#include "core/Folders.h"
 
 #include <QCheckBox>
 #include <QDialog>
@@ -72,14 +73,15 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
     QDialog d(parent);
     d.setWindowTitle(firstRun ? QStringLiteral("Welcome to " APP_NAME) : QStringLiteral("App Data Folder"));
     auto* lay = new QVBoxLayout(&d);
+    lay->setSpacing(12);
     auto* intro = new QLabel(QStringLiteral(
-        "Where should " APP_NAME " keep its own small files (settings, the channel list, the record of downloaded videos "
-        "and the download tools)?\nYour videos are saved in the library folder you choose for each channel, not here."));
+        "The place for " APP_NAME "'s own small files: settings, the channel list, the record of downloaded videos and the "
+        "download tools. Videos are saved in the library folder, not here."));
     intro->setWordWrap(true);
     lay->addWidget(intro);
     auto* row = new QHBoxLayout;
     auto* path = new PathField(current.isEmpty() || current == kNone ? suggestedFolder() : current);
-    auto* browse = new QPushButton(QStringLiteral("Browse…"));
+    auto* browse = new QPushButton(QStringLiteral("Choose…"));
     row->addWidget(path, 1);
     row->addWidget(browse);
     lay->addLayout(row);
@@ -87,6 +89,12 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
     none->setToolTip(QStringLiteral("Start fresh every time; nothing is left behind."));
     none->setChecked(current == kNone);
     lay->addWidget(none);
+    auto* wrong = new QLabel;
+    wrong->setProperty("tone", QStringLiteral("err"));
+    wrong->setWordWrap(true);
+    wrong->hide();
+    lay->addWidget(wrong);
+    QObject::connect(path, &QLineEdit::textChanged, wrong, &QWidget::hide);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Ok)->setText(firstRun ? QStringLiteral("Continue") : QStringLiteral("Use This Folder"));
     lay->addWidget(buttons);
@@ -102,7 +110,13 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
     QObject::connect(buttons, &QDialogButtonBox::accepted, &d, [&] {
         if (none->isChecked()) { d.accept(); return; }
         const QString p = path->text().trimmed();
-        if (p.isEmpty()) return;
+        if (const QString problem = core::folderProblem(p); !problem.isEmpty()) {
+            wrong->setText(problem);
+            wrong->show();
+            path->setFocus();
+            path->selectAll();
+            return;
+        }
         if (!QDir(p).exists()) {
             if (!asks::sure(&d, {QStringLiteral("Make this folder?"), QStringLiteral("%1 doesn't exist yet.").arg(p), QStringLiteral("Make Folder")})) return;
             if (!QDir().mkpath(p)) {
@@ -112,7 +126,7 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
         }
         d.accept();
     });
-    d.resize(560, d.sizeHint().height());
+    d.resize(560, lay->totalHeightForWidth(560));          // (a wrapped text's own guess is too high)
     if (d.exec() != QDialog::Accepted) return {};
     return none->isChecked() ? kNone : QDir::cleanPath(path->text().trimmed());
 }

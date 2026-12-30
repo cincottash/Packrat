@@ -32,7 +32,7 @@ On the server, type `hostname -I`. The first number is the one to use. Your rout
 The user name or password is another one than on the server. They are the ones you'd type at the server itself, not Jellyfin's.
 ### Nothing answers at the address
 The server is off, in another network, or has no SSH. On Ubuntu and Debian, this adds it. Type it at the server itself:
-command: sudo apt install openssh-server
+copy: sudo apt install openssh-server
 
 ## Next Steps
 - anywhere

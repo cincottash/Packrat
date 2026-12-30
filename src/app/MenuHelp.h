@@ -8,6 +8,7 @@
 #include <QLayout>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QToolButton>
 
 #include <functional>
@@ -44,17 +45,22 @@ inline void setAvailable(QAction* a, bool on, const QString& whyNot, const QStri
     a->setProperty("usualTip", usualTip);
 }
 
-// The commands greyed out by setAvailable work again once the menu has closed.
+// The commands greyed out by setAvailable work again, those in the menu's submenus too: the menu above greyed them out,
+// and the keys of Close Tab and Back stayed dead after a look into Tools (2026-12-30).
+inline void release(QMenu* m)
+{
+    const QList<QAction*> all = m->actions();
+    for (QAction* a : all) {
+        if (a->menu()) release(a->menu());
+        if (!a->property("greyed").toBool()) continue;
+        a->setEnabled(true);
+        a->setToolTip(a->property("usualTip").toString());
+        a->setProperty("greyed", false);
+    }
+}
 inline void releaseOnHide(QMenu* m)
 {
-    QObject::connect(m, &QMenu::aboutToHide, m, [m] {
-        for (QAction* a : m->actions()) {
-            if (!a->property("greyed").toBool()) continue;
-            a->setEnabled(true);
-            a->setToolTip(a->property("usualTip").toString());
-            a->setProperty("greyed", false);
-        }
-    });
+    QObject::connect(m, &QMenu::aboutToHide, m, [m] { release(m); });
 }
 
 // The "More" button at the end of a row of buttons: its menu is filled each time it opens.
@@ -68,11 +74,14 @@ inline QToolButton* moreButton(QLayout* row, std::function<QMenu*()> fill)
     auto* m = new QMenu(b);
     m->setToolTipsVisible(true);
     b->setMenu(m);
-    QObject::connect(m, &QMenu::aboutToShow, m, [m, fill = std::move(fill)] {
+    QObject::connect(m, &QMenu::aboutToShow, m, [m, fill = std::move(fill), last = QPointer<QMenu>()]() mutable {
         m->clear();
-        QMenu* from = fill();
-        from->setParent(m);
-        for (QAction* a : from->actions()) m->addAction(a);     // (they stay the inner menu's, which goes with this one)
+        if (last) last->deleteLater();
+        last = fill();
+        // Still a window of its own: as a plain child it lay inside this menu, unseen, took its clicks, and the menu stayed open.
+        last->setParent(m, last->windowFlags());
+        const QList<QAction*> all = last->actions();
+        for (QAction* a : all) m->addAction(a);                 // (they stay the inner menu's, which goes with this one)
     });
     return b;
 }

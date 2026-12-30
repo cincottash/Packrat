@@ -14,6 +14,7 @@ class QLineEdit;
 class QTabWidget;
 class QTreeWidget;
 class Net;
+class Notice;
 class Shortcuts;
 class Tools;
 
@@ -32,6 +33,7 @@ public:
     void resetToDefaults(bool ask = true);
     QString message() const;                 // the line above the buttons (what Reset did, a shortcut problem)
 
+    void accept() override;
     void reject() override;
 
 private:
@@ -59,6 +61,8 @@ private:
     QString m_key, m_keyAtStart;
     QCheckBox* m_autoUpdate = nullptr;
     QTreeWidget* m_keyList = nullptr;
+    Notice* m_noKeys = nullptr;
     QLineEdit* m_keySearch = nullptr;
+    QLineEdit *m_folder = nullptr, *m_address = nullptr;
     QLabel* m_message = nullptr;
 };

@@ -77,6 +77,7 @@ QMenu::indicator:non-exclusive:selected { border-color: @accent_text; }
 QMenu::indicator:exclusive:checked { image: url(@mark); }
 QMenu::indicator:exclusive:checked:selected { image: url(@tick); }
 QMenu::right-arrow { image: url(@right); width: 12px; height: 12px; right: 6px; }
+QMenu::right-arrow:selected { image: url(@open); }
 /* A question or a message: what it is about first, larger; then the rest. */
 QMessageBox, QInputDialog { background: @card; }
 QMessageBox QLabel, QInputDialog QLabel { background: transparent; }
@@ -99,10 +100,6 @@ QLineEdit:focus, QSpinBox:focus, QDateTimeEdit:focus, QComboBox:focus { border: 
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QDateTimeEdit:disabled, QComboBox:disabled,
 QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled { color: @muted; }
 QComboBox:disabled { background: transparent; }
-/* Check boxes inside table cells, styled like QCheckBox's (otherwise they are bare ticks). */
-QTableView::indicator { width: 14px; height: 14px; border: 1px solid @muted; border-radius: 3px; background: @input; }
-QTableView::indicator:checked { background: @accent; border-color: @accent; image: url(@tick); }
-QTableView::indicator:selected { border-color: @accent_text; background: transparent; }
 /* Lists open below their box: Fusion puts the chosen item over the box, a drop up for the last item. */
 QComboBox { combobox-popup: 0; }
 QComboBox::drop-down { border: none; width: 22px; }
@@ -153,6 +150,10 @@ QTextEdit#activity { background: @log_bg; border: 1px solid @border; border-radi
 QTableView { background: @input; alternate-background-color: @log_bg; border: 1px solid @border; border-radius: 6px;
     gridline-color: @border; selection-background-color: @accent; selection-color: @accent_text; outline: none; }
 QTableView::item { padding: 2px 6px; }
+QTreeView { background: @input; border: 1px solid @border; border-radius: 6px; outline: none; }
+QTreeView::item { padding: 2px 6px; }
+/* A list that was reached with the Tab key (BaseStyle.cpp says so). */
+QTableView[keys="true"], QListView[keys="true"], QTreeView[keys="true"] { border-color: @accent; }
 QHeaderView::section { background: transparent; color: @muted; border: none;
     padding: 5px 9px 5px 10px; font-weight: 600; }
 /* The sort arrow is painted beside its heading's words by the list itself (ListTable.cpp): the style's own would cover
@@ -256,7 +257,7 @@ QFrame#chosenBar QLabel { background: transparent; }
 QFrame#bubble { background: transparent; border: none; }
 QLabel#bubbleText { background: transparent; color: @text; }
 QLabel#bubbleText[tone="err"] { color: @err; }
-QFrame#pathBar[bad="true"] { border: 1px solid @err; }
+QFrame#pathBar[bad="true"], QLineEdit[bad="true"] { border: 1px solid @err; }
 /* Thin scroll bars without arrows, everywhere. */
 QScrollBar:vertical { width: 12px; background: transparent; border: none; margin: 0; }
 QScrollBar:horizontal { height: 12px; background: transparent; border: none; margin: 0; }
@@ -271,6 +272,8 @@ QFrame#fileActivity { background: @card; border: none; border-top: 1px solid @bo
 /* The guide */
 QScrollArea#guideScroll, QWidget#guideIn { background: transparent; border: none; }
 QFrame#guideSide { background: transparent; border: none; border-right: 1px solid @border; }
+QFrame#guideBar { background: transparent; border: none; border-bottom: 1px solid transparent; }
+QFrame#guideBar[line="true"] { border-bottom: 1px solid @border; }
 QFrame#vpnFrame { background: transparent; border: 1px solid @border; border-radius: 8px; }
 QFrame#vpnRail { background: transparent; border: none; border-right: 1px solid @border; }
 QListView#posters { background: transparent; border: none; border-radius: 0; }
@@ -299,6 +302,9 @@ QListWidget#guideContents::item:disabled { color: @muted; padding: 0 10px 5px 10
 QListWidget#guideContents::item:hover:!disabled { background: @faint; }
 QListWidget#guideContents::item:selected { background: @soft; color: @text; font-weight: 600; }
 )");
+    // Cards as dark as the page (High Contrast): the chosen tab is told by its outline.
+    const bool flat = t.c(QStringLiteral("bg")) == t.c(QStringLiteral("card"));
+    if (flat) s += QStringLiteral("QTabBar#fileTabs::tab:selected { border: 1px solid @border; border-bottom: none; }\n");
     // The accent and the text, faint, over the background: a chosen button, a tab under the pointer.
     const auto over = [&t](const char* color, double part) {
         const QColor a(t.c(QString::fromLatin1(color))), b(t.c(QStringLiteral("bg")));
@@ -307,7 +313,7 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     };
     s.replace(QStringLiteral("@soft"), over("accent", 0.28));
     s.replace(QStringLiteral("@faint"), over("text", 0.07));
-    s.replace(QStringLiteral("@scroll"), over("text", 0.24));
+    s.replace(QStringLiteral("@scroll"), over("text", flat ? 0.6 : 0.24));
     s.replace(QStringLiteral("@accent_hover"), accentHover(t));
     // Longest keys first, so "@accent" doesn't eat the start of "@accent_text".
     QStringList keys = t.colors.keys();
@@ -318,6 +324,7 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     s.replace(QStringLiteral("@family"), QApplication::font().family());
     s.replace(QStringLiteral("@size"), QString::number(QApplication::font().pointSizeF()));
     const bool darkTheme = !isLight(t.c("bg"));
+    s.replace(QStringLiteral("@open"), isLight(t.c("accent_text")) ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));
     s.replace(QStringLiteral("@down"), darkTheme ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
     s.replace(QStringLiteral("@right"), darkTheme ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));
     s.replace(QStringLiteral("@up"), darkTheme ? QStringLiteral(":/up_light.svg") : QStringLiteral(":/up_dark.svg"));

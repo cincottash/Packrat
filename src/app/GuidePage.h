@@ -12,12 +12,14 @@
 #include <functional>
 
 class GuideButton;
+class QFrame;
 class QLabel;
 class QListWidget;
 class QScrollArea;
 class QStackedWidget;
 class QVBoxLayout;
 class SearchBox;
+class ToolIcon;
 
 class GuidePage : public Page {
     Q_OBJECT
@@ -36,6 +38,7 @@ public:
     void showArticle(const QString& id, const QString& part = QString());   // part: a heading in it to begin at
     void showFor(const QString& page);                                      // what's about this page of the app; else the first view
     void goBack();
+    void goForward();
     QString article() const { return m_article; }                           // empty: the first view
 
     // What the app can see by itself. For a step's `done` name: empty, or a line about it ("This computer is **desk**.").
@@ -52,6 +55,7 @@ protected:
     void hideEvent(QHideEvent* e) override;
     void resizeEvent(QResizeEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
+    bool eventFilter(QObject* o, QEvent* e) override;    // the search fields: Up, Down and Enter are the results'
 
 private:
     struct Place {
@@ -67,8 +71,13 @@ private:
     void addBlocks(QVBoxLayout* to, const QList<core::guide::Block>& blocks, bool now);
     QLabel* words(const QString& text, const char* name = "guideText");
     void showResults(const QString& text, QVBoxLayout* to, bool wide);
+    static QList<GuideButton*> results(const QVBoxLayout* in);
+    void openResult(const QVBoxLayout* in);
     void go(const QString& link);
+    Place here() const;
     void remember();
+    void step(QList<Place>& from, QList<Place>& to);
+    void updateArrows();
     void placeToc();
     void markHere();
     bool isTicked(const core::guide::Article& a, const core::guide::Part& p) const;
@@ -83,7 +92,7 @@ private:
     QTimer m_lookAgain;
     QStackedWidget* m_stack;
     QString m_article;
-    QList<Place> m_before;                         // for Back
+    QList<Place> m_before, m_after;                // for Back and Forward
     qint64 m_filledFor = 0;                        // the window's colors the article was made with
     QStringList m_unfolded;                        // steps that are done but shown whole
 
@@ -102,9 +111,13 @@ private:
     QListWidget* m_contents;
     QScrollArea *m_sideResults, *m_scroll;
     QVBoxLayout* m_sideResultsIn;
+    QFrame* m_bar;                                 // above the article, always in view: back, forward, where one is
+    ToolIcon *m_backButton, *m_forwardButton;
+    QLabel* m_crumb;
     QWidget* m_page = nullptr;
     QWidget* m_toc;
     QVBoxLayout* m_tocIn;
     QHash<QString, QWidget*> m_heads;              // by heading
     QList<QPair<GuideButton*, QWidget*>> m_tocLines;
+    int m_tocClicked = -1, m_tocAt = 0;            // the line clicked, as long as the page stays where that took it
 };

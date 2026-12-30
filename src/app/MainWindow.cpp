@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "AppData.h"
+#include "Asks.h"
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "FileIcons.h"
@@ -16,6 +17,7 @@
 #include "YouTubePage.h"
 #include "core/Format.h"
 
+#include <QAbstractItemView>
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -52,6 +54,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <utility>
 
 namespace {
 
@@ -117,6 +120,11 @@ public:
             p->setPen(Qt::NoPen);
             p->setBrush(pal.color(QPalette::Highlight));
             p->drawRoundedRect(r, 6, 6);
+            if ((o.state & QStyle::State_HasFocus) && o.widget && o.widget->property("keys").toBool()) {   // reached with the Tab key
+                p->setPen(QPen(pal.color(QPalette::HighlightedText), 1.4));
+                p->setBrush(Qt::NoBrush);
+                p->drawRoundedRect(QRectF(r).adjusted(3, 3, -3, -3), 4, 4);
+            }
         } else if (enabled && (o.state & QStyle::State_MouseOver)) {
             QColor c = pal.color(QPalette::Highlight);
             c.setAlphaF(0.22);
@@ -166,6 +174,34 @@ void setShortcutsActive(QMenu* menu, bool active)
 }
 
 QString plainTitle(const QMenu* m) { return QString(m->title()).remove(QLatin1Char('&')); }
+
+// Why Find has nowhere to go on a page; empty: it has.
+QString whyNoFind(const Page* page)
+{
+    if (!page) return {};
+    if (page->key() == QLatin1String("guide") || page->key() == QLatin1String("vpn")) return {};   // they open the place with their search
+    for (const QLineEdit* f : page->findChildren<QLineEdit*>())
+        if (f->placeholderText().startsWith(QLatin1String("Search")) && f->isVisible() && f->isEnabled()) return {};
+    return QStringLiteral("There is nothing to search here.");
+}
+
+// The same for Select All in the List: the pages whose lists take several rows at once.
+QString whyNoSelectAll(const Page* page)
+{
+    static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"), QStringLiteral("transfer"), QStringLiteral("server")};
+    if (!page || !with.contains(page->key())) return QStringLiteral("There is no list here to choose several things in.");
+    for (const QAbstractItemView* v : page->findChildren<QAbstractItemView*>())
+        if (v->isVisible() && v->isEnabled() && v->selectionMode() == QAbstractItemView::ExtendedSelection && v->model() && v->model()->rowCount(v->rootIndex()) > 0) return {};
+    return QStringLiteral("The list is empty.");
+}
+
+// The pages that write down what they do.
+bool hasLog(const Page* page)
+{
+    static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"),
+                                  QStringLiteral("transfer"), QStringLiteral("server"), QStringLiteral("network")};
+    return page && with.contains(page->key());
+}
 
 struct Planned {
     const char* group;
@@ -375,6 +411,11 @@ QWidget* MainWindow::buildSidebar()
         it->setToolTip(QStringLiteral("%1 comes in a later build.").arg(QString::fromLatin1(p.title)));
         m_sidebar->addItem(it);
     }
+    // The open page clicked once more: the guide goes back to its first view.
+    connect(m_sidebar, &QListWidget::itemClicked, this, [this] {
+        if (std::exchange(m_sidebarChanged, false)) return;      // this click opened it
+        if (auto* g = qobject_cast<GuidePage*>(m_stack->currentWidget())) g->showHome();
+    });
     return holder;
 }
 
@@ -416,13 +457,14 @@ void MainWindow::pageChanged()
     for (auto i = m_items.cbegin(); i != m_items.cend(); ++i)
         if (i.value() == it) page = i.key();
     if (!page) return;
+    m_sidebarChanged = m_sidebar->underMouse() && (QApplication::mouseButtons() & Qt::LeftButton);
     m_stack->setCurrentWidget(page);
     m_s.page = page->key();
     for (Page* p : std::as_const(m_pages))
         if (QMenu* m = p->toolsMenu()) setShortcutsActive(m, p == page);
     if (m_showLogAct) {
         const QSignalBlocker b(m_showLogAct);
-        m_showLogAct->setChecked(page->activityShown());
+        m_showLogAct->setChecked(hasLog(page) && page->activityShown());
     }
     if (m_goActions.contains(page->key())) m_goActions.value(page->key())->setChecked(true);
     m_lockBox->setVisible(page->hasCards());   // not on Console
@@ -473,9 +515,17 @@ void MainWindow::buildMenus()
         if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->focusSearch();
     });
     find->setShortcut(QKeySequence::Find);
-    edit->addAction(QStringLiteral("Select &All in the List"), this, [this] {
+    QAction* all = edit->addAction(QStringLiteral("Select &All in the List"), this, [this] {
         if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->selectAll();
     });
+    // What does nothing on the page shown is greyed out and says why.
+    connect(edit, &QMenu::aboutToShow, this, [this, find, all] {
+        const auto* p = qobject_cast<Page*>(m_stack->currentWidget());
+        const QString noFind = whyNoFind(p), noAll = whyNoSelectAll(p);
+        menus::setAvailable(find, noFind.isEmpty(), noFind);
+        menus::setAvailable(all, noAll.isEmpty(), noAll);
+    });
+    menus::releaseOnHide(edit);
 
     // View
     m_viewMenu = mb->addMenu(QStringLiteral("&View"));
@@ -529,6 +579,11 @@ void MainWindow::buildMenus()
     connect(m_showLogAct, &QAction::toggled, this, [this](bool on) {
         if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->setActivityShown(on);
     });
+    connect(m_viewMenu, &QMenu::aboutToShow, this, [this] {
+        menus::setAvailable(m_showLogAct, hasLog(qobject_cast<Page*>(m_stack->currentWidget())), QStringLiteral("This page has no activity log."),
+                            QStringLiteral("The Activity card of the page shown."));
+    });
+    menus::releaseOnHide(m_viewMenu);
     m_detailedAct = m_viewMenu->addAction(QStringLiteral("&Detailed Activity Log"));
     m_detailedAct->setCheckable(true);
     m_detailedAct->setChecked(m_s.detailedLog);
@@ -559,7 +614,7 @@ void MainWindow::buildMenus()
         saveSettingsSoon();
     });
     m_viewMenu->addSeparator();
-    m_viewMenu->addAction(QStringLiteral("&Reset View Options"), this, &MainWindow::resetView);
+    m_viewMenu->addAction(QStringLiteral("&Reset View Options…"), this, &MainWindow::resetView);
     m_viewMenu->setToolTipsVisible(true);
 
     // Go: one item per page, in the sidebar's order (Ctrl+1 ...)
@@ -874,13 +929,13 @@ void MainWindow::askShortcut(Command* c)
     auto* edit = new QKeySequenceEdit(c->keys);
     edit->setMaximumSequenceLength(1);
     edit->setClearButtonEnabled(true);
-    if (auto* box = edit->findChild<QLineEdit*>()) box->setPlaceholderText(QStringLiteral("Press a Shortcut"));
     lay->addWidget(edit);
     auto* error = new QLabel;
     error->setWordWrap(true);
     error->setProperty("tone", QStringLiteral("err"));
     error->hide();
     lay->addWidget(error);
+    connect(edit, &QKeySequenceEdit::keySequenceChanged, error, &QWidget::hide);   // it was about the keys before
     auto* buttons = new QHBoxLayout;
     buttons->addStretch(1);
     auto* ok = new QPushButton(QStringLiteral("OK"));
@@ -911,6 +966,10 @@ void MainWindow::askShortcut(Command* c)
 
 void MainWindow::resetView()
 {
+    if (m_interactive && !asks::sure(this, {QStringLiteral("Put the view back as it was at first?"),
+                                            QStringLiteral("Every page's cards, columns and locks, the sidebar, the units and the window's options. The theme stays."),
+                                            QStringLiteral("Reset"), false, QStringLiteral("Reset View Options")}))
+        return;
     m_s.resetView();
     for (QAction* a : m_themeGroup->actions()) a->setChecked(a->data().toString() == m_s.theme);
     {
