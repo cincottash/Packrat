@@ -8,6 +8,7 @@
 #include <QObject>
 #include <QRect>
 #include <QString>
+#include <QStringList>
 #include <functional>
 
 namespace android_system {
@@ -37,6 +38,14 @@ void leaveApp();                                       // to the phone's home sc
 // Secrets, locked with a key that never leaves Android's key store. Empty: it failed.
 QByteArray seal(const QByteArray& plain);
 QByteArray unseal(const QByteArray& sealed);
+
+// A file chosen in Android's file picker may be read from then on, also after the app was ended (Qt asks for that). This
+// gives it back, when the file isn't needed any more; and, at the start, for all files but these.
+void letGoOfFile(const QString& address);
+void letGoOfFilesBut(const QStringList& needed);
+
+// Android's own word on whether this app has a network now (on a PC: no).
+bool hasNetwork();
 
 // The phone's own unlock (fingerprint, face or PIN).
 bool hasScreenLock();

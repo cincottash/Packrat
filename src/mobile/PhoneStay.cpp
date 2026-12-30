@@ -51,9 +51,10 @@ void PhoneStay::tell()
     if (!android_system::canStay()) return;
     android_system::Stay s;
     const bool connecting = m_server.state() == PhoneServer::State::Connecting;
-    s.on = on() && (m_server.isOn() || connecting);
+    // Also while a transfer waits for the connection: Android wouldn't let the service begin again with the app in the back.
+    s.on = on() && (m_server.isOn() || connecting || !m_files.work().isEmpty());
     if (s.on) {
-        s.title = connecting ? QStringLiteral("Connecting to %1").arg(m_server.name()) : QStringLiteral("Connected to %1").arg(m_server.name());
+        s.title = !m_server.isOn() && m_server.offline() ? QStringLiteral("Waiting for the network") : !m_server.isOn() ? QStringLiteral("Connecting to %1").arg(m_server.name()) : QStringLiteral("Connected to %1").arg(m_server.name());
         s.busy = !m_files.work().isEmpty();
         if (s.busy) {
             s.text = m_files.work();

@@ -47,6 +47,10 @@ in Settings) keeps console sessions, uploads and downloads going. Android shows 
 the progress of a transfer; **Disconnect** in it ends the connection.
 
 When the network goes away, the app says so and connects again by itself as soon as there is one; a console then begins a
-new session. An upload that was cut or stopped goes on where it was when you send the same file again.
+new session. An upload or a download waits: its bar keeps the part that is done and says that it waits for the connection,
+**Stop** ends it, and it goes on by itself from what is really there. Files that were done aren't sent again. An upload also
+goes on after Android has closed the app: open Packrat again, and it continues once that server is connected. One that you
+stopped goes on where it was when you send the same file again. A full drive, a missing permission or a file that was changed
+or is gone ends it at once, with the reason.
 
 What it keeps and what it sends: **[Privacy policy](../PRIVACY.md)**.

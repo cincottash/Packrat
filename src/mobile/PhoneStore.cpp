@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <algorithm>
 
 namespace {
 QString g_folder;
@@ -55,6 +56,16 @@ void PhoneStore::load()
         for (const QJsonValue& v : it.value().toArray()) l << v.toString();
         m_configs.insert(it.key(), l);
     }
+    for (const QJsonValue& v : o.value(QLatin1String("unfinished_uploads")).toArray()) {
+        UnfinishedUpload u{++m_lastUpload, v[QLatin1String("server")].toString(), v[QLatin1String("folder")].toString(), {}};
+        for (const QJsonValue& f : v[QLatin1String("files")].toArray())
+            u.files << UnfinishedUpload::File{f[QLatin1String("address")].toString(), f[QLatin1String("name")].toString(), f[QLatin1String("size")].toInteger(-1)};
+        if (indexOf(u.server) >= 0 && !u.folder.isEmpty() && !u.files.isEmpty()) m_uploads << u;
+    }
+    QStringList needed;
+    for (const UnfinishedUpload& u : std::as_const(m_uploads))
+        for (const UnfinishedUpload::File& f : u.files) needed << f.address;
+    android_system::letGoOfFilesBut(needed);
     m_settings = o.value(QLatin1String("settings")).toObject();
     if (o.contains(QLatin1String("commands"))) {
         for (const QJsonValue& v : o.value(QLatin1String("commands")).toArray())
@@ -83,8 +94,16 @@ void PhoneStore::save()
     for (const SavedCommand& c : m_commands) commands << QJsonObject{{QStringLiteral("name"), c.name}, {QStringLiteral("command"), c.command}};
     QJsonObject configs;
     for (auto it = m_configs.begin(); it != m_configs.end(); ++it) configs.insert(it.key(), QJsonArray::fromStringList(it.value()));
-    const QJsonObject o{{QStringLiteral("servers"), servers}, {QStringLiteral("current"), m_current}, {QStringLiteral("configs"), configs},
-                        {QStringLiteral("commands"), commands}, {QStringLiteral("settings"), m_settings}};
+    QJsonObject o{{QStringLiteral("servers"), servers}, {QStringLiteral("current"), m_current}, {QStringLiteral("configs"), configs},
+                  {QStringLiteral("commands"), commands}, {QStringLiteral("settings"), m_settings}};
+    QJsonArray uploads;
+    for (const UnfinishedUpload& u : std::as_const(m_uploads)) {
+        QJsonArray files;
+        for (const UnfinishedUpload::File& f : u.files)
+            files << QJsonObject{{QStringLiteral("address"), f.address}, {QStringLiteral("name"), f.name}, {QStringLiteral("size"), f.size}};
+        uploads << QJsonObject{{QStringLiteral("server"), u.server}, {QStringLiteral("folder"), u.folder}, {QStringLiteral("files"), files}};
+    }
+    if (!uploads.isEmpty()) o.insert(QStringLiteral("unfinished_uploads"), uploads);
     // In the background: a file is only safe after a flush, which takes seconds while the phone writes something big. Of
     // several waiting only the newest is written.
     const int turn = ++m_saves;
@@ -125,8 +144,11 @@ QString PhoneStore::putServer(core::SshProfile p, const QString& old)
     p.keyData.clear();
     const int i = old.isEmpty() ? -1 : indexOf(old);
     if (i >= 0) {
+        if (!sameServer(m_servers.at(i), p)) forgetUploads([&old](const UnfinishedUpload& u) { return u.server == old; });   // another computer now
         m_servers[i] = p;
         if (old != p.name) {
+            for (UnfinishedUpload& u : m_uploads)
+                if (u.server == old) u.server = p.name;
             if (m_configs.contains(old)) m_configs.insert(p.name, m_configs.take(old));
             if (m_current == old) m_current = p.name;
         }
@@ -147,6 +169,7 @@ void PhoneStore::removeServer(const QString& name)
     if (i < 0) return;
     m_servers.removeAt(i);
     m_configs.remove(name);
+    forgetUploads([&name](const UnfinishedUpload& u) { return u.server == name; });
     const bool used = m_current == name;
     if (used) m_current = m_servers.isEmpty() ? QString() : m_servers.first().name;
     save();
@@ -175,6 +198,70 @@ void PhoneStore::setCommands(const QList<SavedCommand>& c)
     m_commands = c;
     save();
     emit commandsChanged();
+}
+
+UnfinishedUpload PhoneStore::unfinishedUpload() const
+{
+    for (const UnfinishedUpload& u : m_uploads)
+        if (u.server == m_current) return u;
+    return {};
+}
+
+int PhoneStore::rememberUpload(UnfinishedUpload u)
+{
+    u.id = ++m_lastUpload;
+    m_uploads << u;
+    save();
+    return u.id;
+}
+
+void PhoneStore::setUploadSizes(int id, const QList<qint64>& sizes)
+{
+    for (UnfinishedUpload& u : m_uploads) {
+        if (u.id != id || u.files.size() != sizes.size()) continue;
+        for (qsizetype i = 0; i < sizes.size(); ++i) u.files[i].size = sizes.at(i);
+        save();
+    }
+}
+
+void PhoneStore::uploadedFile(int id, const QString& address)
+{
+    for (UnfinishedUpload& u : m_uploads) {
+        if (u.id != id) continue;
+        const auto f = std::find_if(u.files.begin(), u.files.end(), [&address](const UnfinishedUpload::File& x) { return x.address == address; });
+        if (f == u.files.end()) return;
+        const UnfinishedUpload::File gone = *f;
+        u.files.erase(f);
+        letGoOf({gone});
+        save();
+        return;
+    }
+}
+
+void PhoneStore::forgetUpload(int id)
+{
+    const qsizetype before = m_uploads.size();
+    forgetUploads([id](const UnfinishedUpload& u) { return u.id == id; });
+    if (m_uploads.size() != before) save();
+}
+
+void PhoneStore::forgetUploads(const std::function<bool(const UnfinishedUpload&)>& which)
+{
+    QList<UnfinishedUpload::File> files;
+    for (const UnfinishedUpload& u : std::as_const(m_uploads))
+        if (which(u)) files << u.files;
+    m_uploads.removeIf(which);
+    letGoOf(files);
+}
+
+void PhoneStore::letGoOf(const QList<UnfinishedUpload::File>& files)
+{
+    for (const UnfinishedUpload::File& f : files) {
+        const bool needed = std::any_of(m_uploads.cbegin(), m_uploads.cend(), [&f](const UnfinishedUpload& u) {
+            return std::any_of(u.files.cbegin(), u.files.cend(), [&f](const UnfinishedUpload::File& x) { return x.address == f.address; });
+        });
+        if (!needed) android_system::letGoOfFile(f.address);
+    }
 }
 
 void PhoneStore::set(const QString& key, const QJsonValue& v)

@@ -48,6 +48,9 @@ QtObject {
     readonly property int medium: sp(16)
     readonly property int title: sp(19)
 
+    // A number and its unit stay on one line: "126 MB", "2 GB in".
+    function whole(text) { return String(text ?? "").replace(/(\d) (?=([KMGTP]i?)?B\b)/g, "$1\u00a0") }
+
     readonly property int touch: 48           // the smallest comfortable touch target
     readonly property int radius: 12
     readonly property int margin: 16

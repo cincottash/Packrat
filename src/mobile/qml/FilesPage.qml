@@ -477,7 +477,7 @@ AppPage {
     AbstractButton {
         id: newButton
         visible: !page.choosing && !page.files.searching && page.files.folder.length > 0 && !page.win?.keyboardUp && !App.scrollShot.running
-        anchors { right: parent.right; rightMargin: Theme.margin; bottom: bottomBars.top; bottomMargin: Theme.margin }
+        anchors { right: parent.right; rightMargin: Theme.margin; bottom: parent.bottom; bottomMargin: bottomBars.height + bottomBars.anchors.bottomMargin + Theme.margin }
         width: 58
         height: 58
         focusPolicy: Qt.NoFocus
@@ -495,9 +495,12 @@ AppPage {
         color: Theme.bg
     }
 
+    // (The page's own, not its content's: that goes away while the server isn't connected, and a transfer that waits for
+    // the connection still shows how far it is and can be stopped.)
     Column {
         id: bottomBars
-        readonly property bool any: chosenBar.visible || clipBar.visible || workBar.visible
+        parent: page
+        readonly property bool any: chosenBar.visible || clipBar.visible || endedBar.visible || workBar.visible
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 12; bottomMargin: any ? 12 : 0 }
         visible: !App.scrollShot.running
         spacing: 8
@@ -509,7 +512,7 @@ AppPage {
         }
         Bar {
             id: clipBar
-            visible: page.files.clipboard.length > 0 && !page.files.work && !page.choosing
+            visible: App.server.on && page.files.clipboard.length > 0 && !page.files.work && !page.choosing
             height: visible ? Math.max(64, clipText.implicitHeight + 22) : 0
             Words {
                 id: clipText
@@ -562,8 +565,9 @@ AppPage {
             Words {
                 id: workText
                 anchors { left: parent.left; leftMargin: 18; right: stop.left; rightMargin: 10; top: parent.top; topMargin: 14 }
-                text: page.files.work
-                elide: Text.ElideMiddle
+                text: page.files.waiting || page.files.work
+                elide: page.files.waiting ? Text.ElideNone : Text.ElideMiddle
+                wrapMode: page.files.waiting ? Text.Wrap : Text.NoWrap   // (a sentence, with large text)
             }
             ProgressBar {
                 id: workLine
@@ -594,7 +598,7 @@ AppPage {
         }
         Bar {
             id: chosenBar
-            visible: page.choosing
+            visible: App.server.on && page.choosing
             height: visible ? chosenRow.height + 8 : 0
             Row {
                 id: chosenRow

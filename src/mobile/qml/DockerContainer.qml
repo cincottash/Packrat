@@ -32,7 +32,7 @@ AppPage {
             width: parent.width
             height: Math.max(meterName.implicitHeight, meterValue.implicitHeight)
             Muted { id: meterName; text: name }
-            Words { id: meterValue; anchors { right: parent.right; left: meterName.right; leftMargin: 12 } horizontalAlignment: Text.AlignRight; text: value; wrapMode: Text.Wrap }
+            Words { id: meterValue; anchors { right: parent.right; left: meterName.right; leftMargin: 12 } horizontalAlignment: Text.AlignRight; text: Theme.whole(value); wrapMode: Text.Wrap }
         }
         Rectangle {
             width: parent.width

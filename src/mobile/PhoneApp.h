@@ -17,6 +17,7 @@
 
 #include <QMargins>
 #include <QQueue>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
 class QQmlEngine;
@@ -187,6 +188,7 @@ private:
     int m_keyboard = 0;
     double m_fontScale = 1;
     bool m_locked = false, m_unlocking = false, m_begun = false, m_consoleShown = false;
+    QTimer m_noNetwork;                                       // looks whether there is one again
     qint64 m_away = 0;
     QString m_waitingLink;                                              // came while the app was locked
     struct Asked {
