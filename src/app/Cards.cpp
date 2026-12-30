@@ -56,6 +56,37 @@ protected:
     }
 };
 
+// Three dots, painted: as a letter they are too faint in most fonts.
+class Dots : public QToolButton {
+public:
+    Dots()
+    {
+        setObjectName(QStringLiteral("cardMore"));
+        setAutoRaise(true);
+        setFixedSize(22, 20);
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_Hover);
+        setAccessibleName(QStringLiteral("More"));
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        const bool over = underMouse() || isDown();
+        if (over) {
+            QColor back = palette().color(QPalette::WindowText);
+            back.setAlphaF(0.12f);
+            p.setBrush(back);
+            p.drawRoundedRect(rect(), 4, 4);
+        }
+        p.setBrush(palette().color(over ? QPalette::WindowText : QPalette::PlaceholderText));
+        for (const double x : {-5.0, 0.0, 5.0}) p.drawEllipse(QPointF(width() / 2.0 + x, height() / 2.0), 1.6, 1.6);
+    }
+};
+
 constexpr int kSideLeast = 260;   // the side column: at least (or what its cards need) ...
 constexpr int kSideMost = 900;    // ... and at most (and the main column keeps kMainLeast, or what its cards need)
 constexpr int kMainLeast = 560;   // the page's list with all of its columns
@@ -85,6 +116,7 @@ void CardTitle::paintEvent(QPaintEvent* e)
 }
 
 QAbstractButton* cardlock::make() { return new CardLock; }
+QToolButton* cardlock::dots() { return new Dots; }
 
 void cardlock::show(QAbstractButton* button, bool own, bool all)
 {

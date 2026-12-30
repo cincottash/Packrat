@@ -33,6 +33,7 @@ class FileTabs;
 class PathBar;
 class QActionGroup;
 class QBoxLayout;
+class QVBoxLayout;
 class QFrame;
 class QLabel;
 class QPlainTextEdit;
@@ -43,6 +44,7 @@ class QStackedWidget;
 class RemotePreview;
 class SearchBox;
 class ServerButton;
+class SidePanels;
 class SshConnection;
 class Thumbs;
 class ToolIcon;
@@ -86,6 +88,8 @@ public:
     void setActivityShown(bool shown) override;
     bool activityShown() const override;
     void resetView() override;
+    void setCardsLocked(bool locked) override;
+    bool hasCards() const override { return true; }           // Places and the details: their padlocks, and Lock Cards
     void unitsChanged() override;
     void focusSearch() override;
     void selectAll() override;
@@ -177,6 +181,7 @@ private:
     void buildMenu();
     void arrange();                                           // the rows for the look chosen
     void fitPanes();                                          // a narrow page: without the details pane, then without Places
+    void showSides();
     void showRightPage();                                     // the folder, or what to do first
     void refreshServerButtons();
     void fillServerMenu(QMenu* m);
@@ -356,9 +361,11 @@ private:
     ToolIcon* m_quietMoreBtn = nullptr;
 
     // The folder
-    QSplitter* m_split = nullptr;                             // Places | the rest
-    QSplitter* m_inner = nullptr;                             // the folder | its details
+    QSplitter* m_split = nullptr;                             // Places | the rest (or the other way round)
+    QSplitter* m_inner = nullptr;                             // the folder | its details (likewise)
+    SidePanels* m_sides = nullptr;                            // which side Places and the details are at, and their locks
     QWidget* m_left = nullptr;
+    QVBoxLayout* m_leftLay = nullptr;
     PlacesList* m_places = nullptr;
     QStackedWidget* m_pages = nullptr;                        // the notice, the folder
     QWidget* m_notice = nullptr;

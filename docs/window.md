@@ -8,6 +8,8 @@
 
 - **Hide** / **Show** folds a card.
 - Drag a card by its title (or any empty part) to another place or into the other column.
+- On the Overview and VPN pages the cards are on a grid: they can also be made larger or smaller at their lower right corner,
+  and **Customize** chooses which ones there are.
 - The padlock locks one card in place; **Lock Cards** in the header (or the View menu) keeps them all in place; turned
   off, each card's own padlock counts again.
 
@@ -18,6 +20,8 @@
 - **Sidebar:** the panel button at the top left (or Ctrl+B) folds it away and brings it back. Its picture shows which:
   with a filled panel while the sidebar is there, with an arrow while it's folded away.
 - **Panels:** drag the edge between the columns, or the sidebar's edge; double-click it for the usual width.
+- **Files page:** Places and the details can be at either side of the folder: drag them by the strip at their top, which
+  shows when the pointer is over them. Their padlock, or Lock Cards, keeps them there.
 - **Lists:** drag a column's edge to resize it, its heading to move it, click a heading to sort. Right-click a
   heading for **Reset Column Widths**.
 - **Window size:** everything follows it. The page's main list gets the wide column, wherever its card is. In a narrow

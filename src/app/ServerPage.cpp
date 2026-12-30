@@ -10,6 +10,7 @@
 #include "PhoneCodeDialog.h"
 #include "RemotePreview.h"
 #include "ServerDialog.h"
+#include "SidePanels.h"
 #include "SshConnection.h"
 #include "Thumbs.h"
 #include "core/FileKinds.h"
@@ -251,6 +252,7 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     v->addWidget(buildTop());
+    m_sides = new SidePanels(m_s, QStringLiteral("server_panels"), this);
     m_split = new QSplitter(Qt::Horizontal);
     m_split->setObjectName(QStringLiteral("filesSplit"));
     m_split->setHandleWidth(1);
@@ -260,6 +262,11 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_split->setStretchFactor(0, 0);
     m_split->setStretchFactor(1, 1);
     m_split->setSizes({214, 1000});
+    m_leftLay->insertWidget(0, m_sides->add(QStringLiteral("places"), QStringLiteral("Places"), m_left, m_split));
+    m_preview->setStrip(m_sides->add(QStringLiteral("details"), QStringLiteral("the details"), m_preview, m_inner, [this](QMenu* m) {
+        m->addAction(QStringLiteral("Hide the Details"), this, &ServerPage::togglePreview);
+    }));
+    m_sides->start();
     if (!m_s.filesSplit.isEmpty()) m_split->restoreState(m_s.filesSplit);
     if (!m_s.filesInnerSplit.isEmpty()) m_inner->restoreState(m_s.filesInnerSplit);
     for (QSplitter* split : {m_split, m_inner})
@@ -268,6 +275,14 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
             m_s.filesInnerSplit = m_inner->saveState();
             saveSettingsSoon();
         });
+    connect(m_sides, &SidePanels::changed, this, &ServerPage::saveSettingsSoon);
+    connect(m_sides, &SidePanels::moved, this, [this] {
+        m_s.filesSplit = m_split->saveState();
+        m_s.filesInnerSplit = m_inner->saveState();
+        showSides();
+        fitPanes();
+    });
+    showSides();
     v->addWidget(m_split, 1);
 
     m_activity = new QFrame;
@@ -446,7 +461,7 @@ QWidget* ServerPage::buildTop()
     connect(m_viewBtns.at(1), &QToolButton::clicked, this, [this] { setFileView(fileviews::fromKey(m_s.filesIconView, FileView::Large)); });
     connect(m_viewBtns.at(2), &QToolButton::clicked, this, [this] { setFileView(FileView::Columns); });
     connect(m_viewBtns.at(3), &QToolButton::clicked, this, [this] { setFileView(FileView::Gallery); });
-    m_detailsBtn = new ToolIcon(QStringLiteral("details"), QStringLiteral("Details of the chosen item at the right (Alt+P)"));
+    m_detailsBtn = new ToolIcon(QStringLiteral("details"), QStringLiteral("Details of the chosen item (Alt+P)"));
     m_detailsBtn->setCheckable(true);
     connect(m_detailsBtn, &QToolButton::clicked, this, &ServerPage::togglePreview);
     v->addWidget(m_commandRow);
@@ -485,9 +500,13 @@ QWidget* ServerPage::buildLeft()
     m_left->setAttribute(Qt::WA_StyledBackground);
     m_left->setMinimumWidth(150);
     m_left->setMaximumWidth(420);
-    auto* v = new QVBoxLayout(m_left);
-    v->setContentsMargins(10, 12, 10, 10);
+    auto* whole = new QVBoxLayout(m_left);
+    whole->setContentsMargins(10, 3, 10, 10);
+    whole->setSpacing(0);
+    m_leftLay = whole;
+    auto* v = new QVBoxLayout;
     v->setSpacing(8);
+    whole->addLayout(v, 1);
     m_serverCard = new ServerButton(true);
     v->addWidget(m_serverCard);
     for (ServerButton* b : {m_serverPill, m_serverCard})
@@ -878,6 +897,15 @@ void ServerPage::togglePreview()
     const bool on = !m_preview->isVisibleTo(this);
     m_paneAsked = on;
     setPreviewShown(on);
+}
+
+// The Details button shows the side they are at.
+void ServerPage::showSides() { m_detailsBtn->setIconName(m_sides->onRight(QStringLiteral("details")) ? QStringLiteral("details") : QStringLiteral("detailsLeft")); }
+
+void ServerPage::setCardsLocked(bool locked)
+{
+    Page::setCardsLocked(locked);
+    m_sides->setLocked(locked);
 }
 
 bool ServerPage::previewShown() const { return m_s.filesCommandRow ? m_s.serverPreview : m_s.filesQuietDetails; }
@@ -2274,6 +2302,7 @@ bool ServerPage::activityShown() const { return m_s.filesActivity; }
 void ServerPage::resetView()
 {
     m_table->resetColumns();   // widths, order and sort as at the start; Name fills the list again
+    m_sides->reset();
     m_split->setSizes({214, 1000});
     m_inner->setSizes({800, 312});
     m_s.filesSplit.clear();

@@ -21,6 +21,7 @@ Delete moves items to the server's **Trash**. Open it at the left and click **Re
 Alt+Enter opens **Properties**: how much a folder holds, how many files, and who may read or change it.
 ## Change how the page looks
 **View**, **Tabs and Commands** switches between the full look with tabs and buttons and a quiet one with just your files.
+Point at the top of the panel with the drives, or of the details: a grip and a padlock show up. Drag the panel by it to the folder's other side; the padlock keeps it there.
 
 ## Next Steps
 - transfer

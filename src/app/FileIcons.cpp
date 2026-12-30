@@ -77,6 +77,7 @@ const QHash<QString, QString>& all()
         {QStringLiteral("columns"), QStringLiteral("M4 4h16v16H4zM9.3 4v16M14.7 4v16")},
         {QStringLiteral("gallery"), QStringLiteral("M4 4h16v10H4zM4 18h3M10.5 18h3M17 18h3")},
         {QStringLiteral("details"), QStringLiteral("M4 4h16v16H4zM15 4v16")},
+        {QStringLiteral("detailsLeft"), QStringLiteral("M4 4h16v16H4zM9 4v16")},
         // The guide
         {QStringLiteral("phone"), QStringLiteral("M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2")},
         {QStringLiteral("settings"), QStringLiteral("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1")},

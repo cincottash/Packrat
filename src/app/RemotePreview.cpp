@@ -62,6 +62,14 @@ protected:
     }
 };
 
+void RemotePreview::setStrip(QWidget* strip)
+{
+    auto* top = new QHBoxLayout;
+    top->setContentsMargins(10, 3, 10, 0);
+    top->addWidget(strip);
+    static_cast<QVBoxLayout*>(layout())->insertLayout(0, top);
+}
+
 RemotePreview::RemotePreview(QWidget* parent) : QWidget(parent)
 {
     setObjectName(QStringLiteral("detailsPane"));
@@ -76,7 +84,7 @@ RemotePreview::RemotePreview(QWidget* parent) : QWidget(parent)
     whole->addWidget(m_area);
     auto* all = new CardColumn;   // (scrolls only below the least height)
     auto* v = new QVBoxLayout(all);
-    v->setContentsMargins(18, 18, 18, 14);
+    v->setContentsMargins(18, 5, 18, 14);
     v->setSpacing(10);
     m_picture = new QLabel;
     m_picture->setAlignment(Qt::AlignCenter);

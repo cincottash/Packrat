@@ -22,38 +22,6 @@ namespace {
 constexpr int kNarrow = 820;             // below it half as many columns
 const QString kNoCards = QStringLiteral("-");
 
-// Three dots, painted: as a letter they are too faint in most fonts.
-class Dots : public QToolButton {
-public:
-    Dots()
-    {
-        setObjectName(QStringLiteral("cardMore"));
-        setAutoRaise(true);
-        setFixedSize(22, 20);
-        setCursor(Qt::PointingHandCursor);
-        setAttribute(Qt::WA_Hover);
-        setAccessibleName(QStringLiteral("More"));
-        setToolTip(QStringLiteral("What it shows, folding, locking and removing"));
-    }
-
-protected:
-    void paintEvent(QPaintEvent*) override
-    {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(Qt::NoPen);
-        const bool over = underMouse() || isDown();
-        if (over) {
-            QColor back = palette().color(QPalette::WindowText);
-            back.setAlphaF(0.12f);
-            p.setBrush(back);
-            p.drawRoundedRect(rect(), 4, 4);
-        }
-        p.setBrush(palette().color(over ? QPalette::WindowText : QPalette::PlaceholderText));
-        for (const double x : {-5.0, 0.0, 5.0}) p.drawEllipse(QPointF(width() / 2.0 + x, height() / 2.0), 1.6, 1.6);
-    }
-};
-
 // The corner a card is made larger or smaller at.
 class Corner : public QWidget {
 public:
@@ -233,7 +201,8 @@ void DashGrid::make(const QString& id)
     c.show->setText(QStringLiteral("Show ▴"));
     c.show->setCursor(Qt::PointingHandCursor);
     h->addWidget(c.show);
-    c.more = new Dots;
+    c.more = cardlock::dots();
+    c.more->setToolTip(QStringLiteral("What it shows, folding, locking and removing"));
     h->addWidget(c.more);
     c.lock = cardlock::make();
     h->addWidget(c.lock);

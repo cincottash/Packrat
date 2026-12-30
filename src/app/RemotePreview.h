@@ -21,6 +21,7 @@ class RemotePreview : public QWidget {
 public:
     using Facts = QList<QPair<QString, QString>>;                  // "Size", "7.8 GB"
     explicit RemotePreview(QWidget* parent = nullptr);
+    void setStrip(QWidget* strip);                                 // at its top: what the panel is moved by (SidePanels)
     void showMessage(const QString& text);                         // nothing chosen, several chosen, ...
     void showItem(const core::RemoteEntry& e, const QString& name, const QStringList& chips, const Facts& facts);
     void setImage(const QPixmap& img);                             // its picture
