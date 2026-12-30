@@ -1265,7 +1265,6 @@ void StagingPage::applyLook()
                        QColor(t.c(QStringLiteral("warn"))));
 }
 
-void StagingPage::setCardsLocked(bool locked) { m_cards->setLocked(locked); }
 void StagingPage::setActivityShown(bool shown) { setCardOpen(kActivity, shown); }
 bool StagingPage::activityShown() const { return m_cards->isOpen(kActivity); }
 

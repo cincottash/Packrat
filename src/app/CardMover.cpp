@@ -141,6 +141,13 @@ QString CardMover::columnOf(const QString& title) const
     return c >= 0 ? m_columns.at(c).name : QString();
 }
 
+bool CardMover::hasCards(const QString& column) const
+{
+    for (QFrame* f : columnCards(columnIndex(column)))
+        if (!f->isHidden() || m_slides.contains(f)) return true;   // (a sliding card is hidden behind its picture)
+    return false;
+}
+
 QString CardMover::spotColumn() const
 {
     return m_dragging && m_spotColumn >= 0 ? m_columns.at(m_spotColumn).name : QString();
@@ -386,6 +393,7 @@ void CardMover::start(QFrame* card, const QPointF& pressGlobal)
     m_ghost->raise();
     QApplication::setOverrideCursor(Qt::ClosedHandCursor);
     m_scrollTimer.start();
+    emit started();
 }
 
 // The place among the column's free cards for a pointer at height y of the column: in front of the first one whose
@@ -428,6 +436,10 @@ void CardMover::putSpot(int column, int index)
     for (int c : touched)
         for (QFrame* f : columnCards(c)) before.insert(f, shownAt(f));
     m_columns.at(m_spotColumn).layout->removeWidget(m_spot);
+    // In another column a tall card's place is a part of it: whole, it would push the cards there out of sight, and a
+    // place below them couldn't be reached.
+    const int whole = m_dragging->height();
+    m_spot->setFixedHeight(column == m_originColumn ? whole : qMin(whole, qMax(120, m_columns.at(column).area->height() / 3)));
     m_spotColumn = column;
     m_spotSlot = index;
     for (int c : touched) {
@@ -546,6 +558,7 @@ void CardMover::finish(const QPointF& global)
     m_spotColumn = m_spotSlot = -1;
     m_plans.clear();
     if (movedIt) emit moved();
+    emit ended();
 }
 
 void CardMover::autoScroll()

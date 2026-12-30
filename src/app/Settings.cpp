@@ -21,6 +21,7 @@ void fields(Settings& s, F&& f)
     f("right_cards", s.rightCards);
     f("lock_cards", s.lockCards);
     f("locked_cards", s.lockedCards);
+    f("board_cards", s.boardCards);
     f("guide_ticks", s.guideTicks);
     f("sidebar_hidden", s.sidebarHidden);
     f("panel_widths", s.panelWidths);
@@ -140,11 +141,27 @@ void get(const QJsonObject& o, const char* k, QStringList& v)
     for (const QJsonValue& x : o.value(QLatin1String(k)).toArray()) v << x.toString();
 }
 
+void get(const QJsonObject& o, const char* k, std::map<QString, QStringList>& v)
+{
+    if (!o.value(QLatin1String(k)).isObject()) return;
+    for (auto& one : v) one.second.clear();   // (never erased: Cards keep pointers to them)
+    const QJsonObject all = o.value(QLatin1String(k)).toObject();
+    for (auto it = all.begin(); it != all.end(); ++it)
+        for (const QJsonValue& x : it.value().toArray()) v[it.key()] << x.toString();
+}
+
 void put(QJsonObject& o, const char* k, const QString& v) { o[QLatin1String(k)] = v; }
 void put(QJsonObject& o, const char* k, bool v) { o[QLatin1String(k)] = v; }
 void put(QJsonObject& o, const char* k, int v) { o[QLatin1String(k)] = v; }
 void put(QJsonObject& o, const char* k, const QByteArray& v) { o[QLatin1String(k)] = QString::fromLatin1(v.toBase64()); }
 void put(QJsonObject& o, const char* k, const QStringList& v) { o[QLatin1String(k)] = QJsonArray::fromStringList(v); }
+void put(QJsonObject& o, const char* k, const std::map<QString, QStringList>& v)
+{
+    QJsonObject all;
+    for (const auto& [name, list] : v)
+        if (!list.isEmpty()) all[name] = QJsonArray::fromStringList(list);
+    o[QLatin1String(k)] = all;
+}
 
 template <typename T>
 void pick(T& v, std::initializer_list<T> allowed, const T& fallback)
@@ -245,6 +262,10 @@ bool Settings::resetLayout()
         changed = changed || !list->isEmpty();
         list->clear();
     }
+    for (auto& one : boardCards) {
+        changed = changed || !one.second.isEmpty();
+        one.second.clear();
+    }
     // The lists' own states (also kept when nothing was dragged, so they don't count as a change).
     for (QByteArray* state : {&tableState, &stagingTableState, &serverTableState, &filesSplit, &filesInnerSplit, &torrentsTableState,
                               &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState,
@@ -282,7 +303,7 @@ QStringList* Settings::cardOrder(const QString& page, bool left)
     if (page == QLatin1String("torrents")) return left ? &torrentsLeftCards : &torrentsRightCards;
     if (page == QLatin1String("transfer")) return left ? &transferLeftCards : &transferRightCards;
     if (page == QLatin1String("network")) return left ? &networkLeftCards : &networkRightCards;
-    return nullptr;
+    return &boardCards[page + (left ? QStringLiteral("/left") : QStringLiteral("/right"))];
 }
 
 void Settings::resetOptions()

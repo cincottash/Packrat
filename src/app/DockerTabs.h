@@ -1,5 +1,6 @@
 // What's under the Docker page's tabs: containers, Compose stacks, images, volumes and networks. Each is a list with a
-// search field, a menu for each row and, for containers and stacks, everything about the chosen one beside it.
+// search field, a menu for each row and, for containers and stacks, everything about the chosen one beside it. The list
+// and the chosen one are cards: dragged, sized, folded and locked as on the other pages (CardBoard).
 #pragma once
 
 #include "DockerHost.h"
@@ -7,8 +8,8 @@
 
 #include <QWidget>
 
+class CardBoard;
 class QComboBox;
-class QFrame;
 class QHBoxLayout;
 class QLineEdit;
 class QMenu;
@@ -17,9 +18,9 @@ class QToolButton;
 class QVBoxLayout;
 
 // The chosen thing beside its list: its name, what's known about it (values change in place), and its buttons.
-class DetailsCard : public QFrame {
+class DetailsCard : public QWidget {
 public:
-    explicit DetailsCard(QWidget* parent = nullptr);
+    explicit DetailsCard(QLabel* title);   // title: of the card it is in
     void setTitle(const QString& text);
     void setFacts(const QList<QPair<QString, QString>>& facts, const QHash<QString, QString>& tones = {});   // tones: by the fact's name
     // Right under the name, so that the buttons are there in a low window too; and below the facts.
@@ -61,8 +62,8 @@ protected:
     virtual void chosenChanged() {}                        // another row was chosen, or its values are new
     virtual void open(const QString&) {}                   // double-clicked
     // The search field, the Show box ("all" first) and the list. least, widths, fill: as in ListColumns; the first
-    // column is the name, the last one the three dots.
-    void build(const QString& placeholder, const QList<QPair<QString, QString>>& shows, const QStringList& headers,
+    // column is the name, the last one the three dots. title: the list's card.
+    void build(const QString& title, const QString& placeholder, const QList<QPair<QString, QString>>& shows, const QStringList& headers,
                const QList<pagetable::RowDelegate::Kind>& kinds, ListColumns columns, QByteArray* state);
     QPushButton* addButton(const QString& text, const QString& tip, std::function<void()> run);   // beside the Show box
     DetailsCard* addDetails();
@@ -71,7 +72,6 @@ protected:
     DockerHost::Done told(const QString& good);
     // Asks, then starts it (the row shows how far it is). gone: something is taken away for it.
     void sure(const core::ts::Ask& ask, std::function<void()> run, bool gone = false);
-    void resizeEvent(QResizeEvent* e) override;
     void showDetails();
 
     DockerHost& m_d;
@@ -85,8 +85,10 @@ private:
     QLineEdit* m_search = nullptr;
     QComboBox* m_show = nullptr;
     QHBoxLayout* m_top = nullptr;
-    QHBoxLayout* m_outer = nullptr;
+    CardBoard* m_board = nullptr;
     DetailsCard* m_details = nullptr;
+    QString m_title;
+    bool m_finished = false;
 };
 
 class ContainersTab : public DockerTab {

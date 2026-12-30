@@ -57,6 +57,26 @@ protected:
 };
 
 constexpr int kSideLeast = 260;   // the side column: at least (or what its cards need) ...
+// Shortened in a card too narrow for it (a container's or a machine's name), without a say in how narrow that is.
+class CardTitle : public QLabel {
+public:
+    using QLabel::QLabel;
+    QSize minimumSizeHint() const override { return QSize(qMin(60, QLabel::minimumSizeHint().width()), QLabel::minimumSizeHint().height()); }
+
+protected:
+    void paintEvent(QPaintEvent* e) override
+    {
+        const QString shown = fontMetrics().elidedText(text(), Qt::ElideMiddle, contentsRect().width());
+        if (shown == text()) {
+            QLabel::paintEvent(e);
+            return;
+        }
+        QPainter p(this);
+        p.setPen(palette().color(foregroundRole()));
+        p.drawText(contentsRect(), int(alignment()), shown);
+    }
+};
+
 constexpr int kSideMost = 900;    // ... and at most (and the main column keeps kMainLeast, or what its cards need)
 constexpr int kMainLeast = 560;   // the page's list with all of its columns
 constexpr int kMainGood = 720;    // ... and with its names whole, as a rule
@@ -137,7 +157,7 @@ QFrame* Cards::make(const QString& title, QVBoxLayout** body, QLabel** titleLabe
     auto* headRow = new QWidget;
     auto* head = new QHBoxLayout(headRow);
     head->setContentsMargins(0, 0, 0, 0);
-    auto* t = new QLabel(title);
+    auto* t = new CardTitle(title);
     t->setObjectName(QStringLiteral("cardTitle"));
     head->addWidget(t, 1);
     auto* lock = new CardLock;
@@ -190,6 +210,7 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     m_leftOrder = leftOrder;
     m_rightOrder = rightOrder;
     m_tall = tall;
+    if (m_main.isEmpty()) m_main = tall.value(0);
     // The right column scrolls too, as the left one does (and both of Mandelscape's): with cards moved into it, it
     // can need more height than the window has, and would otherwise squeeze them or make the window taller than
     // the screen. While everything fits it looks and stretches as before.
@@ -223,6 +244,33 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
         updateStretch();
         fit();   // the main card may be in the other column now
         emit changed();
+    });
+    // An empty column isn't shown (the user, 2026-12-29: "whatever format I want": everything under one another is one
+    // of them), except while a card is held: then it is the place to drop it.
+    connect(m_mover, &CardMover::started, this, [this] {
+        QWidget* side = mainLeft() ? m_rightArea : m_leftArea;
+        if (!side || !side->isHidden()) return;
+        m_asked = 0;
+        side->show();
+        setSideWidth(usualSide());
+        if (!m_dropHint) {
+            m_dropHint = new QFrame;
+            m_dropHint->setObjectName(QStringLiteral("dropSpot"));
+            m_dropHint->setAttribute(Qt::WA_TransparentForMouseEvents);
+            auto* l = new QVBoxLayout(m_dropHint);
+            auto* t = new QLabel(QStringLiteral("Drop a Card Here"));
+            t->setObjectName(QStringLiteral("muted"));
+            t->setAlignment(Qt::AlignCenter);
+            l->addWidget(t);
+        }
+        m_dropHint->setParent(side);
+        m_dropHint->setGeometry(0, 0, side->width(), qMin(side->height(), 160));
+        m_dropHint->show();
+        m_dropHint->lower();
+    });
+    connect(m_mover, &CardMover::ended, this, [this] {
+        if (m_dropHint) m_dropHint->hide();
+        fit();
     });
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it)
         if (!isOpen(it.key())) setOpen(it.key(), false, false);
@@ -317,7 +365,8 @@ int Cards::leftWidth() const { return m_leftArea ? m_leftArea->width() : kLeftWi
 
 bool Cards::mainLeft() const
 {
-    return m_mover && !m_tall.isEmpty() && m_mover->columnOf(m_tall.first()) == QLatin1String("left");
+    if (m_mover && m_mover->dragging()) return m_wasLeft;   // (the held card is in no column)
+    return m_mover && !m_main.isEmpty() && m_mover->columnOf(m_main) == QLatin1String("left");
 }
 
 // The side column's width is kept for the side it is on: what suits the settings' column needn't suit the other one.
@@ -344,7 +393,13 @@ int Cards::widthFor(int side, int main) const
     const QWidget* parent = m_leftArea ? m_leftArea->parentWidget() : nullptr;
     const QMargins m = parent && parent->layout() ? parent->layout()->contentsMargins() : QMargins();
     const bool left = mainLeft();
+    if (sideEmpty()) return m.left() + m.right() + qMax(main, leastOf(left));
     return m.left() + m.right() + gapOf(m_leftArea) + qMax(side, leastOf(!left)) + qMax(main, leastOf(left));
+}
+
+bool Cards::sideEmpty() const
+{
+    return m_mover && !m_main.isEmpty() && !m_mover->hasCards(mainLeft() ? QStringLiteral("right") : QStringLiteral("left"));
 }
 
 int Cards::neededWidth() const { return widthFor(kSideLeast, kMainLeast); }
@@ -355,6 +410,7 @@ int Cards::goodWidth() const { return widthFor(kLeftWidth, kMainGood); }
 int Cards::usualSide() const
 {
     const int room = columnsRoom();
+    if (m_even && room > 0) return clampSide(qMin(room / 2, room - kMainGood));
     return clampSide(room > 0 ? qMin(kLeftWidth, room - kMainGood) : kLeftWidth);
 }
 
@@ -388,6 +444,11 @@ void Cards::setSideWidth(int px)
 void Cards::fit()
 {
     if (!m_leftArea || !m_mover || m_mover->dragging()) return;   // (a held card's place changes the columns)
+    const bool empty = sideEmpty();
+    m_wasLeft = mainLeft();
+    (mainLeft() ? m_leftArea : m_rightArea)->setVisible(true);
+    (mainLeft() ? m_rightArea : m_leftArea)->setVisible(!empty);
+    if (m_edge) m_edge->setOff(empty);
     const int asked = m_asked > 0 ? m_asked : m_s.panelWidth(widthKey(), 0);
     setSideWidth(asked > 0 ? clampSide(asked) : usualSide());
     const QSize need(neededWidth(), goodWidth());

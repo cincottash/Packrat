@@ -378,7 +378,6 @@ QString YouTubePage::badge() const
     return left > 0 ? core::fmt::count(left) : QString();
 }
 
-void YouTubePage::setCardsLocked(bool locked) { m_cards->setLocked(locked); }
 
 void YouTubePage::setActivityShown(bool shown) { setCardOpen(kActivity, shown); }
 bool YouTubePage::activityShown() const { return m_cards->isOpen(kActivity); }

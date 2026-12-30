@@ -90,7 +90,7 @@ private:
     // The first view
     QScrollArea* m_home;
     QWidget* m_homeIn;
-    QLabel *m_question, *m_startHead, *m_topicsHead, *m_problemsHead, *m_offline;
+    QLabel *m_question, *m_startHead, *m_topicsHead, *m_problemsHead;
     SearchBox* m_homeSearch;
     QList<GuideButton*> m_cards, m_topics, m_problems;
     QWidget* m_homeResults;

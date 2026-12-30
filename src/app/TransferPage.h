@@ -39,7 +39,6 @@ public:
     QString badge() const override;
     QString statusText() const override;
     QString statusTone() const override;
-    void setCardsLocked(bool locked) override;
     void setActivityShown(bool shown) override;
     bool activityShown() const override;
     void resetView() override;

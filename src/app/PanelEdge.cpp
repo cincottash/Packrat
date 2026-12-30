@@ -26,8 +26,15 @@ void PanelEdge::place()
     // On the panel's right edge, above everything beside it.
     const QRect r = m_panel->geometry();
     setGeometry(r.right() + 1 - m_inset, r.top(), m_width, r.height());
-    setVisible(m_panel->isVisibleTo(parentWidget()));
+    setVisible(!m_off && m_panel->isVisibleTo(parentWidget()));
     raise();
+}
+
+void PanelEdge::setOff(bool off)
+{
+    if (off == m_off) return;
+    m_off = off;
+    place();
 }
 
 bool PanelEdge::eventFilter(QObject* o, QEvent* e)

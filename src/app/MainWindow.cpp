@@ -322,6 +322,7 @@ QWidget* MainWindow::buildHeader()
     // cards the way groundhog does it"): one box for every card; each card's own padlock comes back when it's off.
     // Shown on the pages that have cards.
     m_lockBox = new QCheckBox(QStringLiteral("Lock Cards"));
+    m_lockBox->setObjectName(QStringLiteral("lockCards"));
     m_lockBox->setToolTip(kLockCardsTip);
     m_lockBox->setChecked(m_s.lockCards);
     connect(m_lockBox, &QCheckBox::toggled, this, [this](bool on) {
@@ -378,7 +379,7 @@ void MainWindow::addPage(Page* page, QListWidgetItem* item)
     m_stack->addWidget(page);
     item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
     item->setToolTip(QString());
-    if (Cards* c = page->findChild<Cards*>(Qt::FindDirectChildrenOnly))
+    for (Cards* c : page->findChildren<Cards*>())   // (its own, or one for each of its tabs)
         connect(c, &Cards::needChanged, this, [this] { m_fitSidebarSoon.start(); });   // not in the middle of a page's own layout
     connect(page, &Page::badgeChanged, this, &MainWindow::updateBadges);
     connect(page, &Page::statusChanged, this, &MainWindow::updateHeader);
@@ -418,7 +419,7 @@ void MainWindow::pageChanged()
         m_showLogAct->setChecked(page->activityShown());
     }
     if (m_goActions.contains(page->key())) m_goActions.value(page->key())->setChecked(true);
-    m_lockBox->setVisible(page->findChild<Cards*>(Qt::FindDirectChildrenOnly) != nullptr);   // not on Console
+    m_lockBox->setVisible(page->hasCards());   // not on Console
     updateHeader();
     saveSettingsSoon();
 }
@@ -972,9 +973,9 @@ int MainWindow::pagesNeed(bool good) const
 {
     int need = 0;
     for (const Page* p : m_pages) {
-        const Cards* c = p->findChild<Cards*>(Qt::FindDirectChildrenOnly);
+        const int cards = p->cardsNeed(good);
         const QFrame* bar = p->findChild<QFrame*>(QStringLiteral("bottomBar"));
-        need = qMax(need, qMax(!c ? p->minimumSizeHint().width() : good ? c->goodWidth() : c->neededWidth(), bar ? bar->minimumSizeHint().width() : 0));
+        need = qMax(need, qMax(cards < 0 ? p->minimumSizeHint().width() : cards, bar ? bar->minimumSizeHint().width() : 0));
     }
     return need;
 }

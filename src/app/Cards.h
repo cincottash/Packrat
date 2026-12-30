@@ -81,6 +81,10 @@ public:
     bool mainLeft() const;                                         // the main card is in the left column
     int neededWidth() const;                                       // the page's width with both columns whole
     int goodWidth() const;                                         // ... and with room for the names in the main list
+    void setMain(const QString& title) { m_main = title; }         // whose column takes the page's width (else: the first tall one)
+    void setEven(bool even) { m_even = even; }                     // both columns as wide until the edge is dragged
+    void fitNow() { fit(); }                                       // a card was shown or hidden by its page
+    bool sideEmpty() const;                                        // no card in the side column: the main one has it all
 
 signals:
     void changed();                 // something to save
@@ -124,7 +128,11 @@ private:
     QStringList* m_leftOrder = nullptr;
     QStringList* m_rightOrder = nullptr;
     QStringList m_tall;
+    QString m_main;
     QTimer m_fitSoon;               // a card's content changed: it may need another width
     QSize m_need;                   // neededWidth() and goodWidth(), as last told
     int m_asked = 0;                // the side column's width while the edge is dragged (0: the kept one counts)
+    bool m_even = false;
+    bool m_wasLeft = false;         // mainLeft() before a card was picked up
+    QFrame* m_dropHint = nullptr;   // in the empty side column while a card is held
 };

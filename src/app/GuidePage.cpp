@@ -129,7 +129,6 @@ void GuidePage::buildHome()
     m_startHead = label(m_guide.groups.isEmpty() ? QString() : m_guide.groups.first().name, "guideHeading");
     m_topicsHead = label(QStringLiteral("All Topics"), "guideHeading");
     m_problemsHead = label(QStringLiteral("Something's Not Working?"), "guideHeading");
-    m_offline = label(QStringLiteral("The guide is part of the app: it works without the internet."), "muted");
     if (!m_guide.groups.isEmpty())
         for (const QString& id : m_guide.groups.first().articles) {
             auto* b = new GuideButton(GuideButton::Card, in);
@@ -195,7 +194,7 @@ void GuidePage::arrangeHome()
     y += 46 + 26;
 
     const bool searching = !m_homeSearch->text().trimmed().isEmpty();
-    for (QWidget* b : std::initializer_list<QWidget*>{m_startHead, m_topicsHead, m_problemsHead, m_offline}) b->setVisible(!searching);
+    for (QWidget* b : std::initializer_list<QWidget*>{m_startHead, m_topicsHead, m_problemsHead}) b->setVisible(!searching);
     for (const auto& l : {m_cards, m_topics, m_problems})
         for (GuideButton* b : l) b->setVisible(!searching);
     m_homeResults->setVisible(searching);
@@ -237,9 +236,7 @@ void GuidePage::arrangeHome()
         b->setGeometry(px, py, pw, h);
         py += h;
     }
-    y = qMax(ty, py) + 26;
-    m_offline->setGeometry(x, y, w, m_offline->sizeHint().height());
-    m_homeIn->setMinimumHeight(y + m_offline->height() + 20);
+    m_homeIn->setMinimumHeight(qMax(ty, py) + 26);
 }
 
 // ---- An article --------------------------------------------------------------------------------------------------

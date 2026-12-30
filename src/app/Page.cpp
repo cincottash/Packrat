@@ -1,6 +1,9 @@
 ﻿#include "Page.h"
 
+#include "Cards.h"
+
 #include <QAbstractItemView>
+#include <QLayout>
 #include <QNetworkReply>
 #include <QProcess>
 
@@ -8,6 +11,23 @@ void Page::unitsChanged()
 {
     // Lists and tables ask their models again, which format with the units now chosen.
     for (QAbstractItemView* v : findChildren<QAbstractItemView*>()) v->viewport()->update();
+}
+
+void Page::setCardsLocked(bool locked)
+{
+    for (Cards* c : findChildren<Cards*>()) c->setLocked(locked);
+}
+
+int Page::cardsNeed(bool good) const
+{
+    int need = -1;
+    for (const Cards* c : findChildren<Cards*>()) {
+        int around = 0;   // what is left and right of a tab's cards
+        for (const QWidget* w = qobject_cast<QWidget*>(c->parent()); w && w != this; w = w->parentWidget())
+            if (const QWidget* p = w->parentWidget(); p && p->layout()) around += p->layout()->contentsMargins().left() + p->layout()->contentsMargins().right();
+        need = qMax(need, around + (good ? c->goodWidth() : c->neededWidth()));
+    }
+    return need;
 }
 
 Page::~Page()

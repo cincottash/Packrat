@@ -822,7 +822,6 @@ void TransferPage::done(bool ok, const QString& message, bool dryRun)
 QString TransferPage::badge() const { return m_fileModel->rowCount() > 0 ? core::fmt::count(m_fileModel->rowCount()) : QString(); }
 QString TransferPage::statusText() const { return m_running ? (m_dryRun ? QStringLiteral("● Previewing") : QStringLiteral("● Sending")) : QStringLiteral("● Ready"); }
 QString TransferPage::statusTone() const { return m_running ? QStringLiteral("idle") : QStringLiteral("ok"); }
-void TransferPage::setCardsLocked(bool locked) { m_cards->setLocked(locked); }
 void TransferPage::setActivityShown(bool shown) { m_cards->setOpen(kActivity, shown); }
 bool TransferPage::activityShown() const { return m_cards->isOpen(kActivity); }
 void TransferPage::resetView()

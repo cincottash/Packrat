@@ -55,10 +55,13 @@ public:
     void applyOrder(const QString& column, const QStringList& titles);
     void setSlideMs(int ms) { m_slideMs = ms; }                // tests: 0, no sliding
     bool dragging() const { return m_dragging != nullptr; }
+    bool hasCards(const QString& column) const;                // one that isn't hidden by its page
     QString spotColumn() const;                                // tests: the column the outline is in ("" without a drag)
 
 signals:
     void moved();                                              // a card was let go in another place (any column)
+    void started();                                            // a card was picked up
+    void ended();                                              // ... and let go, moved or not
 
 protected:
     bool eventFilter(QObject* watched, QEvent* e) override;

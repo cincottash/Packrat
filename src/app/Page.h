@@ -23,7 +23,10 @@ public:
     virtual QString statusText() const { return QStringLiteral("● Ready"); }
     virtual QString statusTone() const { return QStringLiteral("ok"); }   // ok, warn, err, idle
     virtual void applyLook() {}                    // after a theme change
-    virtual void setCardsLocked(bool) {}
+    virtual void setCardsLocked(bool locked);      // Lock Cards: every card of the page, on its tabs too
+    // The width the page needs for its cards (-1: it has none), at least or with the names in its lists whole.
+    virtual int cardsNeed(bool good) const;
+    virtual bool hasCards() const { return cardsNeed(false) >= 0; }
     virtual void setActivityShown(bool) {}
     virtual bool activityShown() const { return true; }
     virtual void resetView() {}                    // its part of View > Reset View Options

@@ -11,6 +11,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <map>
+
 struct Settings {
     // View options (View > Reset View Options)
     QString theme = QStringLiteral("dark");
@@ -114,6 +116,8 @@ struct Settings {
     bool transferRemoveAfter = false;    // take the sent files out of the Ready folder
     QStringList transferLeftCards, transferRightCards;
 
+    std::map<QString, QStringList> boardCards;   // the cards of tabs (CardBoard): "docker_containers/left"...
+
     // Docker (its own page)
     QString dockerServer;                // by name; empty: the Files page's
     bool dockerConnects = false;         // the page connects by itself when it's opened (after the first time)
@@ -146,7 +150,7 @@ struct Settings {
     // A panel's dragged width (panelWidths), or `usual` when it was never dragged; px <= 0 forgets it.
     int panelWidth(const QString& key, int usual) const;
     void setPanelWidth(const QString& key, int px);
-    // The saved order of a page's left or right column of cards (nullptr: a page without one).
+    // The saved order of a page's or a tab's left or right column of cards (stays where it is: Cards keeps the pointer).
     QStringList* cardOrder(const QString& page, bool left);
     // Keyboard shortcuts changed from their defaults (Settings window, or a right-click on a menu command):
     // "id=Ctrl+Shift+X" (Qt's portable text), "id=" for none.
