@@ -1,18 +1,24 @@
 #include "ServerPage.h"
 
+#include "ActivityLog.h"
 #include "AppData.h"
+#include "Asks.h"
 #include "FileDialogs.h"
 #include "FileIcons.h"
 #include "FilesChrome.h"
 #include "MenuHelp.h"
 #include "Net.h"
+#include "Notice.h"
 #include "PathBar.h"
 #include "PhoneCodeDialog.h"
 #include "RemotePreview.h"
 #include "ServerDialog.h"
+#include "SidePanels.h"
 #include "SshConnection.h"
+#include "Themes.h"
 #include "Thumbs.h"
 #include "core/FileKinds.h"
+#include "core/Jellyfin.h"
 #include "core/Format.h"
 
 #include <QActionGroup>
@@ -30,7 +36,6 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
-#include <QPlainTextEdit>
 #include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
@@ -50,7 +55,7 @@ namespace {
 QString baseName(const QString& path) { return path.section(QLatin1Char('/'), -1); }
 
 // What a folder is called on a tab, as the title and in the search box.
-QString folderName(const QString& path) { return path == QLatin1String("/") ? QStringLiteral("Whole Server") : baseName(path); }
+QString folderName(const QString& path) { return path == QLatin1String("/") ? QStringLiteral("System Drive") : baseName(path); }
 
 const QString kBusy = QStringLiteral("Wait for the files being copied, or stop them.");
 
@@ -78,6 +83,7 @@ public:
     QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
         const QFontMetrics fm(o.font);
+        if (i.data(PlacesList::UsedRole).isValid()) return QSize(80, fm.height() + 27);   // its bar below the name
         return QSize(80, i.data(PlacesList::HeadingRole).toBool() ? fm.height() + (i.row() == 0 ? 12 : 22) : fm.height() + 17);
     }
     void paint(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override
@@ -104,15 +110,31 @@ public:
             p->drawRoundedRect(target ? r.adjusted(1, 1, -1, -1) : r, 7, 7);
         }
         const QColor text = pal.color(on ? QPalette::Text : QPalette::PlaceholderText);
-        QColor icon = selected ? icons::colorOf(core::files::Kind::Folder, pal) : pal.color(QPalette::PlaceholderText);
-        icons::paint(p, i.data(PlacesList::IconRole).toString(), QRectF(r.left() + 10, r.center().y() - 8.5, 17, 17), icon);
+        const QColor accent = icons::colorOf(core::files::Kind::Folder, pal);
+        QColor icon = selected ? accent : pal.color(QPalette::PlaceholderText);
+        const QVariant used = i.data(PlacesList::UsedRole);
+        const QRectF line = used.isValid() ? r.adjusted(0, 3, 0, -10) : r;   // the name's; a drive's bar is under it, in the same highlight
+        icons::paint(p, i.data(PlacesList::IconRole).toString(), QRectF(r.left() + 10, line.center().y() - 8.5, 17, 17), icon);
         const QString count = i.data(PlacesList::CountRole).toString();
-        const int cw = count.isEmpty() ? 0 : fm.horizontalAdvance(count) + 12;
+        // A narrow column: the name counts more than the free space, which is in the tooltip too.
+        const int full = fm.horizontalAdvance(count) + 12;
+        const bool room = !used.isValid() || r.width() - 46 - full >= qMin(70, fm.horizontalAdvance(i.data().toString()));
+        const int cw = count.isEmpty() || !room ? 0 : full;
         p->setFont(o.font);
         p->setPen(pal.color(QPalette::PlaceholderText));
-        p->drawText(r.adjusted(0, 0, -10, 0), Qt::AlignVCenter | Qt::AlignRight, count);
+        if (room) p->drawText(line.adjusted(0, 0, -10, 0), Qt::AlignVCenter | Qt::AlignRight, count);
+        if (used.isValid()) {
+            const double part = qBound(0.0, used.toDouble(), 1.0);
+            const QRectF bar(r.left() + 38, r.bottom() - 11, qMax(10.0, r.width() - 48), 5);
+            p->setPen(Qt::NoPen);
+            const themes::Theme* theme = themes::now();
+            p->setBrush(theme && theme->c(QStringLiteral("bg")) == theme->c(QStringLiteral("card")) ? QColor(theme->c(QStringLiteral("track"))) : pal.color(QPalette::Mid));
+            p->drawRoundedRect(bar, 2.5, 2.5);
+            p->setBrush(part > 0.93 ? QColor(0xe5, 0x6b, 0x5c) : accent);   // nearly full: in the color of a warning
+            p->drawRoundedRect(QRectF(bar.left(), bar.top(), qMax(5.0, bar.width() * part), bar.height()), 2.5, 2.5);
+        }
         p->setPen(text);
-        const QRectF t = r.adjusted(38, 0, -8 - cw, 0);
+        const QRectF t = line.adjusted(38, 0, -8 - cw, 0);
         p->drawText(t, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(i.data().toString(), Qt::ElideMiddle, int(t.width())));
         p->restore();
     }
@@ -132,6 +154,12 @@ PlacesList::PlacesList(QWidget* parent) : QListWidget(parent)
     setContextMenuPolicy(Qt::CustomContextMenu);
     setAcceptDrops(true);
     setDropIndicatorShown(false);
+}
+
+void PlacesList::mousePressEvent(QMouseEvent* e)
+{
+    if (e->button() == Qt::LeftButton) QListWidget::mousePressEvent(e);
+    else e->accept();
 }
 
 void PlacesList::setTarget(QListWidgetItem* it)
@@ -157,7 +185,7 @@ void PlacesList::dragMoveEvent(QDragMoveEvent* e)
         e->accept();
         return;
     }
-    if (!onDrop || !RemoteMime::droppable(e->mimeData()) || place.isEmpty() || place == QLatin1String("media:none")) {
+    if (!onDrop || !RemoteMime::droppable(e->mimeData()) || place.isEmpty()) {
         setTarget(nullptr);
         e->ignore();
         return;
@@ -214,7 +242,7 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_noteTimer.setSingleShot(true);
     connect(&m_noteTimer, &QTimer::timeout, this, [this] {
         m_note->clear();
-        m_toast->hide();
+        untell();
     });
     connect(m_thumbs, &Thumbs::arrived, this, [this](const QString& path) {
         if (m_fileView == FileView::Details) m_table->viewport()->update();
@@ -231,10 +259,12 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_sort->setShowHidden(m_s.serverShowHidden);
 
     setObjectName(QStringLiteral("filesPage"));
+    setProperty("thin", true);
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     v->addWidget(buildTop());
+    m_sides = new SidePanels(m_s, QStringLiteral("server_panels"), this);
     m_split = new QSplitter(Qt::Horizontal);
     m_split->setObjectName(QStringLiteral("filesSplit"));
     m_split->setHandleWidth(1);
@@ -244,6 +274,11 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_split->setStretchFactor(0, 0);
     m_split->setStretchFactor(1, 1);
     m_split->setSizes({214, 1000});
+    m_leftLay->insertWidget(0, m_sides->add(QStringLiteral("places"), QStringLiteral("Places"), m_left, m_split));
+    m_preview->setStrip(m_sides->add(QStringLiteral("details"), QStringLiteral("the details"), m_preview, m_inner, [this](QMenu* m) {
+        m->addAction(QStringLiteral("Hide the Details"), this, &ServerPage::togglePreview);
+    }));
+    m_sides->start();
     if (!m_s.filesSplit.isEmpty()) m_split->restoreState(m_s.filesSplit);
     if (!m_s.filesInnerSplit.isEmpty()) m_inner->restoreState(m_s.filesInnerSplit);
     for (QSplitter* split : {m_split, m_inner})
@@ -252,6 +287,14 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
             m_s.filesInnerSplit = m_inner->saveState();
             saveSettingsSoon();
         });
+    connect(m_sides, &SidePanels::changed, this, &ServerPage::saveSettingsSoon);
+    connect(m_sides, &SidePanels::moved, this, [this] {
+        m_s.filesSplit = m_split->saveState();
+        m_s.filesInnerSplit = m_inner->saveState();
+        showSides();
+        fitPanes();
+    });
+    showSides();
     v->addWidget(m_split, 1);
 
     m_activity = new QFrame;
@@ -269,9 +312,7 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     head->addStretch(1);
     head->addWidget(close);
     a->addLayout(head);
-    m_log = new QPlainTextEdit;
-    m_log->setReadOnly(true);
-    m_log->setMaximumBlockCount(5000);
+    m_log = new ActivityLog;
     m_log->setFixedHeight(130);
     a->addWidget(m_log);
     m_activity->setVisible(m_s.filesActivity);
@@ -349,6 +390,8 @@ QWidget* ServerPage::buildTop()
     connect(m_upBtn, &QToolButton::clicked, this, &ServerPage::up);
     connect(m_refreshBtn, &QToolButton::clicked, this, [this] { showAgain(); });
     connect(m_pathBar, &PathBar::openPath, this, [this](const QString& p) { openFolder(p); });
+    connect(m_pathBar, &PathBar::typed, this, &ServerPage::openTyped);
+    connect(m_pathBar, &PathBar::suggestionsWanted, this, &ServerPage::suggestFolders);
     connect(m_pathBar, &PathBar::childrenWanted, this, [this](const QString& folder) {
         if (!m_conn->isOpen() || m_transferring) return;
         const bool hidden = m_s.serverShowHidden;
@@ -430,7 +473,7 @@ QWidget* ServerPage::buildTop()
     connect(m_viewBtns.at(1), &QToolButton::clicked, this, [this] { setFileView(fileviews::fromKey(m_s.filesIconView, FileView::Large)); });
     connect(m_viewBtns.at(2), &QToolButton::clicked, this, [this] { setFileView(FileView::Columns); });
     connect(m_viewBtns.at(3), &QToolButton::clicked, this, [this] { setFileView(FileView::Gallery); });
-    m_detailsBtn = new ToolIcon(QStringLiteral("details"), QStringLiteral("Details of the chosen item at the right (Alt+P)"));
+    m_detailsBtn = new ToolIcon(QStringLiteral("details"), QStringLiteral("Details of the chosen item (Alt+P)"));
     m_detailsBtn->setCheckable(true);
     connect(m_detailsBtn, &QToolButton::clicked, this, &ServerPage::togglePreview);
     v->addWidget(m_commandRow);
@@ -469,9 +512,13 @@ QWidget* ServerPage::buildLeft()
     m_left->setAttribute(Qt::WA_StyledBackground);
     m_left->setMinimumWidth(150);
     m_left->setMaximumWidth(420);
-    auto* v = new QVBoxLayout(m_left);
-    v->setContentsMargins(10, 12, 10, 10);
+    auto* whole = new QVBoxLayout(m_left);
+    whole->setContentsMargins(10, 3, 10, 10);
+    whole->setSpacing(0);
+    m_leftLay = whole;
+    auto* v = new QVBoxLayout;
     v->setSpacing(8);
+    whole->addLayout(v, 1);
     m_serverCard = new ServerButton(true);
     v->addWidget(m_serverCard);
     for (ServerButton* b : {m_serverPill, m_serverCard})
@@ -493,7 +540,6 @@ QWidget* ServerPage::buildLeft()
         }
         QString folder = place;
         if (place == QLatin1String("home:")) folder = m_home;
-        else if (place == QLatin1String("media:")) folder = currentProfile() ? currentProfile()->mediaFolder : QString();
         if (!folder.isEmpty()) dropOnFolder(d, a, folder);
     };
     m_places->onPin = [this](const QStringList& folders) {
@@ -503,8 +549,9 @@ QWidget* ServerPage::buildLeft()
     connect(m_places, &QListWidget::itemClicked, this, [this](QListWidgetItem* it) { openPlace(it->data(PlacesList::PlaceRole).toString()); });
     connect(m_places, &QWidget::customContextMenuRequested, this, &ServerPage::placesMenu);
     v->addWidget(m_places, 1);
-    m_drive = new DriveBar;
-    v->addWidget(m_drive);
+    m_driveTimer.setInterval(20000);
+    connect(&m_driveTimer, &QTimer::timeout, this, [this] { if (isVisible()) lookAtDrives(); });
+    m_driveTimer.start();
     return m_left;
 }
 
@@ -538,38 +585,7 @@ QWidget* ServerPage::buildMiddle()
 
     m_pages = new QStackedWidget;
     // Nothing connected: what to do
-    m_notice = new QWidget;
-    auto* n = new QVBoxLayout(m_notice);
-    n->setSpacing(10);
-    n->addStretch(2);
-    m_noticeTitle = new QLabel;
-    m_noticeTitle->setObjectName(QStringLiteral("folderTitle"));
-    m_noticeTitle->setAlignment(Qt::AlignCenter);
-    m_noticeTitle->setTextFormat(Qt::PlainText);
-    m_noticeTitle->setWordWrap(true);
-    m_noticeText = new QLabel;
-    m_noticeText->setObjectName(QStringLiteral("emptyText"));
-    m_noticeText->setAlignment(Qt::AlignCenter);
-    m_noticeText->setTextFormat(Qt::PlainText);
-    m_noticeText->setWordWrap(true);
-    n->addWidget(m_noticeTitle);
-    n->addWidget(m_noticeText);
-    auto* buttons = new QHBoxLayout;
-    buttons->setContentsMargins(0, 8, 0, 0);
-    buttons->setSpacing(8);
-    buttons->addStretch(1);
-    m_connectBtn = new QPushButton(QStringLiteral("Connect"));
-    m_connectBtn->setObjectName(QStringLiteral("primary"));
-    m_addBtn = new QPushButton(QStringLiteral("Add a Server…"));
-    m_guideBtn = new QPushButton(QStringLiteral("Show Me How"));
-    m_guideBtn->setToolTip(QStringLiteral("The guide: connecting a server step by step"));
-    for (QPushButton* b : {m_connectBtn, m_addBtn, m_guideBtn}) buttons->addWidget(b);
-    buttons->addStretch(1);
-    n->addLayout(buttons);
-    n->addStretch(3);
-    connect(m_connectBtn, &QPushButton::clicked, this, &ServerPage::connectCurrent);
-    connect(m_addBtn, &QPushButton::clicked, this, &ServerPage::addServer);
-    connect(m_guideBtn, &QPushButton::clicked, this, [this] { emit guideWanted(QStringLiteral("server")); });
+    m_notice = new Notice;
     m_pages->addWidget(m_notice);
 
     // The folder, in each of its views
@@ -625,11 +641,6 @@ QWidget* ServerPage::buildMiddle()
     m_chosen->add(QStringLiteral("restore"), QStringLiteral("Restore"), [this] { restoreSelection(); });
     m_chosen->add(QStringLiteral("trash"), QStringLiteral("Trash"), [this] { if (m_view == View::Trash) deleteSelectedForever(); else trashSelection(); })->setDanger(true);
     m_chosen->finish([this] { m_table->clearSelection(); });
-    m_toast = new QLabel(m_views);
-    m_toast->setObjectName(QStringLiteral("toast"));
-    m_toast->setTextFormat(Qt::PlainText);
-    m_toast->setAttribute(Qt::WA_TransparentForMouseEvents);
-    m_toast->hide();
 
     m_preview = new RemotePreview;
     connect(m_preview, &RemotePreview::openWanted, this, [this] { openChosen(false); });
@@ -852,7 +863,7 @@ void ServerPage::arrange()
     for (QWidget* w : QList<QWidget*>{m_backBtn, m_forwardBtn, m_pathBar, m_filter, m_viewSwitch}) w->show();
     m_bar->setVisible(row || m_transferring);
     if (row) m_chosen->hide();
-    m_toast->hide();
+    untell();
     fitPanes();
 }
 
@@ -862,6 +873,15 @@ void ServerPage::togglePreview()
     const bool on = !m_preview->isVisibleTo(this);
     m_paneAsked = on;
     setPreviewShown(on);
+}
+
+// The Details button shows the side they are at.
+void ServerPage::showSides() { m_detailsBtn->setIconName(m_sides->onRight(QStringLiteral("details")) ? QStringLiteral("details") : QStringLiteral("detailsLeft")); }
+
+void ServerPage::setCardsLocked(bool locked)
+{
+    Page::setCardsLocked(locked);
+    m_sides->setLocked(locked);
 }
 
 bool ServerPage::previewShown() const { return m_s.filesCommandRow ? m_s.serverPreview : m_s.filesQuietDetails; }
@@ -1295,10 +1315,7 @@ void ServerPage::buildMenu()
     QAction* upAct = pageAct(go, QStringLiteral("Folder &Above"), [this] { up(); }, QKeySequence(Qt::ALT | Qt::Key_Up));
     go->addSeparator();
     pageAct(go, QStringLiteral("&Home Folder"), [this] { if (!m_home.isEmpty()) openFolder(m_home); }, QKeySequence(Qt::ALT | Qt::Key_Home));
-    pageAct(go, QStringLiteral("&Media Folder"), [this] {
-        if (const core::SshProfile* p = currentProfile(); p && !p->mediaFolder.isEmpty()) openFolder(p->mediaFolder);
-    });
-    pageAct(go, QStringLiteral("&Whole Server"), [this] { openFolder(QStringLiteral("/")); });
+    pageAct(go, QStringLiteral("&System Drive"), [this] { openFolder(QStringLiteral("/")); });
     pageAct(go, QStringLiteral("&Trash"), [this] { openTrash(); });
     pageAct(go, QStringLiteral("Type a &Path…"), [this] { m_pathBar->edit(); }, QKeySequence(Qt::CTRL | Qt::Key_L));
     QMenu* view = m_menu->addMenu(QStringLiteral("&View"));
@@ -1381,7 +1398,6 @@ void ServerPage::buildMenu()
                           t.startsWith(QLatin1String("New Text")) || t.startsWith(QLatin1String("Upload")) || t.startsWith(QLatin1String("Download")) ||
                           t.startsWith(QLatin1String("To a .")) || t.startsWith(QLatin1String("Extract"))))
                 need(false, QStringLiteral("Not in the Trash: Restore puts items back first."));
-            if (t == QLatin1String("Media Folder")) need(whyNoMediaFolder().isEmpty(), whyNoMediaFolder());
             menus::setAvailable(a, on, why);
         }
         if (m_undoAct) m_undoAct->setText(m_undo.isEmpty() ? QStringLiteral("&Undo") : QStringLiteral("&Undo %1").arg(undoText()));
@@ -1419,7 +1435,7 @@ void ServerPage::fillServerMenu(QMenu* m)
         else
             menus::setAvailable(m->addAction(QStringLiteral("Connect"), this, &ServerPage::connectCurrent), !m_connecting && !m_transferring,
                                 m_connecting ? QStringLiteral("Connecting now.") : kBusy);
-        menus::setAvailable(m->addAction(QStringLiteral("Edit…"), this, &ServerPage::editServer), !m_connecting, QStringLiteral("Connecting now."));
+        menus::setAvailable(m->addAction(QStringLiteral("Edit…"), this, [this] { editServer(); }), !m_connecting, QStringLiteral("Connecting now."));
         menus::setAvailable(m->addAction(QStringLiteral("Remove"), this, &ServerPage::removeServer), !m_connecting, QStringLiteral("Connecting now."));
         m->addAction(QStringLiteral("Add to Phone…"), this, &ServerPage::addToPhone)
             ->setToolTip(QStringLiteral("Shows a QR code: the phone app scans it and has this server's settings (never the password)."));
@@ -1429,16 +1445,6 @@ void ServerPage::fillServerMenu(QMenu* m)
         m->addSeparator();
         for (const QString& l : m_statusLines.split(QLatin1Char('\n'))) m->addAction(l)->setEnabled(false);
     }
-}
-
-QString ServerPage::whyNoMediaFolder() const
-{
-    const core::SshProfile* p = currentProfile();
-    if (!p) return QStringLiteral("Add a server first.");
-    if (!m_conn->isOpen() && !m_sample) return QStringLiteral("Connect to the server first.");
-    if (m_transferring) return kBusy;
-    if (p->mediaFolder.isEmpty()) return QStringLiteral("No media folder set for this server: Edit… in the server's menu sets one.");
-    return {};
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1494,6 +1500,7 @@ void ServerPage::chooseServer(const QString& name)
     const bool was = m_conn->isOpen();
     if (was) disconnect();
     m_s.currentServer = name;
+    m_connectError.clear();
     saveSettingsSoon();
     refreshServerButtons();
     fillPlaces();
@@ -1519,6 +1526,7 @@ void ServerPage::addServer()
     if (m_conn->isOpen()) disconnect();
     m_s.servers << p;
     m_s.currentServer = p.name;
+    m_connectError.clear();
     refreshServerButtons();
     fillPlaces();
     saveSettingsSoon();
@@ -1527,10 +1535,13 @@ void ServerPage::addServer()
     updateButtons();
 }
 
-void ServerPage::editServer()
+void ServerPage::editServer(const QString& name)
 {
     const core::SshProfile* cur = currentProfile();
+    for (const core::SshProfile& x : std::as_const(m_s.servers))
+        if (!name.isEmpty() && x.name == name) cur = &x;
     if (!cur) return;
+    const bool shown = cur->name == m_s.currentServer;   // (another page asked for another one)
     const core::SshProfile old = *cur;
     ServerDialog d(old, namesExcept(m_s.servers, old.name), this);
     if (d.exec() != QDialog::Accepted) return;
@@ -1548,13 +1559,16 @@ void ServerPage::editServer()
         if (d.secret().isEmpty()) secrets::remove(serverSecretName(p));
         else secrets::save(serverSecretName(p), d.secret());
     }
-    m_s.currentServer = p.name;
+    if (shown) {
+        m_s.currentServer = p.name;
+        m_connectError.clear();
+    }
     if (m_s.filesTabsServer == old.name) m_s.filesTabsServer = p.name;
     refreshServerButtons();
     fillPlaces();
     saveSettingsSoon();
     emit serversChanged();
-    if (m_conn->isOpen()) disconnect();
+    if (shown && m_conn->isOpen()) disconnect();
     updateButtons();
 }
 
@@ -1563,8 +1577,8 @@ void ServerPage::removeServer()
     const core::SshProfile* cur = currentProfile();
     if (!cur) return;
     const QString name = cur->name;
-    if (QMessageBox::question(this, QStringLiteral("Remove Server"),
-                              QStringLiteral("Remove %1 from the list? Nothing on the server changes.").arg(name)) != QMessageBox::Yes)
+    if (!asks::sure(this, {QStringLiteral("Remove %1 from the list?").arg(name), QStringLiteral("Its tabs, pinned folders and saved password go too. Nothing on the server changes."),
+                           QStringLiteral("Remove"), true, QStringLiteral("Remove Server")}))
         return;
     if (m_conn->isOpen()) disconnect();
     secrets::remove(serverSecretName(*cur));
@@ -1602,14 +1616,16 @@ void ServerPage::connectCurrent()
     if (!cur || m_connecting || m_conn->isOpen()) return;
     const core::SshProfile p = *cur;
     m_connecting = true;
+    m_connectError.clear();
     updateButtons();
     log(QStringLiteral("Connecting to %1 (%2@%3)…").arg(p.name, p.user, p.address()));
     connectServer(m_conn, p, this, [this, p](bool ok, const QString& error) {
         m_connecting = false;
         if (!ok) {
+            m_jellyfinPath.clear();
+            m_connectError = error;
             log(QStringLiteral("Couldn't connect to %1: %2").arg(p.name, error));
             updateButtons();
-            m_noticeText->setText(error);
             return;
         }
         log(QStringLiteral("Connected to %1%2.").arg(p.name, wayText()));
@@ -1619,6 +1635,9 @@ void ServerPage::connectCurrent()
         const QString who = QStringLiteral("%1@%2:%3").arg(p.user, p.host).arg(p.port);
         if (who != m_undoFor) m_undo.clear();
         m_undoFor = who;
+        m_drives.clear();
+        m_drivesAsked = false;
+        m_recentShown = p.recent;   // the newest first; from now on each one stays where it is
         // The tabs from before, or one with the folder last open (on this server, not on another one).
         const bool sameServer = m_s.filesTabsServer.isEmpty() || m_s.filesTabsServer == p.name;
         QString start = sameServer && !m_s.serverPath.isEmpty() ? m_s.serverPath : p.mediaFolder;
@@ -1643,12 +1662,49 @@ void ServerPage::connectCurrent()
         updateButtons();
         refreshStatus();
         openFolder(start, Nav::Same);
+        if (!m_jellyfinPath.isEmpty()) showJellyfinPath(std::exchange(m_jellyfinPath, {}));
+        lookAtDrives();
         countTrash();
     }, [this](const core::SshProfile& np) {   // Set Up Key Sign-In ran: the server's settings changed
         storeServer(m_s.servers, np);
         saveSettingsSoon();
         refreshServerButtons();
         log(QStringLiteral("Key sign-in set up for %1: no password is needed from now on.").arg(np.name));
+    });
+}
+
+void ServerPage::showJellyfinPath(const QString& path)
+{
+    if (path.isEmpty() || m_sample) return;
+    if (!m_conn->isOpen()) {
+        m_jellyfinPath = path;
+        return connectCurrent();
+    }
+    struct Found {
+        QString path;
+        bool folder = false;
+    };
+    m_conn->run<Found>([path](core::SshSession& s) {
+        Found f;
+        const auto there = [&](const QString& p) {
+            RemoteEntry e;
+            QString why;
+            if (p.isEmpty() || !s.stat(p, &e, &why)) return false;
+            f = {p, e.isDir};
+            return true;
+        };
+        if (there(path)) return f;
+        QByteArray out;
+        int code = 0;
+        QString why;
+        if (s.exec(core::jelly::mountsCommand(), &out, nullptr, &code, &why)) there(core::jelly::onServer(path, QString::fromUtf8(out)));
+        return f;
+    }, [this, path](const Found& f) {
+        if (!m_conn->isOpen()) return;
+        if (f.path.isEmpty()) return log(QStringLiteral("Jellyfin has it at %1, but that isn't on this server. If Jellyfin runs in Docker, this user name may not ask Docker which folder it is.").arg(path));
+        if (f.folder) return openFolder(f.path);
+        m_selectAfter = {baseName(f.path)};
+        openFolder(core::parentRemote(f.path));
     });
 }
 
@@ -1681,7 +1737,9 @@ void ServerPage::disconnect()
     m_folderTitle->clear();
     m_filter->setPlaceholderText(QStringLiteral("Search"));
     m_preview->showMessage(QStringLiteral("Not connected."));
-    m_drive->setDrive(QString(), -1, -1);
+    m_drives.clear();
+    m_recentShown.clear();
+    m_placeChosen.clear();
     m_home.clear();
     resetTabs();
     fillPlaces();
@@ -1751,8 +1809,50 @@ void ServerPage::refreshStatus()
 // ---------------------------------------------------------------------------------------------------------------
 // Folders
 
+// What's typed into the address bar, as a path: "~" is the home folder, a name alone is one in this folder, and
+// backslashes (a path from Windows) are taken as slashes.
+QString ServerPage::typedPath(const QString& text) const
+{
+    QString t = text.trimmed();
+    if (t.size() > 1 && t.startsWith(QLatin1Char('"')) && t.endsWith(QLatin1Char('"'))) t = t.mid(1, t.size() - 2);
+    if (t.contains(QLatin1Char('\\')) && !t.contains(QLatin1Char('/'))) t.replace(QLatin1Char('\\'), QLatin1Char('/'));
+    if (t == QLatin1String("~") || t.startsWith(QLatin1String("~/"))) t = m_home + t.mid(1);
+    else if (!t.startsWith(QLatin1Char('/'))) t = core::joinRemote(m_path.isEmpty() ? m_home : m_path, t);
+    return QDir::cleanPath(t);
+}
+
+void ServerPage::openTyped(const QString& text)
+{
+    if (!m_conn->isOpen() || text.trimmed().isEmpty()) return;
+    m_typed = text;
+    openFolder(typedPath(text));
+}
+
+void ServerPage::suggestFolders(const QString& typedFolder)
+{
+    if (!m_conn->isOpen() || m_transferring) return;
+    const QString folder = typedPath(typedFolder.isEmpty() ? QStringLiteral(".") : typedFolder);
+    const bool hidden = m_s.serverShowHidden;
+    m_conn->run<QStringList>([folder, hidden](core::SshSession& s) {
+        QList<RemoteEntry> e;
+        QString err;
+        QStringList dirs;
+        if (s.list(folder, &e, &err))
+            for (const RemoteEntry& x : e)
+                if (x.isDir && (hidden || !x.name.startsWith(QLatin1Char('.')))) dirs << x.name;
+        return dirs;
+    }, [this, typedFolder](const QStringList& dirs) { m_pathBar->setSuggestions(typedFolder, dirs); });
+}
+
+void ServerPage::nothingHere()
+{
+    if (m_view == View::Trash) setEmptyText(QStringLiteral("The Trash Is Empty"), m_trashItems.isEmpty());
+    else setEmptyText(QStringLiteral("This Folder Is Empty"), m_view == View::Folder && !m_path.isEmpty() && m_model->entries().isEmpty());
+}
+
 void ServerPage::openFolder(const QString& path, Nav nav)
 {
+    const QString typed = std::exchange(m_typed, QString());
     if (!m_conn->isOpen() || path.isEmpty()) return;
     const int seq = ++m_listSeq;
     // A slow answer says so (a quick one would only flicker).
@@ -1760,15 +1860,20 @@ void ServerPage::openFolder(const QString& path, Nav nav)
         if (seq == m_listSeq && m_model->entries().isEmpty() && m_conn->isOpen()) setEmptyText(QStringLiteral("Reading the Folder…"), true);
     });
     struct Listing {
-        bool ok = false;
+        bool ok = false, gone = false, file = false;
         QString path, error, df;
         QList<RemoteEntry> entries;
     };
     m_conn->run<Listing>([path](core::SshSession& s) {
         Listing l;
         l.path = s.realPath(path, &l.error);
-        if (l.path.isEmpty()) return l;
-        l.ok = s.list(l.path, &l.entries, &l.error);
+        l.ok = !l.path.isEmpty() && s.list(l.path, &l.entries, &l.error);
+        if (!l.ok) {   // a file's path, or nothing's
+            RemoteEntry e;
+            QString why;
+            l.file = s.stat(path, &e, &why) && !e.isDir;
+            l.gone = !l.file && why.contains(QLatin1String("No such"));
+        }
         if (l.ok) {   // the drive's free space
             QByteArray out;
             int code = 0;
@@ -1777,13 +1882,28 @@ void ServerPage::openFolder(const QString& path, Nav nav)
             l.df = QString::fromUtf8(out);
         }
         return l;
-    }, [this, path, nav, seq](const Listing& l) {
+    }, [this, path, nav, seq, typed](const Listing& l) {
         if (seq != m_listSeq || !m_conn->isOpen()) return;   // another folder was asked for meanwhile
         ++m_listSeq;
         const QStringList select = std::exchange(m_selectAfter, {});
+        if (l.file) {   // a file's path: its folder, with the file chosen
+            m_selectAfter = {baseName(path)};
+            openFolder(core::parentRemote(path), nav);
+            return;
+        }
         if (!l.ok) {
-            log(QStringLiteral("Can't open %1: %2").arg(path, l.error));
-            setEmptyText(QStringLiteral("Can't open this folder."), m_model->rowCount() == 0);
+            const QString why = l.gone ? QStringLiteral("There is no folder %1 on the server.").arg(path) : QStringLiteral("Can't open %1: %2").arg(path, l.error);
+            // A recent folder that was deleted or renamed: it isn't offered any more. (A pinned one the user takes out.)
+            if (core::SshProfile* p = editableProfile(); l.gone && p && p->recent.contains(path)) {
+                p->recent.removeAll(path);
+                m_recentShown.removeAll(path);
+                saveSettingsSoon();
+                fillPlaces();
+            }
+            problem(why);
+            nothingHere();   // what was shown stays
+            markPlace();
+            if (!typed.isEmpty()) m_pathBar->refuse(typed, why);
             if (nav == Nav::Same && m_path.isEmpty()) {   // the folder from last time is gone: the home folder
                 m_s.serverPath.clear();
                 if (path != m_home && !m_home.isEmpty()) openFolder(m_home, Nav::Same);
@@ -1823,9 +1943,11 @@ void ServerPage::openFolder(const QString& path, Nav nav)
         m_model->setFolder(m_path);
         m_model->setEntries(l.entries, m_path != QLatin1String("/"));
         if (!core::remote::parseFreeSpace(l.df, &m_freeBytes, &m_diskTotal)) m_freeBytes = m_diskTotal = -1;
-        const core::SshProfile* p = currentProfile();
-        const bool onMedia = p && !p->mediaFolder.isEmpty() && (m_path + QLatin1Char('/')).startsWith(p->mediaFolder + (p->mediaFolder.endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")));
-        m_drive->setDrive(onMedia ? QStringLiteral("Media Drive") : QStringLiteral("This Drive"), m_freeBytes, m_diskTotal);
+        // The folder's drive, as fresh as this answer.
+        if (const int d = core::facts::driveOf(m_drives, m_path); d >= 0 && m_diskTotal == m_drives.at(d).total && m_freeBytes != m_drives.at(d).free) {
+            m_drives[d].free = m_freeBytes;
+            fillPlaces();
+        }
         rememberRecent(m_path);
         markPlace();
         nameTab();
@@ -2025,7 +2147,6 @@ QString ServerPage::folderAt(QAbstractItemView* view, const QPoint& pos) const
     if (view == m_places) {
         const QString d = i.data(PlacesList::PlaceRole).toString();
         if (d == QLatin1String("home:")) return m_home;
-        if (d == QLatin1String("media:")) return currentProfile() ? currentProfile()->mediaFolder : QString();
         return d.startsWith(QLatin1Char('/')) ? d : QString();
     }
     const auto* sort = dynamic_cast<const RemoteSort*>(i.model());   // (Columns has lists of its own)
@@ -2155,9 +2276,16 @@ void ServerPage::showRightPage()
     m_pages->setCurrentWidget(open ? static_cast<QWidget*>(m_views) : m_notice);
     if (open) return;
     const core::SshProfile* p = currentProfile();
-    m_noticeTitle->setText(!p ? QStringLiteral("Your Server's Files, Here") : m_connecting ? QStringLiteral("Connecting to %1…").arg(p->name) : p->name);
-    m_noticeText->setText(!p ? QStringLiteral("Add the server your media is on: its address, your user name, and a password or key.\nPackrat reads and changes files there only when you tell it to.")
-                             : QStringLiteral("%1@%2%3").arg(p->user, p->address(), m_connecting ? QString() : QStringLiteral(", not connected")));
+    Notice::Server s;
+    s.server = p;
+    s.connecting = m_connecting;
+    s.error = m_connectError;
+    if (!p) s.what = QStringLiteral("Your server's files, here. Packrat reads and changes files there only when you tell it to.");
+    s.connectNow = [this] { connectCurrent(); };
+    s.add = [this] { addServer(); };
+    s.edit = [this] { editServer(); };
+    s.guide = [this] { emit guideWanted(QStringLiteral("server")); };
+    m_notice->sayServer(s);
 }
 
 void ServerPage::updateButtons()
@@ -2170,14 +2298,6 @@ void ServerPage::updateButtons()
     const bool any = !sel.isEmpty();
     showRightPage();
     refreshServerButtons();
-    m_connectBtn->setText(m_connecting ? QStringLiteral("Connecting…") : QStringLiteral("Connect"));
-    m_connectBtn->setEnabled(have && !m_connecting);
-    m_connectBtn->setVisible(have);
-    m_addBtn->setVisible(!have);
-    if (const QString want = have ? QString() : QStringLiteral("primary"); m_addBtn->objectName() != want) {
-        m_addBtn->setObjectName(want);
-        repolish(m_addBtn);
-    }
     m_pathBar->setEnabled(ready);
     m_filter->setEnabled(ready && !trash);
     m_places->setEnabled(open);
@@ -2242,6 +2362,7 @@ QString ServerPage::statusText() const
     if (m_sample) return QStringLiteral("● Connected to Media Server");   // the README picture
     if (m_connecting) return QStringLiteral("● Connecting");
     if (m_transferring) return QStringLiteral("● Working on Files");
+    if (!currentProfile()) return QStringLiteral("● No Server");
     return m_conn->isOpen() ? QStringLiteral("● Connected to %1").arg(m_conn->profile().name) : QStringLiteral("● Not Connected");
 }
 
@@ -2265,6 +2386,7 @@ bool ServerPage::activityShown() const { return m_s.filesActivity; }
 void ServerPage::resetView()
 {
     m_table->resetColumns();   // widths, order and sort as at the start; Name fills the list again
+    m_sides->reset();
     m_split->setSizes({214, 1000});
     m_inner->setSizes({800, 312});
     m_s.filesSplit.clear();
@@ -2282,7 +2404,7 @@ void ServerPage::resetView()
 void ServerPage::unitsChanged()
 {
     Page::unitsChanged();
-    m_drive->update();
+    fillPlaces();
     m_gallery->update();
     updateStatusLine();
     if (!selectedEntries().isEmpty()) schedulePreview();
@@ -2299,8 +2421,8 @@ void ServerPage::selectAll() { currentView()->selectAll(); }
 bool ServerPage::canClose()
 {
     if (!m_transferring) return true;
-    if (QMessageBox::question(this, QStringLiteral("Quit"), QStringLiteral("Files are being worked on on the server. Stop and quit?"))
-        != QMessageBox::Yes)
+    if (!asks::sure(this, {QStringLiteral("Stop working on files and quit?"), QStringLiteral("Files are being copied, moved or changed on the server. What isn't finished may be left half done."),
+                           QStringLiteral("Stop and Quit"), true, QStringLiteral("Quit")}))
         return false;
     m_conn->stop();
     return true;
@@ -2313,20 +2435,20 @@ void ServerPage::saveState()
     m_s.filesInnerSplit = m_inner->saveState();
 }
 
+void ServerPage::problem(const QString& text)
+{
+    fail(text);
+}
+
 void ServerPage::log(const QString& text, bool detailed)
 {
     if (detailed && !m_s.detailedLog) return;
-    m_log->appendPlainText(QLocale::system().toString(QTime::currentTime(), QLocale::ShortFormat) + QStringLiteral("  ") + text);
+    m_log->add(text, takeTone());
     // Said at the bottom too, for a while: the Activity is usually put away.
     m_note->setText(text.simplified());
     m_noteTimer.start(9000);
-    if (!m_s.filesCommandRow && (m_conn->isOpen() || m_connecting)) {
-        m_toast->setText(m_toast->fontMetrics().elidedText(text.simplified(), Qt::ElideRight, qMax(200, m_views->width() - 80)));
-        m_toast->adjustSize();
-        m_toast->move((m_views->width() - m_toast->width()) / 2, m_views->height() - m_toast->height() - (m_chosen->isVisible() ? m_chosen->height() + 28 : 18));
-        m_toast->show();
-        m_toast->raise();
-    }
+    if (!m_s.filesCommandRow && (m_conn->isOpen() || m_connecting)) tell(text);
+    else untell();                                              // (an error from before)
 }
 
 void ServerPage::saveSettingsSoon() { m_saveTimer.start(); }

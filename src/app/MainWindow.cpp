@@ -1,6 +1,7 @@
 #include "MainWindow.h"
 
 #include "AppData.h"
+#include "Asks.h"
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "FileIcons.h"
@@ -16,6 +17,7 @@
 #include "YouTubePage.h"
 #include "core/Format.h"
 
+#include <QAbstractItemView>
 #include <QAction>
 #include <QActionGroup>
 #include <QApplication>
@@ -52,6 +54,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <utility>
 
 namespace {
 
@@ -97,7 +100,8 @@ public:
     {
         p->save();
         p->setRenderHint(QPainter::Antialiasing);
-        const QPalette& pal = o.palette;
+        // The theme itself, not the option's palette: that one stays the app's while the pointer previews another theme.
+        const QPalette pal = themes::now() ? themes::palette(*themes::now()) : o.palette;
         const QRect r = o.rect.adjusted(6, 1, -6, -1);
         if (i.data(GroupRole).toBool()) {
             QFont f = o.font;
@@ -116,6 +120,11 @@ public:
             p->setPen(Qt::NoPen);
             p->setBrush(pal.color(QPalette::Highlight));
             p->drawRoundedRect(r, 6, 6);
+            if ((o.state & QStyle::State_HasFocus) && o.widget && o.widget->property("keys").toBool()) {   // reached with the Tab key
+                p->setPen(QPen(pal.color(QPalette::HighlightedText), 1.4));
+                p->setBrush(Qt::NoBrush);
+                p->drawRoundedRect(QRectF(r).adjusted(3, 3, -3, -3), 4, 4);
+            }
         } else if (enabled && (o.state & QStyle::State_MouseOver)) {
             QColor c = pal.color(QPalette::Highlight);
             c.setAlphaF(0.22);
@@ -140,12 +149,12 @@ public:
             QRect b(0, 0, bw, bfm.height() + 2);
             b.moveCenter(QPoint(r.right() - 6 - bw / 2, r.center().y()));
             QColor bg = selected ? pal.color(QPalette::HighlightedText) : pal.color(QPalette::Highlight);
-            bg.setAlphaF(0.22);
+            if (!selected) bg.setAlphaF(0.22);
             p->setPen(Qt::NoPen);
             p->setBrush(bg);
             p->drawRoundedRect(b, b.height() / 2.0, b.height() / 2.0);
             p->setFont(bf);
-            p->setPen(text);
+            p->setPen(selected ? pal.color(QPalette::Highlight) : text);
             p->drawText(b, Qt::AlignCenter, badge);
         }
         p->restore();
@@ -166,6 +175,34 @@ void setShortcutsActive(QMenu* menu, bool active)
 
 QString plainTitle(const QMenu* m) { return QString(m->title()).remove(QLatin1Char('&')); }
 
+// Why Find has nowhere to go on a page; empty: it has.
+QString whyNoFind(const Page* page)
+{
+    if (!page) return {};
+    if (page->key() == QLatin1String("guide") || page->key() == QLatin1String("vpn")) return {};   // they open the place with their search
+    for (const QLineEdit* f : page->findChildren<QLineEdit*>())
+        if (f->placeholderText().startsWith(QLatin1String("Search")) && f->isVisible() && f->isEnabled()) return {};
+    return QStringLiteral("There is nothing to search here.");
+}
+
+// The same for Select All in the List: the pages whose lists take several rows at once.
+QString whyNoSelectAll(const Page* page)
+{
+    static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"), QStringLiteral("transfer"), QStringLiteral("server")};
+    if (!page || !with.contains(page->key())) return QStringLiteral("There is no list here to choose several things in.");
+    for (const QAbstractItemView* v : page->findChildren<QAbstractItemView*>())
+        if (v->isVisible() && v->isEnabled() && v->selectionMode() == QAbstractItemView::ExtendedSelection && v->model() && v->model()->rowCount(v->rootIndex()) > 0) return {};
+    return QStringLiteral("The list is empty.");
+}
+
+// The pages that write down what they do.
+bool hasLog(const Page* page)
+{
+    static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"),
+                                  QStringLiteral("transfer"), QStringLiteral("server"), QStringLiteral("network")};
+    return page && with.contains(page->key());
+}
+
 struct Planned {
     const char* group;
     const char* key;
@@ -174,8 +211,9 @@ struct Planned {
 
 const Planned kPages[] = {   // the icon of each has its key's name (FileIcons.cpp)
     {"SOURCES", "youtube", "YouTube"},    {"SOURCES", "torrents", "Torrents"}, {"LIBRARY", "staging", "Staging"},
-    {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},      {"SYSTEM", "console", "Console"},
-    {"SYSTEM", "network", "Network"},     {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},
+    {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},      {"SYSTEM", "overview", "Overview"},
+    {"SYSTEM", "console", "Console"},     {"SYSTEM", "network", "Network"},    {"SYSTEM", "vpn", "VPN"},
+    {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},      {"SYSTEM", "jellyfin", "Jellyfin"},
     {"SYSTEM", "guide", "Guide"},
 };
 
@@ -212,7 +250,10 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     m_themePreviewTimer.setSingleShot(true);
     m_themePreviewTimer.setInterval(90);
     connect(&m_themePreviewTimer, &QTimer::timeout, this, [this] {
-        if (!m_themePreviewing.isEmpty()) themes::apply(themes::forChoice(m_themePreviewing), centralWidget());
+        if (m_themePreviewing.isEmpty()) return;
+        themes::apply(themes::forChoice(m_themePreviewing), centralWidget());
+        if (auto* page = qobject_cast<Page*>(m_stack->currentWidget())) page->applyLook();
+        m_sidebar->viewport()->update();
     });
 
     auto* central = new QWidget;
@@ -322,12 +363,12 @@ QWidget* MainWindow::buildHeader()
     // cards the way groundhog does it"): one box for every card; each card's own padlock comes back when it's off.
     // Shown on the pages that have cards.
     m_lockBox = new QCheckBox(QStringLiteral("Lock Cards"));
+    m_lockBox->setObjectName(QStringLiteral("lockCards"));
     m_lockBox->setToolTip(kLockCardsTip);
     m_lockBox->setChecked(m_s.lockCards);
     connect(m_lockBox, &QCheckBox::toggled, this, [this](bool on) {
         if (m_lockAct) m_lockAct->setChecked(on);   // the menu item does the rest
     });
-    h->addWidget(m_lockBox);
     m_samplePill = new QLabel(QStringLiteral("● Sample Channels"));
     m_samplePill->setObjectName(QStringLiteral("pill"));
     m_samplePill->setProperty("tone", QStringLiteral("warn"));
@@ -337,6 +378,8 @@ QWidget* MainWindow::buildHeader()
     m_pill = new QLabel;
     m_pill->setObjectName(QStringLiteral("pill"));
     h->addWidget(m_pill);
+    h->addSpacing(4);
+    h->addWidget(m_lockBox);                        // last: the pill's words change, and the box stays where it is
     return header;
 }
 
@@ -368,6 +411,11 @@ QWidget* MainWindow::buildSidebar()
         it->setToolTip(QStringLiteral("%1 comes in a later build.").arg(QString::fromLatin1(p.title)));
         m_sidebar->addItem(it);
     }
+    // The open page clicked once more: the guide goes back to its first view.
+    connect(m_sidebar, &QListWidget::itemClicked, this, [this] {
+        if (std::exchange(m_sidebarChanged, false)) return;      // this click opened it
+        if (auto* g = qobject_cast<GuidePage*>(m_stack->currentWidget())) g->showHome();
+    });
     return holder;
 }
 
@@ -378,7 +426,7 @@ void MainWindow::addPage(Page* page, QListWidgetItem* item)
     m_stack->addWidget(page);
     item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
     item->setToolTip(QString());
-    if (Cards* c = page->findChild<Cards*>(Qt::FindDirectChildrenOnly))
+    for (Cards* c : page->findChildren<Cards*>())   // (its own, or one for each of its tabs)
         connect(c, &Cards::needChanged, this, [this] { m_fitSidebarSoon.start(); });   // not in the middle of a page's own layout
     connect(page, &Page::badgeChanged, this, &MainWindow::updateBadges);
     connect(page, &Page::statusChanged, this, &MainWindow::updateHeader);
@@ -409,16 +457,17 @@ void MainWindow::pageChanged()
     for (auto i = m_items.cbegin(); i != m_items.cend(); ++i)
         if (i.value() == it) page = i.key();
     if (!page) return;
+    m_sidebarChanged = m_sidebar->underMouse() && (QApplication::mouseButtons() & Qt::LeftButton);
     m_stack->setCurrentWidget(page);
     m_s.page = page->key();
     for (Page* p : std::as_const(m_pages))
         if (QMenu* m = p->toolsMenu()) setShortcutsActive(m, p == page);
     if (m_showLogAct) {
         const QSignalBlocker b(m_showLogAct);
-        m_showLogAct->setChecked(page->activityShown());
+        m_showLogAct->setChecked(hasLog(page) && page->activityShown());
     }
     if (m_goActions.contains(page->key())) m_goActions.value(page->key())->setChecked(true);
-    m_lockBox->setVisible(page->findChild<Cards*>(Qt::FindDirectChildrenOnly) != nullptr);   // not on Console
+    m_lockBox->setVisible(page->hasCards());   // not on Console
     updateHeader();
     saveSettingsSoon();
 }
@@ -466,9 +515,17 @@ void MainWindow::buildMenus()
         if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->focusSearch();
     });
     find->setShortcut(QKeySequence::Find);
-    edit->addAction(QStringLiteral("Select &All in the List"), this, [this] {
+    QAction* all = edit->addAction(QStringLiteral("Select &All in the List"), this, [this] {
         if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->selectAll();
     });
+    // What does nothing on the page shown is greyed out and says why.
+    connect(edit, &QMenu::aboutToShow, this, [this, find, all] {
+        const auto* p = qobject_cast<Page*>(m_stack->currentWidget());
+        const QString noFind = whyNoFind(p), noAll = whyNoSelectAll(p);
+        menus::setAvailable(find, noFind.isEmpty(), noFind);
+        menus::setAvailable(all, noAll.isEmpty(), noAll);
+    });
+    menus::releaseOnHide(edit);
 
     // View
     m_viewMenu = mb->addMenu(QStringLiteral("&View"));
@@ -500,7 +557,7 @@ void MainWindow::buildMenus()
     m_opacitySlider->setValue(m_s.windowOpacity);
     m_opacitySlider->setMinimumWidth(160);
     oh->addWidget(m_opacitySlider);
-    m_opacityValue = new QLabel(QStringLiteral("%1 %").arg(m_s.windowOpacity));
+    m_opacityValue = new QLabel(core::fmt::percent(m_s.windowOpacity));
     m_opacityValue->setMinimumWidth(42);
     oh->addWidget(m_opacityValue);
     auto* wa = new QWidgetAction(opacity);
@@ -508,7 +565,7 @@ void MainWindow::buildMenus()
     opacity->addAction(wa);
     connect(m_opacitySlider, &QSlider::valueChanged, this, [this](int v) {
         m_s.windowOpacity = v;
-        m_opacityValue->setText(QStringLiteral("%1 %").arg(v));
+        m_opacityValue->setText(core::fmt::percent(v));
         applyOpacity();
         saveSettingsSoon();
     });
@@ -522,6 +579,11 @@ void MainWindow::buildMenus()
     connect(m_showLogAct, &QAction::toggled, this, [this](bool on) {
         if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->setActivityShown(on);
     });
+    connect(m_viewMenu, &QMenu::aboutToShow, this, [this] {
+        menus::setAvailable(m_showLogAct, hasLog(qobject_cast<Page*>(m_stack->currentWidget())), QStringLiteral("This page has no activity log."),
+                            QStringLiteral("The Activity card of the page shown."));
+    });
+    menus::releaseOnHide(m_viewMenu);
     m_detailedAct = m_viewMenu->addAction(QStringLiteral("&Detailed Activity Log"));
     m_detailedAct->setCheckable(true);
     m_detailedAct->setChecked(m_s.detailedLog);
@@ -552,7 +614,7 @@ void MainWindow::buildMenus()
         saveSettingsSoon();
     });
     m_viewMenu->addSeparator();
-    m_viewMenu->addAction(QStringLiteral("&Reset View Options"), this, &MainWindow::resetView);
+    m_viewMenu->addAction(QStringLiteral("&Reset View Options…"), this, &MainWindow::resetView);
     m_viewMenu->setToolTipsVisible(true);
 
     // Go: one item per page, in the sidebar's order (Ctrl+1 ...)
@@ -719,6 +781,7 @@ void MainWindow::applyTheme()
     if (c && !c->styleSheet().isEmpty()) {
         c->setStyleSheet(QString());
         c->setPalette(QPalette());
+        for (QWidget* w : c->findChildren<QWidget*>()) w->setPalette(QPalette());
     }
     themes::apply(themes::forChoice(m_s.theme));
     for (Page* p : std::as_const(m_pages)) p->applyLook();
@@ -866,13 +929,13 @@ void MainWindow::askShortcut(Command* c)
     auto* edit = new QKeySequenceEdit(c->keys);
     edit->setMaximumSequenceLength(1);
     edit->setClearButtonEnabled(true);
-    if (auto* box = edit->findChild<QLineEdit*>()) box->setPlaceholderText(QStringLiteral("Press a Shortcut"));
     lay->addWidget(edit);
     auto* error = new QLabel;
     error->setWordWrap(true);
     error->setProperty("tone", QStringLiteral("err"));
     error->hide();
     lay->addWidget(error);
+    connect(edit, &QKeySequenceEdit::keySequenceChanged, error, &QWidget::hide);   // it was about the keys before
     auto* buttons = new QHBoxLayout;
     buttons->addStretch(1);
     auto* ok = new QPushButton(QStringLiteral("OK"));
@@ -903,13 +966,17 @@ void MainWindow::askShortcut(Command* c)
 
 void MainWindow::resetView()
 {
+    if (m_interactive && !asks::sure(this, {QStringLiteral("Put the view back as it was at first?"),
+                                            QStringLiteral("Every page's cards, columns and locks, the sidebar, the units and the window's options. The theme stays."),
+                                            QStringLiteral("Reset"), false, QStringLiteral("Reset View Options")}))
+        return;
     m_s.resetView();
     for (QAction* a : m_themeGroup->actions()) a->setChecked(a->data().toString() == m_s.theme);
     {
         const QSignalBlocker b1(m_detailedAct), b2(m_opacitySlider);
         m_detailedAct->setChecked(m_s.detailedLog);
         m_opacitySlider->setValue(m_s.windowOpacity);
-        m_opacityValue->setText(QStringLiteral("%1 %").arg(m_s.windowOpacity));
+        m_opacityValue->setText(core::fmt::percent(m_s.windowOpacity));
     }
     if (m_topAct->isChecked()) m_topAct->setChecked(false);
     if (m_lockAct->isChecked()) m_lockAct->setChecked(false);
@@ -972,9 +1039,9 @@ int MainWindow::pagesNeed(bool good) const
 {
     int need = 0;
     for (const Page* p : m_pages) {
-        const Cards* c = p->findChild<Cards*>(Qt::FindDirectChildrenOnly);
+        const int cards = p->cardsNeed(good);
         const QFrame* bar = p->findChild<QFrame*>(QStringLiteral("bottomBar"));
-        need = qMax(need, qMax(!c ? p->minimumSizeHint().width() : good ? c->goodWidth() : c->neededWidth(), bar ? bar->minimumSizeHint().width() : 0));
+        need = qMax(need, qMax(cards < 0 ? p->minimumSizeHint().width() : cards, bar ? bar->minimumSizeHint().width() : 0));
     }
     return need;
 }

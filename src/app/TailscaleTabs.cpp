@@ -1,5 +1,7 @@
 #include "TailscaleTabs.h"
 
+#include "CardBoard.h"
+
 #include "MenuHelp.h"
 #include "PageTable.h"
 #include "TailscaleDialogs.h"
@@ -122,45 +124,22 @@ ListTable* TailTab::keep(ListTable* t)
     return t;
 }
 
-namespace {
-
-QFrame* card(const QString& title, QVBoxLayout** body)
+CardBoard* TailTab::board(const QString& key)
 {
-    auto* f = new QFrame;
-    f->setObjectName(QStringLiteral("card"));
-    auto* v = new QVBoxLayout(f);
-    v->setContentsMargins(14, 12, 14, 14);
-    v->setSpacing(10);
-    auto* t = new QLabel(title);
-    t->setObjectName(QStringLiteral("cardTitle"));
-    v->addWidget(t);
-    *body = v;
-    return f;
-}
-
-// Cards one under the other, that scroll. Not wider than what's read comfortably.
-QVBoxLayout* scrolling(QWidget* into)
-{
-    auto* v = new QVBoxLayout(into);
+    auto* v = new QVBoxLayout(m_content);
     v->setContentsMargins(0, 0, 0, 0);
-    auto* scroll = new QScrollArea;
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    v->addWidget(scroll);
-    auto* inner = new QWidget;
-    auto* h = new QHBoxLayout(inner);
-    h->setContentsMargins(0, 0, 0, 0);
-    auto* column = new QWidget;
-    column->setMaximumWidth(980);
-    h->addWidget(column, 100);
-    h->addStretch(1);
-    auto* cards = new QVBoxLayout(column);
-    cards->setContentsMargins(0, 0, 4, 0);
-    cards->setSpacing(12);
-    scroll->setWidget(inner);
-    return cards;
+    m_board = new CardBoard(m_s, key);
+    v->addWidget(m_board);
+    connect(m_board, &CardBoard::changed, this, &TailTab::settingsChanged);
+    return m_board;
 }
+
+void TailTab::resetView()
+{
+    if (m_board) m_board->cards()->resetView();
+}
+
+namespace {
 
 QString dateText(const QDateTime& t) { return t.isValid() ? QLocale::system().toString(t.toLocalTime(), QLocale::ShortFormat) : QString(); }
 QString dayOf(const QDateTime& t) { return t.isValid() ? QLocale::system().toString(t.toLocalTime().date(), QLocale::ShortFormat) : QString(); }
@@ -229,9 +208,9 @@ public:
         : TailTab(net, s, QStringLiteral("Services give something your machines offer a name and an address of its own, whichever machine runs it. "
                                          "A key shows them here."), {Tailnet::Services})
     {
-        auto* v = new QVBoxLayout(content());
-        v->setContentsMargins(0, 0, 0, 0);
-        v->setSpacing(10);
+        CardBoard* cards = board(QStringLiteral("tailscale_services"));
+        QVBoxLayout* v = nullptr;
+        cards->add(CardBoard::Left, QStringLiteral("SERVICES"), &v);
         auto* top = new QHBoxLayout;
         top->addWidget(note(QStringLiteral("A service has a name and an address of its own, whichever machine runs it: jellyfin instead of media:8096.")), 1);
         m_add = new QPushButton(QStringLiteral("Add a Service…"));
@@ -245,6 +224,7 @@ public:
         keep(m_table);
         m_empty = new EmptyText(m_table);
         v->addWidget(m_table, 1);
+        cards->finish({QStringLiteral("SERVICES")});
         connect(m_add, &QPushButton::clicked, this, [this] { open(tsdialogs::service(m_net, {}, this), QStringLiteral("The service is added.")); });
         connect(m_table, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex& i) {
             if (m_net.whyNot("services").isEmpty()) change(i.siblingAtColumn(0).data(kIdRole).toString());
@@ -268,7 +248,11 @@ public:
             m.exec(m_table->viewport()->mapToGlobal(pos));
         });
     }
-    void resetView() override { m_table->resetColumns(); }
+    void resetView() override
+    {
+        TailTab::resetView();
+        m_table->resetColumns();
+    }
     void saveState() override { m_table->keepState(); }
 
 protected:
@@ -309,9 +293,9 @@ public:
     DnsTab(Tailnet& net, Settings& s)
         : TailTab(net, s, QStringLiteral("How your machines find each other by name, and who is asked for all other names. A key shows and changes it here."), {Tailnet::Dns, Tailnet::Options})
     {
-        QVBoxLayout* cards = scrolling(content());
+        CardBoard* cards = board(QStringLiteral("tailscale_dns"));
         QVBoxLayout* b = nullptr;
-        cards->addWidget(card(QStringLiteral("NAMES"), &b));
+        cards->add(CardBoard::Left, QStringLiteral("NAMES"), &b);
         m_name = new QLabel;
         m_name->setObjectName(QStringLiteral("value"));
         m_name->setTextInteractionFlags(Qt::TextSelectableByMouse);
@@ -331,7 +315,7 @@ public:
         b->addWidget(m_https);
         b->addWidget(note(QStringLiteral("Lets a machine get a real certificate for its name (tailscale cert, tailscale serve). The names of those machines are then in the public "
                                          "list of certificates.")));
-        cards->addWidget(card(QStringLiteral("NAMESERVERS"), &b));
+        cards->add(CardBoard::Left, QStringLiteral("NAMESERVERS"), &b);
         b->addWidget(note(QStringLiteral("Who is asked for the names of the internet.")));
         m_servers = b;
         m_serverRows = new QWidget;
@@ -362,19 +346,21 @@ public:
         });
         m_addServer->setMenu(known);
 
-        cards->addWidget(card(QStringLiteral("NAMESERVERS FOR CERTAIN DOMAINS"), &b));
+        cards->add(CardBoard::Right, QStringLiteral("NAMESERVERS FOR CERTAIN DOMAINS"), &b);
         b->addWidget(note(QStringLiteral("Names that end in one of these are asked of their own server, for example a home network's.")));
         m_splitRows = new QWidget;
         b->addWidget(m_splitRows);
         m_addSplit = new QPushButton(QStringLiteral("Add a Domain…"));
         b->addWidget(m_addSplit, 0, Qt::AlignLeft);
-        cards->addWidget(card(QStringLiteral("SEARCH DOMAINS"), &b));
+        cards->add(CardBoard::Right, QStringLiteral("SEARCH DOMAINS"), &b);
         b->addWidget(note(QStringLiteral("Tried at the end of a short name: with example.org here, \"wiki\" finds wiki.example.org.")));
         m_searchRows = new QWidget;
         b->addWidget(m_searchRows);
         m_addSearch = new QPushButton(QStringLiteral("Add a Search Domain…"));
         b->addWidget(m_addSearch, 0, Qt::AlignLeft);
-        cards->addStretch(1);
+        cards->cards()->setMain(QStringLiteral("NAMES"));
+        cards->cards()->setEven(true);
+        cards->finish({});
         for (QWidget* w : {m_serverRows, m_splitRows, m_searchRows}) {
             auto* l = new QVBoxLayout(w);
             l->setContentsMargins(0, 0, 0, 0);
@@ -551,9 +537,9 @@ class UsersTab : public TailTab {
 public:
     UsersTab(Tailnet& net, Settings& s) : TailTab(net, s, QStringLiteral("Who is in your network, and what they may do. A key shows it here."), {Tailnet::Users, Tailnet::Invites})
     {
-        auto* v = new QVBoxLayout(content());
-        v->setContentsMargins(0, 0, 0, 0);
-        v->setSpacing(10);
+        CardBoard* cards = board(QStringLiteral("tailscale_users"));
+        QVBoxLayout* v = nullptr;
+        cards->add(CardBoard::Left, QStringLiteral("USERS"), &v);
         auto* top = new QHBoxLayout;
         auto* filter = new TextFilter(this);
         m_search = searchField(QStringLiteral("Search by name, email, role"));
@@ -571,6 +557,7 @@ public:
         keep(m_table);
         m_empty = new EmptyText(m_table);
         v->addWidget(m_table, 1);
+        cards->finish({QStringLiteral("USERS")});
         connect(m_search, &QLineEdit::textChanged, this, [this, filter](const QString& t) {
             filter->look(t.trimmed());
             fill();
@@ -591,7 +578,11 @@ public:
             m->popup(m_table->viewport()->mapToGlobal(pos));
         });
     }
-    void resetView() override { m_table->resetColumns(); }
+    void resetView() override
+    {
+        TailTab::resetView();
+        m_table->resetColumns();
+    }
     void saveState() override { m_table->keepState(); }
     void focusSearch() override { m_search->setFocus(Qt::ShortcutFocusReason); }
 
@@ -681,9 +672,9 @@ class RulesTab : public TailTab {
 public:
     RulesTab(Tailnet& net, Settings& s) : TailTab(net, s, QStringLiteral("Which machine may reach which. A key shows the rules here."), {Tailnet::Rules})
     {
-        auto* v = new QVBoxLayout(content());
-        v->setContentsMargins(0, 0, 0, 0);
-        v->setSpacing(10);
+        CardBoard* cards = board(QStringLiteral("tailscale_rules"));
+        QVBoxLayout* v = nullptr;
+        cards->add(CardBoard::Left, QStringLiteral("ACCESS RULES"), &v);
         v->addWidget(note(QStringLiteral("Which machine may reach which, and who may use Tailscale SSH. It's the same text as on the website, comments included.")));
         m_edit = new QPlainTextEdit;
         m_edit->setLineWrapMode(QPlainTextEdit::NoWrap);
@@ -711,6 +702,7 @@ public:
         row->addWidget(help);
         row->addStretch();
         v->addLayout(row);
+        cards->finish({QStringLiteral("ACCESS RULES")});
         connect(m_edit, &QPlainTextEdit::textChanged, this, [this] {
             if (!m_filling) {
                 m_result->hide();
@@ -812,9 +804,9 @@ class LogTab : public TailTab {
 public:
     LogTab(Tailnet& net, Settings& s) : TailTab(net, s, QStringLiteral("What was changed in your network, when and by whom. A key shows it here."), {Tailnet::Log})
     {
-        auto* v = new QVBoxLayout(content());
-        v->setContentsMargins(0, 0, 0, 0);
-        v->setSpacing(10);
+        CardBoard* cards = board(QStringLiteral("tailscale_log"));
+        QVBoxLayout* v = nullptr;
+        cards->add(CardBoard::Left, QStringLiteral("CHANGE LOG"), &v);
         auto* top = new QHBoxLayout;
         auto* filter = new TextFilter(this);
         m_search = searchField(QStringLiteral("Search the changes"));
@@ -835,9 +827,14 @@ public:
             filter->look(t.trimmed());
             fill();
         });
+        cards->finish({QStringLiteral("CHANGE LOG")});
         connect(m_days, &QComboBox::currentIndexChanged, this, [this] { m_net.setLogDays(m_days->currentData().toInt()); });
     }
-    void resetView() override { m_table->resetColumns(); }
+    void resetView() override
+    {
+        TailTab::resetView();
+        m_table->resetColumns();
+    }
     void saveState() override { m_table->keepState(); }
     void focusSearch() override { m_search->setFocus(Qt::ShortcutFocusReason); }
 
@@ -872,9 +869,9 @@ public:
         : TailTab(net, s, QStringLiteral("The settings of your whole network: approval, updates, how long a sign-in lasts, keys and webhooks. A key shows them here."),
                   {Tailnet::Options, Tailnet::Keys, Tailnet::Webhooks})
     {
-        QVBoxLayout* cards = scrolling(content());
+        CardBoard* cards = board(QStringLiteral("tailscale_settings"));
         QVBoxLayout* b = nullptr;
-        cards->addWidget(card(QStringLiteral("MACHINES"), &b));
+        cards->add(CardBoard::Left, QStringLiteral("MACHINES"), &b);
         settingsOf(b, "Machines");
         auto* row = new QHBoxLayout;
         row->addWidget(new QLabel(QStringLiteral("A Sign-In Lasts")));
@@ -887,12 +884,12 @@ public:
         row->addStretch();
         b->addLayout(row);
         b->addWidget(note(QStringLiteral("After that somebody signs in on the machine again. For a server, Disable Key Expiry in its menu is the better way.")));
-        cards->addWidget(card(QStringLiteral("USERS"), &b));
+        cards->add(CardBoard::Left, QStringLiteral("USERS"), &b);
         settingsOf(b, "Users");
-        cards->addWidget(card(QStringLiteral("NETWORK"), &b));
+        cards->add(CardBoard::Left, QStringLiteral("NETWORK"), &b);
         settingsOf(b, "Network");
 
-        cards->addWidget(card(QStringLiteral("KEYS"), &b));
+        cards->add(CardBoard::Right, QStringLiteral("KEYS"), &b);
         b->addWidget(note(QStringLiteral("Auth keys sign machines in without a browser. Access tokens and trust credentials let programs such as this one look at the network.")));
         m_keys = table(this, {QStringLiteral("Kind"), QStringLiteral("Description"), QStringLiteral("Made"), QStringLiteral("Ends"), QStringLiteral("What It May Do")}, &m_keyModel);
         m_keys->setColumns({QStringLiteral("tailscale_keys"), {210, 200, 100, 110, 220}, 4, 120, 50, 0, Qt::AscendingOrder, {0, 90, 0, 0, 0}}, &s.tailscaleKeysTableState, &s.tablesKeepWidths);
@@ -913,7 +910,7 @@ public:
         keyRow->addStretch();
         b->addLayout(keyRow);
 
-        cards->addWidget(card(QStringLiteral("WEBHOOKS"), &b));
+        cards->add(CardBoard::Right, QStringLiteral("WEBHOOKS"), &b);
         b->addWidget(note(QStringLiteral("Tailscale sends a message to an address of yours (Discord, Slack or a program) when something happens in your network.")));
         m_hookRows = new QWidget;
         auto* l = new QVBoxLayout(m_hookRows);
@@ -922,7 +919,9 @@ public:
         b->addWidget(m_hookRows);
         m_addHook = new QPushButton(QStringLiteral("Add a Webhook…"));
         b->addWidget(m_addHook, 0, Qt::AlignLeft);
-        cards->addStretch(1);
+        cards->cards()->setMain(QStringLiteral("KEYS"));
+        cards->cards()->setEven(true);
+        cards->finish({QStringLiteral("KEYS")});
 
         connect(m_saveDays, &QPushButton::clicked, this, [this] { option("devicesKeyDurationDays", m_days->value(), QStringLiteral("A new sign-in lasts %1 now.").arg(core::fmt::countOf(m_days->value(), QStringLiteral("day"), QStringLiteral("days")))); });
         connect(m_days, &QSpinBox::valueChanged, this, [this] { days(); });
@@ -954,7 +953,11 @@ public:
             open(d, QStringLiteral("The webhook is added."));
         });
     }
-    void resetView() override { m_keys->resetColumns(); }
+    void resetView() override
+    {
+        TailTab::resetView();
+        m_keys->resetColumns();
+    }
     void saveState() override { m_keys->keepState(); }
 
 protected:

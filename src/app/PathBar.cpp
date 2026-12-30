@@ -3,6 +3,8 @@
 #include "FileIcons.h"
 #include "core/Ssh.h"
 
+#include <QAbstractItemView>
+#include <QCompleter>
 #include <QDragEnterEvent>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -11,6 +13,8 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QStackedLayout>
+#include <QStringListModel>
+#include <QStyle>
 #include <QTimer>
 #include <QToolButton>
 
@@ -39,6 +43,13 @@ PathBar::PathBar(QWidget* parent) : QFrame(parent)
     m_more->setMenu(new QMenu(m_more));
     m_more->hide();
     m_row->addWidget(m_more);
+    m_place = new QToolButton;
+    m_place->setObjectName(QStringLiteral("crumb"));
+    m_place->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_place->setProperty("current", true);
+    m_place->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_place->hide();
+    m_row->addWidget(m_place);
     m_row->addStretch(1);
     m_edit = new QLineEdit;
     m_edit->setObjectName(QStringLiteral("pathEdit"));
@@ -47,9 +58,27 @@ PathBar::PathBar(QWidget* parent) : QFrame(parent)
     m_stack->addWidget(m_crumbPage);
     m_stack->addWidget(m_edit);
     connect(m_edit, &QLineEdit::returnPressed, this, [this] {
-        const QString typed = m_edit->text().trimmed();
+        const QString text = m_edit->text().trimmed();
+        m_completer->popup()->hide();
         m_stack->setCurrentWidget(m_crumbPage);
-        if (!typed.isEmpty()) emit openPath(typed);
+        if (!text.isEmpty()) emit typed(text);
+    });
+    m_completer = new QCompleter(new QStringListModel(this), this);
+    m_completer->setCaseSensitivity(Qt::CaseInsensitive);
+    m_completer->setMaxVisibleItems(12);
+    m_edit->setCompleter(m_completer);
+    connect(m_edit, &QLineEdit::textEdited, this, [this](const QString& text) {
+        if (property("bad").toBool()) {
+            setProperty("bad", false);
+            m_edit->setToolTip(QString());
+            style()->unpolish(this);
+            style()->polish(this);
+        }
+        const QString folder = text.left(text.lastIndexOf(QLatin1Char('/')) + 1);
+        if (m_asked && folder == m_suggestedFor) return;
+        m_asked = true;
+        m_suggestedFor = folder;
+        emit suggestionsWanted(folder);
     });
     setMinimumHeight(30);
     setToolTip(QStringLiteral("Click a folder to open it; click beside the path (or Ctrl+L) to type one."));
@@ -57,8 +86,47 @@ PathBar::PathBar(QWidget* parent) : QFrame(parent)
 
 bool PathBar::editing() const { return m_stack->currentWidget() == m_edit; }
 
+void PathBar::refuse(const QString& typed, const QString& why)
+{
+    edit();
+    m_edit->setText(typed);
+    m_edit->setToolTip(why);
+    setProperty("bad", true);
+    style()->unpolish(this);
+    style()->polish(this);
+}
+
+void PathBar::setSuggestions(const QString& typedFolder, const QStringList& names)
+{
+    if (!editing() || typedFolder != m_suggestedFor) return;   // (something else is typed by now)
+    QStringList all;
+    for (const QString& n : names) all << typedFolder + n;
+    std::sort(all.begin(), all.end(), [](const QString& a, const QString& b) { return a.compare(b, Qt::CaseInsensitive) < 0; });
+    static_cast<QStringListModel*>(m_completer->model())->setStringList(all);
+    if (!all.isEmpty() && m_edit->hasFocus() && m_edit->text() != m_path) {
+        m_completer->setCompletionPrefix(m_edit->text());
+        if (m_completer->completionCount() > 0 && !(m_completer->completionCount() == 1 && m_completer->currentCompletion() == m_edit->text())) m_completer->complete();
+    }
+}
+
+void PathBar::setPlace(const QString& name, const QString& icon)
+{
+    setPath(QString());
+    m_place->setText(name);
+    m_place->setIcon(icons::icon(icon, palette().color(QPalette::PlaceholderText), 16));
+    m_place->setIconSize(QSize(16, 16));
+    m_place->show();
+}
+
 void PathBar::edit()
 {
+    m_asked = false;
+    if (property("bad").toBool()) {
+        setProperty("bad", false);
+        m_edit->setToolTip(QString());
+        style()->unpolish(this);
+        style()->polish(this);
+    }
     m_edit->setText(m_path);
     m_stack->setCurrentWidget(m_edit);
     m_edit->setFocus();
@@ -68,6 +136,7 @@ void PathBar::edit()
 void PathBar::setPath(const QString& path)
 {
     m_path = path;
+    m_place->hide();
     if (editing()) m_stack->setCurrentWidget(m_crumbPage);
     rebuild();
 }
@@ -123,7 +192,7 @@ void PathBar::rebuild()
         if (up == walk) break;
         walk = up;
     }
-    int at = 1;   // after "…"
+    int at = 2;   // after "…" and the Trash's
     for (int i = 0; i < folders.size(); ++i) {
         const QString f = folders.at(i);
         auto* b = new QToolButton;
@@ -231,7 +300,9 @@ bool PathBar::eventFilter(QObject* watched, QEvent* e)
             m_stack->setCurrentWidget(m_crumbPage);
             return true;
         }
-        if (e->type() == QEvent::FocusOut && editing()) m_stack->setCurrentWidget(m_crumbPage);
+        // (the list of suggestions takes the focus for a moment)
+        if (e->type() == QEvent::FocusOut && editing() && static_cast<QFocusEvent*>(e)->reason() != Qt::PopupFocusReason && !m_completer->popup()->isVisible())
+            m_stack->setCurrentWidget(m_crumbPage);
         return false;
     }
     auto* b = qobject_cast<QToolButton*>(watched);

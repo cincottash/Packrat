@@ -444,8 +444,15 @@ QHash<QString, Load> parseLoad(const QByteArray& output)
         const QString mem = str(o, "MemUsage");
         l.memory = qMax<qint64>(0, parseSize(mem.section(QLatin1Char('/'), 0, 0)));
         l.memoryLimit = qMax<qint64>(0, parseSize(mem.section(QLatin1Char('/'), 1, 1)));
-        l.network = str(o, "NetIO");
-        l.disk = str(o, "BlockIO");
+        // "1.59kB / 126B": written as every other size in the app.
+        const auto two = [](const QString& s) {
+            QStringList l;
+            for (const QString& one : s.split(QLatin1Char('/'), Qt::SkipEmptyParts))
+                if (const qint64 n = parseSize(one); n >= 0) l << fmt::size(n);
+            return l.join(QStringLiteral(" / "));
+        };
+        l.network = two(str(o, "NetIO"));
+        l.disk = two(str(o, "BlockIO"));
         all.insert(id, l);
     }
     return all;

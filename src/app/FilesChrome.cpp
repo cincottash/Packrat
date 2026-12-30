@@ -260,65 +260,6 @@ void SearchBox::resizeEvent(QResizeEvent* e)
 
 // ---------------------------------------------------------------------------------------------------------------
 
-DriveBar::DriveBar(QWidget* parent) : QWidget(parent)
-{
-    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-    hide();
-}
-
-void DriveBar::setDrive(const QString& name, qint64 freeBytes, qint64 totalBytes)
-{
-    m_name = name;
-    m_free = freeBytes;
-    m_total = totalBytes;
-    setVisible(freeBytes >= 0 && totalBytes > 0);
-    setToolTip(text());
-    update();
-}
-
-QString DriveBar::text() const
-{
-    if (m_free < 0 || m_total <= 0) return {};
-    return QStringLiteral("%1: %2 free of %3").arg(m_name, core::fmt::size(m_free), core::fmt::size(m_total));
-}
-
-QSize DriveBar::sizeHint() const { return QSize(150, 2 * fontMetrics().height() + 34); }
-
-void DriveBar::paintEvent(QPaintEvent*)
-{
-    if (m_free < 0 || m_total <= 0) return;
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const QPalette pal = window()->palette();
-    p.setPen(pal.color(QPalette::Mid));
-    p.drawLine(QPointF(0, 0.5), QPointF(width(), 0.5));
-    const QFontMetrics fm(font());
-    const int x = 10, w = width() - 20;
-    int y = 11;
-    const QString left = core::fmt::size(m_free) + QStringLiteral(" free");
-    p.setPen(pal.color(QPalette::PlaceholderText));
-    p.drawText(QRect(x, y, w, fm.height()), Qt::AlignRight | Qt::AlignVCenter, left);
-    p.setPen(pal.color(QPalette::Text));
-    p.drawText(QRect(x, y, w, fm.height()), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(m_name, Qt::ElideRight, w - fm.horizontalAdvance(left) - 8));
-    y += fm.height() + 5;
-    const double used = qBound(0.0, double(m_total - m_free) / m_total, 1.0);
-    p.setPen(Qt::NoPen);
-    p.setBrush(pal.color(QPalette::Mid));
-    p.drawRoundedRect(QRectF(x, y, w, 6), 3, 3);
-    // Nearly full: in the color of a warning.
-    p.setBrush(used > 0.93 ? QColor(0xe5, 0x6b, 0x5c) : icons::colorOf(core::files::Kind::Folder, pal));
-    p.drawRoundedRect(QRectF(x, y, qMax(6.0, w * used), 6), 3, 3);
-    y += 11;
-    p.setPen(pal.color(QPalette::PlaceholderText));
-    QFont small = font();
-    small.setPointSizeF(small.pointSizeF() * 0.9);
-    p.setFont(small);
-    p.drawText(QRect(x, y, w, fm.height()), Qt::AlignLeft | Qt::AlignVCenter,
-               QFontMetrics(small).elidedText(QStringLiteral("%1 of %2 used").arg(core::fmt::size(m_total - m_free), core::fmt::size(m_total)), Qt::ElideRight, w));
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-
 namespace {
 class FolderTabs : public QTabBar {   // each tab between 96 and 190 wide, narrower before any is out of sight
 public:

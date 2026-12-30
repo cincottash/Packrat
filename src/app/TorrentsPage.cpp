@@ -1,9 +1,11 @@
 #include "TorrentsPage.h"
 
+#include "ActivityLog.h"
 #include "AppData.h"
 #include "BuiltinTorrents.h"
 #include "Cards.h"
 #include "FileDialogs.h"
+#include "LimitCombo.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "PathCombo.h"
@@ -35,7 +37,6 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
-#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QScrollArea>
@@ -96,26 +97,46 @@ class ProgressDelegate : public HoverDelegate {
 public:
     QColor accent, track;
     using HoverDelegate::HoverDelegate;
+    // The number and a bar long enough to read: the column is made that wide.
+    QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override
+    {
+        return QSize(kBarLeast + numberWidth(o.fontMetrics, i.data().toString()) + 20, HoverDelegate::sizeHint(o, i).height());
+    }
 
 protected:
+    static constexpr int kBarLeast = 54;
+    static int numberWidth(const QFontMetrics& fm, const QString& text) { return qMax(fm.horizontalAdvance(text), fm.horizontalAdvance(QStringLiteral("100 %"))); }
+
     void paintCell(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
+        // The row's background only: the base class would write the number too, under the bar and beside this one.
         QStyleOptionViewItem opt = o;
         initStyleOption(&opt, i);
         const QString text = opt.text;
         opt.text.clear();
-        HoverDelegate::paintCell(p, opt, i);
-        const double v = i.data(TorrentModel::ProgressRole).toDouble();
-        const QRect r = o.rect.adjusted(6, o.rect.height() / 2 - 4, -56, -(o.rect.height() / 2 - 4));
+        const QWidget* w = opt.widget;
+        (w ? w->style() : QApplication::style())->drawPrimitive(QStyle::PE_PanelItemViewItem, &opt, p, w);
+        const double v = qBound(0.0, i.data(TorrentModel::ProgressRole).toDouble(), 1.0);
+        const bool selected = o.state & QStyle::State_Selected;
+        const QRectF r(o.rect.left() + 6, o.rect.center().y() - 3.5, o.rect.width() - numberWidth(o.fontMetrics, text) - 20, 8);
         p->save();
+        p->setClipRect(o.rect);
         p->setRenderHint(QPainter::Antialiasing);
-        p->setPen(Qt::NoPen);
-        p->setBrush(track);
-        p->drawRoundedRect(r, 3, 3);
-        p->setBrush(accent);
-        p->drawRoundedRect(QRect(r.left(), r.top(), int(r.width() * qBound(0.0, v, 1.0)), r.height()), 3, 3);
-        p->setPen(o.palette.color(QPalette::Text));
-        p->drawText(o.rect.adjusted(0, 0, -6, 0), Qt::AlignRight | Qt::AlignVCenter, text);
+        if (r.width() >= 14) {   // a column made very narrow has the number only
+            p->setPen(Qt::NoPen);
+            // On a selected row, which has the accent color itself, the bar is drawn in the text's.
+            QColor behind = selected ? o.palette.color(QPalette::HighlightedText) : track;
+            if (selected) behind.setAlphaF(0.28f);
+            p->setBrush(behind);
+            p->drawRoundedRect(r, 3, 3);
+            if (v > 0) {
+                p->setBrush(selected ? o.palette.color(QPalette::HighlightedText) : accent);
+                p->drawRoundedRect(QRectF(r.left(), r.top(), qMax(3.0, r.width() * v), r.height()), 3, 3);
+            }
+        }
+        p->setPen(o.palette.color(selected ? QPalette::HighlightedText : QPalette::Text));
+        const QRect t = o.rect.adjusted(4, 0, -6, 0);
+        p->drawText(t, Qt::AlignRight | Qt::AlignVCenter, o.fontMetrics.elidedText(text, Qt::ElideRight, t.width()));
         p->restore();
     }
 };
@@ -150,7 +171,7 @@ QVariant TorrentModel::data(const QModelIndex& index, int role) const
         switch (c) {
         case Name: return t->name;
         case Size: return core::fmt::size(t->size);
-        case Progress: return QStringLiteral("%1 %").arg(QLocale::system().toString(t->progress * 100, 'f', t->progress >= 1 ? 0 : 1));
+        case Progress: return core::fmt::percent(t->progress * 100, t->progress >= 1 ? 0 : 1);
         case Down: return t->dlSpeed > 0 ? core::fmt::speed(double(t->dlSpeed)) : QString();
         case Up: return t->upSpeed > 0 ? core::fmt::speed(double(t->upSpeed)) : QString();
         case Eta: return t->isDone() || t->eta < 0 || t->eta >= 8640000 ? QString() : core::fmt::timeLeft(t->eta);
@@ -266,7 +287,16 @@ QWidget* TorrentsPage::buildLeft()
     lay->setSpacing(12);
     QVBoxLayout* b = nullptr;
     lay->addWidget(m_cards->make(kEngine, &b));
-    m_engineForm = new QFormLayout;   // both engines' fields too, so that all of them line up; the other one's are hidden
+    const auto notWider = [b](QWidget* w) {   // in a card in the wide column, the fields don't run across the whole window
+        w->setMaximumWidth(520);
+        auto* h = new QHBoxLayout;
+        h->addWidget(w, 1000);
+        h->addStretch(1);
+        b->addLayout(h);
+    };
+    auto* fields = new QWidget;
+    m_engineForm = new QFormLayout(fields);   // both engines' fields too, so that all of them line up; the other one's are hidden
+    m_engineForm->setContentsMargins(0, 0, 0, 0);
     m_engineForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_engineCombo = new QComboBox;
     m_engineCombo->addItem(QStringLiteral("qBittorrent Web UI"), QStringLiteral("qbittorrent"));
@@ -274,7 +304,7 @@ QWidget* TorrentsPage::buildLeft()
     m_engineCombo->setToolTip(QStringLiteral("qBittorrent Web UI: the torrents of the qBittorrent program on this PC or another one.\n"
                                              "Built-In Engine: the app downloads torrents itself, while it runs."));
     m_engineForm->addRow(QStringLiteral("Engine"), m_engineCombo);
-    b->addLayout(m_engineForm);
+    notWider(fields);
     connect(m_engineCombo, &QComboBox::activated, this, [this] { setEngine(m_engineCombo->currentData().toString()); });
 
     // qBittorrent's Web UI
@@ -301,17 +331,10 @@ QWidget* TorrentsPage::buildLeft()
     m_port->setValue(m_s.torrentPort > 0 ? m_s.torrentPort : 1024);
     if (m_s.torrentPort <= 0) m_port->setSpecialValueText(QStringLiteral("Picked at Start"));
     m_port->setToolTip(QStringLiteral("The port other peers reach this PC on. Your router forwards it by itself if it allows that (UPnP)."));
-    auto limitBox = [](int kib) {
-        auto* sb = new QSpinBox;
-        sb->setRange(0, 1000000);
-        sb->setSingleStep(100);
-        sb->setSuffix(QStringLiteral(" KiB/s"));
-        sb->setSpecialValueText(QStringLiteral("No Limit"));
-        sb->setValue(kib);
-        return sb;
-    };
-    m_downLimit = limitBox(m_s.torrentDownKiB);
-    m_upLimit = limitBox(m_s.torrentUpKiB);
+    m_downLimit = new LimitCombo(QStringLiteral("Download Limit"), m_s.torrentDownKiB);
+    m_downLimit->setToolTip(QStringLiteral("The most all torrents together may download, to leave room for others on the network."));
+    m_upLimit = new LimitCombo(QStringLiteral("Upload Limit"), m_s.torrentUpKiB);
+    m_upLimit->setToolTip(QStringLiteral("The most all torrents together may upload."));
     m_connection = new QComboBox;
     m_connection->addItem(QStringLiteral("Any Connection"), false);
     m_connection->addItem(QStringLiteral("Only Through the VPN"), true);
@@ -333,13 +356,13 @@ QWidget* TorrentsPage::buildLeft()
     m_ltNote->setObjectName(QStringLiteral("muted"));
     m_ltNote->setWordWrap(true);
     b->addWidget(m_ltNote);
-    for (QSpinBox* sb : {m_port, m_downLimit, m_upLimit})
-        connect(sb, &QSpinBox::editingFinished, this, &TorrentsPage::applyBuiltinOptions);
+    connect(m_port, &QSpinBox::editingFinished, this, &TorrentsPage::applyBuiltinOptions);
+    for (LimitCombo* limit : {m_downLimit, m_upLimit}) connect(limit, &LimitCombo::picked, this, &TorrentsPage::applyBuiltinOptions);
     connect(m_port, &QSpinBox::valueChanged, this, [this] { m_port->setSpecialValueText(QString()); });
 
     m_connectBtn = new QPushButton(QStringLiteral("Connect"));
     m_connectBtn->setObjectName(QStringLiteral("primary"));
-    b->addWidget(m_connectBtn);
+    notWider(m_connectBtn);
     m_status = new QLabel(QStringLiteral("Not connected."));
     m_status->setWordWrap(true);
     b->addWidget(m_status);
@@ -493,9 +516,7 @@ QWidget* TorrentsPage::buildRight()
     buildSearch(b);
 
     lay->addWidget(m_cards->make(kActivity, &b), 1);
-    m_log = new QPlainTextEdit;
-    m_log->setReadOnly(true);
-    m_log->setMaximumBlockCount(5000);
+    m_log = new ActivityLog;
     m_log->setMinimumHeight(60);
     b->addWidget(m_log, 1);
     lay->addStretch(0);
@@ -800,6 +821,7 @@ void TorrentsPage::buildMenu()
 void TorrentsPage::unitsChanged()
 {
     Page::unitsChanged();
+    for (LimitCombo* limit : {m_downLimit, m_upLimit}) limit->unitsChanged();
     refresh();   // the totals line too (only while connected)
 }
 
@@ -1064,10 +1086,23 @@ void TorrentsPage::updateButtons()
     if (builtin) m_connectBtn->setText(m_connected ? QStringLiteral("Stop Engine") : m_connecting ? QStringLiteral("Starting…") : QStringLiteral("Start Engine"));
     else m_connectBtn->setText(m_connected ? QStringLiteral("Disconnect") : m_connecting ? QStringLiteral("Connecting…") : QStringLiteral("Connect"));
     m_connectBtn->setEnabled(!m_connecting);
-    m_pauseBtn->setEnabled(m_connected && paused < sel.size());
-    m_resumeBtn->setEnabled(m_connected && paused > 0);
-    m_removeBtn->setEnabled(m_connected && !sel.isEmpty());
-    m_stagingBtn->setEnabled(m_connected && sel.size() == 1);
+    // Stopping isn't what the page is for: the filled button is for starting.
+    const QString look = m_connected ? QString() : QStringLiteral("primary");
+    if (m_connectBtn->objectName() != look) {
+        m_connectBtn->setObjectName(look);
+        m_connectBtn->style()->unpolish(m_connectBtn);
+        m_connectBtn->style()->polish(m_connectBtn);
+    }
+    const QString off = builtin ? QStringLiteral("The built-in engine is stopped.") : QStringLiteral("qBittorrent isn't connected.");
+    const QString none = QStringLiteral("Choose a torrent in the list first.");
+    const auto can = [&](QPushButton* b, bool on, const QString& does, const QString& whyNot) {
+        b->setEnabled(m_connected && on);
+        b->setToolTip(b->isEnabled() ? does : !m_connected ? off : whyNot);
+    };
+    can(m_pauseBtn, paused < sel.size(), QString(), sel.isEmpty() ? none : QStringLiteral("Already paused."));
+    can(m_resumeBtn, paused > 0, QString(), sel.isEmpty() ? none : QStringLiteral("Not paused."));
+    can(m_removeBtn, !sel.isEmpty(), QString(), none);
+    can(m_stagingBtn, sel.size() == 1, QStringLiteral("Shows the chosen torrent's folder on the Staging page, to name it for Jellyfin."), sel.isEmpty() ? none : QStringLiteral("Choose one torrent only."));
     updateEmptyText();
     emit statusChanged();
 }
@@ -1083,6 +1118,16 @@ void TorrentsPage::updateEmptyText()
     m_emptyText->setText(text);
     m_emptyText->setVisible(!text.isEmpty());
     m_emptyText->setGeometry(m_table->viewport()->rect());
+}
+
+QList<Page::Doing> TorrentsPage::doing() const
+{
+    QList<Doing> l;
+    if (!m_connected) return l;
+    for (const QbtTorrent& t : m_last)
+        if (!t.isDone() && !t.isPaused()) l << Doing{QStringLiteral("Torrent"), t.name, t.progress, double(t.dlSpeed)};
+    std::stable_sort(l.begin(), l.end(), [](const Doing& a, const Doing& b) { return a.speed > b.speed; });   // the ones that move first
+    return l;
 }
 
 QString TorrentsPage::badge() const
@@ -1148,7 +1193,6 @@ void TorrentsPage::hideEvent(QHideEvent* e)
     m_poll.stop();   // no polling while another page is shown
 }
 
-void TorrentsPage::setCardsLocked(bool locked) { m_cards->setLocked(locked); }
 void TorrentsPage::setActivityShown(bool shown) { m_cards->setOpen(kActivity, shown); }
 bool TorrentsPage::activityShown() const { return m_cards->isOpen(kActivity); }
 void TorrentsPage::resetView()
@@ -1164,7 +1208,7 @@ void TorrentsPage::saveState() { m_table->keepState(); }
 void TorrentsPage::log(const QString& text, bool detailed)
 {
     if (detailed && !m_s.detailedLog) return;
-    m_log->appendPlainText(QLocale::system().toString(QTime::currentTime(), QLocale::ShortFormat) + QStringLiteral("  ") + text);
+    m_log->add(text, takeTone());
 }
 
 void TorrentsPage::saveSettingsSoon() { m_saveTimer.start(); }

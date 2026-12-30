@@ -1,7 +1,9 @@
 #include "Cards.h"
 
 #include "CardMover.h"
+#include "FileIcons.h"
 #include "PanelEdge.h"
+#include "Themes.h"
 
 #include <QAbstractButton>
 #include <QAbstractScrollArea>
@@ -10,6 +12,7 @@
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMenu>
 #include <QPainter>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -19,7 +22,7 @@
 
 namespace {
 
-// A card's padlock, left of its Hide/Show link (the user, 2026-12-20: lock individual cards, as Mandelscape and Red
+// A card's padlock, at the end of its title row (the user, 2026-12-20: lock individual cards, as Mandelscape and Red
 // Dawn lock them all). Open and muted while the card can be dragged, shut and in the accent color while it is locked
 // on its own, shut and greyed while Lock Cards keeps every card still. Drawn as Biblioglot draws its padlocks
 // (Icons.cpp, "lock" and "unlock"), in the theme's colors from the palette, so a theme change repaints it.
@@ -56,6 +59,78 @@ protected:
     }
 };
 
+// Three dots, painted: as a letter they are too faint in most fonts.
+class Dots : public QToolButton {
+public:
+    Dots()
+    {
+        setObjectName(QStringLiteral("cardMore"));
+        setAutoRaise(true);
+        setFixedSize(22, 20);
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_Hover);
+        setAccessibleName(QStringLiteral("More"));
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        const bool over = underMouse() || isDown();
+        if (property("over").toBool()) {                       // it lies over the end of the title: which fades away under it
+            const themes::Theme* t = themes::now();
+            QColor card = t ? QColor(t->c(QStringLiteral("card"))) : palette().color(QPalette::Window), none = card;
+            none.setAlpha(0);
+            QLinearGradient fade(0, 0, 14, 0);
+            fade.setColorAt(0, none);
+            fade.setColorAt(1, card);
+            p.fillRect(rect(), fade);
+            p.translate(width() - 22, 0);
+        }
+        const QRect box(0, 0, 22, height());
+        if (over) {
+            QColor back = palette().color(QPalette::WindowText);
+            back.setAlphaF(0.12f);
+            p.setBrush(back);
+            p.drawRoundedRect(box, 4, 4);
+        }
+        p.setBrush(palette().color(over ? QPalette::WindowText : QPalette::PlaceholderText));
+        for (const double x : {-5.0, 0.0, 5.0}) p.drawEllipse(QPointF(box.width() / 2.0 + x, height() / 2.0), 1.6, 1.6);
+    }
+};
+
+// The word and a drawn arrow: up where a click folds the card, down where it opens it. (As letters the arrows were crooked,
+// and showed the opposite.) As wide for both words, so that the padlock beside it stays where it is.
+class Fold : public QToolButton {
+public:
+    Fold()
+    {
+        setObjectName(QStringLiteral("link"));
+        setCursor(Qt::PointingHandCursor);
+        setAttribute(Qt::WA_Hover);
+        setText(QStringLiteral("Hide"));
+    }
+    QSize sizeHint() const override
+    {
+        ensurePolished();
+        const QFontMetrics fm(font());
+        return QSize(qMax(fm.horizontalAdvance(QStringLiteral("Hide")), fm.horizontalAdvance(QStringLiteral("Show"))) + 17, 20);
+    }
+    QSize minimumSizeHint() const override { return sizeHint(); }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        const QColor c = palette().color(!isEnabled() ? QPalette::PlaceholderText : underMouse() ? QPalette::WindowText : QPalette::Highlight);
+        p.setPen(c);
+        p.drawText(QRect(0, 0, width() - 15, height()), Qt::AlignRight | Qt::AlignVCenter, text());
+        icons::paint(&p, text() == QLatin1String("Hide") ? QStringLiteral("fold") : QStringLiteral("down"), QRectF(width() - 12, height() / 2.0 - 5.5, 12, 12), c);
+    }
+};
+
 constexpr int kSideLeast = 260;   // the side column: at least (or what its cards need) ...
 constexpr int kSideMost = 900;    // ... and at most (and the main column keeps kMainLeast, or what its cards need)
 constexpr int kMainLeast = 560;   // the page's list with all of its columns
@@ -69,6 +144,58 @@ int gapOf(QWidget* panel)
 }
 
 }  // namespace
+
+QSize CardTitle::minimumSizeHint() const { return QSize(qMin(60, QLabel::minimumSizeHint().width()), QLabel::minimumSizeHint().height()); }
+
+void CardTitle::paintEvent(QPaintEvent* e)
+{
+    const QString shown = fontMetrics().elidedText(text(), cut, contentsRect().width());
+    if (shown == text()) {
+        QLabel::paintEvent(e);
+        return;
+    }
+    QPainter p(this);
+    p.setPen(palette().color(foregroundRole()));
+    p.drawText(contentsRect(), int(alignment()), shown);
+}
+
+void cardlock::paintPlace(QPainter& p, const QRect& r, const QPalette& pal, bool words)
+{
+    p.setRenderHint(QPainter::Antialiasing);
+    const QColor accent = pal.color(QPalette::Highlight);
+    QColor in = accent;
+    in.setAlphaF(0.10f);
+    p.setPen(QPen(accent, 1.5, Qt::DashLine));
+    p.setBrush(in);
+    p.drawRoundedRect(QRectF(r).adjusted(1, 1, -1, -1), 8, 8);
+    p.setPen(pal.color(QPalette::WindowText));
+    if (words && r.height() >= 24) p.drawText(r, Qt::AlignCenter, QStringLiteral("Lands Here"));
+}
+
+QAbstractButton* cardlock::make() { return new CardLock; }
+QToolButton* cardlock::dots() { return new Dots; }
+QToolButton* cardlock::fold() { return new Fold; }
+
+void cardlock::show(QAbstractButton* button, bool own, bool all)
+{
+    auto* lock = static_cast<CardLock*>(button);
+    lock->all = all;
+    lock->setChecked(own);
+    lock->setEnabled(!all);   // Lock Cards wins while it is on; each card's own lock comes back after
+    if (all) {
+        lock->setToolTip(QStringLiteral("Lock Cards is on: every card stays where it is (View > Lock Cards, or the box at "
+                                        "the top of the window)."));
+        lock->setAccessibleName(QStringLiteral("Card Locked"));
+    } else if (own) {
+        lock->setToolTip(QStringLiteral("Locked in place: this card can't be dragged, and the other cards move around it. "
+                                        "Click to unlock it."));
+        lock->setAccessibleName(QStringLiteral("Unlock Card"));
+    } else {
+        lock->setToolTip(QStringLiteral("Lock this card in place: it can't be dragged, and the other cards move around it."));
+        lock->setAccessibleName(QStringLiteral("Lock Card"));
+    }
+    lock->update();
+}
 
 QList<int> CardStack::leastHeights(int w) const
 {
@@ -137,16 +264,13 @@ QFrame* Cards::make(const QString& title, QVBoxLayout** body, QLabel** titleLabe
     auto* headRow = new QWidget;
     auto* head = new QHBoxLayout(headRow);
     head->setContentsMargins(0, 0, 0, 0);
-    auto* t = new QLabel(title);
+    auto* t = new CardTitle(title);
     t->setObjectName(QStringLiteral("cardTitle"));
     head->addWidget(t, 1);
+    QToolButton* toggle = cardlock::fold();
+    head->addWidget(toggle);
     auto* lock = new CardLock;
     head->addWidget(lock);
-    auto* toggle = new QToolButton;
-    toggle->setObjectName(QStringLiteral("link"));
-    toggle->setText(QStringLiteral("Hide ▾"));
-    toggle->setCursor(Qt::PointingHandCursor);
-    head->addWidget(toggle);
     lay->addWidget(headRow);
     auto* b = new QWidget;
     auto* bl = new QVBoxLayout(b);
@@ -158,8 +282,26 @@ QFrame* Cards::make(const QString& title, QVBoxLayout** body, QLabel** titleLabe
     m_cards.insert(title, {frame, b, toggle, headRow, lock});
     connect(toggle, &QToolButton::clicked, this, [this, title] { setOpen(title, !isOpen(title)); });
     connect(lock, &QAbstractButton::clicked, this, [this, title] { setCardLocked(title, !isCardLocked(title)); });
+    frame->setContextMenuPolicy(Qt::CustomContextMenu);      // its title and its empty parts; lists and fields have menus of their own
+    connect(frame, &QWidget::customContextMenuRequested, this, [this, title, frame](const QPoint& at) {
+        QMenu* m = menuFor(title, frame);
+        m->setAttribute(Qt::WA_DeleteOnClose);
+        m->popup(frame->mapToGlobal(at));
+    });
     updateLock(title);
     return frame;
+}
+
+QMenu* Cards::menuFor(const QString& title, QWidget* parent)
+{
+    auto* m = new QMenu(parent);
+    m->setToolTipsVisible(true);
+    const bool open = isOpen(title), own = isCardLocked(title), all = m_mover && m_mover->locked();
+    m->addAction(open ? QStringLiteral("Hide Contents") : QStringLiteral("Show Contents"), this, [this, title, open] { setOpen(title, !open); });
+    QAction* lock = m->addAction(own ? QStringLiteral("Unlock Card") : QStringLiteral("Lock Card"), this, [this, title, own] { setCardLocked(title, !own); });
+    lock->setEnabled(!all);
+    if (all) lock->setToolTip(QStringLiteral("Lock Cards is on: every card stays where it is."));
+    return m;
 }
 
 bool Cards::isOpen(const QString& title) const { return !m_s.foldedCards.contains(key(title)); }
@@ -169,7 +311,7 @@ void Cards::setOpen(const QString& title, bool open, bool save)
     if (!m_cards.contains(title)) return;
     const Card& c = m_cards[title];
     c.body->setVisible(open);
-    c.toggle->setText(open ? QStringLiteral("Hide ▾") : QStringLiteral("Show ▴"));
+    c.toggle->setText(open ? QStringLiteral("Hide") : QStringLiteral("Show"));
     c.frame->setSizePolicy(QSizePolicy::Preferred, open ? QSizePolicy::Preferred : QSizePolicy::Maximum);
     m_s.foldedCards.removeAll(key(title));
     if (!open) m_s.foldedCards << key(title);
@@ -190,6 +332,7 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     m_leftOrder = leftOrder;
     m_rightOrder = rightOrder;
     m_tall = tall;
+    if (m_main.isEmpty()) m_main = tall.value(0);
     // The right column scrolls too, as the left one does (and both of Mandelscape's): with cards moved into it, it
     // can need more height than the window has, and would otherwise squeeze them or make the window taller than
     // the screen. While everything fits it looks and stretches as before.
@@ -224,6 +367,10 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
         fit();   // the main card may be in the other column now
         emit changed();
     });
+    // An empty column isn't shown (the user, 2026-12-29: "whatever format I want": everything under one another is one
+    // of them). While a card is held the columns are already as they will be when it is let go.
+    connect(m_mover, &CardMover::arranging, this, &Cards::fit);
+    connect(m_mover, &CardMover::ended, this, &Cards::fit);
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it)
         if (!isOpen(it.key())) setOpen(it.key(), false, false);
     updateStretch();
@@ -240,10 +387,19 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
             fit();
             emit changed();
         };
+        m_edge->setHeld(m_s.lockCards);
         parent->installEventFilter(this);
     }
     leftWidget->installEventFilter(this);
     rightWidget->installEventFilter(this);
+    fit();
+}
+
+void Cards::setCardShown(const QString& title, bool shown)
+{
+    if (!m_cards.contains(title)) return;
+    if (m_mover) m_mover->settle();                          // nothing in the hand and nothing on its way: it would show again
+    m_cards[title].frame->setVisible(shown);
     fit();
 }
 
@@ -272,6 +428,7 @@ bool Cards::isCardLocked(const QString& title) const { return m_s.lockedCards.co
 void Cards::setLocked(bool locked)
 {
     if (m_mover) m_mover->setLocked(locked);
+    if (m_edge) m_edge->setHeld(locked);
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) updateLock(it.key());
 }
 
@@ -288,26 +445,8 @@ void Cards::setCardLocked(const QString& title, bool locked, bool save)
 
 void Cards::updateLock(const QString& title)
 {
-    auto* lock = static_cast<CardLock*>(m_cards.value(title).lock);
-    if (!lock) return;
-    const bool all = m_mover ? m_mover->locked() : m_s.lockCards;
-    const bool own = isCardLocked(title);
-    lock->all = all;
-    lock->setChecked(own);
-    lock->setEnabled(!all);   // Lock Cards wins while it is on; each card's own lock comes back after
-    if (all) {
-        lock->setToolTip(QStringLiteral("Lock Cards is on: every card stays where it is (View > Lock Cards, or the box at "
-                                        "the top of the window)."));
-        lock->setAccessibleName(QStringLiteral("Card Locked"));
-    } else if (own) {
-        lock->setToolTip(QStringLiteral("Locked in place: this card can't be dragged, and the other cards move around it. "
-                                        "Click to unlock it."));
-        lock->setAccessibleName(QStringLiteral("Unlock Card"));
-    } else {
-        lock->setToolTip(QStringLiteral("Lock this card in place: it can't be dragged, and the other cards move around it."));
-        lock->setAccessibleName(QStringLiteral("Lock Card"));
-    }
-    lock->update();
+    QAbstractButton* lock = m_cards.value(title).lock;
+    if (lock) cardlock::show(lock, isCardLocked(title), m_mover ? m_mover->locked() : m_s.lockCards);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -317,7 +456,8 @@ int Cards::leftWidth() const { return m_leftArea ? m_leftArea->width() : kLeftWi
 
 bool Cards::mainLeft() const
 {
-    return m_mover && !m_tall.isEmpty() && m_mover->columnOf(m_tall.first()) == QLatin1String("left");
+    if (!m_mover || m_main.isEmpty()) return false;
+    return (m_mover->heldCard() == m_main ? m_mover->spotColumn() : m_mover->columnOf(m_main)) == QLatin1String("left");
 }
 
 // The side column's width is kept for the side it is on: what suits the settings' column needn't suit the other one.
@@ -344,7 +484,14 @@ int Cards::widthFor(int side, int main) const
     const QWidget* parent = m_leftArea ? m_leftArea->parentWidget() : nullptr;
     const QMargins m = parent && parent->layout() ? parent->layout()->contentsMargins() : QMargins();
     const bool left = mainLeft();
+    if (sideEmpty()) return m.left() + m.right() + qMax(main, leastOf(left));
     return m.left() + m.right() + gapOf(m_leftArea) + qMax(side, leastOf(!left)) + qMax(main, leastOf(left));
+}
+
+bool Cards::sideEmpty() const
+{
+    const QString side = mainLeft() ? QStringLiteral("right") : QStringLiteral("left");
+    return m_mover && !m_main.isEmpty() && !m_mover->hasCards(side) && m_mover->spotColumn() != side;
 }
 
 int Cards::neededWidth() const { return widthFor(kSideLeast, kMainLeast); }
@@ -355,6 +502,7 @@ int Cards::goodWidth() const { return widthFor(kLeftWidth, kMainGood); }
 int Cards::usualSide() const
 {
     const int room = columnsRoom();
+    if (m_even && room > 0) return clampSide(qMin(room / 2, room - kMainGood));
     return clampSide(room > 0 ? qMin(kLeftWidth, room - kMainGood) : kLeftWidth);
 }
 
@@ -387,9 +535,14 @@ void Cards::setSideWidth(int px)
 
 void Cards::fit()
 {
-    if (!m_leftArea || !m_mover || m_mover->dragging()) return;   // (a held card's place changes the columns)
+    if (!m_leftArea || !m_mover) return;
+    const bool empty = sideEmpty();
+    (mainLeft() ? m_leftArea : m_rightArea)->setVisible(true);
+    (mainLeft() ? m_rightArea : m_leftArea)->setVisible(!empty);
+    if (m_edge) m_edge->setOff(empty);
     const int asked = m_asked > 0 ? m_asked : m_s.panelWidth(widthKey(), 0);
     setSideWidth(asked > 0 ? clampSide(asked) : usualSide());
+    if (m_mover->dragging()) return;                       // (the window isn't made wider under the hand)
     const QSize need(neededWidth(), goodWidth());
     if (need == m_need) return;
     m_need = need;

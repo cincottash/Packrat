@@ -5,7 +5,7 @@ minutes: 4
 for: pc
 
 ## Get around
-Click a folder in the path at the top, or type one with Ctrl+L. The mouse's side buttons go back and forward. **Places** at the left holds your home folder, the media folder and what you pin there. A middle click opens a folder in a new tab.
+Click a folder in the path at the top, or type one with Ctrl+L. The mouse's side buttons go back and forward. At the left are your home folder, every drive of the server with its free space, and what you pin there. A middle click opens a folder in a new tab.
 open: server
 ## Change the view
 Hold Ctrl and turn the mouse wheel: the pictures grow and shrink, then the list changes from tiles to details, as in Windows. The buttons at the top right do the same. Folders of films show their posters.
@@ -21,6 +21,7 @@ Delete moves items to the server's **Trash**. Open it at the left and click **Re
 Alt+Enter opens **Properties**: how much a folder holds, how many files, and who may read or change it.
 ## Change how the page looks
 **View**, **Tabs and Commands** switches between the full look with tabs and buttons and a quiet one with just your files.
+Point at the top of the panel with the drives, or of the details: a grip and a padlock show up. Drag the panel by it to the folder's other side; the padlock keeps it there.
 
 ## Next Steps
 - transfer

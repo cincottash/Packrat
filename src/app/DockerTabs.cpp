@@ -1,5 +1,6 @@
 #include "DockerTabs.h"
 
+#include "CardBoard.h"
 #include "DockerDialogs.h"
 #include "MenuHelp.h"
 #include "WrapRow.h"
@@ -17,7 +18,6 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QRegularExpression>
-#include <QScrollArea>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -27,7 +27,7 @@ using namespace core::docker;
 
 namespace {
 
-constexpr int kDetailsFrom = 1080;                // narrower than this the details aren't beside the list
+const QString kDetails = QStringLiteral("DETAILS");
 
 QString percent(double n) { return QStringLiteral("%1%").arg(n, 0, 'f', n < 9.95 ? 1 : 0); }
 QString names(const QStringList& l) { return l.join(QLatin1String(", ")); }
@@ -44,24 +44,6 @@ QPushButton* button(QLayout* row, const QString& text, const QString& tip = QStr
     b->setToolTip(tip);
     b->setObjectName(QLatin1String(look));
     row->addWidget(b);
-    return b;
-}
-QToolButton* moreButton(QLayout* row, std::function<QMenu*()> fill)
-{
-    auto* b = new QToolButton;
-    b->setObjectName(QStringLiteral("tool"));
-    b->setText(QStringLiteral("More"));
-    b->setPopupMode(QToolButton::InstantPopup);
-    row->addWidget(b);
-    auto* m = new QMenu(b);
-    m->setToolTipsVisible(true);
-    b->setMenu(m);
-    QObject::connect(m, &QMenu::aboutToShow, m, [m, fill] {
-        m->clear();
-        QMenu* from = fill();
-        from->setParent(m);
-        for (QAction* a : from->actions()) m->addAction(a);     // (they stay the inner menu's, which goes with this one)
-    });
     return b;
 }
 // May it be pressed; why not, as its tooltip.
@@ -83,28 +65,11 @@ const QString kBusy = QStringLiteral("Something is being done to it already.");
 // ---------------------------------------------------------------------------------------------------------------
 // The chosen thing
 
-DetailsCard::DetailsCard(QWidget* parent) : QFrame(parent)
+DetailsCard::DetailsCard(QLabel* title) : m_title(title)
 {
-    setObjectName(QStringLiteral("card"));
-    setFixedWidth(380);
-    auto* outer = new QVBoxLayout(this);
-    outer->setContentsMargins(1, 1, 1, 1);
-    auto* scroll = new QScrollArea;
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    outer->addWidget(scroll);
-    auto* inner = new QWidget;
-    scroll->setWidget(inner);
-    scroll->viewport()->setAutoFillBackground(false);
-    inner->setAutoFillBackground(false);
-    auto* v = new QVBoxLayout(inner);
-    v->setContentsMargins(14, 12, 14, 14);
+    auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(0, 2, 0, 2);
     v->setSpacing(12);
-    m_title = new QLabel;
-    m_title->setObjectName(QStringLiteral("cardTitle"));
-    m_title->setWordWrap(true);
-    v->addWidget(m_title);
     m_above = new QVBoxLayout;
     m_above->setSpacing(12);
     v->addLayout(m_above);
@@ -115,7 +80,6 @@ DetailsCard::DetailsCard(QWidget* parent) : QFrame(parent)
     m_below = new QVBoxLayout;
     m_below->setSpacing(12);
     v->addLayout(m_below);
-    v->addStretch(1);
 }
 
 void DetailsCard::setTitle(const QString& text) { m_title->setText(text.toUpper()); }
@@ -170,19 +134,21 @@ void DetailsCard::setFacts(const QList<QPair<QString, QString>>& facts, const QH
 
 DockerTab::DockerTab(DockerHost& d, Settings& s, QWidget* parent) : QWidget(parent), m_d(d), m_s(s)
 {
-    m_outer = new QHBoxLayout(this);
-    m_outer->setContentsMargins(0, 0, 0, 0);
-    m_outer->setSpacing(12);
     for (const auto signal : {&DockerHost::changed, &DockerHost::loadChanged, &DockerHost::sizesChanged, &DockerHost::working})
         connect(&d, signal, this, [this] { fill(); });
 }
 
-void DockerTab::build(const QString& placeholder, const QList<QPair<QString, QString>>& shows, const QStringList& headers,
+void DockerTab::build(const QString& title, const QString& placeholder, const QList<QPair<QString, QString>>& shows, const QStringList& headers,
                       const QList<RowDelegate::Kind>& kinds, ListColumns columns, QByteArray* state)
 {
-    auto* left = new QVBoxLayout;
-    left->setSpacing(10);
-    m_outer->addLayout(left, 1);
+    auto* outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    m_board = new CardBoard(m_s, columns.key);
+    outer->addWidget(m_board);
+    connect(m_board, &CardBoard::changed, this, &DockerTab::settingsChanged);
+    m_title = title;
+    QVBoxLayout* left = nullptr;
+    m_board->add(CardBoard::Left, title, &left);
     m_top = new QHBoxLayout;
     m_search = new QLineEdit;
     m_search->setPlaceholderText(placeholder);
@@ -204,6 +170,7 @@ void DockerTab::build(const QString& placeholder, const QList<QPair<QString, QSt
     m_table->setColumns(columns, state, &m_s.tablesKeepWidths);
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_table, &ListTable::columnsChanged, this, &DockerTab::settingsChanged);
+    m_table->setMinimumHeight(170);
     m_empty = new EmptyText(m_table);
     left->addWidget(m_table, 1);
     auto look = [this] {
@@ -245,8 +212,11 @@ QPushButton* DockerTab::addButton(const QString& text, const QString& tip, std::
 
 DetailsCard* DockerTab::addDetails()
 {
-    m_details = new DetailsCard;
-    m_outer->addWidget(m_details);
+    QVBoxLayout* b = nullptr;
+    QLabel* title = nullptr;
+    m_board->add(CardBoard::Right, kDetails, &b, &title);
+    m_details = new DetailsCard(title);
+    b->addWidget(m_details);
     return m_details;
 }
 
@@ -262,14 +232,12 @@ void DockerTab::put(const QList<QList<QStandardItem*>>& rows, const QString& non
 void DockerTab::showDetails()
 {
     const QString id = chosenId();
-    if (m_details) m_details->setVisible(width() >= kDetailsFrom && !id.isEmpty());
+    if (!m_finished) {   // the first rows: every card is there now
+        m_finished = true;
+        m_board->finish({m_title});
+    }
+    if (m_details) m_board->setCardShown(kDetails, !id.isEmpty());
     if (!id.isEmpty()) chosenChanged();
-}
-
-void DockerTab::resizeEvent(QResizeEvent* e)
-{
-    QWidget::resizeEvent(e);
-    if (m_details) m_details->setVisible(width() >= kDetailsFrom && !chosenId().isEmpty());
 }
 
 void DockerTab::choose(const QString& id) { selectId(m_table, id); }
@@ -292,6 +260,7 @@ void DockerTab::sure(const core::ts::Ask& ask, std::function<void()> run, bool g
 
 void DockerTab::resetView()
 {
+    m_board->cards()->resetView();
     m_table->resetColumns();
     m_show->setCurrentIndex(0);
     m_search->clear();
@@ -342,7 +311,7 @@ QList<QPair<QString, QString>> usedOrNot(const QString& all)
 
 ContainersTab::ContainersTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d, s, parent)
 {
-    build(QStringLiteral("Search by name, image, stack, port"),
+    build(QStringLiteral("CONTAINERS"), QStringLiteral("Search by name, image, stack, port"),
           {{QStringLiteral("All Containers"), QStringLiteral("all")}, {QStringLiteral("Running"), QStringLiteral("running")}, {QStringLiteral("Not Running"), QStringLiteral("!running")},
            {QStringLiteral("Needs Attention"), QStringLiteral("attention")}, {QStringLiteral("Update Available"), QStringLiteral("update")}},
           {QStringLiteral("Container"), QStringLiteral("Status"), QStringLiteral("CPU"), QStringLiteral("Memory"), QStringLiteral("Ports"), QStringLiteral("Stack"), QString()},
@@ -358,7 +327,7 @@ ContainersTab::ContainersTab(DockerHost& d, Settings& s, QWidget* parent) : Dock
     m_inside = button(row, QStringLiteral("Console Inside"));
     m_update = button(row, QStringLiteral("Update…"));
     auto chosen = [this]() -> const Container* { return m_d.host().container(chosenId()); };
-    m_more = moreButton(row, [this, chosen] {
+    m_more = menus::moreButton(row, [this, chosen] {
         const Container* c = chosen();
         return c ? menuOf(*c) : new QMenu;
     });
@@ -549,7 +518,7 @@ QMenu* ContainersTab::menuOf(const Container& c)
 
 StacksTab::StacksTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d, s, parent)
 {
-    build(QStringLiteral("Search by name, folder, service"),
+    build(QStringLiteral("STACKS"), QStringLiteral("Search by name, folder, service"),
           {{QStringLiteral("All Stacks"), QStringLiteral("all")}, {QStringLiteral("Running"), QStringLiteral("running")}, {QStringLiteral("Not Running"), QStringLiteral("!running")},
            {QStringLiteral("Needs Attention"), QStringLiteral("attention")}, {QStringLiteral("Update Available"), QStringLiteral("update")}},
           {QStringLiteral("Stack"), QStringLiteral("Status"), QStringLiteral("Services"), QString()}, {RowDelegate::Name, RowDelegate::State, RowDelegate::Text, RowDelegate::Menu},
@@ -569,7 +538,7 @@ StacksTab::StacksTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d,
     m_file = button(row, QStringLiteral("Edit File"));
     m_log = button(row, QStringLiteral("Log"));
     auto chosen = [this]() -> const Stack* { return m_d.host().stack(chosenId()); };
-    m_more = moreButton(row, [this, chosen] {
+    m_more = menus::moreButton(row, [this, chosen] {
         const Stack* s = chosen();
         return s ? menuFor({s->name}) : new QMenu;
     });
@@ -698,7 +667,7 @@ QMenu* StacksTab::menuFor(const QStringList& ids)
 
 ImagesTab::ImagesTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d, s, parent)
 {
-    build(QStringLiteral("Search by name, container"), usedOrNot(QStringLiteral("All Images")), {QStringLiteral("Image"), QStringLiteral("Size"), QStringLiteral("Made"), QStringLiteral("Used By"), QString()},
+    build(QStringLiteral("IMAGES"), QStringLiteral("Search by name, container"), usedOrNot(QStringLiteral("All Images")), {QStringLiteral("Image"), QStringLiteral("Size"), QStringLiteral("Made"), QStringLiteral("Used By"), QString()},
           {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu},
           {QStringLiteral("docker_images"), {420, 100, 140, 260, 48}, 0, 240, 44, 0, Qt::AscendingOrder, {0, 0, 0, 90, 44}}, &s.dockerImagesTableState);
     addButton(QStringLiteral("Download Image…"), QStringLiteral("From Docker Hub or another registry, by its name."), [this] { download(); });
@@ -770,7 +739,7 @@ QMenu* ImagesTab::menuFor(const QStringList& ids)
 
 VolumesTab::VolumesTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d, s, parent)
 {
-    build(QStringLiteral("Search by name, container"), usedOrNot(QStringLiteral("All Volumes")), {QStringLiteral("Volume"), QStringLiteral("Size"), QStringLiteral("Made"), QStringLiteral("Used By"), QString()},
+    build(QStringLiteral("VOLUMES"), QStringLiteral("Search by name, container"), usedOrNot(QStringLiteral("All Volumes")), {QStringLiteral("Volume"), QStringLiteral("Size"), QStringLiteral("Made"), QStringLiteral("Used By"), QString()},
           {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu},
           {QStringLiteral("docker_volumes"), {420, 100, 140, 260, 48}, 0, 240, 44, 0, Qt::AscendingOrder, {0, 0, 0, 90, 44}}, &s.dockerVolumesTableState);
     m_measure = addButton(QStringLiteral("Measure Sizes"), QString(), [this] { m_d.measure(); });
@@ -821,7 +790,7 @@ QMenu* VolumesTab::menuFor(const QStringList& ids)
 
 NetworksTab::NetworksTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(d, s, parent)
 {
-    build(QStringLiteral("Search by name, address, container"), usedOrNot(QStringLiteral("All Networks")), {QStringLiteral("Network"), QStringLiteral("Addresses"), QStringLiteral("Used By"), QString()},
+    build(QStringLiteral("NETWORKS"), QStringLiteral("Search by name, address, container"), usedOrNot(QStringLiteral("All Networks")), {QStringLiteral("Network"), QStringLiteral("Addresses"), QStringLiteral("Used By"), QString()},
           {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu},
           {QStringLiteral("docker_networks"), {420, 150, 320, 48}, 0, 240, 44, 0, Qt::AscendingOrder, {0, 0, 90, 44}}, &s.dockerNetworksTableState);
     addButton(QStringLiteral("New Network…"), QStringLiteral("Containers in the same network reach each other by name."), [this] {

@@ -1,11 +1,14 @@
 #include "StagingPage.h"
 
+#include "ActivityLog.h"
 #include "AppData.h"
+#include "Asks.h"
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "ListTable.h"
 #include "MenuHelp.h"
 #include "PathCombo.h"
+#include "PathField.h"
 #include "Themes.h"
 #include "WrapRow.h"
 #include "core/Format.h"
@@ -35,7 +38,6 @@
 #include <QMessageBox>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
-#include <QPlainTextEdit>
 #include <QPointer>
 #include <QProgressBar>
 #include <QRegularExpression>
@@ -404,7 +406,7 @@ QWidget* StagingPage::buildLeft()
     });
     auto* readyLabel = new QLabel(QStringLiteral("Ready Folder"));
     b->addWidget(readyLabel);
-    m_readyEdit = new QLineEdit(QDir::toNativeSeparators(m_s.readyFolder));
+    m_readyEdit = new PathField(QDir::toNativeSeparators(m_s.readyFolder));
     m_readyEdit->setPlaceholderText(QDir::toNativeSeparators(readyFolder()));
     m_readyEdit->setToolTip(QStringLiteral("Where the Jellyfin names are made, ready to send to the server. Empty: "
                                            "\"Ready for Jellyfin\" beside the staging folder."));
@@ -546,9 +548,7 @@ QWidget* StagingPage::buildRight()
     });
 
     m_rightCol->addWidget(makeCard(kActivity, &b), 1);
-    m_log = new QPlainTextEdit;
-    m_log->setReadOnly(true);
-    m_log->setMaximumBlockCount(5000);
+    m_log = new ActivityLog;
     m_log->setMinimumHeight(60);
     b->addWidget(m_log, 1);
     m_rightCol->addStretch(0);
@@ -737,7 +737,7 @@ void StagingPage::onScanned(int generation, const QList<StagingRow>& rows)
     for (const StagingRow& r : std::as_const(m_model->rows())) needs += r.state == StagingRow::NeedsMatch;
     log(QStringLiteral("%1 in %2%3.")
             .arg(core::fmt::countOf(rows.size(), QStringLiteral("video"), QStringLiteral("videos")), QDir::toNativeSeparators(stagingFolder()))
-            .arg(needs > 0 ? QStringLiteral(", %1 need a match").arg(core::fmt::count(needs)) : QString()));
+            .arg(needs == 1 ? QStringLiteral(", 1 needs a match") : needs > 0 ? QStringLiteral(", %1 need a match").arg(core::fmt::count(needs)) : QString()));
     emit refreshed();
 }
 
@@ -798,7 +798,7 @@ void StagingPage::updateSummary()
     parts << core::fmt::countOf(rows.size(), QStringLiteral("video"), QStringLiteral("videos"));
     if (m_filter->rowCount() != rows.size()) parts << QStringLiteral("%1 shown").arg(core::fmt::count(m_filter->rowCount()));
     parts << QStringLiteral("%1 to add (%2)").arg(core::fmt::count(ready), core::fmt::size(bytes));
-    if (needs) parts << QStringLiteral("%1 need a match").arg(core::fmt::count(needs));
+    if (needs) parts << (needs == 1 ? QStringLiteral("1 needs a match") : QStringLiteral("%1 need a match").arg(core::fmt::count(needs)));
     if (clash) parts << QStringLiteral("%1 with the same name as another").arg(core::fmt::count(clash));
     if (there) parts << QStringLiteral("%1 in the Ready folder").arg(core::fmt::count(there));
     m_summary->setText(parts.join(QStringLiteral(" · ")));
@@ -830,6 +830,12 @@ void StagingPage::updateButtons()
     m_addBtn->setToolTip(m_addBtn->isEnabled() ? QStringLiteral("Makes the new names in %1.").arg(QDir::toNativeSeparators(readyFolder())) : n);
     emit statusChanged();
     emit badgeChanged();
+}
+
+QList<Page::Doing> StagingPage::doing() const
+{
+    if (!m_working) return {};
+    return {{QStringLiteral("Staging"), QStringLiteral("Adding to the Ready folder"), m_progress->value() / 1000.0, 0}};
 }
 
 QString StagingPage::badge() const
@@ -1109,11 +1115,8 @@ void StagingPage::undoLast(bool ask)
     QStringList created, folders;
     for (const QJsonValue& v : run.value(QLatin1String("created")).toArray()) created << v.toString();
     for (const QJsonValue& v : run.value(QLatin1String("folders")).toArray()) folders << v.toString();
-    if (ask && QMessageBox::question(this, QStringLiteral("Undo Last Run"),
-                                     QStringLiteral("Take away the %1 the last run made in the Ready folder? The files in the "
-                                                    "staging folder aren't touched.")
-                                         .arg(core::fmt::countOf(created.size(), QStringLiteral("file"), QStringLiteral("files"))))
-                   != QMessageBox::Yes)
+    if (ask && !asks::sure(this, {QStringLiteral("Take the %1 of the last run out of the Ready folder?").arg(core::fmt::countOf(created.size(), QStringLiteral("file"), QStringLiteral("files"))),
+                                  QStringLiteral("The files in the staging folder aren't touched."), QStringLiteral("Take Out"), false, QStringLiteral("Undo Last Run")}))
         return;
     QStringList errors;
     const int removed = core::undoReady(created, folders, &errors);
@@ -1130,10 +1133,8 @@ void StagingPage::undoLast(bool ask)
 void StagingPage::downloadImdb()
 {
     if (m_imdbBusy) return;
-    if (QMessageBox::question(this, QStringLiteral("IMDb Titles"),
-                              QStringLiteral("Download IMDb's title list? It's about 250 MB to download, kept as a file of "
-                                             "about 60 MB in the app data folder, and takes a minute or two to prepare."))
-        != QMessageBox::Yes)
+    if (!asks::sure(this, {QStringLiteral("Download IMDb's title list?"), QStringLiteral("It's a download of about 250 MB, kept as a file of about 60 MB in the app data folder, and takes a minute or two to prepare."),
+                           QStringLiteral("Download"), false, QStringLiteral("IMDb Titles")}))
         return;
     QDir().mkpath(m_imdbDir);
     m_imdbBusy = true;
@@ -1265,7 +1266,6 @@ void StagingPage::applyLook()
                        QColor(t.c(QStringLiteral("warn"))));
 }
 
-void StagingPage::setCardsLocked(bool locked) { m_cards->setLocked(locked); }
 void StagingPage::setActivityShown(bool shown) { setCardOpen(kActivity, shown); }
 bool StagingPage::activityShown() const { return m_cards->isOpen(kActivity); }
 
@@ -1295,10 +1295,8 @@ void StagingPage::selectAll() { m_table->selectAll(); }
 bool StagingPage::canClose()
 {
     if (!m_working) return true;
-    if (QMessageBox::question(this, QStringLiteral("Quit"),
-                              QStringLiteral("Files are being added to the Ready folder. Stop and quit? What's made so far "
-                                             "stays, and Undo Last Run can take it away next time."))
-        != QMessageBox::Yes)
+    if (!asks::sure(this, {QStringLiteral("Stop adding files and quit?"), QStringLiteral("What is in the Ready folder so far stays. Undo Last Run can take it out the next time."),
+                           QStringLiteral("Stop and Quit"), true, QStringLiteral("Quit")}))
         return false;
     if (m_stop) *m_stop = true;
     return true;
@@ -1313,5 +1311,5 @@ void StagingPage::saveState()
 void StagingPage::log(const QString& text, bool detailed)
 {
     if (detailed && !m_s.detailedLog) return;
-    m_log->appendPlainText(QLocale::system().toString(QTime::currentTime(), QLocale::ShortFormat) + QStringLiteral("  ") + text);
+    m_log->add(text, takeTone());
 }

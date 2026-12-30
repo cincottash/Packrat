@@ -18,12 +18,13 @@ class QComboBox;
 class QFormLayout;
 class QLabel;
 class QLineEdit;
-class QPlainTextEdit;
+class ActivityLog;
 class QPushButton;
 class QScrollArea;
 class QSpinBox;
 class QTableView;
 class BuiltinTorrents;
+class LimitCombo;
 class ListTable;
 class Cards;
 class QbtClient;
@@ -81,7 +82,6 @@ public:
     QString statusText() const override;
     QString statusTone() const override;
     void applyLook() override;
-    void setCardsLocked(bool locked) override;
     void setActivityShown(bool shown) override;
     bool activityShown() const override;
     void resetView() override;
@@ -89,6 +89,7 @@ public:
     void focusSearch() override;
     void selectAll() override;
     void saveState() override;
+    QList<Doing> doing() const override;
     void log(const QString& text, bool detailed = false) override;
 
     void connectEngine();                  // sign in to qBittorrent, or start the built-in engine
@@ -160,8 +161,8 @@ private:
     QLabel* m_ltNote = nullptr;
     QComboBox* m_connection = nullptr;      // any connection, or only through the VPN
     QSpinBox* m_port = nullptr;
-    QSpinBox* m_downLimit = nullptr;
-    QSpinBox* m_upLimit = nullptr;
+    LimitCombo* m_downLimit = nullptr;
+    LimitCombo* m_upLimit = nullptr;
     QLineEdit* m_url = nullptr;
     QLineEdit* m_user = nullptr;
     QLineEdit* m_password = nullptr;
@@ -176,7 +177,7 @@ private:
     QSortFilterProxyModel* m_filter = nullptr;
     QLabel* m_summary = nullptr;
     QLabel* m_emptyText = nullptr;
-    QPlainTextEdit* m_log = nullptr;
+    ActivityLog* m_log = nullptr;
     QPushButton* m_pauseBtn = nullptr;
     QPushButton* m_resumeBtn = nullptr;
     QPushButton* m_removeBtn = nullptr;

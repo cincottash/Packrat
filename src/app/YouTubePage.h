@@ -26,7 +26,7 @@ class QLineEdit;
 class QListWidget;
 class SlidingList;
 class QMenu;
-class QPlainTextEdit;
+class ActivityLog;
 class QProgressBar;
 class QPushButton;
 class QScrollArea;
@@ -48,6 +48,10 @@ public:
     // tools: the download tools (nullptr with the sample engine, which needs none).
     YouTubePage(Settings& s, core::Engine* engine, Tools* tools, QWidget* parent = nullptr);
     ~YouTubePage() override;
+    // Asks Jellyfin to look at its libraries with the Jellyfin page's sign-in, when there is no API key. false: nobody is
+    // signed in there who may ask for it.
+    using Said = std::function<void(bool ok, const QString& text)>;
+    void setJellyfinScan(std::function<bool(Said)> f) { m_jellyfinScan = std::move(f); }
 
     QString key() const override { return QStringLiteral("youtube"); }
     QString title() const override { return QStringLiteral("YouTube"); }
@@ -57,7 +61,6 @@ public:
     QString statusText() const override;
     QString statusTone() const override;
     void applyLook() override;
-    void setCardsLocked(bool locked) override;
     void setActivityShown(bool shown) override;
     bool activityShown() const override;
     void resetView() override;
@@ -65,6 +68,7 @@ public:
     void selectAll() override;
     bool canClose() override;
     void saveState() override;
+    QList<Doing> doing() const override;
     void log(const QString& text, bool detailed = false) override;
 
     QList<core::Channel> channels() const;
@@ -166,6 +170,7 @@ private:
     void saveChannelsSoon();
     void finishUnattended(int code);
 
+    std::function<bool(Said)> m_jellyfinScan;
     Settings& m_s;
     core::Engine* m_engine;
     Tools* m_tools = nullptr;
@@ -241,7 +246,7 @@ private:
     QLabel* m_progStats = nullptr;
     QLabel* m_progBytes = nullptr;
     QLabel* m_banner = nullptr;
-    QPlainTextEdit* m_log = nullptr;
+    ActivityLog* m_log = nullptr;
 
     // Menus
     QMenu* m_menu = nullptr;

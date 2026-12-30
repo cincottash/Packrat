@@ -21,6 +21,7 @@ void fields(Settings& s, F&& f)
     f("right_cards", s.rightCards);
     f("lock_cards", s.lockCards);
     f("locked_cards", s.lockedCards);
+    f("board_cards", s.boardCards);
     f("guide_ticks", s.guideTicks);
     f("sidebar_hidden", s.sidebarHidden);
     f("panel_widths", s.panelWidths);
@@ -53,6 +54,7 @@ void fields(Settings& s, F&& f)
     f("transfer_target", s.transferTarget);
     f("transfer_server", s.transferServer);
     f("transfer_to", s.transferTo);
+    f("transfer_folder", s.transferFolder);
     f("transfer_method", s.transferMethod);
     f("transfer_remove_after", s.transferRemoveAfter);
     f("transfer_left_cards", s.transferLeftCards);
@@ -74,6 +76,12 @@ void fields(Settings& s, F&& f)
     f("npm_email", s.npmEmail);
     f("network_left_cards", s.networkLeftCards);
     f("network_right_cards", s.networkRightCards);
+    f("vpn", s.vpn);
+    f("vpn_recent", s.vpnRecent);
+    f("vpn_time", s.vpnTime);
+    f("vpn_speed_tests", s.vpnSpeedTests);
+    f("own_vpns", s.ownVpns);
+    f("own_vpns_table_state", s.ownVpnsTableState);
     f("detailed_log", s.detailedLog);
     f("always_on_top", s.alwaysOnTop);
     f("show_thumbnails", s.showThumbnails);
@@ -102,6 +110,17 @@ void fields(Settings& s, F&& f)
     f("docker_images_table_state", s.dockerImagesTableState);
     f("docker_volumes_table_state", s.dockerVolumesTableState);
     f("docker_networks_table_state", s.dockerNetworksTableState);
+    f("overview_server", s.overviewServer);
+    f("overview_connects", s.overviewConnects);
+    f("jellyfin_server", s.jellyfinServer);
+    f("jellyfin_user", s.jellyfinUser);
+    f("jellyfin_stay", s.jellyfinStay);
+    f("jellyfin_device", s.jellyfinDevice);
+    f("jellyfin_place", s.jellyfinPlace);
+    f("jellyfin_poster", s.jellyfinPoster);
+    f("jellyfin_sort", s.jellyfinSort);
+    f("jellyfin_player", s.jellyfinPlayer);
+    f("list_states", s.listStates);
     f("docker_server", s.dockerServer);
     f("docker_connects", s.dockerConnects);
     f("docker_stacks", s.dockerStacks);
@@ -140,11 +159,42 @@ void get(const QJsonObject& o, const char* k, QStringList& v)
     for (const QJsonValue& x : o.value(QLatin1String(k)).toArray()) v << x.toString();
 }
 
+void get(const QJsonObject& o, const char* k, std::map<QString, QStringList>& v)
+{
+    if (!o.value(QLatin1String(k)).isObject()) return;
+    for (auto& one : v) one.second.clear();   // (never erased: Cards keep pointers to them)
+    const QJsonObject all = o.value(QLatin1String(k)).toObject();
+    for (auto it = all.begin(); it != all.end(); ++it)
+        for (const QJsonValue& x : it.value().toArray()) v[it.key()] << x.toString();
+}
+
+void get(const QJsonObject& o, const char* k, std::map<QString, QByteArray>& v)
+{
+    if (!o.value(QLatin1String(k)).isObject()) return;
+    for (auto& one : v) one.second.clear();   // (never erased: the lists keep pointers to them)
+    const QJsonObject all = o.value(QLatin1String(k)).toObject();
+    for (auto it = all.begin(); it != all.end(); ++it) v[it.key()] = QByteArray::fromBase64(it.value().toString().toLatin1());
+}
+
 void put(QJsonObject& o, const char* k, const QString& v) { o[QLatin1String(k)] = v; }
 void put(QJsonObject& o, const char* k, bool v) { o[QLatin1String(k)] = v; }
 void put(QJsonObject& o, const char* k, int v) { o[QLatin1String(k)] = v; }
 void put(QJsonObject& o, const char* k, const QByteArray& v) { o[QLatin1String(k)] = QString::fromLatin1(v.toBase64()); }
 void put(QJsonObject& o, const char* k, const QStringList& v) { o[QLatin1String(k)] = QJsonArray::fromStringList(v); }
+void put(QJsonObject& o, const char* k, const std::map<QString, QStringList>& v)
+{
+    QJsonObject all;
+    for (const auto& [name, list] : v)
+        if (!list.isEmpty()) all[name] = QJsonArray::fromStringList(list);
+    o[QLatin1String(k)] = all;
+}
+void put(QJsonObject& o, const char* k, const std::map<QString, QByteArray>& v)
+{
+    QJsonObject all;
+    for (const auto& [name, state] : v)
+        if (!state.isEmpty()) all[name] = QString::fromLatin1(state.toBase64());
+    o[QLatin1String(k)] = all;
+}
 
 template <typename T>
 void pick(T& v, std::initializer_list<T> allowed, const T& fallback)
@@ -209,8 +259,7 @@ bool Settings::save(const QString& path) const
 void Settings::resetView()
 {
     const Settings d;
-    resetLayout();
-    theme = d.theme;
+    resetLayout();                         // (the theme stays: it isn't something that got into disorder)
     foldedCards = d.foldedCards;
     serverPreview = d.serverPreview;
     filesQuietDetails = d.filesQuietDetails;
@@ -245,13 +294,18 @@ bool Settings::resetLayout()
         changed = changed || !list->isEmpty();
         list->clear();
     }
+    for (auto& one : boardCards) {
+        changed = changed || !one.second.isEmpty();
+        one.second.clear();
+    }
     // The lists' own states (also kept when nothing was dragged, so they don't count as a change).
     for (QByteArray* state : {&tableState, &stagingTableState, &serverTableState, &filesSplit, &filesInnerSplit, &torrentsTableState,
-                              &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState,
+                              &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState, &ownVpnsTableState,
                               &tailscaleMachinesTableState, &tailscaleServicesTableState, &tailscaleUsersTableState, &tailscaleLogTableState,
                               &tailscaleKeysTableState, &dockerContainersTableState, &dockerStacksTableState, &dockerImagesTableState,
                               &dockerVolumesTableState, &dockerNetworksTableState})
         state->clear();
+    for (auto& one : listStates) one.second.clear();
     return changed;
 }
 
@@ -282,7 +336,7 @@ QStringList* Settings::cardOrder(const QString& page, bool left)
     if (page == QLatin1String("torrents")) return left ? &torrentsLeftCards : &torrentsRightCards;
     if (page == QLatin1String("transfer")) return left ? &transferLeftCards : &transferRightCards;
     if (page == QLatin1String("network")) return left ? &networkLeftCards : &networkRightCards;
-    return nullptr;
+    return &boardCards[page + (left ? QStringLiteral("/left") : QStringLiteral("/right"))];
 }
 
 void Settings::resetOptions()

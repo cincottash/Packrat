@@ -2,7 +2,9 @@
 
 #include "MenuHelp.h"
 #include "PathCombo.h"
+#include "ServerDialog.h"
 #include "Net.h"
+#include "Notice.h"
 #include "ShellSession.h"
 #include "SshConnection.h"
 #include "TerminalWidget.h"
@@ -12,10 +14,8 @@
 #include <QComboBox>
 #include <QFrame>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QMenu>
-#include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
 #include <QStackedLayout>
@@ -46,14 +46,10 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     auto* frame = new QFrame;
     frame->setObjectName(QStringLiteral("card"));
     auto* fl = new QStackedLayout(frame);
-    fl->setStackingMode(QStackedLayout::StackAll);
     m_tabs = new QTabWidget;
     m_tabs->setTabsClosable(true);
     m_tabs->setDocumentMode(true);
-    m_empty = new QLabel(QStringLiteral("No Sessions Open"));
-    m_empty->setObjectName(QStringLiteral("emptyText"));
-    m_empty->setAlignment(Qt::AlignCenter);
-    m_empty->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_empty = new Notice;
     fl->addWidget(m_tabs);
     fl->addWidget(m_empty);
     v->addWidget(frame, 1);
@@ -81,7 +77,7 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     // Greyed-out commands say why (hovered); they work again when the menu closes.
     connect(m_menu, &QMenu::aboutToShow, this, [this] {
         const QList<QAction*> a = m_menu->actions();
-        menus::setAvailable(a.at(0), m_openBtn->isEnabled(), QStringLiteral("Add a server on the Files page first."));
+        menus::setAvailable(a.at(0), m_openBtn->isEnabled(), QStringLiteral("Add a server first."));
         menus::setAvailable(a.at(1), m_tabs->count() > 0, QStringLiteral("No session is open."));
     });
     serversChanged();
@@ -97,10 +93,33 @@ void ConsolePage::serversChanged()
 {
     m_servers->clear();
     for (const core::SshProfile& p : m_s.servers) m_servers->addItem(QStringLiteral("%1 (%2@%3)").arg(p.name, p.user, p.address()), p.name);
-    m_openBtn->setEnabled(!m_s.servers.isEmpty());
-    m_note->setText(m_s.servers.isEmpty() ? QStringLiteral("Add a server on the Files page first.") : QString());
+    const bool any = !m_s.servers.isEmpty();
+    m_openBtn->setEnabled(any);
+    m_openBtn->setToolTip(any ? QString() : QStringLiteral("Add a server first."));
+    m_servers->setEnabled(any);
+    if (!any) m_servers->addItem(QStringLiteral("No Server Yet"));
+    m_note->clear();
+    showEmpty();
+    emit statusChanged();
     const int i = m_servers->findData(m_s.currentServer);
     if (i >= 0) m_servers->setCurrentIndex(i);
+}
+
+// No session: what to do instead of an empty frame.
+void ConsolePage::showEmpty()
+{
+    static_cast<QStackedLayout*>(m_empty->parentWidget()->layout())->setCurrentWidget(m_tabs->count() ? static_cast<QWidget*>(m_tabs) : m_empty);
+    if (m_tabs->count()) return;
+    if (!m_s.servers.isEmpty()) {
+        m_empty->say(QStringLiteral("No Session Open"), QStringLiteral("A session is a terminal on the server: what's typed runs there. Several can be open at once, each in its own tab."),
+                     {{QStringLiteral("Open Session"), [this] { m_openBtn->click(); }}});
+        return;
+    }
+    Notice::Server s;
+    s.what = QStringLiteral("A terminal on your server: what's typed here runs there.");
+    s.add = [this] { emit serversWanted(); };
+    s.guide = [this] { emit guideWanted(QStringLiteral("server")); };
+    m_empty->sayServer(s);
 }
 
 int ConsolePage::sessionCount() const { return m_tabs->count(); }
@@ -108,8 +127,9 @@ QString ConsolePage::badge() const { return m_tabs->count() > 0 ? core::fmt::cou
 QString ConsolePage::statusText() const
 {
     return m_tabs->count() > 0 ? QStringLiteral("● %1 Open").arg(core::fmt::countOf(m_tabs->count(), QStringLiteral("Session"), QStringLiteral("Sessions")))
-                               : QStringLiteral("● Ready");
+                               : m_s.servers.isEmpty() ? QStringLiteral("● No Server") : QStringLiteral("● Ready");
 }
+QString ConsolePage::statusTone() const { return m_s.servers.isEmpty() ? QStringLiteral("idle") : QStringLiteral("ok"); }
 
 void ConsolePage::applyLook()
 {
@@ -136,7 +156,7 @@ void ConsolePage::openTab(const core::SshProfile& p, const QString& title, const
     auto* term = new TerminalWidget;
     const int i = m_tabs->addTab(term, title);
     m_tabs->setCurrentIndex(i);
-    m_empty->hide();
+    showEmpty();
     applyLook();
     term->feed(QStringLiteral("Connecting to %1 (%2@%3)…\r\n").arg(p.name, p.user, p.address()).toUtf8());
     start(term, p, secrets::load(serverSecretName(p)), false, first, 0);
@@ -144,7 +164,7 @@ void ConsolePage::openTab(const core::SshProfile& p, const QString& title, const
     emit statusChanged();
 }
 
-void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const QString& secret, bool accept, const First& first, int round)
+void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const QString& secret, bool accept, const First& first, int round, bool keep)
 {
     auto* session = new ShellSession(p, secret, accept, first.folder, term);
     session->setFirstCommand(first.command);
@@ -169,37 +189,24 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
             log(QStringLiteral("The command is typed in. Press Enter to run it."));
         });
     }
-    connect(session, &ShellSession::opened, this, [this, t] {
+    connect(session, &ShellSession::opened, this, [this, t, p, secret, keep] {
+        if (keep) secrets::save(serverSecretName(p), secret);   // typed now, and it has worked
         if (t) t->setFocus();
         log(QString());
     });
     connect(session, &ShellSession::closed, this, [t] {
         if (t) t->feed(QByteArrayLiteral("\r\n[The session has ended. Close the tab, or open a new one.]\r\n"));
     });
-    connect(session, &ShellSession::failed, this, [this, t, p, secret, first, round](const QString& error, int hostKey, const QString& fp) {
+    connect(session, &ShellSession::failed, this, [this, t, p, secret, first, round, keep](const QString& error, int hostKey, const QString& fp) {
         if (!t) return;
         if (hostKey == int(core::SshSession::HostKey::Unknown) && round < 3) {
-            QMessageBox box(QMessageBox::Question, QStringLiteral("Trust This Server?"), QStringLiteral("First connection to %1 (%2).").arg(p.name, p.address()),
-                            QMessageBox::NoButton, this);
-            box.setInformativeText(QStringLiteral("Its key is %1. Trust it from now on? If the key ever changes, the app warns and "
-                                                  "won't connect.").arg(fp));
-            QPushButton* yes = box.addButton(QStringLiteral("Trust and Connect"), QMessageBox::AcceptRole);
-            box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
-            box.exec();
-            if (box.clickedButton() == yes) {
-                start(t, p, secret, true, first, round + 1);
+            if (askTrust(this, p, fp)) {
+                start(t, p, secret, true, first, round + 1, keep);
                 return;
             }
-        } else if (round < 3 && ((p.auth == QLatin1String("password") && error.contains(QLatin1String("password"))) ||
-                                 (p.auth == QLatin1String("key") && error.contains(QLatin1String("didn't accept the key")) && secret.isEmpty()))) {
-            bool ok = false;
-            const QString what = p.auth == QLatin1String("password") ? QStringLiteral("Password") : QStringLiteral("Key Passphrase");
-            const QString typed = QInputDialog::getText(this, what, QStringLiteral("%1 for %2@%3:").arg(what, p.user, p.address()), QLineEdit::Password, QString(), &ok);
-            if (ok && !typed.isEmpty()) {
-                if (QMessageBox::question(this, QStringLiteral("Keep It?"), QStringLiteral("Keep the %1 in %2 for next time?").arg(what.toLower(), secrets::where()))
-                    == QMessageBox::Yes)
-                    secrets::save(serverSecretName(p), typed);
-                start(t, p, typed, true, first, round + 1);
+        } else if (round < 4 && secretHelps(p, error, secret)) {
+            if (const auto typed = askSecret(this, p, secret, round > 0, keep)) {
+                start(t, p, typed->text, true, first, round + 1, typed->keep);
                 return;
             }
         }
@@ -216,7 +223,7 @@ void ConsolePage::closeTab(int index)
     for (ShellSession* s : w->findChildren<ShellSession*>()) s->stop();
     m_tabs->removeTab(index);
     w->deleteLater();
-    m_empty->setVisible(m_tabs->count() == 0);
+    showEmpty();
     emit badgeChanged();
     emit statusChanged();
 }

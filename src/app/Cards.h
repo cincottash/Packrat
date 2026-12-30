@@ -12,6 +12,7 @@
 #include "Settings.h"
 
 #include <QHash>
+#include <QLabel>
 #include <QList>
 #include <QObject>
 #include <QSize>
@@ -22,7 +23,8 @@
 
 class QAbstractButton;
 class QFrame;
-class QLabel;
+class QMenu;
+class QPainter;
 class QToolButton;
 class CardMover;
 class PanelEdge;
@@ -50,6 +52,27 @@ public:
     int heightForWidth(int w) const override { return layout() ? layout()->totalMinimumHeightForWidth(w) : QWidget::heightForWidth(w); }
 };
 
+// A card's title: shortened in a card too narrow for it (a container's or a machine's name), without a say in how narrow
+// that is.
+class CardTitle : public QLabel {
+public:
+    using QLabel::QLabel;
+    Qt::TextElideMode cut = Qt::ElideMiddle;   // where it is shortened
+    QSize minimumSizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent* e) override;
+};
+
+// A card's padlock, also for the cards of a dashboard (DashGrid). own: this card is locked; all: Lock Cards is on.
+namespace cardlock {
+QAbstractButton* make();
+void show(QAbstractButton* lock, bool own, bool all);
+QToolButton* dots();                                       // the three dots beside it, which open the card's menu
+QToolButton* fold();                                       // "Hide" or "Show" (its text), with an arrow to where the card goes
+void paintPlace(QPainter& p, const QRect& r, const QPalette& pal, bool words = true);   // where a card in the hand lands
+}  // namespace cardlock
+
 class Cards : public QObject {
     Q_OBJECT
 public:
@@ -76,11 +99,16 @@ public:
     CardMover* mover() const { return m_mover; }
     PanelEdge* leftEdge() const { return m_edge; }                 // between the columns
     QAbstractButton* lockButton(const QString& title) const { return m_cards.value(title).lock; }
+    QMenu* menuFor(const QString& title, QWidget* parent);         // a right click on the card
     int leftWidth() const;
     void setLeftWidth(int px, bool save);                          // kept (save) or only shown while dragging
     bool mainLeft() const;                                         // the main card is in the left column
     int neededWidth() const;                                       // the page's width with both columns whole
     int goodWidth() const;                                         // ... and with room for the names in the main list
+    void setMain(const QString& title) { m_main = title; }         // whose column takes the page's width (else: the first tall one)
+    void setEven(bool even) { m_even = even; }                     // both columns as wide until the edge is dragged
+    void setCardShown(const QString& title, bool shown);           // by its page
+    bool sideEmpty() const;                                        // no card in the side column: the main one has it all
 
 signals:
     void changed();                 // something to save
@@ -124,7 +152,9 @@ private:
     QStringList* m_leftOrder = nullptr;
     QStringList* m_rightOrder = nullptr;
     QStringList m_tall;
+    QString m_main;
     QTimer m_fitSoon;               // a card's content changed: it may need another width
     QSize m_need;                   // neededWidth() and goodWidth(), as last told
     int m_asked = 0;                // the side column's width while the edge is dragged (0: the kept one counts)
+    bool m_even = false;
 };

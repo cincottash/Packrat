@@ -39,6 +39,7 @@ struct Result {
 // The new names, in the order given. others: the names in the folder that aren't being renamed (a new name equal to
 // one of them is a problem: nothing is ever replaced).
 QList<Result> preview(const QStringList& names, const Rule& rule, const QStringList& others);
+QString patternProblem(const QString& pattern);   // why a regular expression can't be used (then no name changes); empty: it can
 QString splitExtension(const QString& name, QString* ext);   // "Show.S01E01.mkv" -> "Show.S01E01", ".mkv"
 
 }  // namespace core::bulkrename

@@ -1,6 +1,12 @@
 ﻿#include "Page.h"
 
+#include "Bubble.h"
+#include "Cards.h"
+#include "DashGrid.h"
+#include "Dashboard.h"
+
 #include <QAbstractItemView>
+#include <QLayout>
 #include <QNetworkReply>
 #include <QProcess>
 
@@ -8,6 +14,42 @@ void Page::unitsChanged()
 {
     // Lists and tables ask their models again, which format with the units now chosen.
     for (QAbstractItemView* v : findChildren<QAbstractItemView*>()) v->viewport()->update();
+}
+
+void Page::setCardsLocked(bool locked)
+{
+    for (Cards* c : findChildren<Cards*>()) c->setLocked(locked);
+    for (DashGrid* g : findChildren<DashGrid*>()) g->setLocked(locked);
+    for (Dashboard* d : findChildren<Dashboard*>()) d->setLocked(locked);
+}
+
+void Page::tell(const QString& text, const QString& tone, const QString& action, std::function<void()> run)
+{
+    Bubble::say(this, {text, tone, action, std::move(run)});
+}
+
+void Page::fail(const QString& text)
+{
+    m_tone = QStringLiteral("err");
+    log(text);
+    m_tone.clear();
+    Bubble::say(this, {text, QStringLiteral("err")});
+}
+
+void Page::untell() { Bubble::clear(this); }
+
+bool Page::hasCards() const { return cardsNeed(false) >= 0 || findChild<DashGrid*>(); }
+
+int Page::cardsNeed(bool good) const
+{
+    int need = -1;
+    for (const Cards* c : findChildren<Cards*>()) {
+        int around = 0;   // what is left and right of a tab's cards
+        for (const QWidget* w = qobject_cast<QWidget*>(c->parent()); w && w != this; w = w->parentWidget())
+            if (const QWidget* p = w->parentWidget(); p && p->layout()) around += p->layout()->contentsMargins().left() + p->layout()->contentsMargins().right();
+        need = qMax(need, around + (good ? c->goodWidth() : c->neededWidth()));
+    }
+    return need;
 }
 
 Page::~Page()

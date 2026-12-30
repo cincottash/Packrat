@@ -23,6 +23,9 @@ public:
     QWidget* panel() const { return m_panel; }
     QMenu* menu();   // the right-click menu (the tests read it without opening it)
 
+    void setOff(bool off);   // nothing to divide
+    void setHeld(bool held); // Lock Cards is on: it can't be dragged
+
     std::function<void(int)> moving, done;
     std::function<void()> reset;
 
@@ -44,6 +47,8 @@ private:
     qreal m_startX = 0;
     int m_startWidth = 0;
     bool m_dragging = false;
+    bool m_off = false;
+    bool m_held = false;
     int m_pending = -1;
     QElapsedTimer m_sinceSent;
     QTimer m_moveTimer;

@@ -1,0 +1,34 @@
+title: Connect a VPN From Packrat
+name: Connect a VPN
+info: ExpressVPN, Windscribe, your own
+intro: The VPN page turns ExpressVPN, the free Windscribe or a VPN of your own on and off.
+minutes: 3
+for: pc
+
+## Before You Begin
+- The VPN's own app on this computer: it does the connecting. If it's missing, the page has a button that leads to it.
+
+## Steps
+### Choose the VPN
+Open **VPN** and pick one at the top: **ExpressVPN**, **Windscribe (Free)** or **My VPNs**.
+open: vpn
+### Sign in
+Open **Account** at the page's left. ExpressVPN takes your activation code, or your email and password; Windscribe your user name and password. A free Windscribe account is made with **Create a Free Account**.
+note: What you type goes to the VPN's own program. Packrat doesn't keep it.
+### Connect
+Click the big round button. It turns green once the connection stands. **Locations** lets you choose the country or city first.
+
+## A VPN of Your Own
+**Add a VPN** takes a WireGuard or OpenVPN file, as most VPN services and routers make them. It's then under **My VPNs**, together with the VPNs that are set up in Windows.
+tip: An OpenVPN file may name others, such as ca.crt. Keep them in the same folder: Packrat hands them over together.
+
+## If It Doesn't Work
+### It says the app isn't running
+ExpressVPN and Windscribe connect only while their app is open. Click **Start** under the round button. For ExpressVPN, **Settings** has a card named **Without Its App** that lets it do without.
+### No internet after the VPN dropped
+**Network Lock** (Windscribe calls it **Firewall**) does that on purpose: nothing goes out without the VPN. Connect again, or switch it off.
+### The server can't be reached while the VPN is on
+Under **Protection**, turn on **Allow My Own Network**.
+
+## Next Steps
+- vpn-only

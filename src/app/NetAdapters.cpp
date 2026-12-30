@@ -2,10 +2,12 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <iphlpapi.h>
+#include <netioapi.h>
 #endif
 
 #include "NetAdapters.h"
 
+#include <QFile>
 #include <QHostAddress>
 #include <QNetworkInterface>
 #include <QRegularExpression>
@@ -78,9 +80,21 @@ QList<Adapter> list()
         }
         sortAddresses(x.addresses);
         x.vpn = looksLikeVpn(x.name, x.description);
+        if (x.up) {
+            MIB_IF_ROW2 row{};
+            row.InterfaceLuid = a->Luid;
+            if (GetIfEntry2(&row) == NO_ERROR) {
+                x.received = row.InOctets;
+                x.sent = row.OutOctets;
+            }
+        }
         out << x;
     }
 #else
+    const auto bytes = [](const QString& name, const char* which) -> quint64 {
+        QFile f(QStringLiteral("/sys/class/net/%1/statistics/%2").arg(name, QLatin1String(which)));
+        return f.open(QIODevice::ReadOnly) ? f.readAll().trimmed().toULongLong() : 0;
+    };
     for (const QNetworkInterface& i : QNetworkInterface::allInterfaces()) {
         if (i.flags() & QNetworkInterface::IsLoopBack) continue;
         Adapter x;
@@ -92,6 +106,8 @@ QList<Adapter> list()
             if (usable(e.ip())) x.addresses << e.ip().toString();
         sortAddresses(x.addresses);
         x.vpn = looksLikeVpn(x.name, x.description);
+        x.received = bytes(x.id, "rx_bytes");
+        x.sent = bytes(x.id, "tx_bytes");
         out << x;
     }
 #endif

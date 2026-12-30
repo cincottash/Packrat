@@ -8,8 +8,11 @@
 
 #include <QTimer>
 
+#include <functional>
+
 class ContainersTab;
 class DockerTab;
+class Notice;
 class PathCombo;
 class QFrame;
 class QLabel;
@@ -37,6 +40,7 @@ public:
     void applyLook() override;
     void resetView() override;
     void saveState() override;
+    QList<Doing> doing() const override;
     void focusSearch() override;
     void unitsChanged() override;
     bool canClose() override;
@@ -52,9 +56,14 @@ public:
     DockerTab* tab(int i) const { return m_tabs.value(i); }
     void showSampleForScreenshot(int tab);    // a made-up server
 
+    // Is another page connected to that server already? Then this one connects by itself, too.
+    void setInUse(std::function<bool(const QString& server)> f) { m_inUse = std::move(f); }
+
 signals:
     void serverEdited();
-    void serversWanted();                     // the Files page, to add one
+    void serversWanted();                     // to add one
+    void serverEditWanted(const QString& name);
+    void guideWanted(const QString& page);
     void openConsole(const core::SshProfile& server, const QString& folder);
     void openInside(const core::SshProfile& server, const QString& container, const QString& command);
 
@@ -78,16 +87,16 @@ private:
     SshConnection* m_conn;
     DockerHost* m_docker;
     QMenu* m_menu;
-    bool m_connecting = false, m_connectedHere = false, m_sample = false, m_checkedHere = false;
+    bool m_connecting = false, m_connectedHere = false, m_firstTime = false, m_sample = false, m_checkedHere = false;
+    std::function<bool(const QString&)> m_inUse;
     QString m_error;                          // why it couldn't connect
     QLabel *m_dot, *m_state, *m_facts;
     PathCombo* m_servers;
     QPushButton *m_connect, *m_disconnect;
     QFrame* m_banner;
     QLabel* m_bannerText;
-    QWidget *m_notice, *m_work;
-    QLabel* m_noticeText;
-    QPushButton *m_noticeButton, *m_noticeConsole;
+    Notice* m_notice;
+    QWidget* m_work;
     QTabBar* m_bar;
     QStackedWidget* m_stack;
     QList<DockerTab*> m_tabs;

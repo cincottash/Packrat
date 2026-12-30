@@ -1,8 +1,12 @@
 #include "CardMover.h"
 
+#include "Cards.h"
+#include "HeldCard.h"
+
 #include <QAbstractScrollArea>
 #include <QApplication>
 #include <QFrame>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLayout>
 #include <QMouseEvent>
@@ -10,16 +14,54 @@
 #include <QPropertyAnimation>
 #include <QScrollBar>
 #include <QVBoxLayout>
+#include <QVariantAnimation>
+
+#include <algorithm>
+
+namespace {
+
+constexpr int kFar = 40;                     // moved so far, the card has left the place it was picked up at
+
+// Where the card lands. (Until 2026-12-30 the card itself, faint, as in Biblioglot; in another column it was cut off, and
+// under the card in the hand two texts were read at once. The dashed place is the dashboards' too.)
+class Place : public QFrame {
+public:
+    Place()
+    {
+        setObjectName(QStringLiteral("dropSpot"));
+        hide();
+    }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        cardlock::paintPlace(p, rect(), palette());
+    }
+};
+
+// A picture of a card, on its way to its place.
+class Picture : public QWidget {
+public:
+    Picture(QWidget* parent, const QPixmap& picture) : QWidget(parent), m_picture(picture) { setAttribute(Qt::WA_TransparentForMouseEvents); }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::SmoothPixmapTransform, size() != m_picture.deviceIndependentSize().toSize());
+        p.drawPixmap(rect(), m_picture);
+    }
+
+private:
+    QPixmap m_picture;
+};
+
+}  // namespace
 
 CardMover::CardMover(QObject* parent) : QObject(parent)
 {
-    // Where the card lands: the card itself, faint, as Biblioglot's cards do (the user, 2026-12-20, with a picture of
-    // Biblioglot's Practice cards: "it turns slightly translucent. And it slides very nicely").
-    m_spot = new QFrame;
-    m_spot->setObjectName(QStringLiteral("dropSpot"));
-    m_spot->hide();
-    m_spotPicture = new QLabel(m_spot);
-    m_spotPicture->setAttribute(Qt::WA_TransparentForMouseEvents);
+    m_spot = new Place;
     // A mouse can report its position a thousand times a second: only the newest counts, handled about 60 times
     // a second (at once when 16 ms have passed, otherwise by this timer).
     m_moveTimer.setSingleShot(true);
@@ -56,7 +98,7 @@ void CardMover::showDraggable(QFrame* card)
     // the hide and show buttons"); the title row only drags.
     QString tip;
     if (movable(card))
-        tip = QStringLiteral("Drag this card (by its title or any empty part) to another place, in this column or the other one.");
+        tip = QStringLiteral("Drag this card (by its title or any empty part) to another place: left, right, above or below the others.");
     else if (!m_locked)
         tip = QStringLiteral("Locked in place: its padlock unlocks it.");
     else
@@ -141,9 +183,18 @@ QString CardMover::columnOf(const QString& title) const
     return c >= 0 ? m_columns.at(c).name : QString();
 }
 
+bool CardMover::hasCards(const QString& column) const
+{
+    for (QFrame* f : columnCards(columnIndex(column)))
+        if (!f->isHidden() || m_slides.contains(f)) return true;   // (a sliding card is hidden behind its picture)
+    return false;
+}
+
+QString CardMover::heldCard() const { return m_dragging ? m_cards.value(m_dragging).title : QString(); }
+
 QString CardMover::spotColumn() const
 {
-    return m_dragging && m_spotColumn >= 0 ? m_columns.at(m_spotColumn).name : QString();
+    return m_dragging && m_at.column >= 0 ? m_columns.at(m_at.column).name : QString();
 }
 
 // The cards of a column in this order, from the top (the stretch and anything after the cards stay below them). A
@@ -229,6 +280,11 @@ void CardMover::applyOrder(const QString& column, const QStringList& titles)
 bool CardMover::eventFilter(QObject* watched, QEvent* e)
 {
     const QEvent::Type t = e->type();
+    if (m_dragging && (t == QEvent::KeyPress || t == QEvent::ShortcutOverride) && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+        if (t == QEvent::ShortcutOverride) e->accept();     // no command of the window that has the same key
+        else cancel();
+        return true;
+    }
     if (watched == m_grabber) {   // during a drag it has the mouse
         if (!m_pressCard || !m_dragging) return false;
         auto* me = static_cast<QMouseEvent*>(e);
@@ -293,7 +349,17 @@ void CardMover::release(const QPointF& global)
     }
     handlePending();
     m_pressCard = nullptr;
-    if (m_dragging) finish(global);
+    if (m_dragging) finish();
+}
+
+void CardMover::cancel()
+{
+    m_moveTimer.stop();
+    m_hasPending = false;
+    m_pressCard = nullptr;
+    if (!m_dragging) return;
+    putSpot(m_origin);
+    finish();
 }
 
 void CardMover::handlePending()
@@ -322,44 +388,34 @@ void CardMover::start(QFrame* card, const QPointF& pressGlobal)
     // Each column's plan: its locked cards keep their places (counted with the dragged card where it is now), the
     // others are free to move.
     m_plans.clear();
+    m_origin = {column, 0, false};
     for (int c = 0; c < m_columns.size(); ++c) {
         Plan p;
         const QList<QFrame*> cards = columnCards(c);
         for (int i = 0; i < cards.size(); ++i) {
             QFrame* f = cards.at(i);
-            if (f == card) m_originSlot = int(p.free.size());
+            if (f == card) m_origin.slot = int(p.free.size());
             else if (m_cards.value(f).fixed) p.fixed.append({i, f});
             else p.free << f;
         }
         m_plans << p;
     }
+    m_others = -1;
+    if (m_plans.size() == 2 && anyShown(m_plans.at(0)) != anyShown(m_plans.at(1))) m_others = anyShown(m_plans.at(0)) ? 0 : 1;
+    const QWidget* area = m_columns.at(column).area;
+    m_ownSide = QRect(area->mapToGlobal(QPoint(0, 0)), area->size());
+    // Picked up at the page's edge (where the titles are): that edge counts once the pointer has been elsewhere, or goes
+    // further out. (Otherwise every card moved up or down by its title would land at the left.)
+    const QRect all = page();
+    const int edge = all.width() / 6;
+    m_shut = m_others != column ? 0 : pressGlobal.x() < all.left() + edge ? -1 : pressGlobal.x() > all.right() - edge ? 1 : 0;
     const Column& col = m_columns.at(column);
     m_dragging = card;
-    m_originColumn = column;
-    m_spotColumn = column;
-    m_spotSlot = m_originSlot;
-    m_grabOffset = card->mapFromGlobal(pressGlobal.toPoint());
-    // The copy under the pointer is a little see-through, the card left at its place faint (Biblioglot: 0.85 and
-    // 0.3). Both are drawn once, into pictures (an opacity effect would redraw them at every move).
-    const QPixmap shot = card->grab();
-    auto faded = [&shot](qreal opacity) {
-        QPixmap pix(shot.size());
-        pix.setDevicePixelRatio(shot.devicePixelRatio());
-        pix.fill(Qt::transparent);
-        QPainter p(&pix);
-        p.setOpacity(opacity);
-        p.drawPixmap(0, 0, shot);
-        return pix;
-    };
-    const QPixmap pix = faded(0.85);
-    m_spotPicture->setPixmap(faded(0.3));
-    m_spotPicture->setGeometry(0, 0, card->width(), card->height());
+    m_at = m_origin;
     QWidget* window = card->window();
-    m_ghost = new QLabel(window);
-    m_ghost->setPixmap(pix);
-    m_ghost->setFixedSize(card->size());
-    m_ghost->setAttribute(Qt::WA_TransparentForMouseEvents);
-    // The outline takes the card's place.
+    auto* held = new HeldCard(window, card->grab(), card->size(), card->mapFromGlobal(pressGlobal.toPoint()), true);
+    m_ghost = held;
+    // The place it lands takes the card's place.
     const int at = col.layout->indexOf(card);
     m_originStretch = col.layout->stretch(at);
     m_spot->setParent(col.widget);
@@ -381,98 +437,156 @@ void CardMover::start(QFrame* card, const QPointF& pressGlobal)
     m_grabber->grabMouse();   // before the card hides: from now on every move and the release come here
     card->hide();
     col.layout->activate();
-    m_ghost->move(window->mapFromGlobal(pressGlobal.toPoint()) - m_grabOffset);
-    m_ghost->show();
-    m_ghost->raise();
+    held->put(window->mapFromGlobal(pressGlobal));
+    held->start(m_slideMs);
+    held->show();
+    held->raise();
     QApplication::setOverrideCursor(Qt::ClosedHandCursor);
+    qApp->installEventFilter(this);          // Escape
     m_scrollTimer.start();
+    emit started();
 }
 
-// The place among the column's free cards for a pointer at height y of the column: in front of the first one whose
-// middle is below y (where the layout has it, not where it is in the middle of sliding). This doesn't flip back and
-// forth: whichever side the place moves to, the pointer stays on the same side of the next card's middle. (Biblioglot
-// counts the cards as they stack without the place; that fits its cards of fixed height, not a column whose list
-// stretches, which got shorter while the place was in its column and put the card one place too low, 2026-12-20.)
-int CardMover::slot(int column, int y) const
+QRect CardMover::page() const
 {
-    const Plan& p = m_plans.at(column);
-    const QVBoxLayout* layout = m_columns.at(column).layout;
+    QRect r;
+    for (const Column& c : m_columns)
+        if (c.area->isVisible()) r |= QRect(c.area->mapToGlobal(QPoint(0, 0)), c.area->size());
+    return r;
+}
+
+bool CardMover::anyShown(const Plan& p) const
+{
+    const auto shown = [this](const QWidget* w) { return !w->isHidden() || m_slides.contains(const_cast<QWidget*>(w)); };
+    for (const auto& [place, card] : p.fixed)
+        if (shown(card)) return true;
+    return std::any_of(p.free.cbegin(), p.free.cend(), shown);
+}
+
+// The place among a column's free cards for a pointer at this height: in front of the first one whose middle is below
+// it (where the layout has it, not where it is in the middle of sliding). This doesn't flip back and forth: whichever
+// side the place moves to, the pointer stays on the same side of the next card's middle. (Biblioglot counts the cards
+// as they stack without the place; that fits its cards of fixed height, not a column whose list stretches, which got
+// shorter while the place was in its column and put the card one place too low, 2026-12-20.)
+int CardMover::slot(int plan, const QPoint& global) const
+{
+    const Plan& p = m_plans.at(plan);
     for (int i = 0; i < p.free.size(); ++i) {
         QWidget* c = p.free.at(i);
-        const bool shown = c->isVisible() || m_slides.contains(c);   // a sliding card is hidden behind its picture
-        if (shown && y < layout->itemAt(layout->indexOf(c))->geometry().center().y()) return i;
+        const int in = columnOf(c);                        // (they may have changed sides)
+        if (in < 0 || !(c->isVisible() || m_slides.contains(c))) continue;   // a sliding card is hidden behind its picture
+        const Column& col = m_columns.at(in);
+        if (col.widget->mapFromGlobal(global).y() < col.layout->itemAt(col.layout->indexOf(c))->geometry().center().y()) return i;
     }
     return int(p.free.size());
+}
+
+CardMover::Spot CardMover::spotAt(const QPoint& g)
+{
+    const QRect all = page();
+    // Outside the page: back where it came from. So it is for the only card of a page.
+    if (!all.adjusted(-60, -40, 60, 40).contains(g) || (m_others < 0 && !anyShown(m_plans.at(0)))) return m_origin;
+    if (m_others >= 0) {
+        const int own = m_origin.column == m_others ? 0 : m_origin.column == 0 ? -1 : 1;   // the side it has to itself
+        const int edge = all.width() / 6;
+        int side = g.x() < all.left() + edge ? -1 : g.x() > all.right() - edge ? 1 : 0;
+        if (side != m_shut || (g.x() - m_pressAt.x()) * m_shut >= kFar) m_shut = 0;
+        if (m_shut) side = 0;
+        if (own && !side && g.x() >= m_ownSide.left() && g.x() <= m_ownSide.right()) side = own;
+        if (own && side == own) return m_origin;
+        if (side) return {side < 0 ? 0 : 1, 0, (side < 0) == (m_others == 0)};
+        return {m_others, slot(m_others, g), false};
+    }
+    int column = 0, best = INT_MAX;
+    for (int c = 0; c < m_columns.size(); ++c) {
+        const QWidget* area = m_columns.at(c).area;
+        if (!area->isVisible()) continue;
+        const int x = area->mapFromGlobal(g).x(), off = x < 0 ? -x : qMax(0, x - area->width());   // 0: over it
+        if (off < best) {
+            best = off;
+            column = c;
+        }
+    }
+    return {column, slot(column, g), false};
 }
 
 void CardMover::track(const QPointF& global)
 {
     m_lastGlobal = global;
-    const QPoint g = global.toPoint();
-    if (m_ghost) m_ghost->move(m_ghost->parentWidget()->mapFromGlobal(g) - m_grabOffset);
-    for (int c = 0; c < m_columns.size(); ++c) {
-        const Column& col = m_columns.at(c);
-        if (!col.area->isVisible() || !col.area->rect().contains(col.area->mapFromGlobal(g))) continue;
-        putSpot(c, slot(c, col.widget->mapFromGlobal(g).y()));
-        return;
-    }
-    putSpot(m_originColumn, m_originSlot);   // outside the columns: back where it came from
+    if (m_ghost) static_cast<HeldCard*>(m_ghost.data())->put(m_ghost->parentWidget()->mapFromGlobal(global));
+    putSpot(spotAt(global.toPoint()));
 }
 
-void CardMover::putSpot(int column, int index)
+QHash<QWidget*, QPoint> CardMover::places() const
 {
-    if (column == m_spotColumn && index == m_spotSlot) return;
-    QList<int> touched = {m_spotColumn};
-    if (column != m_spotColumn) touched << column;
-    QHash<QWidget*, QPoint> before;
-    for (int c : touched)
-        for (QFrame* f : columnCards(c)) before.insert(f, shownAt(f));
-    m_columns.at(m_spotColumn).layout->removeWidget(m_spot);
-    m_spotColumn = column;
-    m_spotSlot = index;
-    for (int c : touched) {
-        QList<QWidget*> free = m_plans.at(c).free;
-        if (c == column) free.insert(index, m_spot);
-        place(c, compose(m_plans.at(c).fixed, free));
+    QHash<QWidget*, QPoint> out;
+    for (int c = 0; c < m_columns.size(); ++c)
+        for (QFrame* f : columnCards(c)) {
+            const auto it = m_slides.constFind(f);
+            const QWidget* shown = it != m_slides.cend() && it->standIn ? it->standIn.data() : f;
+            if (shown->isVisible()) out.insert(f, shown->mapToGlobal(QPoint(0, 0)));
+        }
+    return out;
+}
+
+void CardMover::putSpot(const Spot& s)
+{
+    if (s == m_at) return;
+    const QHash<QWidget*, QPoint> before = places();
+    const int room = page().height();
+    m_at = s;
+    m_columns.at(columnOf(m_spot)).layout->removeWidget(m_spot);
+    // Among the cards of another column a tall card's place is a part of it: whole, it would push the cards there out of
+    // sight, and a place below them couldn't be reached. With a column to itself it is as high as the card will be.
+    const int whole = m_dragging->height();
+    const bool alone = !anyShown(m_plans.at(s.turned ? 1 - s.column : s.column));
+    m_spot->setFixedHeight(s == m_origin ? whole : alone ? (m_originStretch > 0 ? room : qMin(whole, room)) : qMin(whole, qMax(120, room / 3)));
+    for (int c = 0; c < m_columns.size(); ++c) {
+        const Plan& p = m_plans.at(s.turned ? 1 - c : c);
+        QList<QWidget*> free = p.free;
+        if (c == s.column) free.insert(s.slot, m_spot);
+        place(c, compose(p.fixed, free));
     }
     m_spot->show();
-    for (int c : touched) m_columns.at(c).layout->activate();   // every card gets its new place at once...
+    emit arranging();                                      // the columns' widths...
+    layOut();                                              // ...every card gets its new place at once...
+    slideFrom(before);                                     // ...and is slid there from where it was
+}
+
+void CardMover::layOut()
+{
+    const QWidget* both = m_columns.first().area->parentWidget();
+    if (both && both->layout()) both->layout()->activate();
+    for (const Column& c : std::as_const(m_columns)) {
+        c.layout->activate();
+        QCoreApplication::sendPostedEvents(c.widget, QEvent::LayoutRequest);   // its scroll area makes room for it
+        c.layout->activate();
+    }
+}
+
+void CardMover::slideFrom(const QHash<QWidget*, QPoint>& before)
+{
     for (auto it = before.cbegin(); it != before.cend(); ++it) {
         QWidget* card = it.key();
-        if (card->isHidden() && !m_slides.contains(card)) continue;
         const int c = columnOf(card);
         if (c < 0) continue;
         const QVBoxLayout* l = m_columns.at(c).layout;
-        const QPoint now = l->itemAt(l->indexOf(card))->geometry().topLeft();
-        if (now != it.value()) slide(card, it.value(), now);   // ...and is slid there from where it was
+        const QRect now = l->itemAt(l->indexOf(card))->geometry();
+        const QPoint was = m_columns.at(c).widget->mapFromGlobal(it.value());
+        if (now.topLeft() != was) slide(card, QRect(was, now.size()), now);
+        else endSlide(card);                               // (back at its place, maybe with another width)
     }
-}
-
-QPoint CardMover::shownAt(QWidget* card) const
-{
-    const auto it = m_slides.constFind(card);
-    return (it != m_slides.cend() && it->standIn) ? it->standIn->pos() : card->pos();
 }
 
 // A picture of the card slides from `from` to `to`; the card itself waits at `to`, hidden (its room kept), and shows
 // again when the picture arrives. Moving the live card would draw everything in it again at every step.
-void CardMover::slide(QWidget* card, const QPoint& from, const QPoint& to)
+void CardMover::slide(QWidget* card, const QRect& from, const QRect& to)
 {
     if (m_slideMs <= 0) return;
-    auto it = m_slides.find(card);
-    if (it != m_slides.end() && it->anim && it->standIn) {   // already sliding: its picture turns to the new place
-        it->anim->stop();
-        it->anim->setStartValue(it->standIn->pos());
-        it->anim->setEndValue(to);
-        it->anim->start();
-        return;
-    }
+    if (auto it = m_slides.find(card); it != m_slides.end()) endSlide(card);   // its picture may have another size now
     Slide s;
-    s.standIn = new QLabel(card->parentWidget());
-    s.standIn->setPixmap(card->grab());
-    s.standIn->setFixedSize(card->size());
-    s.standIn->setAttribute(Qt::WA_TransparentForMouseEvents);
-    s.standIn->move(from);
+    s.standIn = new Picture(card->parentWidget(), card->grab());
+    s.standIn->setGeometry(from);
     s.standIn->show();
     s.standIn->raise();
     s.policy = card->sizePolicy();
@@ -480,7 +594,7 @@ void CardMover::slide(QWidget* card, const QPoint& from, const QPoint& to)
     keep.setRetainSizeWhenHidden(true);   // hidden, it keeps its room in the column
     card->setSizePolicy(keep);
     card->hide();
-    s.anim = new QPropertyAnimation(s.standIn, "pos", this);
+    s.anim = new QPropertyAnimation(s.standIn, "geometry", this);
     s.anim->setDuration(m_slideMs);
     s.anim->setEasingCurve(QEasingCurve::OutCubic);
     s.anim->setStartValue(from);
@@ -510,42 +624,47 @@ void CardMover::endSlide(QWidget* card)
 
 void CardMover::settle()
 {
+    if (m_dragging) cancel();
     const QList<QWidget*> sliding = m_slides.keys();
     for (QWidget* c : sliding) endSlide(c);
 }
 
-void CardMover::finish(const QPointF& global)
+void CardMover::finish()
 {
-    // The card takes the outline's place, sliding there from where its copy was.
-    track(global);
+    // The card takes its place, sliding there from where it was in the hand.
     m_scrollTimer.stop();
+    qApp->removeEventFilter(this);
     QFrame* card = m_dragging;
     m_dragging = nullptr;
-    const int column = m_spotColumn;
-    const Column& col = m_columns.at(column);
-    const int at = col.layout->indexOf(m_spot);
-    const QPoint fromHere = m_ghost ? col.widget->mapFromGlobal(m_ghost->mapToGlobal(QPoint(0, 0))) : card->pos();
+    const Spot spot = m_at;
+    const Column& col = m_columns.at(spot.column);
+    QHash<QWidget*, QPoint> before = places();
+    const QRect inHand = m_ghost ? static_cast<HeldCard*>(m_ghost.data())->card() : QRect(card->mapToGlobal(QPoint(0, 0)), card->size());
     if (m_grabber) {
         m_grabber->releaseMouse();
         m_grabber->hide();
     }
+    const int at = col.layout->indexOf(m_spot);
     col.layout->removeWidget(m_spot);
     m_spot->hide();
     if (card->parentWidget() != col.widget) card->setParent(col.widget);
     // Back in its own column it keeps its share of the spare height; elsewhere the owner shares it out again.
-    col.layout->insertWidget(at, card, column == m_originColumn ? m_originStretch : 0);
+    col.layout->insertWidget(at, card, spot.column == m_origin.column ? m_originStretch : 0);
     card->show();
-    col.layout->activate();
-    slide(card, fromHere, col.layout->itemAt(at)->geometry().topLeft());
+    QApplication::restoreOverrideCursor();
+    const bool movedIt = spot != m_origin;
+    m_at = {};
+    m_plans.clear();
+    if (movedIt) emit moved();
+    emit ended();
+    layOut();
+    before.remove(card);
+    slideFrom(before);
+    slide(card, QRect(col.widget->mapFromGlobal(inHand.topLeft()), inHand.size()), col.layout->itemAt(col.layout->indexOf(card))->geometry());
     if (m_ghost) {
         m_ghost->hide();
         m_ghost->deleteLater();
     }
-    QApplication::restoreOverrideCursor();
-    const bool movedIt = column != m_originColumn || m_spotSlot != m_originSlot;
-    m_spotColumn = m_spotSlot = -1;
-    m_plans.clear();
-    if (movedIt) emit moved();
 }
 
 void CardMover::autoScroll()

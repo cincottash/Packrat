@@ -1,11 +1,14 @@
 #include "YouTubePage.h"
 
+#include "ActivityLog.h"
 #include "AppData.h"
+#include "Asks.h"
 #include "Cards.h"
 #include "Choices.h"
 #include "FileDialogs.h"
 #include "MenuHelp.h"
 #include "Net.h"
+#include "PathField.h"
 #include "Tools.h"
 #include "core/Nfo.h"
 #include "core/YtDlpEngine.h"
@@ -48,7 +51,6 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPainter>
-#include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScreen>
@@ -88,26 +90,6 @@ enum ChannelRole { IdRole = Qt::UserRole + 1, LineRole, BadgeRole, ToneRole };
 
 // A menu of check marks that stays open when one is clicked (or toggled with Space or Enter), so several can be
 // changed in one go. Other items close it as usual.
-class StayOpenMenu : public QMenu {
-public:
-    using QMenu::QMenu;
-
-protected:
-    void mouseReleaseEvent(QMouseEvent* e) override
-    {
-        QAction* a = actionAt(e->position().toPoint());
-        if (a && a->isCheckable() && a->isEnabled()) { a->trigger(); return; }
-        QMenu::mouseReleaseEvent(e);
-    }
-    void keyPressEvent(QKeyEvent* e) override
-    {
-        QAction* a = activeAction();
-        const bool toggleKey = e->key() == Qt::Key_Space || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter;
-        if (toggleKey && a && a->isCheckable() && a->isEnabled()) { a->trigger(); return; }
-        QMenu::keyPressEvent(e);
-    }
-};
-
 // A channel in the list: its name, a line about its videos, and a badge at the right (what's left to download).
 class ChannelDelegate : public QStyledItemDelegate {
 public:
@@ -171,11 +153,12 @@ public:
         if (!badge.isEmpty()) {
             const QString tone = i.data(ToneRole).toString();
             QColor fg = i.data(Qt::ForegroundRole).value<QColor>();
-            if (!fg.isValid() || selected) fg = text;
+            if (!fg.isValid()) fg = text;
+            if (selected) fg = pal.color(QPalette::Highlight);   // on a chosen row: a light spot with the row's color as its text
             QRect b(0, 0, badgeW, bfm.height() + 4);
             b.moveCenter(QPoint(r.right() - 8 - badgeW / 2, r.center().y()));
-            QColor bg = fg;
-            bg.setAlphaF(selected ? 0.25 : 0.16);
+            QColor bg = selected ? pal.color(QPalette::HighlightedText) : fg;
+            if (!selected) bg.setAlphaF(0.16);
             p->setPen(Qt::NoPen);
             p->setBrush(bg);
             p->drawRoundedRect(b, b.height() / 2.0, b.height() / 2.0);
@@ -352,6 +335,18 @@ YouTubePage::YouTubePage(Settings& s, core::Engine* engine, Tools* tools, QWidge
 
 YouTubePage::~YouTubePage() = default;
 
+QList<Page::Doing> YouTubePage::doing() const
+{
+    QList<Doing> l;
+    if (m_queue->state() == core::DownloadQueue::State::Idle) return l;
+    const bool paused = m_queue->state() == core::DownloadQueue::State::Paused;
+    const auto& active = m_queue->active();
+    if (active.isEmpty()) return {{QStringLiteral("YouTube"), paused ? QStringLiteral("Paused, %1 left").arg(m_queue->remaining()) : QStringLiteral("Starting"), -1, 0}};
+    for (const auto& a : active)   // (the speed is all downloads' together)
+        l << Doing{QStringLiteral("YouTube"), a.job.title, a.total > 0 ? double(a.done) / double(a.total) : -1, active.size() == 1 && !paused ? m_queue->speed() : 0};
+    return l;
+}
+
 QString YouTubePage::statusText() const
 {
     switch (m_queue->state()) {
@@ -378,7 +373,6 @@ QString YouTubePage::badge() const
     return left > 0 ? core::fmt::count(left) : QString();
 }
 
-void YouTubePage::setCardsLocked(bool locked) { m_cards->setLocked(locked); }
 
 void YouTubePage::setActivityShown(bool shown) { setCardOpen(kActivity, shown); }
 bool YouTubePage::activityShown() const { return m_cards->isOpen(kActivity); }
@@ -481,20 +475,22 @@ QWidget* YouTubePage::buildLeft()
     form->setHorizontalSpacing(10);
     form->setVerticalSpacing(8);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
-    m_csFolder = new QLineEdit;
+    m_csFolder = new PathField;
     m_csFolder->setPlaceholderText(QStringLiteral("Choose the Library Folder"));
     m_csFolder->setToolTip(QStringLiteral("The folder Jellyfin reads. The channel gets a folder of its own inside it."));
     auto* browse = new QPushButton(QStringLiteral("Browse…"));
-    auto* folderBox = new QWidget;
+    auto* folderBox = new QWidget;   // across the card, as the other pages' folders
     auto* fv = new QVBoxLayout(folderBox);
     fv->setContentsMargins(0, 0, 0, 0);
     fv->setSpacing(6);
-    fv->addWidget(m_csFolder);
+    auto* saveTo = new QLabel(QStringLiteral("Save To"));
+    saveTo->setBuddy(m_csFolder);
+    fv->addWidget(saveTo);
     auto* br = new QHBoxLayout;
-    br->addStretch();
+    br->addWidget(m_csFolder, 1);
     br->addWidget(browse);
     fv->addLayout(br);
-    form->addRow(QStringLiteral("Save To"), folderBox);
+    form->addRow(folderBox);
     connect(m_csFolder, &QLineEdit::textChanged, this, &YouTubePage::channelOptionsChanged);
     connect(browse, &QPushButton::clicked, this, [this] {
         const QString f = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose the Library Folder"), m_csFolder->text(),
@@ -611,7 +607,7 @@ QWidget* YouTubePage::buildRight()
     m_includeBtn->setPopupMode(QToolButton::InstantPopup);
     m_includeBtn->setToolTip(QStringLiteral("The kinds of uploads this channel includes: shown here and downloaded. Kinds "
                                             "left out are hidden and never downloaded; files already downloaded stay."));
-    auto* includeMenu = new StayOpenMenu(m_includeBtn);
+    auto* includeMenu = new menus::StayOpenMenu(m_includeBtn);
     for (const auto& [key, label] : {QPair<QString, QString>{QStringLiteral("video"), QStringLiteral("Videos")},
                                      {QStringLiteral("short"), QStringLiteral("Shorts")},
                                      {QStringLiteral("stream"), QStringLiteral("Live Streams")}}) {
@@ -746,9 +742,7 @@ QWidget* YouTubePage::buildRight()
     // ACTIVITY
     m_activityCard = makeCard(kActivity, &b);
     m_rightCol->addWidget(m_activityCard, 1);
-    m_log = new QPlainTextEdit;
-    m_log->setReadOnly(true);
-    m_log->setMaximumBlockCount(5000);
+    m_log = new ActivityLog;
     m_log->setMinimumHeight(60);
     b->addWidget(m_log, 1);
 
@@ -1563,10 +1557,7 @@ void YouTubePage::openFolder(const QString& folder)
             log(QStringLiteral("%1 doesn't exist yet. (Preview build: nothing is created.)").arg(QDir::toNativeSeparators(folder)));
             return;
         }
-        if (QMessageBox::question(this, QStringLiteral("Create Folder?"),
-                                  QStringLiteral("This folder doesn't exist. Create it?\n\n%1").arg(QDir::toNativeSeparators(folder)))
-            != QMessageBox::Yes)
-            return;
+        if (!asks::sure(this, {QStringLiteral("Make this folder?"), QStringLiteral("%1 doesn't exist yet.").arg(QDir::toNativeSeparators(folder)), QStringLiteral("Make Folder")})) return;
         if (!QDir().mkpath(folder)) {
             log(QStringLiteral("Couldn't create %1.").arg(QDir::toNativeSeparators(folder)));
             return;
@@ -1785,7 +1776,7 @@ void YouTubePage::updateIncludeButton()
 {
     // Wide enough for its text plus the menu arrow and the style's padding (its own size hint leaves the arrow out,
     // and the text was cut short: "Include…Streams", 2026-12-20).
-    auto fit = [this] { m_includeBtn->setMinimumWidth(QFontMetrics(m_includeBtn->font()).horizontalAdvance(m_includeBtn->text()) + 48); };
+    auto fit = [this] { m_includeBtn->setMinimumWidth(QFontMetrics(m_includeBtn->font()).horizontalAdvance(m_includeBtn->text()) + 37); };
     const Channel* c = current();
     m_includeBtn->setEnabled(c != nullptr);
     if (!c) {
@@ -2069,13 +2060,9 @@ void YouTubePage::onAllDone(bool stopped)
         }
         const QString key = secrets::load();
         if (m_s.jellyfinRefresh && m_queue->finishedCount() > 0 && !m_engine->isSample()) {
-            if (key.isEmpty()) {
-                log(QStringLiteral("Jellyfin wasn't asked to refresh: no API key yet (Settings, Jellyfin Server)."));
-            } else {
-                m_net->jellyfinRefresh(m_s.jellyfinUrl, key, [this](bool ok, const QString& msg) {
-                    log(ok ? msg : QStringLiteral("Jellyfin wasn't refreshed: %1").arg(msg));
-                });
-            }
+            const auto said = [this](bool ok, const QString& msg) { log(ok ? msg : QStringLiteral("Jellyfin wasn't refreshed: %1").arg(msg)); };
+            if (!key.isEmpty()) m_net->jellyfinRefresh(m_s.jellyfinUrl, key, said);
+            else if (!m_jellyfinScan || !m_jellyfinScan(said)) log(QStringLiteral("Jellyfin wasn't asked to refresh: sign in on the Jellyfin page, or add an API key (Settings, Jellyfin Server)."));
         }
     }
     updateButtons();
@@ -2195,7 +2182,7 @@ void YouTubePage::updateProgress()
     QStringList now;
     for (const auto& a : active) {
         const int pct = a.total > 0 ? int(a.done * 100 / a.total) : 0;
-        now << QStringLiteral("%1 · %2 (%3 %)").arg(a.job.channelName, a.job.title, QLocale::system().toString(pct));
+        now << QStringLiteral("%1 · %2 (%3)").arg(a.job.channelName, a.job.title, core::fmt::percent(pct));
     }
     if (st == core::DownloadQueue::State::Paused) m_progTitle->setText(QStringLiteral("Paused."));
     else m_progTitle->setText(now.isEmpty() ? QStringLiteral("Starting…") : now.join(QLatin1Char('\n')));
@@ -2282,8 +2269,7 @@ void YouTubePage::log(const QString& text, bool detailed)
         fflush(stdout);
     }
     if (detailed && !m_s.detailedLog) return;
-    const QString time = QLocale::system().toString(QTime::currentTime(), QLocale::ShortFormat);
-    m_log->appendPlainText(time + QStringLiteral("  ") + text);
+    m_log->add(text, takeTone());
 }
 
 void YouTubePage::runUnattended()
@@ -2325,10 +2311,8 @@ void YouTubePage::finishUnattended(int code)
 bool YouTubePage::canClose()
 {
     if (m_queue->state() == core::DownloadQueue::State::Idle) return true;
-    if (QMessageBox::question(this, QStringLiteral("Quit"),
-                              QStringLiteral("A YouTube download is running. Stop it and quit? Videos not downloaded yet "
-                                             "stay chosen for the next time."))
-        != QMessageBox::Yes)
+    if (!asks::sure(this, {QStringLiteral("Stop the YouTube downloads and quit?"), QStringLiteral("Videos that aren't downloaded yet stay chosen for the next time."),
+                           QStringLiteral("Stop and Quit"), true, QStringLiteral("Quit")}))
         return false;
     m_queue->stop();
     return true;

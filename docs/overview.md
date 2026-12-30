@@ -1,0 +1,33 @@
+# Overview
+
+[← Guide](README.md)
+
+![The Overview page: drives, processor, memory, what is happening now, the network, the hardware and what the server is connected to](../.github/readme/overview.png)
+
+How your server is doing, on one page: its drives, how busy it is, what is being copied, who is watching. It uses the SSH
+connection you already have. Nothing is installed on the server, and the page only reads.
+
+## Your own dashboard
+
+- **Customize** opens a list of all cards. Tick the ones you want; some have parts of their own (single drives, the busiest
+  programs, every sensor).
+- **Drag** a card by its dots or its title. The others make room, and close the gap it leaves.
+- **Size** it at its lower right corner.
+- **Lock** it with its padlock, or all of them with **Lock Cards** in the header.
+- **Reset Layout** brings the first layout back.
+
+## The cards
+
+| Group | Cards |
+|---|---|
+| **Server** | Drives, Processor, Memory, Temperature, Network Speed, Coming In, Going Out, Hardware, Up For, Updates |
+| **Activity** | Happening Now, Transfers, Torrents, Who Is Watching, Signed In |
+| **Services** | Connections, Docker Containers, Jellyfin, Tailscale, VPN |
+
+**Drives** finds every drive by itself, also one you add later. It turns yellow at 85 % full and red when almost nothing is
+left.
+
+**Updates** counts what is waiting, and how much of it is for security. **Update in the Console…** types the command for you;
+it runs when you press Enter there.
+
+Temperatures and the graphics card need a sensor or a driver on the server that tells them. Without one, the card says so.

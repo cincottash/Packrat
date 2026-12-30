@@ -178,9 +178,10 @@ void GuideButton::paintEvent(QPaintEvent*)
         write(small, accent, m_foot, 18, height() - 16 - QFontMetrics(small).height(), w - 36);
         return;
     }
-    if (over || hasFocus()) {
+    const bool next = m_look == Result && m_here;     // Enter opens this one
+    if (over || hasFocus() || next) {
         p.setPen(hasFocus() ? QPen(pal.color(QPalette::Highlight), 1) : QPen(Qt::NoPen));
-        p.setBrush(over && m_look != Heading ? mix(text, bg, 0.05) : QBrush(Qt::NoBrush));
+        p.setBrush(next ? mix(accent, bg, 0.15) : over && m_look != Heading ? mix(text, bg, 0.05) : QBrush(Qt::NoBrush));
         p.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), m_look == Topic ? 11 : 8, m_look == Topic ? 11 : 8);
     }
     if (m_look == Topic) {

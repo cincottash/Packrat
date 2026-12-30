@@ -25,15 +25,6 @@ QList<QbtTorrent> parseQbtTorrents(const QByteArray& json);
 // "v5.0.3" -> 5
 int qbtMajorVersion(const QString& version);
 
-struct VpnStatus {
-    bool known = false;
-    bool connected = false;
-    QString state;              // "Connected", "Disconnected", "Connecting"...
-    QString location;           // "Smart (usa-washington-dc)"
-    QString networkLock;
-};
-VpnStatus parseExpressVpnStatus(const QString& text);
-
 struct TailscaleDevice {
     QString name, dnsName, ip, os;
     bool online = false;

@@ -111,6 +111,7 @@ private:
     Shortcuts* m_shortcuts = nullptr;
 
     QListWidget* m_sidebar = nullptr;
+    bool m_sidebarChanged = false;           // the page was changed by the click on the sidebar that is still going on
     QStackedWidget* m_stack = nullptr;
     QLabel* m_pageTitle = nullptr;
     QLabel* m_pill = nullptr;

@@ -90,23 +90,6 @@ private:
     QLabel* m_keys = nullptr;
 };
 
-// "Media Drive   1.5 TB free", a bar, "2.1 of 3.6 TB used".
-class DriveBar : public QWidget {
-public:
-    explicit DriveBar(QWidget* parent = nullptr);
-    void setDrive(const QString& name, qint64 freeBytes, qint64 totalBytes);   // freeBytes < 0: not known, hidden
-    QString text() const;                                                      // tests
-
-    QSize sizeHint() const override;
-
-protected:
-    void paintEvent(QPaintEvent* e) override;
-
-private:
-    QString m_name;
-    qint64 m_free = -1, m_total = -1;
-};
-
 // The open folders as tabs, with a + after the last one. Tabs are moved by dragging; a middle click closes one.
 class FileTabs : public QWidget {
     Q_OBJECT

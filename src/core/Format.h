@@ -16,6 +16,7 @@ QString speedUnit();
 QString size(qint64 bytes, const QString& unit = QString());
 // unit: "auto", "KB/s", "MB/s" or "Mbit/s"; empty: the unit chosen in View > Units > Speed
 QString speed(double bytesPerSecond, const QString& unit = QString());
+QString percent(double hundredths, int decimals = 0);   // "6%", "1.9%"
 QString length(int seconds);              // "0:58", "18:42", "1:02:03"
 QString timeLeft(qint64 seconds);         // "~45 s", "~12 min", "~1 h 12 min", "~2 d 3 h"
 // When a file was changed, as short as it can be said: "Today 9:12 PM", "Yesterday", "Dec 6", "Dec 6, 2024" (the day before

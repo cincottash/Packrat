@@ -1,5 +1,5 @@
 // Runs a program without waiting for it (expressvpnctl, tailscale) and brings what it wrote. It belongs to `owner`: gone
-// with it. One that takes longer than timeoutMs is stopped.
+// with it. One that takes longer than timeoutMs is stopped. input: what it reads, for one that asks questions.
 #pragma once
 
 #include <QObject>
@@ -9,8 +9,12 @@
 #include <QTimer>
 #include <functional>
 
+// As administrator (Windows asks first), without waiting for it. False: it couldn't start, or was declined.
+bool runElevated(const QString& program, const QStringList& args);
+
 inline void runTool(QObject* owner, const QString& program, const QStringList& args, int timeoutMs,
-                    std::function<void(int code, QString out, QString err)> done)   // -1: not started, -2: stopped or crashed
+                    std::function<void(int code, QString out, QString err)> done,   // -1: not started, -2: stopped or crashed
+                    const QByteArray& input = {})
 {
     auto* p = new QProcess(owner);
     auto* timer = new QTimer(p);
@@ -29,4 +33,6 @@ inline void runTool(QObject* owner, const QString& program, const QStringList& a
     });
     timer->start(timeoutMs);
     p->start(program, args);
+    if (!input.isEmpty()) p->write(input);
+    p->closeWriteChannel();   // a program that asks something gets no answer instead of waiting for one
 }

@@ -15,7 +15,7 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
-class QPlainTextEdit;
+class ActivityLog;
 class QProgressBar;
 class QPushButton;
 class QRadioButton;
@@ -39,7 +39,6 @@ public:
     QString badge() const override;
     QString statusText() const override;
     QString statusTone() const override;
-    void setCardsLocked(bool locked) override;
     void setActivityShown(bool shown) override;
     bool activityShown() const override;
     void resetView() override;
@@ -47,6 +46,7 @@ public:
     void selectAll() override;
     bool canClose() override;
     void saveState() override;
+    QList<Doing> doing() const override;
     void log(const QString& text, bool detailed = false) override;
 
     QString source() const;                 // the folder sent
@@ -60,6 +60,7 @@ public:
 
 signals:
     void finished(bool ok);                 // a run (or a preview) ended (tests)
+    void serversWanted();                   // to add one
 
 protected:
     bool eventFilter(QObject* watched, QEvent* e) override;
@@ -70,6 +71,7 @@ private:
     QWidget* buildBottom();
     void buildMenu();
     void updateButtons();
+    QString problem(bool complete) const;   // why nothing can be sent now; complete: also what takes a look at the disks
     void startRsync(bool dryRun, const QString& host);
     void findRoute(bool dryRun);
     void startSftp();
@@ -78,7 +80,10 @@ private:
     void fileMenu(const QPoint& pos);       // the file list's right-click menu
     void showSummary();                     // "3 files, 1.2 GB, in D:\…"
     void done(bool ok, const QString& message, bool dryRun);
+    bool takesOut() const;                  // Take Sent Files Out is ticked
+    void dropGone();                        // takes files off the list that aren't in the folder any more
     const core::SshProfile* server() const;
+    QString target() const;                 // the folder sent to, on the server or here
     void saveSettingsSoon();
     // The files' rows, by their place in the model (the folder's order), whatever order the list shows
     static QStandardItem* statusItem(const QString& text);
@@ -95,18 +100,25 @@ private:
     std::shared_ptr<std::atomic_bool> m_stop;
     bool m_running = false;
     bool m_dryRun = false;
+    bool m_takesOut = false;                // the running transfer takes the sent files out of the folder
+    int m_kept = 0;                         // files that were there already: they stay in the folder
     QByteArray m_buf;
     QString m_lastError;
     QStringList m_wouldSend;
     QStringList m_leftOut;                  // taken out of the list: rsync leaves them out too
     qint64 m_total = 0;
+    QString m_sending;                      // the file on its way, and how fast it all goes (doing())
+    double m_speed = 0;
 
     QScrollArea* m_leftScroll = nullptr;
     QLineEdit* m_from = nullptr;
     QRadioButton* m_toServer = nullptr;
     QRadioButton* m_toFolder = nullptr;
     QComboBox* m_serverCombo = nullptr;
-    QLineEdit* m_to = nullptr;
+    QPushButton* m_addServer = nullptr;     // instead of it while there is none
+    QLineEdit* m_onServer = nullptr;     // the folder on the server
+    QLineEdit* m_to = nullptr;           // the folder on this computer, or a mounted one
+    QWidget *m_serverPart = nullptr, *m_folderPart = nullptr;
     QPushButton* m_toBrowse = nullptr;
     QComboBox* m_method = nullptr;
     QCheckBox* m_remove = nullptr;
@@ -119,7 +131,7 @@ private:
     QLabel* m_current = nullptr;
     QProgressBar* m_bar = nullptr;
     QLabel* m_stats = nullptr;
-    QPlainTextEdit* m_log = nullptr;
+    ActivityLog* m_log = nullptr;
     QPushButton* m_refreshBtn = nullptr;
     QPushButton* m_previewBtn = nullptr;
     QPushButton* m_startBtn = nullptr;

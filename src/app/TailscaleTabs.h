@@ -9,6 +9,7 @@
 #include <QWidget>
 
 class AskDialog;
+class CardBoard;
 class ListTable;
 class QCheckBox;
 class QComboBox;
@@ -31,7 +32,7 @@ public:
     void refresh();                           // shows what's there
     const QList<Tailnet::Part>& parts() const { return m_parts; }
     QWidget* content() const { return m_content; }
-    virtual void resetView() {}
+    virtual void resetView();                 // its cards; a tab adds its list
     virtual void saveState() {}
     virtual void applyLook() {}
     virtual void focusSearch() {}
@@ -49,6 +50,7 @@ protected:
     // Shows a dialog; what's said once it worked.
     void open(AskDialog* d, const QString& done);
     ListTable* keep(ListTable* t);             // its layout is saved when it changes
+    CardBoard* board(const QString& key);      // the tab's cards (once, before anything is put in)
 
     Tailnet& m_net;
     Settings& m_s;
@@ -57,6 +59,7 @@ private:
     QString m_needsKey;
     QList<Tailnet::Part> m_parts;
     QWidget* m_content;
+    CardBoard* m_board = nullptr;
     QWidget* m_notice;
     QLabel* m_noticeText;
     QPushButton* m_noticeButton;
@@ -95,7 +98,6 @@ signals:
 
 protected:
     void fill() override;
-    void resizeEvent(QResizeEvent* e) override;
 
 private:
     const core::SshProfile* serverOf(const core::ts::Machine& m) const;
@@ -113,7 +115,8 @@ private:
     QLabel* m_empty = nullptr;
     QLineEdit* m_search = nullptr;
     QComboBox* m_show = nullptr;
-    QFrame* m_details = nullptr;
+    CardBoard* m_cards = nullptr;
+    QWidget* m_details = nullptr;
     QLabel* m_title = nullptr;
     QWidget* m_factsHolder = nullptr;
     QList<QPair<QString, QString>> m_facts;

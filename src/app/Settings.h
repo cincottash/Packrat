@@ -11,6 +11,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <map>
+
 struct Settings {
     // View options (View > Reset View Options)
     QString theme = QStringLiteral("dark");
@@ -109,10 +111,29 @@ struct Settings {
     QString transferFrom;                // empty: the Ready folder
     QString transferTarget = QStringLiteral("server");   // server, folder
     QString transferServer;              // by name
-    QString transferTo;                  // the folder on the server, or a local / mounted folder
+    QString transferTo;                  // the folder on the server; empty: its media folder
+    QString transferFolder;              // the folder on this computer or a mounted share, when that's the target
     QString transferMethod = QStringLiteral("rsync");    // rsync (through WSL), sftp
     bool transferRemoveAfter = false;    // take the sent files out of the Ready folder
     QStringList transferLeftCards, transferRightCards;
+
+    std::map<QString, QStringList> boardCards;   // the cards of tabs (CardBoard): "docker_containers/left"...
+
+    // Overview (its own page)
+    QString overviewServer;              // by name; empty: the Files page's
+    bool overviewConnects = true;        // it connects by itself when it's opened (until it was disconnected by hand)
+
+    // Jellyfin (its own page; the sign-in itself is in the system's credential store)
+    QString jellyfinServer;              // the address signed in to
+    QString jellyfinUser;                // by name
+    bool jellyfinStay = true;            // Stay Signed In
+    QString jellyfinDevice;              // what this app is to the server: made once
+    QString jellyfinPlace;               // the place shown: "home", "dashboard", "library/<id>"...
+    int jellyfinPoster = 150;            // a poster's width in a library (Ctrl + the wheel)
+    std::map<QString, QStringList> jellyfinSort;   // of each library: what it's sorted by, "down", and its Show box
+    QString jellyfinPlayer;              // where Play plays: empty or "vlc", "browser"
+
+    std::map<QString, QByteArray> listStates;      // lists by their name: "jellyfin_users" (widths, order and sort)
 
     // Docker (its own page)
     QString dockerServer;                // by name; empty: the Files page's
@@ -139,6 +160,14 @@ struct Settings {
     QString npmEmail;
     QStringList networkLeftCards, networkRightCards;
 
+    // VPN (its own page)
+    QString vpn;                         // the one shown: express, windscribe, own; empty: ExpressVPN
+    std::map<QString, QStringList> vpnRecent;   // of each: the locations used last (their ids), the latest first
+    std::map<QString, QStringList> vpnTime;     // of each: how long it was on, "2026-12-29=3600" (seconds of that day)
+    QStringList vpnSpeedTests;           // the latest first: "2026-12-29T10:12<tab>place<tab>down<tab>up<tab>latency"
+    QStringList ownVpns;                 // the user's own files: "kind<tab>name<tab>file"
+    QByteArray ownVpnsTableState;
+
     // YouTube sign-in and tools (Settings window)
     QString cookiesBrowser = QStringLiteral("none");   // none, firefox, chrome, edge, brave, vivaldi, opera
     bool autoUpdateTools = true;
@@ -146,7 +175,7 @@ struct Settings {
     // A panel's dragged width (panelWidths), or `usual` when it was never dragged; px <= 0 forgets it.
     int panelWidth(const QString& key, int usual) const;
     void setPanelWidth(const QString& key, int px);
-    // The saved order of a page's left or right column of cards (nullptr: a page without one).
+    // The saved order of a page's or a tab's left or right column of cards (stays where it is: Cards keeps the pointer).
     QStringList* cardOrder(const QString& page, bool left);
     // Keyboard shortcuts changed from their defaults (Settings window, or a right-click on a menu command):
     // "id=Ctrl+Shift+X" (Qt's portable text), "id=" for none.

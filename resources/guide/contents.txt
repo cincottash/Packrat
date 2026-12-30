@@ -20,11 +20,16 @@ files
 phone-files
 phone: group: Config Files | text | Editing, undoing, applying
 config-files
-group: Network | network | Tailscale, VPN, your domain
+pc: group: Jellyfin | jellyfin | Watching, users, libraries
+jellyfin
+pc: group: VPN | vpn | ExpressVPN, Windscribe, your own
+vpn
+group: Network | network | Tailscale, your domain
 tailscale-key
 tailscale-network
 own-address
-group: Console and Services | console | Commands, Docker
+group: Console and Services | console | Overview, commands, Docker
+overview
 console
 docker
 pc: group: The Phone App | phone | Everything on the phone
@@ -57,5 +62,8 @@ page: transfer | transfer
 page: server | files
 page: console | console
 page: network | own-address
+page: vpn | vpn
+page: overview | overview
 page: tailscale | anywhere
 page: docker | docker
+page: jellyfin | jellyfin

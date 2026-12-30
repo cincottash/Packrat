@@ -61,14 +61,14 @@ public:
     int columnCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
     QVariant headerData(int section, Qt::Orientation o, int role) const override;
-    void setKindHeader(const QString& h);                     // "Type", or "Was In" for the Trash
+    void setKindHeader(const QString& h, const QString& time = QStringLiteral("Modified"));   // the Trash: "Was In", "Deleted"
     void setCut(const QSet<QString>& paths);                  // cut, not pasted yet: shown faint
     bool isCut(int row) const { return !m_cut.isEmpty() && m_cut.contains(pathAt(row)); }
 
 private:
     QList<core::RemoteEntry> m_entries;
     QStringList m_kinds;
-    QString m_kindHeader = QStringLiteral("Type");
+    QString m_kindHeader = QStringLiteral("Type"), m_timeHeader = QStringLiteral("Modified");
     QString m_folder;
     QSet<QString> m_cut;
     bool m_parentRow = false;

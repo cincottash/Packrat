@@ -10,6 +10,7 @@
 #include <QDesktopServices>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
 #include <QMenu>
@@ -18,6 +19,7 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QStackedWidget>
+#include <QStyle>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -77,7 +79,8 @@ QString openText(const QString& page)
                                            {QStringLiteral("staging"), QStringLiteral("Open Staging")},     {QStringLiteral("transfer"), QStringLiteral("Open Transfer")},
                                            {QStringLiteral("server"), QStringLiteral("Open Files")},        {QStringLiteral("console"), QStringLiteral("Open the Console")},
                                            {QStringLiteral("network"), QStringLiteral("Open Network")},     {QStringLiteral("tailscale"), QStringLiteral("Open Tailscale")},
-                                           {QStringLiteral("docker"), QStringLiteral("Open Docker")}};
+                                           {QStringLiteral("docker"), QStringLiteral("Open Docker")},       {QStringLiteral("overview"), QStringLiteral("Open the Overview")},
+                                           {QStringLiteral("vpn"), QStringLiteral("Open VPN")},             {QStringLiteral("jellyfin"), QStringLiteral("Open Jellyfin")}};
     return t.value(page);
 }
 
@@ -88,6 +91,7 @@ QString minutes(const Article& a) { return a.minutes == 1 ? QStringLiteral("1 mi
 GuidePage::GuidePage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_guide(guide(Device::Pc))
 {
     setObjectName(QStringLiteral("guidePage"));
+    setProperty("thin", true);
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
     m_stack = new QStackedWidget;
@@ -96,11 +100,16 @@ GuidePage::GuidePage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_gui
     buildReader();
 
     m_menu = new QMenu(QStringLiteral("&Guide"), this);
-    m_menu->addAction(QStringLiteral("&Back"), this, &GuidePage::goBack)->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Left));
-    m_menu->addAction(QStringLiteral("&All Topics"), this, &GuidePage::showHome)->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Home));
-    connect(m_menu, &QMenu::aboutToShow, this, [this] {
-        menus::setAvailable(m_menu->actions().at(0), !m_before.isEmpty(), QStringLiteral("Nothing was open before this."));
-        menus::setAvailable(m_menu->actions().at(1), !m_article.isEmpty(), QStringLiteral("They're shown already."));
+    QAction* back = m_menu->addAction(QStringLiteral("&Back"), this, &GuidePage::goBack);
+    back->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Left));
+    QAction* forward = m_menu->addAction(QStringLiteral("&Forward"), this, &GuidePage::goForward);
+    forward->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Right));
+    QAction* all = m_menu->addAction(QStringLiteral("&All Topics"), this, &GuidePage::showHome);
+    all->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Home));
+    connect(m_menu, &QMenu::aboutToShow, this, [this, back, forward, all] {
+        menus::setAvailable(back, !m_before.isEmpty(), QStringLiteral("Nothing was open before this."));
+        menus::setAvailable(forward, !m_after.isEmpty(), QStringLiteral("Nothing to go forward to: go Back first."));
+        menus::setAvailable(all, !m_article.isEmpty(), QStringLiteral("They're shown already."));
     });
 
     // While the page is open: a step done elsewhere (signed in, connected) gets its tick.
@@ -129,7 +138,6 @@ void GuidePage::buildHome()
     m_startHead = label(m_guide.groups.isEmpty() ? QString() : m_guide.groups.first().name, "guideHeading");
     m_topicsHead = label(QStringLiteral("All Topics"), "guideHeading");
     m_problemsHead = label(QStringLiteral("Something's Not Working?"), "guideHeading");
-    m_offline = label(QStringLiteral("The guide is part of the app: it works without the internet."), "muted");
     if (!m_guide.groups.isEmpty())
         for (const QString& id : m_guide.groups.first().articles) {
             auto* b = new GuideButton(GuideButton::Card, in);
@@ -161,9 +169,8 @@ void GuidePage::buildHome()
         showResults(t, m_homeResultsIn, true);
         arrangeHome();
     });
-    connect(m_homeSearch, &QLineEdit::returnPressed, this, [this] {
-        if (auto* first = m_homeResults->findChild<GuideButton*>()) first->click();
-    });
+    connect(m_homeSearch, &QLineEdit::returnPressed, this, [this] { openResult(m_homeResultsIn); });
+    m_homeSearch->installEventFilter(this);
     fillHome();
 }
 
@@ -195,7 +202,7 @@ void GuidePage::arrangeHome()
     y += 46 + 26;
 
     const bool searching = !m_homeSearch->text().trimmed().isEmpty();
-    for (QWidget* b : std::initializer_list<QWidget*>{m_startHead, m_topicsHead, m_problemsHead, m_offline}) b->setVisible(!searching);
+    for (QWidget* b : std::initializer_list<QWidget*>{m_startHead, m_topicsHead, m_problemsHead}) b->setVisible(!searching);
     for (const auto& l : {m_cards, m_topics, m_problems})
         for (GuideButton* b : l) b->setVisible(!searching);
     m_homeResults->setVisible(searching);
@@ -237,9 +244,7 @@ void GuidePage::arrangeHome()
         b->setGeometry(px, py, pw, h);
         py += h;
     }
-    y = qMax(ty, py) + 26;
-    m_offline->setGeometry(x, y, w, m_offline->sizeHint().height());
-    m_homeIn->setMinimumHeight(y + m_offline->height() + 20);
+    m_homeIn->setMinimumHeight(qMax(ty, py) + 26);
 }
 
 // ---- An article --------------------------------------------------------------------------------------------------
@@ -280,7 +285,28 @@ void GuidePage::buildReader()
     page->resized = [this] { placeToc(); };
     m_scroll = scrollArea(page);
     m_page = page;
-    h->addWidget(m_scroll, 1);
+    auto* right = new QVBoxLayout;
+    right->setSpacing(0);
+    h->addLayout(right, 1);
+    // The way back stays in view, however far the article was scrolled.
+    m_bar = new QFrame;
+    m_bar->setObjectName(QStringLiteral("guideBar"));
+    auto* bar = new QHBoxLayout(m_bar);
+    bar->setSpacing(2);
+    m_backButton = new ToolIcon(QStringLiteral("back"), QStringLiteral("Back (Alt+Left)"));
+    m_forwardButton = new ToolIcon(QStringLiteral("forward"), QStringLiteral("Forward (Alt+Right)"));
+    connect(m_backButton, &QToolButton::clicked, this, &GuidePage::goBack);
+    connect(m_forwardButton, &QToolButton::clicked, this, &GuidePage::goForward);
+    m_crumb = new QLabel;
+    m_crumb->setObjectName(QStringLiteral("muted"));
+    m_crumb->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
+    connect(m_crumb, &QLabel::linkActivated, this, &GuidePage::go);
+    bar->addWidget(m_backButton);
+    bar->addWidget(m_forwardButton);
+    bar->addSpacing(8);
+    bar->addWidget(m_crumb, 1);
+    right->addWidget(m_bar);
+    right->addWidget(m_scroll, 1);
     m_toc = new QWidget(m_scroll);
     m_toc->setObjectName(QStringLiteral("guideIn"));
     m_tocIn = new QVBoxLayout(m_toc);
@@ -301,9 +327,8 @@ void GuidePage::buildReader()
         m_contents->setVisible(!on);
         m_sideResults->setVisible(on);
     });
-    connect(m_sideSearch, &QLineEdit::returnPressed, this, [this] {
-        if (auto* first = m_sideResults->findChild<GuideButton*>()) first->click();
-    });
+    connect(m_sideSearch, &QLineEdit::returnPressed, this, [this] { openResult(m_sideResultsIn); });
+    m_sideSearch->installEventFilter(this);
     connect(m_scroll->verticalScrollBar(), &QScrollBar::valueChanged, this, &GuidePage::markHere);
 }
 
@@ -415,12 +440,8 @@ void GuidePage::fillReader(const QString& part, int scroll)
     v->setSpacing(0);
 
     const QString link = guideparts::link(pal).name();
-    auto* crumb = new QLabel(QStringLiteral("<a href=\"guide:\" style=\"color:%1; text-decoration:none;\">Guide</a> › %2").arg(link, a->group.toHtmlEscaped()));
-    crumb->setObjectName(QStringLiteral("muted"));
-    crumb->setTextInteractionFlags(Qt::LinksAccessibleByMouse);
-    connect(crumb, &QLabel::linkActivated, this, &GuidePage::go);
-    v->addWidget(crumb);
-    v->addSpacing(8);
+    m_crumb->setText(QStringLiteral("<a href=\"guide:\" style=\"color:%1; text-decoration:none;\">Guide</a> › %2").arg(link, a->group.toHtmlEscaped()));
+    updateArrows();
     auto* title = new QLabel(a->title);
     title->setObjectName(QStringLiteral("guideTitle"));
     title->setWordWrap(true);
@@ -475,9 +496,11 @@ void GuidePage::fillReader(const QString& part, int scroll)
         b->set(text);
         m_tocIn->addWidget(b);
         m_tocLines << qMakePair(b, at);
-        connect(b, &QAbstractButton::clicked, this, [this, at, b] {
+        connect(b, &QAbstractButton::clicked, this, [this, at, line = int(m_tocLines.size()) - 1] {
             m_scroll->verticalScrollBar()->setValue(at->mapTo(m_page, QPoint()).y() - 22);
-            for (const auto& l : m_tocLines) l.first->setHere(l.first == b);     // near the end the page can't go as far as the heading
+            m_tocClicked = line;                       // near the end the page can't go as far as the heading
+            m_tocAt = m_scroll->verticalScrollBar()->value();
+            markHere();
         });
     };
 
@@ -584,22 +607,37 @@ void GuidePage::placeToc()
     const int w = m_scroll->viewport()->width(), side = w < 560 ? 20 : 36;
     const bool room = w >= kText * 0.8 + 2 * side + kTocWidth + 20 && m_tocLines.size() > 1;
     m_side->setVisible(width() >= 700);
-    m_page->layout()->setContentsMargins(side, 26, room ? kTocWidth + 20 + side : side, 0);
+    m_page->layout()->setContentsMargins(side, 12, room ? kTocWidth + 20 + side : side, 0);
     m_toc->setVisible(room);
+    const int beside = room ? kTocWidth + 20 : 0, text = qMin(kText, w - 2 * side - beside), left = side + (w - 2 * side - beside - text) / 2;
+    m_bar->layout()->setContentsMargins(qMax(4, left - 8), 14, 12, 5);         // (the arrow stands level with the text's left edge)
     if (!room) return;
-    const int text = qMin(kText, w - 2 * side - kTocWidth - 20), left = side + (w - 2 * side - kTocWidth - 20 - text) / 2;
-    m_toc->setGeometry(left + text + 40, 58, kTocWidth, m_tocIn->hasHeightForWidth() ? m_tocIn->heightForWidth(kTocWidth) : m_tocIn->sizeHint().height());
+    m_toc->setGeometry(left + text + 40, 18, kTocWidth, m_tocIn->hasHeightForWidth() ? m_tocIn->heightForWidth(kTocWidth) : m_tocIn->sizeHint().height());
     m_toc->raise();
 }
 
 void GuidePage::markHere()
 {
-    if (m_tocLines.isEmpty()) return;
     const QScrollBar* bar = m_scroll->verticalScrollBar();
+    const int at = bar->value(), most = bar->maximum(), room = m_scroll->viewport()->height();
+    if (m_bar->property("line").toBool() != (at > 0)) {      // a line under the bar once something is under it
+        m_bar->setProperty("line", at > 0);
+        m_bar->style()->unpolish(m_bar);
+        m_bar->style()->polish(m_bar);
+    }
+    if (m_tocLines.isEmpty()) return;
     int here = 0;
-    for (int i = 0; i < m_tocLines.size(); ++i)
-        if (m_tocLines.at(i).second->mapTo(m_page, QPoint()).y() <= bar->value() + 60) here = i;
-    if (bar->maximum() > 0 && bar->value() == bar->maximum()) here = int(m_tocLines.size()) - 1;
+    if (m_tocClicked >= 0 && m_tocClicked < m_tocLines.size() && at == m_tocAt) {
+        here = m_tocClicked;
+    } else {
+        m_tocClicked = -1;
+        // The line that is being read: near the top of the view, and down to its middle at the end of the page, where the
+        // last headings don't get to the top any more.
+        const double end = most > 0 ? qMin(double(at) / most, qBound(0.0, 1 - (most - at) / (room * 0.4), 1.0)) : 0;
+        const int line = at + 60 + int(qMax(0.0, room * 0.5 - 60) * end);
+        for (int i = 0; i < m_tocLines.size(); ++i)
+            if (m_tocLines.at(i).second->mapTo(m_page, QPoint()).y() <= line) here = i;
+    }
     for (int i = 0; i < m_tocLines.size(); ++i) m_tocLines.at(i).first->setHere(i == here);
 }
 
@@ -621,6 +659,7 @@ void GuidePage::showResults(const QString& text, QVBoxLayout* to, bool wide)
         auto* b = new GuideButton(GuideButton::Result);
         b->set(f.title, f.part == f.text ? (wide ? m_guide.find(f.article)->intro : QString()) : f.text, f.part);
         connect(b, &QAbstractButton::clicked, this, [this, f] { showArticle(f.article, f.part); });
+        b->setHere(to->count() == 0);
         to->addWidget(b);
     }
     to->addStretch(1);
@@ -628,20 +667,67 @@ void GuidePage::showResults(const QString& text, QVBoxLayout* to, bool wide)
         if (QWidget* w = to->itemAt(i)->widget()) w->show();
 }
 
+QList<GuideButton*> GuidePage::results(const QVBoxLayout* in)
+{
+    QList<GuideButton*> all;
+    for (int i = 0; i < in->count(); ++i)
+        if (auto* b = qobject_cast<GuideButton*>(in->itemAt(i)->widget())) all << b;
+    return all;
+}
+
+void GuidePage::openResult(const QVBoxLayout* in)
+{
+    for (GuideButton* b : results(in))
+        if (b->isHere()) return b->click();
+}
+
+bool GuidePage::eventFilter(QObject* o, QEvent* e)
+{
+    if (e->type() != QEvent::KeyPress || (o != m_homeSearch && o != m_sideSearch)) return Page::eventFilter(o, e);
+    const int key = static_cast<QKeyEvent*>(e)->key();
+    if (key != Qt::Key_Down && key != Qt::Key_Up) return false;
+    const bool home = o == m_homeSearch;
+    const QList<GuideButton*> all = results(home ? m_homeResultsIn : m_sideResultsIn);
+    int at = 0;
+    for (int i = 0; i < all.size(); ++i)
+        if (all.at(i)->isHere()) at = i;
+    if (all.isEmpty()) return true;
+    all.at(at)->setHere(false);
+    at = qBound(0, at + (key == Qt::Key_Down ? 1 : -1), int(all.size()) - 1);
+    all.at(at)->setHere(true);
+    (home ? m_home : m_sideResults)->ensureWidgetVisible(all.at(at), 0, 30);
+    return true;
+}
+
 // ---- Going around ------------------------------------------------------------------------------------------------
+
+GuidePage::Place GuidePage::here() const
+{
+    return {m_article, m_article.isEmpty() ? m_home->verticalScrollBar()->value() : m_scroll->verticalScrollBar()->value()};
+}
 
 void GuidePage::remember()
 {
-    m_before << Place{m_article, m_article.isEmpty() ? m_home->verticalScrollBar()->value() : m_scroll->verticalScrollBar()->value()};
+    m_before << here();
     if (m_before.size() > 50) m_before.removeFirst();
+    m_after.clear();
+}
+
+void GuidePage::updateArrows()
+{
+    m_backButton->setEnabled(!m_before.isEmpty());
+    m_forwardButton->setEnabled(!m_after.isEmpty());
 }
 
 void GuidePage::showHome()
 {
     if (!m_article.isEmpty()) remember();
     m_article.clear();
+    m_homeSearch->clear();                             // the first view, not what was searched for a while ago
+    m_sideSearch->clear();
     fillHome();
     m_stack->setCurrentWidget(m_home);
+    m_home->verticalScrollBar()->setValue(0);
 }
 
 void GuidePage::showArticle(const QString& id, const QString& part)
@@ -652,6 +738,7 @@ void GuidePage::showArticle(const QString& id, const QString& part)
         m_unfolded.clear();
     }
     m_article = id;
+    m_tocClicked = -1;
     // A step that was done already is shown whole when somebody asked for just that one.
     if (!part.isEmpty() && !m_unfolded.contains(part)) m_unfolded << part;
     for (int i = 0; i < m_contents->count(); ++i)
@@ -671,10 +758,14 @@ void GuidePage::showFor(const QString& page)
     else showArticle(id);
 }
 
-void GuidePage::goBack()
+void GuidePage::goBack() { step(m_before, m_after); }
+void GuidePage::goForward() { step(m_after, m_before); }
+
+void GuidePage::step(QList<Place>& from, QList<Place>& to)
 {
-    if (m_before.isEmpty()) return;
-    const Place p = m_before.takeLast();
+    if (from.isEmpty()) return;
+    const Place p = from.takeLast();
+    to << here();
     if (p.article.isEmpty()) {
         m_article.clear();
         fillHome();
@@ -682,9 +773,10 @@ void GuidePage::goBack()
         m_home->verticalScrollBar()->setValue(p.scroll);
         return;
     }
-    const QList<Place> keep = m_before;
+    const QList<Place> before = m_before, after = m_after;
     showArticle(p.article);
-    m_before = keep;
+    m_before = before;                                 // (that remembered the place that was left)
+    m_after = after;
     fillReader(QString(), p.scroll);
 }
 
@@ -779,5 +871,6 @@ void GuidePage::resizeEvent(QResizeEvent* e)
 void GuidePage::mousePressEvent(QMouseEvent* e)
 {
     if (e->button() == Qt::BackButton) return goBack();
+    if (e->button() == Qt::ForwardButton) return goForward();
     Page::mousePressEvent(e);
 }

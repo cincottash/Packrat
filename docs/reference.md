@@ -43,6 +43,9 @@ Built with [Qt](https://www.qt.io) (LGPL-3.0), [libtorrent](https://libtorrent.o
 [yt-dlp](https://github.com/yt-dlp/yt-dlp) with [ffmpeg](https://ffmpeg.org) and [Deno](https://deno.com), which the app
 fetches from their own releases. Sponsor segments come from [SponsorBlock](https://sponsor.ajay.app).
 
+The VPN page's flags come from [flagcdn.com](https://flagcdn.com) and its map from
+[Natural Earth](https://www.naturalearthdata.com), both in the public domain.
+
 Information courtesy of IMDb ([imdb.com](https://www.imdb.com)). Used with permission. The app uses IMDb's
 non-commercial datasets, downloaded to your own PC.
 

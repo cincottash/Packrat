@@ -1,5 +1,7 @@
 #include "TailscaleTabs.h"
 
+#include "CardBoard.h"
+
 #include "FileDialogs.h"
 #include "MenuHelp.h"
 #include "NetworkPage.h"
@@ -32,7 +34,7 @@ using core::ts::Machine;
 namespace {
 
 enum Column { Name, Address, Version, Status, More, ColumnCount };
-constexpr int kDetailsFrom = 960;                 // narrower than this the details are in a window of their own
+const QString kDetails = QStringLiteral("DETAILS");
 
 // "1.106.6" after "1.94.2"
 QString versionKey(const QString& v)
@@ -46,12 +48,9 @@ QString versionKey(const QString& v)
 
 MachinesTab::MachinesTab(Tailnet& net, Settings& s, QWidget* parent) : TailTab(net, s, QString(), {Tailnet::Machines}, parent)
 {
-    auto* h = new QHBoxLayout(content());
-    h->setContentsMargins(0, 0, 0, 0);
-    h->setSpacing(12);
-    auto* left = new QVBoxLayout;
-    left->setSpacing(10);
-    h->addLayout(left, 1);
+    m_cards = board(QStringLiteral("tailscale_machines"));
+    QVBoxLayout* left = nullptr;
+    m_cards->add(CardBoard::Left, QStringLiteral("MACHINES"), &left);
 
     auto* top = new QHBoxLayout;
     m_search = new QLineEdit;
@@ -79,6 +78,7 @@ MachinesTab::MachinesTab(Tailnet& net, Settings& s, QWidget* parent) : TailTab(n
                         &s.tailscaleMachinesTableState, &s.tablesKeepWidths);
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
     keep(m_table);
+    m_table->setMinimumHeight(170);
     m_empty = new EmptyText(m_table);
     left->addWidget(m_table, 1);
     auto look = [this, filter] {
@@ -125,26 +125,13 @@ MachinesTab::MachinesTab(Tailnet& net, Settings& s, QWidget* parent) : TailTab(n
     connect(m_table->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] { showDetails(); });
 
     // The chosen machine
-    m_details = new QFrame;
-    m_details->setObjectName(QStringLiteral("card"));
-    m_details->setFixedWidth(380);
-    auto* outer = new QVBoxLayout(m_details);
-    outer->setContentsMargins(1, 1, 1, 1);
-    auto* scroll = new QScrollArea;
-    scroll->setWidgetResizable(true);
-    scroll->setFrameShape(QFrame::NoFrame);
-    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    outer->addWidget(scroll);
-    auto* inner = new QWidget;
-    scroll->setWidget(inner);
-    scroll->viewport()->setAutoFillBackground(false);
-    inner->setAutoFillBackground(false);
-    auto* v = new QVBoxLayout(inner);
-    v->setContentsMargins(14, 12, 14, 14);
+    QVBoxLayout* card = nullptr;
+    m_cards->add(CardBoard::Right, kDetails, &card, &m_title);
+    m_details = new QWidget;
+    card->addWidget(m_details);
+    auto* v = new QVBoxLayout(m_details);
+    v->setContentsMargins(0, 2, 0, 2);
     v->setSpacing(12);
-    m_title = new QLabel;
-    m_title->setObjectName(QStringLiteral("cardTitle"));
-    v->addWidget(m_title);
     m_factsHolder = new QWidget;
     m_factsHolder->setLayout(new QVBoxLayout);
     m_factsHolder->layout()->setContentsMargins(0, 0, 0, 0);
@@ -172,8 +159,7 @@ MachinesTab::MachinesTab(Tailnet& net, Settings& s, QWidget* parent) : TailTab(n
     m_remove->setObjectName(QStringLiteral("record"));
     for (QWidget* w : std::initializer_list<QWidget*>{m_console, m_copy, m_ping, m_rename, m_more, m_remove}) buttons->addWidget(w);
     v->addLayout(buttons);
-    v->addStretch(1);
-    h->addWidget(m_details);
+    m_cards->finish({QStringLiteral("MACHINES")});
     connect(m_console, &QPushButton::clicked, this, [this] {
         if (const core::SshProfile* p = serverOf(chosen())) emit openConsole(*p);
     });
@@ -264,7 +250,7 @@ void MachinesTab::choose(const QString& nameOrId)
 void MachinesTab::showDetails()
 {
     const Machine m = chosen();
-    m_details->setVisible(width() >= kDetailsFrom && !m.name.isEmpty());
+    m_cards->setCardShown(kDetails, !m.name.isEmpty());
     if (m.name.isEmpty()) return;
     m_title->setText(m.name.toUpper());
     const QList<QPair<QString, QString>> facts = core::ts::facts(m, serverText(m), false);
@@ -446,14 +432,9 @@ void MachinesTab::sendFiles(const Machine& m)
     });
 }
 
-void MachinesTab::resizeEvent(QResizeEvent* e)
-{
-    TailTab::resizeEvent(e);
-    m_details->setVisible(width() >= kDetailsFrom && !chosen().name.isEmpty());
-}
-
 void MachinesTab::resetView()
 {
+    TailTab::resetView();
     m_table->resetColumns();
     m_show->setCurrentIndex(0);
     m_search->clear();

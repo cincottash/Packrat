@@ -8,8 +8,8 @@ for: pc
 
 ## Steps
 ### Connect the VPN
-Use its own app, or the ExpressVPN card under **Network**.
-open: network
+Use its own app, or Packrat's **VPN** page. [How to connect](#vpn)
+open: vpn
 ### Choose the connection
 Open **Torrents**, choose the **Built-In Engine**, and set **Connection** to **Only Through the VPN**.
 open: torrents

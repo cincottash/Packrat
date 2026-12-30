@@ -2,7 +2,8 @@
 
 [← Guide](README.md)
 
-ExpressVPN, Tailscale, DuckDNS and Nginx Proxy Manager in one place.
+Tailscale, DuckDNS and Nginx Proxy Manager in one place. A VPN that hides your address has a page of its own:
+[VPN](vpn.md).
 
 ## Away from home: Tailscale
 
@@ -15,8 +16,6 @@ there, the Tailscale address is used. In the server's settings, **Connect Throug
 
 ## The others
 
-- **ExpressVPN:** its state, connect and disconnect. The built-in torrent engine can be kept
-  [on the VPN only](torrents.md#the-engine).
 - **DuckDNS:** points your domain at your address.
 - **Nginx Proxy Manager:** its proxy hosts.
 

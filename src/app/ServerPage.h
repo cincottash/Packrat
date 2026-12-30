@@ -4,8 +4,8 @@
 // List, icons and posters in four sizes, Columns or Gallery (FileViews.h); Ctrl and the mouse wheel step through the
 // sizes, and each folder keeps the view chosen in it.
 //
-// Around it: Places (home, media, the whole server, Trash, pinned and recent folders) with the drive's free space, a
-// path of folders to click, Back / Forward / Up, a search box that filters as you type (Enter searches the folders
+// Around it: Places (home, Trash, every drive of the server with its free space, pinned and recent folders), a path of
+// folders to click, Back / Forward / Up, a search box that filters as you type (Enter searches the folders
 // below), a pane with the chosen item's picture and facts. Cut / copy / paste / duplicate, drag and drop inside the
 // server and with Windows, the Trash (with Restore), bulk rename, archives, Properties and Undo run on the server
 // itself (core/RemoteOps), so copying a folder never goes through this PC.
@@ -16,6 +16,7 @@
 #include "Settings.h"
 #include "core/FolderHistory.h"
 #include "core/RemoteOps.h"
+#include "core/ServerFacts.h"
 #include "core/Ssh.h"
 
 #include <QElapsedTimer>
@@ -27,15 +28,16 @@
 #include <memory>
 
 class ChosenBar;
-class DriveBar;
 class ElideLabel;
 class FileTabs;
+class Notice;
 class PathBar;
 class QActionGroup;
 class QBoxLayout;
+class QVBoxLayout;
 class QFrame;
 class QLabel;
-class QPlainTextEdit;
+class ActivityLog;
 class QProgressBar;
 class QPushButton;
 class QSplitter;
@@ -43,16 +45,17 @@ class QStackedWidget;
 class RemotePreview;
 class SearchBox;
 class ServerButton;
+class SidePanels;
 class SshConnection;
 class Thumbs;
 class ToolIcon;
 
-// Places (as Dolphin's): Home, Media Folder, Whole Server, Trash, then the folders pinned and the ones opened lately.
-// Items dragged onto a place are moved there (onto the Trash: to the Trash).
+// Places (as Dolphin's): Home and Trash, the server's drives with how full they are, then the folders pinned and the
+// ones opened lately. Items dragged onto a place are moved there (onto the Trash: to the Trash).
 class PlacesList : public QListWidget {
     Q_OBJECT
 public:
-    enum Role { PlaceRole = Qt::UserRole, IconRole, CountRole, HeadingRole };
+    enum Role { PlaceRole = Qt::UserRole, IconRole, CountRole, HeadingRole, UsedRole };   // UsedRole: a drive, 0 to 1
     explicit PlacesList(QWidget* parent = nullptr);
     void forgetTarget() { m_target = nullptr; }               // before the rows go (clear() deletes them)
     std::function<void(const QMimeData*, Qt::DropAction, const QString& place)> onDrop;
@@ -60,6 +63,7 @@ public:
     std::function<void(const QStringList& folders)> onPin;
 
 protected:
+    void mousePressEvent(QMouseEvent* e) override;            // a right-click opens the menu and chooses nothing
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dragMoveEvent(QDragMoveEvent* e) override;
     void dragLeaveEvent(QDragLeaveEvent* e) override;
@@ -86,11 +90,14 @@ public:
     void setActivityShown(bool shown) override;
     bool activityShown() const override;
     void resetView() override;
+    void setCardsLocked(bool locked) override;
+    bool hasCards() const override { return true; }           // Places and the details: their padlocks, and Lock Cards
     void unitsChanged() override;
     void focusSearch() override;
     void selectAll() override;
     bool canClose() override;
     void saveState() override;
+    QList<Doing> doing() const override;
     void log(const QString& text, bool detailed = false) override;
 
     const core::SshProfile* currentProfile() const;
@@ -146,6 +153,10 @@ public:
     QList<core::RemoteEntry> selectedEntries() const;
     bool busy() const { return m_transferring; }
     void serversEdited();                                     // another page changed a server's settings (Network)
+    void addServer();                                         // the window with a new server's settings
+    void editServer(const QString& name = {});                // empty: the one shown here
+    // A file or a folder by the name Jellyfin has for it: in Docker that is its container's. Connects first, if need be.
+    void showJellyfinPath(const QString& path);
     // --screenshot --server-sample: the file manager as if connected, with made-up folders (README pictures; nothing
     // is connected and no command works).
     void showSampleForScreenshot();
@@ -176,13 +187,12 @@ private:
     void buildMenu();
     void arrange();                                           // the rows for the look chosen
     void fitPanes();                                          // a narrow page: without the details pane, then without Places
+    void showSides();
     void showRightPage();                                     // the folder, or what to do first
     void refreshServerButtons();
     void fillServerMenu(QMenu* m);
     void addToPhone();
     QString wayText() const;
-    void addServer();
-    void editServer();
     void removeServer();
     void chooseServer(const QString& name);
     void connectCurrent();
@@ -198,7 +208,7 @@ private:
     void sortMenu(QMenu* m);
     void moreMenu(const QPoint& globalPos);
     void newMenu(const QPoint& globalPos);
-    QString whyNoMediaFolder() const;                         // empty when Media Folder can open it
+    void lookAtDrives();                                      // in the background; the list shows what changed
     void updateButtons();
     void saveSettingsSoon();
     QAbstractItemView* currentView() const;                   // the list or grid in use
@@ -239,6 +249,13 @@ private:
     QStringList downloadForDrag(const QStringList& paths, const QSet<QString>& folders);   // blocking: the drop on Windows waits for it
     void dropOnFolder(const QMimeData* data, Qt::DropAction action, const QString& folder);
     Conflict askConflict(int count, const QString& folder, bool canMerge);
+    // What's wrong with a new name in that folder, for the window that asks for it.
+    std::function<QString(const QString&)> takenHere(const QString& folder) const;
+    void problem(const QString& text);                        // something didn't work: said over the list, and in Activity
+    void openTyped(const QString& text);                      // the address bar: a path, "~", a name in this folder
+    QString typedPath(const QString& text) const;
+    void suggestFolders(const QString& typedFolder);
+    void nothingHere();                                       // the text of an empty folder, or of the empty Trash
     void listNames(const QString& folder, std::function<void(bool ok, const QStringList& names)> done);
     void listColumn(const QString& folder);                   // a folder beside the one shown (Columns)
     void fillPlaces();
@@ -273,10 +290,16 @@ private:
     QList<core::remote::TrashItem> m_trashItems;              // the Trash view's rows, in the model's order
     int m_trashCount = -1;
     qint64 m_freeBytes = -1, m_diskTotal = -1;                // the drive the folder is on
+    QList<core::facts::Drive> m_drives;                       // all of the server's
+    QTimer m_driveTimer;                                      // looks again: one plugged in or filled up shows by itself
+    bool m_drivesAsked = false;
+    QStringList m_recentShown;                                // Recent as listed: a folder keeps its place while connected
+    QString m_placeChosen;                                    // the place clicked last: highlighted, if the folder is still its
     bool m_connecting = false;
     bool m_transferring = false;                              // a job or a copy to or from the server runs
     int m_listSeq = 0;                                        // the listing asked for last: older ones aren't shown
     QStringList m_selectAfter;                                // chosen once the folder is there
+    QString m_jellyfinPath;                                   // to be shown once the page is connected
     QString m_statusLines;                                    // the server menu's: drive, Jellyfin, uptime
     int m_ping = -1;                                          // milliseconds for a question and its answer
     bool m_paneAsked = false;                                 // the details pane in a window too narrow for it by itself
@@ -350,25 +373,22 @@ private:
     ToolIcon* m_quietMoreBtn = nullptr;
 
     // The folder
-    QSplitter* m_split = nullptr;                             // Places | the rest
-    QSplitter* m_inner = nullptr;                             // the folder | its details
+    QSplitter* m_split = nullptr;                             // Places | the rest (or the other way round)
+    QSplitter* m_inner = nullptr;                             // the folder | its details (likewise)
+    SidePanels* m_sides = nullptr;                            // which side Places and the details are at, and their locks
     QWidget* m_left = nullptr;
+    QVBoxLayout* m_leftLay = nullptr;
     PlacesList* m_places = nullptr;
-    DriveBar* m_drive = nullptr;
     QStackedWidget* m_pages = nullptr;                        // the notice, the folder
-    QWidget* m_notice = nullptr;
-    QLabel* m_noticeTitle = nullptr;
-    QLabel* m_noticeText = nullptr;
-    QPushButton* m_connectBtn = nullptr;
-    QPushButton* m_addBtn = nullptr;
-    QPushButton* m_guideBtn = nullptr;
+    Notice* m_notice = nullptr;
+    QString m_connectError;                // why the last connection didn't come about
+    QString m_typed;                       // the folder being opened was typed as this
     QStackedWidget* m_views = nullptr;
     RemoteTable* m_table = nullptr;
     RemoteGrid* m_grid = nullptr;
     ColumnsView* m_columns = nullptr;
     GalleryView* m_gallery = nullptr;
     ChosenBar* m_chosen = nullptr;
-    QLabel* m_toast = nullptr;                                // the quiet look has no status bar: what happened, for a moment
     RemotePreview* m_preview = nullptr;
     RemoteModel* m_model = nullptr;
     RemoteSort* m_sort = nullptr;
@@ -376,7 +396,7 @@ private:
 
     // Below
     QFrame* m_activity = nullptr;
-    QPlainTextEdit* m_log = nullptr;
+    ActivityLog* m_log = nullptr;
     QFrame* m_bar = nullptr;
     ElideLabel* m_summary = nullptr;
     ElideLabel* m_note = nullptr;

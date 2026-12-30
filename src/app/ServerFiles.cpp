@@ -2,10 +2,12 @@
 // too), the Trash, archives, Properties, bulk rename, the details pane, Places and Undo.
 #include "ServerPage.h"
 
+#include "Asks.h"
 #include "BulkRenameDialog.h"
 #include "FileDialogs.h"
 #include "FileIcons.h"
 #include "FilesChrome.h"
+#include "MenuHelp.h"
 #include "PathBar.h"
 #include "RemoteProperties.h"
 #include "RemotePreview.h"
@@ -23,7 +25,6 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QImage>
-#include <QInputDialog>
 #include <QLinearGradient>
 #include <QPainter>
 #include <QLabel>
@@ -34,6 +35,7 @@
 #include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSet>
 #include <QScrollBar>
 #include <QStandardPaths>
@@ -73,6 +75,29 @@ QString firstLine(const QString& s)
     return {};
 }
 
+// The server's own words ("mv: cannot move ...: Permission denied") as a sentence; what isn't known stays as it is.
+QString plainWhy(const QString& raw)
+{
+    static const QRegularExpression taken(QStringLiteral("something named (.+) is there now")), user(QStringLiteral("invalid (user|group): .([^:\u2018\u2019']+)"));
+    if (const auto m = taken.match(raw); m.hasMatch()) return QStringLiteral("There is already something named %1 there.").arg(m.captured(1));
+    if (const auto m = user.match(raw); m.hasMatch()) return QStringLiteral("There is no %1 %2 on this server.").arg(m.captured(1), m.captured(2));
+    const std::pair<const char*, const char*> known[] = {
+        {"nothing can be taken out of", "This user may not take anything out of that folder."},
+        {"Permission denied", "This user has no right to do that on the server."},
+        {"Operation not permitted", "Only root may do that on the server: run it with sudo in the Console."},
+        {"No space left", "The drive is full."},
+        {"Read-only file system", "The drive can only be read."},
+        {"No such file", "It isn't there any more."},
+        {"File name too long", "The name is too long."},
+        {"Directory not empty", "The folder isn't empty."},
+        {"cannot overwrite existing file", "There is already something with that name."},
+        {"cannot create", "It couldn't be made there."},
+    };
+    for (const auto& [has, say] : known)
+        if (raw.contains(QLatin1String(has), Qt::CaseInsensitive)) return QString::fromLatin1(say);
+    return raw;
+}
+
 // What a pasted, moved or renamed item is called where it is now: chosen there once the folder is shown again.
 QStringList namesIn(const QString& folder, const QStringList& paths)
 {
@@ -85,6 +110,12 @@ QStringList namesIn(const QString& folder, const QStringList& paths)
 
 // ---------------------------------------------------------------------------------------------------------------
 // Jobs on the server
+
+QList<Page::Doing> ServerPage::doing() const
+{
+    if (!m_transferring) return {};
+    return {{QStringLiteral("Files"), m_workText->text(), m_progress->maximum() > 0 ? m_progress->value() / 1000.0 : -1, m_workSpeed}};
+}
 
 void ServerPage::workStarted(const QString& what, const QString& icon, bool known)
 {
@@ -114,7 +145,7 @@ void ServerPage::workAt(qint64 done, qint64 total)
         m_workMark = done;
         m_workMarkAt = now;
     }
-    QStringList facts{QStringLiteral("%1 %").arg(done * 100 / total)};
+    QStringList facts{core::fmt::percent(double(done * 100 / total))};
     if (m_workSpeed > 0) {
         facts << core::fmt::speed(m_workSpeed);
         if (now > 2500 && done < total) facts << QStringLiteral("%1 left").arg(core::fmt::timeLeft(qint64((total - done) / m_workSpeed)));
@@ -169,11 +200,16 @@ void ServerPage::runJob(const Job& job, std::function<void(int, const QString&, 
         ServerPage* p = self;
         p->workEnded();
         if (r.code != 0) {
-            QString why = r.error == QLatin1String("Stopped.") ? QStringLiteral("stopped") : firstLine(r.err);
+            const bool stopped = r.error == QLatin1String("Stopped.");
+            QString why = firstLine(r.err);
             if (why.isEmpty()) why = firstLine(r.error);
-            const QStringList failed = failedLines(r.out);
-            if (!failed.isEmpty()) why = QStringLiteral("%1 didn't work: %2").arg(items(failed.size()), failed.mid(0, 5).join(QStringLiteral(", ")));
-            p->log(QStringLiteral("%1: %2").arg(job.what, why.isEmpty() ? QStringLiteral("exit code %1").arg(r.code) : why));
+            why = why.isEmpty() ? QStringLiteral("The server gave no reason (exit code %1).").arg(r.code) : plainWhy(why);
+            QStringList failed;
+            for (const QString& f : failedLines(r.out)) failed << (f.contains(QLatin1Char('/')) ? baseName(f) : f);
+            if (stopped) p->log(QStringLiteral("%1: stopped.").arg(job.what));
+            else if (failed.isEmpty()) p->problem(QStringLiteral("%1 didn't work. %2").arg(job.what, why));
+            else p->problem(QStringLiteral("%1 didn't work for %2%3. %4").arg(job.what, failed.mid(0, 3).join(QStringLiteral(", ")),
+                                                                          failed.size() > 3 ? QStringLiteral(" and %1 more").arg(core::fmt::count(failed.size() - 3)) : QString(), why));
         }
         if (done) done(r.code, r.out, r.err);
         emit p->jobDone(r.code == 0);
@@ -274,7 +310,7 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
     for (const QString& s : sources) {
         // Never a folder into itself (or into one of its own folders).
         if (destFolder == s || destFolder.startsWith(s + QLatin1Char('/'))) {
-            log(QStringLiteral("%1 can't go into itself.").arg(baseName(s)));
+            problem(QStringLiteral("The folder %1 can't go into itself.").arg(baseName(s)));
             return;
         }
     }
@@ -284,7 +320,7 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
         if (!self) return;
         ServerPage* p = self;
         if (!ok) {
-            p->log(QStringLiteral("Can't open %1.").arg(destFolder));
+            p->problem(QStringLiteral("Can't open %1.").arg(destFolder));
             return;
         }
         QStringList taken = names;
@@ -396,7 +432,7 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
         if (!self) return;
         ServerPage* p = self;
         if (!ok) {
-            p->log(QStringLiteral("Can't open %1.").arg(destFolder));
+            p->problem(QStringLiteral("Can't open %1.").arg(destFolder));
             return;
         }
         int clashes = 0;
@@ -671,14 +707,13 @@ void ServerPage::deleteSelectedForever()
         if (!inTrash) dirs << pathOf(e);
     }
     QMessageBox box(QMessageBox::Warning, QStringLiteral("Delete Permanently"),
-                    sel.size() == 1 ? QStringLiteral("Delete %1 for good?").arg(baseName(sel.first().name))
+                    sel.size() == 1 ? QStringLiteral("Delete %1%2 for good?").arg(folders ? QStringLiteral("the folder ") : QString(), baseName(sel.first().name))
                                     : QStringLiteral("Delete these %1 for good?").arg(items(sel.size())),
                     QMessageBox::NoButton, this);
-    box.setInformativeText(QStringLiteral("They don't go to the Trash, and Undo can't bring them back.") +
-                           (folders > 0 ? QStringLiteral(" Folders are deleted with everything in them.") : QString()));
+    box.setInformativeText((folders == 0 ? QString() : folders == 1 ? QStringLiteral("Everything in the folder goes with it. ") : QStringLiteral("Everything in the folders goes with them. ")) +
+                           QStringLiteral("This can't be undone."));
     QPushButton* yes = box.addButton(QStringLiteral("Delete Permanently"), QMessageBox::DestructiveRole);
-    box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
-    box.setDefaultButton(qobject_cast<QPushButton*>(box.buttons().last()));
+    box.setDefaultButton(box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole));   // Enter deletes nothing
     box.exec();
     if (box.clickedButton() != yes) return;
     if (inTrash) {
@@ -695,8 +730,8 @@ void ServerPage::deleteSelectedForever()
         }
         return errors;
     }, [this, paths](const QStringList& errors) {
-        log(QStringLiteral("Deleted %1 for good.").arg(items(paths.size() - errors.size())));
-        for (const QString& e : errors) log(QStringLiteral("Couldn't delete %1").arg(e));
+        if (errors.size() < paths.size()) log(QStringLiteral("Deleted %1 for good.").arg(items(paths.size() - errors.size())));
+        for (const QString& e : errors) problem(QStringLiteral("Couldn't delete %1").arg(e));
         showAgain();
     });
 }
@@ -762,10 +797,10 @@ void ServerPage::showTrash(const QList<remote::TrashItem>& list, const QString& 
         m_filter->clear();
         m_sort->setFilterText(QString());
     }
-    m_model->setKindHeader(QStringLiteral("Was In"));
+    m_model->setKindHeader(QStringLiteral("Was In"), QStringLiteral("Deleted"));
     m_model->setFolder(QString());
     m_model->setEntries(entries, false, where);
-    m_pathBar->setPath(QString());
+    m_pathBar->setPlace(QStringLiteral("Trash"), QStringLiteral("trash"));
     nameTab();
     fillPlaces();
     shapeTiles();
@@ -822,11 +857,11 @@ void ServerPage::emptyTrash()
     const QList<remote::TrashItem> all = m_trashItems;   // those the question names, no other
     if (all.isEmpty()) return;
     QMessageBox box(QMessageBox::Warning, QStringLiteral("Empty Trash"),
-                    QStringLiteral("Delete the %1 in the Trash for good?").arg(items(all.size())), QMessageBox::NoButton, this);
+                    all.size() == 1 ? QStringLiteral("Delete the item in the Trash for good?") : QStringLiteral("Delete all %1 in the Trash for good?").arg(items(all.size())),
+                    QMessageBox::NoButton, this);
     box.setInformativeText(QStringLiteral("This can't be undone."));
     QPushButton* yes = box.addButton(QStringLiteral("Empty Trash"), QMessageBox::DestructiveRole);
-    box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
-    box.setDefaultButton(qobject_cast<QPushButton*>(box.buttons().last()));
+    box.setDefaultButton(box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole));   // Enter deletes nothing
     box.exec();
     if (box.clickedButton() != yes) return;
     runJob({QStringLiteral("Emptying the Trash"), remote::deleteFromTrashCommand(all)}, [this](int, const QString&, const QString&) { openTrash(); });
@@ -896,15 +931,17 @@ void ServerPage::renameSelection()
     QList<QPair<QString, QString>> pairs;
     if (sel.size() == 1) {
         const QString from = pathOf(sel.first());
-        bool ok = false;
-        const QString name = QInputDialog::getText(this, QStringLiteral("Rename"), QStringLiteral("New name for %1:").arg(baseName(from)),
-                                                   QLineEdit::Normal, baseName(from), &ok).trimmed();
-        if (!ok || name.isEmpty() || name == baseName(from)) return;
-        if (name.contains(QLatin1Char('/'))) {
-            log(QStringLiteral("A name can't contain /."));
-            return;
-        }
-        pairs << qMakePair(from, core::joinRemote(core::parentRemote(from), name));
+        asks::Name ask;
+        ask.title = QStringLiteral("Rename");
+        ask.label = QStringLiteral("New Name");
+        ask.start = baseName(from);
+        ask.okText = QStringLiteral("Rename");
+        ask.keepEnding = !sel.first().isDir;
+        ask.changed = true;
+        ask.problem = takenHere(core::parentRemote(from));
+        const auto name = asks::name(this, ask);
+        if (!name) return;
+        pairs << qMakePair(from, core::joinRemote(core::parentRemote(from), *name));
     } else {
         QStringList names, others;
         const QStringList froms = chosenPaths();
@@ -949,29 +986,41 @@ void ServerPage::renameSelection()
     });
 }
 
+// What's wrong with a new name in that folder: something has it already. (What isn't listed now is found by the server.)
+std::function<QString(const QString&)> ServerPage::takenHere(const QString& folder) const
+{
+    QHash<QString, bool> names;
+    if (m_view == View::Folder && folder == m_path)
+        for (const RemoteEntry& e : m_model->entries()) names.insert(e.name, e.isDir);
+    return [names](const QString& name) {
+        const auto it = names.constFind(name);
+        return it == names.cend() ? QString() : QStringLiteral("There is already a %1 with that name here.").arg(*it ? QStringLiteral("folder") : QStringLiteral("file"));
+    };
+}
+
 void ServerPage::newFolder()
 {
     if (!m_conn->isOpen() || m_view != View::Folder) return;
     QStringList names;
     for (const RemoteEntry& e : m_model->entries()) names << e.name;
-    const QString suggested = names.contains(QStringLiteral("New Folder")) ? remote::freeName(QStringLiteral("New Folder"), names, true, false)
-                                                                           : QStringLiteral("New Folder");
-    bool ok = false;
     const QString in = m_path;   // (as it is now: the page goes on while the dialog is open)
-    const QString name = QInputDialog::getText(this, QStringLiteral("New Folder"), QStringLiteral("Name of the new folder in %1:").arg(in),
-                                               QLineEdit::Normal, suggested, &ok).trimmed();
-    if (!ok || name.isEmpty()) return;
-    if (name.contains(QLatin1Char('/')) || names.contains(name)) {
-        log(names.contains(name) ? QStringLiteral("%1 is already there.").arg(name) : QStringLiteral("A name can't contain /."));
-        return;
-    }
-    const QString path = core::joinRemote(in, name);
+    asks::Name ask;
+    ask.title = QStringLiteral("New Folder");
+    ask.label = QStringLiteral("Name");
+    ask.start = names.contains(QStringLiteral("New Folder")) ? remote::freeName(QStringLiteral("New Folder"), names, true, false) : QStringLiteral("New Folder");
+    ask.okText = QStringLiteral("Create");
+    ask.about = QStringLiteral("In %1").arg(in);
+    ask.problem = takenHere(in);
+    const auto name = asks::name(this, ask);
+    if (!name) return;
+    const QString path = core::joinRemote(in, *name);
     m_conn->run<QString>([path](core::SshSession& s) {
         QString e;
         s.makeFolder(path, &e);
         return e;
     }, [this, path](const QString& e) {
-        log(e.isEmpty() ? QStringLiteral("Made %1.").arg(path) : QStringLiteral("Couldn't make %1: %2").arg(path, e));
+        if (e.isEmpty()) log(QStringLiteral("Made %1.").arg(path));
+        else problem(QStringLiteral("Couldn't make %1. %2").arg(path, plainWhy(e)));
         if (e.isEmpty()) m_undo << UndoStep{UndoStep::Created, {}, {path}, QStringLiteral("New Folder")};
         m_selectAfter = namesIn(m_path, {path});
         showAgain();
@@ -985,14 +1034,20 @@ void ServerPage::newTextFile()
     QStringList names;
     for (const RemoteEntry& e : m_model->entries()) names << e.name;
     const QString base = QStringLiteral("New Text File.txt");
-    bool ok = false;
     const QString in = m_path;
-    const QString name = QInputDialog::getText(this, QStringLiteral("New Text File"), QStringLiteral("Name of the new file in %1:").arg(in),
-                                               QLineEdit::Normal, names.contains(base) ? remote::freeName(base, names, false, false) : base, &ok).trimmed();
-    if (!ok || name.isEmpty() || name.contains(QLatin1Char('/'))) return;
-    const QString path = core::joinRemote(in, name);
+    asks::Name ask;
+    ask.title = QStringLiteral("New Text File");
+    ask.label = QStringLiteral("Name");
+    ask.start = names.contains(base) ? remote::freeName(base, names, false, false) : base;
+    ask.okText = QStringLiteral("Create");
+    ask.about = QStringLiteral("In %1").arg(in);
+    ask.keepEnding = true;
+    ask.problem = takenHere(in);
+    const auto name = asks::name(this, ask);
+    if (!name) return;
+    const QString path = core::joinRemote(in, *name);
     // set -C: never over a file that's there.
-    runJob({QStringLiteral("Making %1").arg(name), QStringLiteral("set -C; : > %1").arg(core::shellQuote(path))}, [this, path](int code, const QString&, const QString&) {
+    runJob({QStringLiteral("Making %1").arg(*name), QStringLiteral("set -C; : > %1").arg(core::shellQuote(path))}, [this, path](int code, const QString&, const QString&) {
         if (code == 0) m_undo << UndoStep{UndoStep::Created, {}, {path}, QStringLiteral("New Text File")};
         m_selectAfter = namesIn(m_path, {path});
         showAgain();
@@ -1032,27 +1087,39 @@ void ServerPage::showProperties()
     }, [dlg](const QString& out) {
         if (dlg) dlg->setProps(remote::parseProps(out));
     });
-    if (d.exec() != QDialog::Accepted || inTrash) return;
-    const bool mode = d.modeChanged(), owner = d.ownerChanged();
-    const int m = d.mode();
-    const bool rec = d.recursive();
-    const QString who = d.owner(), group = d.group();
-    auto chown = [this, paths, who, group, rec, owner] {
-        if (!owner) return;
-        runJob({QStringLiteral("Changing the owner of %1").arg(items(paths.size())), remote::chownCommand(paths, who, group, rec)},
-               [this](int code, const QString&, const QString& err) {
-                   if (code != 0 && err.contains(QLatin1String("not permitted")))
-                       log(QStringLiteral("Changing the owner needs root on the server: run sudo chown in the Console."));
-                   showAgain();
-               });
-    };
-    if (mode)
-        runJob({QStringLiteral("Changing the permissions of %1").arg(items(paths.size())), remote::chmodCommand(paths, m, rec)},
-               [this, chown](int, const QString&, const QString&) {
-                   chown();
-                   showAgain();
-               });
-    else chown();
+    // The changes are made while the window is open: what the server says against them is read where they were asked for.
+    if (!inTrash)
+        d.onSave([this, dlg, paths] {
+            const remote::Rights rights = dlg->rights();
+            const bool rec = dlg->recursive(), owner = dlg->ownerChanged();
+            QStringList commands;
+            if (!rights.isEmpty()) commands << remote::chmodCommand(paths, rights, rec);
+            if (owner) commands << remote::chownCommand(paths, dlg->owner(), dlg->group(), rec);
+            struct R {
+                int code = -1;
+                QByteArray err;
+                QString error;
+            };
+            m_conn->run<R>([command = commands.join(QStringLiteral(" && "))](core::SshSession& s) {
+                R r;
+                s.exec(command, nullptr, &r.err, &r.code, &r.error);
+                return r;
+            }, [this, dlg, owner, rights, what = paths.size() == 1 ? baseName(paths.first()) : items(paths.size())](const R& r) {
+                if (r.code == 0) {
+                    log(owner && rights.isEmpty() ? QStringLiteral("Changed the owner of %1.").arg(what) : owner ? QStringLiteral("Changed the rights and the owner of %1.").arg(what)
+                                                                                                             : QStringLiteral("Changed the rights of %1.").arg(what));
+                    if (dlg) dlg->saved();
+                } else {
+                    QString why = firstLine(QString::fromUtf8(r.err));
+                    if (why.isEmpty()) why = r.error;
+                    if (owner && why.contains(QLatin1String("not permitted")))
+                        why = QStringLiteral("Only the administrator can give a file to someone else: sudo chown in the Console does it.");
+                    if (dlg) dlg->notSaved(why.isEmpty() ? QStringLiteral("The server gave no reason (exit code %1).").arg(r.code) : plainWhy(why));
+                }
+                showAgain();
+            });
+        });
+    d.exec();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1396,6 +1463,7 @@ void ServerPage::showSampleForScreenshot()
     if (core::SshProfile* p = editableProfile()) {
         p->pinned = {m_path, QStringLiteral("/srv/media/TV"), QStringLiteral("/srv/Downloads")};
         p->recent.clear();
+        m_recentShown.clear();
     }
     m_sample = true;
     const QDateTime now = QDateTime::currentDateTime();
@@ -1426,7 +1494,14 @@ void ServerPage::showSampleForScreenshot()
     m_pathBar->setPath(m_path);
     m_freeBytes = 1530LL * 1024 * 1024 * 1024;
     m_diskTotal = 3726LL * 1024 * 1024 * 1024;
-    m_drive->setDrive(QStringLiteral("Media Drive"), m_freeBytes, m_diskTotal);
+    const auto drive = [](const char* mount, double total, double free) {
+        core::facts::Drive d;
+        d.mount = QString::fromLatin1(mount);
+        d.total = qint64(total * 1024 * 1024 * 1024);
+        d.free = qint64(free * 1024 * 1024 * 1024);
+        return d;
+    };
+    m_drives = {drive("/", 218, 127), drive("/srv/backup", 9 * 1024, 2.6 * 1024), drive("/srv/media", 3726, 1530)};
     m_statusLines = QStringLiteral("Connected to Media Server\nMedia drive: 1.5T free of 3.6T (59% used) on /srv/media\nJellyfin: running in Docker (Up 2 weeks)\nServer: up 2 weeks, 1 day");
     m_tabChanging = true;
     m_tabs << Tab{QStringLiteral("/srv/media/TV"), {}, false};
@@ -1479,7 +1554,7 @@ void ServerPage::showSampleForScreenshot()
     lookAtChosen();
     log(QStringLiteral("Connected to Media Server."));
     m_note->clear();
-    m_toast->hide();
+    untell();
     // Something on its way, so the bar at the bottom shows how that looks.
     m_workIcon->setPixmap(icons::pixmap(QStringLiteral("upload"), icons::colorOf(files::Kind::Folder, palette()), 15, devicePixelRatioF()));
     m_workText->setText(QStringLiteral("Uploading Big Buck Bunny (2008)"));
@@ -1516,21 +1591,29 @@ void ServerPage::fillPlaces()
         if (!on) it->setFlags(Qt::NoItemFlags);
         m_places->addItem(it);
     };
+    const QString notYet = !p ? QStringLiteral("Add a server first.") : !open ? QStringLiteral("Connect to the server first.") : QString();
     heading(QStringLiteral("Places"));
-    place(QStringLiteral("Home"), QStringLiteral("home:"), QStringLiteral("home"), m_home.isEmpty() ? QStringLiteral("Your home folder on the server") : m_home,
-          open && !m_home.isEmpty());
-    const QString noMedia = whyNoMediaFolder();
-    place(QStringLiteral("Media Folder"), noMedia.isEmpty() ? QStringLiteral("media:") : QStringLiteral("media:none"), QStringLiteral("video"),
-          noMedia.isEmpty() ? p->mediaFolder : noMedia, noMedia.isEmpty());
-    place(QStringLiteral("Whole Server"), QStringLiteral("/"), QStringLiteral("drive"), QStringLiteral("/: the top of the server's folders"), open);
-    place(QStringLiteral("Trash"), QStringLiteral("trash:"), QStringLiteral("trash"), QStringLiteral("What was moved to the Trash: Restore puts it back."), open,
+    place(QStringLiteral("Home"), QStringLiteral("home:"), QStringLiteral("home"), !notYet.isEmpty() ? notYet : m_home, open && !m_home.isEmpty());
+    place(QStringLiteral("Trash"), QStringLiteral("trash:"), QStringLiteral("trash"),
+          !notYet.isEmpty() ? notYet : QStringLiteral("What was moved to the Trash: Restore puts it back."), open,
           open && m_trashCount > 0 ? core::fmt::count(m_trashCount) : QString());
+    if (open && !m_drives.isEmpty()) {   // the ones the server has now
+        heading(QStringLiteral("Drives"));
+        for (const core::facts::Drive& d : std::as_const(m_drives)) {
+            place(d.title(), d.mount, QStringLiteral("drive"),
+                  QStringLiteral("%1\n%2 free of %3").arg(d.mount, core::fmt::size(d.free), core::fmt::size(d.total)), true, core::fmt::size(d.free) + QStringLiteral(" free"));
+            m_places->item(m_places->count() - 1)->setData(PlacesList::UsedRole, d.used());
+        }
+    }
     if (p && !p->pinned.isEmpty()) {
         heading(QStringLiteral("Pinned"));
         for (const QString& f : p->pinned) place(baseName(f).isEmpty() ? f : baseName(f), f, QStringLiteral("folder"), f, open);
     }
-    QStringList recent = p ? p->recent : QStringList();
-    recent.removeIf([p](const QString& f) { return p->pinned.contains(f); });
+    // Recent: in the order it had when the server was connected, new folders on top. Not what's listed above already.
+    QStringList recent = p ? (open ? m_recentShown : p->recent) : QStringList();
+    recent.removeIf([this, p](const QString& f) {
+        return p->pinned.contains(f) || f == m_home || std::any_of(m_drives.cbegin(), m_drives.cend(), [&f](const core::facts::Drive& d) { return d.mount == f; });
+    });
     if (!recent.isEmpty()) {
         heading(QStringLiteral("Recent"));
         for (const QString& f : std::as_const(recent)) place(baseName(f).isEmpty() ? f : baseName(f), f, QStringLiteral("clock"), f, open);
@@ -1546,13 +1629,15 @@ void ServerPage::markPlace()
     m_places->clearSelection();
     if (!m_conn->isOpen() && !m_sample) return;
     const core::SshProfile* p = currentProfile();
-    // Pinned before the general ones: that's the one the user made.
+    // The one that was clicked, while its folder is the one shown (a folder can be listed twice: a pinned drive).
+    // Otherwise pinned before the general ones: that's the one the user made.
     QStringList want;
     if (m_view == View::Trash) want << QStringLiteral("trash:");
     else {
+        if (m_placeChosen == QLatin1String("home:") ? m_path == m_home : m_placeChosen == m_path) want << m_placeChosen;
+        else m_placeChosen.clear();
         if (p && p->pinned.contains(m_path)) want << m_path;
         if (m_path == m_home) want << QStringLiteral("home:");
-        if (p && m_path == p->mediaFolder) want << QStringLiteral("media:");
         want << m_path;
     }
     for (const QString& w : std::as_const(want))
@@ -1567,10 +1652,9 @@ void ServerPage::markPlace()
 void ServerPage::openPlace(const QString& d)
 {
     if (!m_conn->isOpen() || m_transferring) return;
+    m_placeChosen = d;
     if (d == QLatin1String("home:")) openFolder(m_home);
-    else if (d == QLatin1String("media:")) {
-        if (const core::SshProfile* p = currentProfile(); p && !p->mediaFolder.isEmpty()) openFolder(p->mediaFolder);
-    } else if (d == QLatin1String("trash:")) openTrash();
+    else if (d == QLatin1String("trash:")) openTrash();
     else if (d.startsWith(QLatin1Char('/'))) openFolder(d);
 }
 
@@ -1583,14 +1667,17 @@ void ServerPage::placesMenu(const QPoint& pos)
     if (!p || d.isEmpty() || !(it->flags() & Qt::ItemIsEnabled)) return;
     QMenu m(this);
     m.addAction(QStringLiteral("Open"), this, [this, d] { openPlace(d); });   // (never the row: the list may be filled again meanwhile)
-    const QString folder = d == QLatin1String("home:") ? m_home : d == QLatin1String("media:") ? p->mediaFolder : d;
+    const QString folder = d == QLatin1String("home:") ? m_home : d;
     if (folder.startsWith(QLatin1Char('/'))) m.addAction(QStringLiteral("Open in New Tab"), this, [this, folder] { newTab(folder); });
-    if (d == QLatin1String("trash:")) m.addAction(QStringLiteral("Empty Trash…"), this, &ServerPage::emptyTrashFromPlaces);
+    m.setToolTipsVisible(true);
+    if (d == QLatin1String("trash:"))
+        menus::setAvailable(m.addAction(QStringLiteral("Empty Trash…"), this, &ServerPage::emptyTrashFromPlaces), m_trashCount != 0, QStringLiteral("The Trash is empty."));
     if (p->pinned.contains(d)) m.addAction(QStringLiteral("Unpin"), this, [this, d] { pinFolder(d, false); });
     else if (d.startsWith(QLatin1Char('/')) && d != QLatin1String("/")) m.addAction(QStringLiteral("Pin"), this, [this, d] { pinFolder(d, true); });
     if (p->recent.contains(d) && !p->pinned.contains(d))
         m.addAction(QStringLiteral("Remove from Recent"), this, [this, d] {
             if (core::SshProfile* q = editableProfile()) q->recent.removeAll(d);
+            m_recentShown.removeAll(d);
             saveSettingsSoon();
             fillPlaces();
         });
@@ -1610,11 +1697,37 @@ void ServerPage::pinFolder(const QString& path, bool pin)
 void ServerPage::rememberRecent(const QString& path)
 {
     core::SshProfile* p = editableProfile();
-    if (!p || path.isEmpty()) return;
-    if (!p->recent.isEmpty() && p->recent.first() == path) return;
+    if (!p || path.isEmpty() || path == m_home || path == QLatin1String("/")) return;
+    // Saved: the latest first. Shown: a folder that's listed stays where it is (the user, 2026-12-29: "I wish it
+    // wouldn't change its position in recent when I click on one of the ones that's already in recent"); a new one goes
+    // on top, and the one not opened for the longest time goes.
+    const bool listed = m_recentShown.contains(path);
+    if (listed && !p->recent.isEmpty() && p->recent.first() == path) return;
     p->recent.removeAll(path);
     p->recent.prepend(path);
-    while (p->recent.size() > 8) p->recent.removeLast();
+    while (p->recent.size() > 8) m_recentShown.removeAll(p->recent.takeLast());
+    if (!listed) m_recentShown.prepend(path);
     saveSettingsSoon();
-    fillPlaces();
+    if (!listed) fillPlaces();
+}
+
+void ServerPage::lookAtDrives()
+{
+    if (!m_conn->isOpen() || m_drivesAsked || m_transferring) return;
+    m_drivesAsked = true;
+    m_conn->run<QString>([](core::SshSession& s) {
+        QByteArray out;
+        QString e;
+        s.exec(core::facts::drivesCommand(), &out, nullptr, nullptr, &e);
+        return QString::fromUtf8(out);
+    }, [this, server = m_conn->profile().name](const QString& out) {
+        if (!m_conn->isOpen() || m_conn->profile().name != server) return;
+        m_drivesAsked = false;
+        const QList<core::facts::Drive> now = core::facts::parseDrives(out);
+        if (now.isEmpty()) return;   // no answer: what was there stays
+        const auto same = [](const core::facts::Drive& a, const core::facts::Drive& b) { return a.mount == b.mount && a.total == b.total && a.free == b.free; };
+        if (std::equal(now.cbegin(), now.cend(), m_drives.cbegin(), m_drives.cend(), same)) return;
+        m_drives = now;
+        fillPlaces();
+    });
 }

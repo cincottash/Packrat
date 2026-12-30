@@ -107,7 +107,7 @@ QString VideoModel::statusText(const core::Video& v) const
     case Status::Waiting: return QStringLiteral("Waiting");
     case Status::Downloading: {
         const int pct = m_progress.value(v.id, 0);
-        return QStringLiteral("↓ %1 %").arg(QLocale::system().toString(pct));
+        return QStringLiteral("↓ ") + core::fmt::percent(pct);
     }
     default: return v.chosen ? QStringLiteral("To Download") : QString();
     }
