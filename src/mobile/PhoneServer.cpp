@@ -92,7 +92,6 @@ bool PhoneServer::mayChange()
 core::SshProfile PhoneServer::signInProfile() const
 {
     core::SshProfile p = profile();
-    p.readOnly = false;   // the store alone sets the lock: a copy of this kept for later would set it again after it was turned off
     core::sshkeys::KeyPair key;
     p.auth = QStringLiteral("key");
     if (m_store.phoneKey(&key, nullptr)) p.keyData = key.privatePem;
@@ -155,7 +154,6 @@ void PhoneServer::attempt(const QString& password, bool accept, int tries)
         return setState(State::Failed, kNoNetwork);
     }
     core::SshProfile p = profile();
-    p.readOnly = false;   // (see signInProfile)
     if (password.isEmpty()) {
         core::sshkeys::KeyPair key;
         QString error;

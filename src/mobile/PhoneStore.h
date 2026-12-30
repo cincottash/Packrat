@@ -98,7 +98,6 @@ private:
     QString m_folder;
     QList<core::SshProfile> m_servers;
     QString m_current;
-    QHash<QString, QString> m_formerly;                              // a server's names before -> its name: connections that are open have the lock of the old one
     QHash<QString, QStringList> m_configs;
     QList<SavedCommand> m_commands;
     QList<UnfinishedUpload> m_uploads;

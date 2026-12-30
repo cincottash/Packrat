@@ -91,7 +91,6 @@ void PhoneStore::save()
         servers << p.toJson();
         core::SshSession::setReadOnly(p.name, p.readOnly);
     }
-    for (auto it = m_formerly.cbegin(); it != m_formerly.cend(); ++it) core::SshSession::setReadOnly(it.key(), server(it.value()).readOnly);
     for (const SavedCommand& c : m_commands) commands << QJsonObject{{QStringLiteral("name"), c.name}, {QStringLiteral("command"), c.command}};
     QJsonObject configs;
     for (auto it = m_configs.begin(); it != m_configs.end(); ++it) configs.insert(it.key(), QJsonArray::fromStringList(it.value()));
@@ -152,14 +151,11 @@ QString PhoneStore::putServer(core::SshProfile p, const QString& old)
                 if (u.server == old) u.server = p.name;
             if (m_configs.contains(old)) m_configs.insert(p.name, m_configs.take(old));
             if (m_current == old) m_current = p.name;
-            for (QString& now : m_formerly)
-                if (now == old) now = p.name;
-            m_formerly.insert(old, p.name);
+            core::SshSession::renameReadOnly(old, p.name);
         }
     } else {
         m_servers << p;
     }
-    m_formerly.remove(p.name);
     if (m_current.isEmpty()) m_current = p.name;
     save();
     emit serversChanged();
