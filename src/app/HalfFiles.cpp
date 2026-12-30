@@ -18,6 +18,7 @@
 
 namespace {
 constexpr int kLiveSecs = 60;        // an engine asked less long ago than this is being watched
+const QString kQbt = QStringLiteral(".!qB");   // qBittorrent puts it behind a half file's name, and doesn't tell so
 constexpr int kSettleSecs = 120;     // a removed torrent's file is closed a little later: still the same half file
 }
 
@@ -108,13 +109,13 @@ void HalfFiles::look(const QString& engine, const QList<core::QbtTorrent>& list)
         Half h = it.value();
         if (next.contains(it.key()) || isWhole(it.key())) continue;
         if (h.cutOff) {
-            const QFileInfo f(h.path);
+            const QFileInfo f(QFileInfo::exists(h.path) ? h.path : h.path + kQbt);
             if (!f.exists() || (f.isFile() && f.lastModified() > h.since.addSecs(kSettleSecs))) continue;   // gone, or written anew
         } else if (h.engine == engine) {
             if (hashes.contains(h.hash)) continue;          // this file of it is complete
             // Its torrent is gone. Seen a moment ago with a part missing, the file stays half; after a longer time it may have
             // been finished first, and only the file itself can tell (core::half::hasGaps, where it is read).
-            if (!watched || !QFileInfo::exists(h.path) || (h.progress >= 0.97 && !core::half::hasGaps(h.path))) continue;
+            if (!watched || (!QFileInfo::exists(h.path) && !QFileInfo::exists(h.path + kQbt)) || (h.progress >= 0.97 && !core::half::hasGaps(h.path))) continue;
             h.cutOff = true;
             h.since = now;
         }
@@ -172,7 +173,7 @@ std::optional<HalfFiles::Half> HalfFiles::ofLink(const QString& path)
                 while (in.hasNext()) add(in.next(), it.key());
             } else {
                 add(it->path, it.key());
-                add(it->path + QStringLiteral(".!qB"), it.key());
+                add(it->path + kQbt, it.key());
             }
         }
         m_idsAt = QDateTime::currentDateTime();

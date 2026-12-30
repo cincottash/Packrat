@@ -558,7 +558,14 @@ void ListTable::fitColumns()
     if (m_slack > 0 && more > 0) m_slack = qMax(0, m_slack - more);
     if (m_slack < 0 && more < 0) m_slack = qMin(0, m_slack - more);
     room += m_slack;
-    giveWay(room);
+    // The strip kept free at the right depends on the columns in view: when some of them come back (or go), it is asked for again.
+    for (int pass = 0; pass < 3; ++pass) {
+        const int others = othersWidth();
+        giveWay(room);
+        if (othersWidth() == others) break;
+        m_room = viewport()->width() - rightReserve();
+        room = m_room + m_slack;
+    }
     QList<int> w = m_want;
     QList<int> beside;   // the columns beside the wide one
     for (int i = 0; i < w.size(); ++i)

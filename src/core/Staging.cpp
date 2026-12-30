@@ -325,10 +325,10 @@ ReadyResult makeReady(const QList<ReadyItem>& items, const std::function<bool(qi
         const bool other = !i.before.isEmpty() && QDir::cleanPath(i.before) != QDir::cleanPath(i.target) && QFileInfo::exists(i.before);
         if (t.exists() && t.size() == size) {
             if (other && !sameFile(i.before, i.target)) {      // made twice: the one with the old name goes
-                if (isElsewhere(i.before, i.source) && QFile::remove(i.before)) removeEmptyFolders(QFileInfo(i.before).absolutePath());
+                if (isElsewhere(i.before, i.source) && removeFile(i.before).isEmpty()) removeEmptyFolders(QFileInfo(i.before).absolutePath());
             } else if (other) {                                // (one file by its case or by a link: only the old name goes)
                 if (i.before.compare(i.target, Qt::CaseInsensitive) != 0) {
-                    QFile::remove(i.before);
+                    removeFile(i.before);
                     removeEmptyFolders(QFileInfo(i.before).absolutePath());
                 } else if (QFile::rename(i.before, i.target)) r.moved << qMakePair(i.before, i.target);
             }
@@ -371,7 +371,7 @@ ReadyResult makeReady(const QList<ReadyItem>& items, const std::function<bool(qi
                 continue;
             }
             // One of another size isn't what was made from this download: it stays beside the new one.
-            if (isElsewhere(i.before, i.source) && QFile::remove(i.before)) removeEmptyFolders(QFileInfo(i.before).absolutePath());
+            if (isElsewhere(i.before, i.source) && removeFile(i.before).isEmpty()) removeEmptyFolders(QFileInfo(i.before).absolutePath());
         }
         if (sameVolume(i.source, i.target) && hardLink(i.source, i.target)) {
             ++r.linked;

@@ -137,6 +137,9 @@ private:
     int leastOf(bool left) const;                                  // the width that column's cards need
     int columnsRoom() const;                                       // both columns' widths together; 0: not laid out yet
     QString named(const QString& title) const;
+    QString lockedCard() const;
+    void sayLocked(const QString& title, const QString& so);   // "... is locked in place, so ...", with a link that unlocks it
+    bool m_edgeRefused = false;                                // the edge was dragged, and a locked card keeps the widths
     QString widthKey() const;
 
     Settings& m_s;

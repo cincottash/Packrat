@@ -110,7 +110,7 @@ private:
     bool overSendTo(const QPoint& at) const;
     void markKnown();                       // the files that went there before
     void markHalves();                      // ... and those that are still being downloaded: they are never sent
-    QString halfStatus(int row, QString* why);
+    QString halfStatus(int row, bool own, QString* why);
     QStringList halves() const;
     int waiting() const;                    // how many files aren't known to be there
     QString target() const;                 // the folder sent to, on the server or here

@@ -661,23 +661,23 @@ void TransferPage::markKnown()
 void TransferPage::markHalves()
 {
     if (m_running) return;
+    const bool own = core::onOwnDrive(source());               // (asking a share for every file would take long)
     for (int i = 0; i < m_fileModel->rowCount(); ++i) {
         QString why;
-        if (const QString half = halfStatus(i, &why); !half.isEmpty()) setStatus(i, half, why);
+        if (const QString half = halfStatus(i, own, &why); !half.isEmpty()) setStatus(i, half, why);
         else if (isHalf(statusOf(i))) setStatus(i, kWaiting);
     }
 }
 
 // A file whose download isn't complete, and why; empty: it can be sent. Files that were whole once aren't looked at again
 // until they change.
-QString TransferPage::halfStatus(int row, QString* why)
+QString TransferPage::halfStatus(int row, bool own, QString* why)
 {
     const QString file = QDir(source()).filePath(pathOf(row));
     if (core::half::saysSo(file)) {
         *why = QStringLiteral("Its name says that it is still being downloaded. It isn't sent.");
         return kHalf;
     }
-    const bool own = core::onOwnDrive(source());               // (asking a share for every file would take long)
     if (const auto h = own ? HalfFiles::all().ofLink(file) : HalfFiles::all().of(file)) {
         *why = HalfFiles::all().why(*h);
         return h->cutOff ? kPartOnly : kHalf;
@@ -909,7 +909,7 @@ void TransferPage::idle()
     if (m_running || !m_current) return;
     untell();
     for (int i = 0; i < m_fileModel->rowCount(); ++i)          // (what came of the last run was about another folder, or is over)
-        if (const QString st = statusOf(i); st != kWaiting && !hasArrived(st)) setStatus(i, kWaiting);
+        if (const QString st = statusOf(i); st != kWaiting && !hasArrived(st) && !isHalf(st)) setStatus(i, kWaiting);
     m_current->setText(QStringLiteral("Not sending."));
     m_stats->setText(QStringLiteral(" "));
     m_bar->setValue(0);
