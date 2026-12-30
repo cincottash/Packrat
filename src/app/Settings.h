@@ -54,7 +54,7 @@ struct Settings {
     QByteArray tailscaleMachinesTableState, tailscaleServicesTableState, tailscaleUsersTableState, tailscaleLogTableState, tailscaleKeysTableState;
     QByteArray dockerContainersTableState, dockerStacksTableState, dockerImagesTableState, dockerVolumesTableState, dockerNetworksTableState;
     QStringList tablesKeepWidths;
-    QString stagingShow = QStringLiteral("all");     // all, needs, ready, done
+    QString stagingShow = QStringLiteral("all");     // all, needs, ready, done, clash, sent, out
     QString torrentsShow = QStringLiteral("all");    // all, downloading, done, paused
 
     // Library (Settings window)

@@ -237,7 +237,8 @@ bool Settings::load(const QString& path)
     pick(uploadedRange, {QStringLiteral("any"), QStringLiteral("week"), QStringLiteral("month"), QStringLiteral("year")}, d.uploadedRange);
     pick(startWith, {QStringLiteral("all"), QStringLiteral("newest10"), QStringLiteral("newest50"), QStringLiteral("none")}, d.startWith);
     pick(afterDownload, {QStringLiteral("nothing"), QStringLiteral("quit"), QStringLiteral("sleep"), QStringLiteral("shutdown")}, d.afterDownload);
-    pick(stagingShow, {QStringLiteral("all"), QStringLiteral("needs"), QStringLiteral("ready"), QStringLiteral("done")}, d.stagingShow);
+    pick(stagingShow, {QStringLiteral("all"), QStringLiteral("needs"), QStringLiteral("ready"), QStringLiteral("done"), QStringLiteral("clash"),
+                       QStringLiteral("sent"), QStringLiteral("out")}, d.stagingShow);
     pick(torrentsShow, {QStringLiteral("all"), QStringLiteral("downloading"), QStringLiteral("done"), QStringLiteral("paused")}, d.torrentsShow);
     return true;
 }

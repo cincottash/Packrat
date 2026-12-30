@@ -147,6 +147,10 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(docker, &DockerPage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(console, &ConsolePage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(transfer, &TransferPage::serversWanted, server, &ServerPage::addServer);
+    QObject::connect(staging, &StagingPage::readyChanged, transfer, &TransferPage::look);
+    QObject::connect(staging, &StagingPage::pageWanted, staging, [window](const QString& key) {
+        if (*window) (*window)->showPage(key);
+    });
     QObject::connect(overview, &OverviewPage::serverEditWanted, server, &ServerPage::editServer);
     QObject::connect(docker, &DockerPage::serverEditWanted, server, &ServerPage::editServer);
     docker->setInUse([server, &s](const QString& name) { return server->isConnected() && s.currentServer == name; });

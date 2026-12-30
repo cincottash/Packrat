@@ -6,11 +6,16 @@
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "ListTable.h"
+#include "MatchDialog.h"
 #include "MenuHelp.h"
+#include "PageTable.h"
+#include "PathCells.h"
 #include "PathCombo.h"
 #include "PathField.h"
+#include "SentFiles.h"
 #include "Themes.h"
 #include "WrapRow.h"
+#include "core/Folders.h"
 #include "core/Format.h"
 #include "core/Imdb.h"
 
@@ -19,38 +24,34 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDesktopServices>
-#include <QDialog>
-#include <QDialogButtonBox>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QFormLayout>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
-#include <QListWidget>
 #include <QLocale>
 #include <QMenu>
-#include <QMessageBox>
+#include <QMouseEvent>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPointer>
+#include <QProcess>
 #include <QProgressBar>
-#include <QRegularExpression>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
-#include <QSpinBox>
 #include <QStandardPaths>
+#include <QStorageInfo>
 #include <QTableView>
 #include <QThread>
-#include <QTime>
-#include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -75,64 +76,101 @@ QString matchText(const MediaMatch& m)
     return t;
 }
 
-// The worker's part: read the folder, then match each file (by hand first, then IMDb, then its own name).
-QList<StagingRow> scanAndMatch(const QString& folder, const QString& db, const QHash<QString, MediaMatch>& byFile,
+// What a file is: chosen by hand, else found in IMDb's list, else (without the list) as its own name says.
+void matchRow(StagingRow& r, const core::ImdbIndex& idx, const QHash<QString, MediaMatch>& byFile, const QHash<QString, MediaMatch>& byShow,
+              QHash<QString, MediaMatch>& shows)      // shows: one look-up per show
+{
+    const Release& rel = r.file.release;
+    r.match = {};
+    r.source = StagingRow::NoMatch;
+    if (byFile.contains(r.file.path)) {
+        r.match = byFile.value(r.file.path);
+        r.source = StagingRow::ByHand;
+    } else if (rel.kind == Release::Episode && !rel.title.isEmpty()) {
+        const QString k = showKey(rel.title, rel.year);
+        if (byShow.contains(k)) {
+            r.match = byShow.value(k);
+            r.source = StagingRow::ByHand;
+        } else {
+            if (!shows.contains(k)) {
+                MediaMatch m;
+                const QList<core::ImdbTitle> found = idx.find(rel.title, rel.year, Release::Episode, 1);
+                if (!found.isEmpty()) {
+                    m = {Release::Episode, found.first().id, found.first().title, found.first().year};
+                } else if (!idx.isOpen()) {
+                    m = {Release::Episode, QString(), rel.title, rel.year};
+                }
+                shows.insert(k, m);
+            }
+            r.match = shows.value(k);
+            r.source = r.match.isValid() ? (r.match.imdbId.isEmpty() ? StagingRow::FromName : StagingRow::FromImdb) : StagingRow::NoMatch;
+        }
+    } else if (!rel.title.isEmpty()) {
+        const QList<core::ImdbTitle> found = idx.find(rel.title, rel.year, Release::Movie, 1);
+        if (!found.isEmpty()) {
+            r.match = {Release::Movie, found.first().id, found.first().title, found.first().year};
+            r.source = StagingRow::FromImdb;
+        } else if (!idx.isOpen() && rel.year > 0) {
+            r.match = {Release::Movie, QString(), rel.title, rel.year};
+            r.source = StagingRow::FromName;
+        }
+    }
+}
+
+// The worker's part: read the folder (without the Ready folder, if that is inside of it), then match each file.
+QList<StagingRow> scanAndMatch(const QString& folder, const QString& ready, const QString& db, const QHash<QString, MediaMatch>& byFile,
                                const QHash<QString, MediaMatch>& byShow, const QSet<QString>& leftOut, const std::atomic_bool* stop)
 {
     QList<StagingRow> rows;
     const QList<core::StagedFile> files = core::scanStaging(folder, stop);
     core::ImdbIndex idx(db);
-    QHash<QString, MediaMatch> shows;   // one look-up per show
+    QHash<QString, MediaMatch> shows;
+    const QString made = QDir::cleanPath(ready) + QLatin1Char('/');
     for (const core::StagedFile& f : files) {
         if (stop && *stop) return {};
+        if (f.path.startsWith(made, Qt::CaseInsensitive)) continue;
         StagingRow r;
         r.file = f;
         r.included = !leftOut.contains(f.path);
-        const Release& rel = f.release;
-        if (byFile.contains(f.path)) {
-            r.match = byFile.value(f.path);
-            r.source = StagingRow::ByHand;
-        } else if (rel.kind == Release::Episode && !rel.title.isEmpty()) {
-            const QString k = showKey(rel.title, rel.year);
-            if (byShow.contains(k)) {
-                r.match = byShow.value(k);
-                r.source = StagingRow::ByHand;
-            } else {
-                if (!shows.contains(k)) {
-                    MediaMatch m;
-                    const QList<core::ImdbTitle> found = idx.find(rel.title, rel.year, Release::Episode, 1);
-                    if (!found.isEmpty()) {
-                        m = {Release::Episode, found.first().id, found.first().title, found.first().year};
-                    } else if (!idx.isOpen()) {
-                        m = {Release::Episode, QString(), rel.title, rel.year};
-                    }
-                    shows.insert(k, m);
-                }
-                r.match = shows.value(k);
-                r.source = r.match.isValid() ? (r.match.imdbId.isEmpty() ? StagingRow::FromName : StagingRow::FromImdb) : StagingRow::NoMatch;
-            }
-        } else if (!rel.title.isEmpty()) {
-            const QList<core::ImdbTitle> found = idx.find(rel.title, rel.year, Release::Movie, 1);
-            if (!found.isEmpty()) {
-                r.match = {Release::Movie, found.first().id, found.first().title, found.first().year};
-                r.source = StagingRow::FromImdb;
-            } else if (!idx.isOpen() && rel.year > 0) {
-                r.match = {Release::Movie, QString(), rel.title, rel.year};
-                r.source = StagingRow::FromName;
-            }
-        }
+        matchRow(r, idx, byFile, byShow, shows);
         rows << r;
     }
     return rows;
 }
 
-QLabel* note(const QString& text)
+// A file's folder, with the file chosen in it.
+void showInFolder(const QString& path)
 {
-    auto* l = new QLabel(text);
-    l->setObjectName(QStringLiteral("muted"));
-    l->setWordWrap(true);
-    return l;
+#ifdef Q_OS_WIN
+    QProcess p;
+    p.setProgram(QStringLiteral("explorer.exe"));
+    p.setNativeArguments(QStringLiteral("/select,\"%1\"").arg(QDir::toNativeSeparators(path)));
+    if (QFileInfo::exists(path) && p.startDetached()) return;
+#endif
+    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 }
+
+QString videosAnd(int videos, int subtitles)    // "13 videos and 1 subtitle"
+{
+    const QString v = core::fmt::countOf(videos, QStringLiteral("video"), QStringLiteral("videos"));
+    const QString s = core::fmt::countOf(subtitles, QStringLiteral("subtitle"), QStringLiteral("subtitles"));
+    return subtitles == 0 ? v : videos == 0 ? s : QStringLiteral("%1 and %2").arg(v, s);
+}
+
+QString quoted(const QString& folder) { return QStringLiteral("“%1”").arg(QFileInfo(QDir::cleanPath(folder)).fileName()); }
+
+// What something in the Ready folder was made from: a video by its path, a subtitle by its own and its video's.
+QString madeKey(const QString& video, const QString& subtitle) { return video + QLatin1Char('|') + subtitle; }
+bool isThere(const core::ReadyItem& i) { const QFileInfo f(i.target); return f.isFile() && f.size() == i.bytes; }
+bool otherName(const core::ReadyItem& i) { return !i.before.isEmpty() && QDir::cleanPath(i.before) != QDir::cleanPath(i.target); }
+
+QString placeText(const QString& to)            // "Media Server:/Films/Faust.avi": "/Films/Faust.avi on Media Server"
+{
+    const qsizetype at = to.indexOf(QLatin1String(":/"));
+    return at > 1 ? QStringLiteral("%1 on %2").arg(to.mid(at + 1), to.left(at)) : QDir::toNativeSeparators(to);
+}
+
+using pagetable::note;
 
 }  // namespace
 
@@ -168,14 +206,20 @@ QVariant StagingModel::data(const QModelIndex& index, int role) const
     const StagingRow* r = at(index.row());
     if (!r) return {};
     const int col = index.column();
-    auto stateText = [&]() -> QString {
+    struct Shown { const char *text, *icon; int order; };
+    const auto shown = [&]() -> Shown {
         switch (r->state) {
-        case StagingRow::Ready: return QStringLiteral("To Add");
-        case StagingRow::AlreadyThere: return QStringLiteral("✓ In Ready Folder");
-        case StagingRow::Clash: return QStringLiteral("✕ Same Name as Another");
-        case StagingRow::LeftOut: return QStringLiteral("Left Out");
-        default: return QStringLiteral("Needs a Match");
+        case StagingRow::Failed: return {"✕ Failed", "close", 0};
+        case StagingRow::Clash: return {"✕ Same Name Twice", "close", 1};
+        case StagingRow::NeedsMatch: return {"! Needs a Match", "alert", 2};
+        case StagingRow::Ready: return {"To Add", "plus", 3};
+        case StagingRow::Subtitles: return {"Subtitles to Add", "plus", 4};
+        case StagingRow::Rename: return {"To Rename", "rename", 5};
+        case StagingRow::AlreadyThere: return {"✓ In Ready Folder", "check", 6};
+        case StagingRow::Sent: return {"✓ Sent", "upload", 7};
+        case StagingRow::LeftOut: return {"Left Out", "minus", 8};
         }
+        return {"", "", 9};
     };
     switch (role) {
     case Qt::DisplayRole:
@@ -184,7 +228,7 @@ QVariant StagingModel::data(const QModelIndex& index, int role) const
         case Match: {
             QString t = matchText(r->match);
             if (t.isEmpty()) return QString();
-            const Release& rel = r->file.release;
+            const Release rel = r->match.numbered(r->file.release);
             if (r->match.kind == Release::Episode && rel.season >= 0 && rel.episode >= 0) {
                 t += QStringLiteral(" · S%1E%2").arg(rel.season, 2, 10, QLatin1Char('0')).arg(rel.episode, 2, 10, QLatin1Char('0'));
                 if (rel.lastEpisode > rel.episode) t += QStringLiteral("-E%1").arg(rel.lastEpisode, 2, 10, QLatin1Char('0'));
@@ -192,16 +236,20 @@ QVariant StagingModel::data(const QModelIndex& index, int role) const
             return t;
         }
         case NewName: return QDir::toNativeSeparators(r->target);
-        case State: return stateText();
+        case State: return QString::fromUtf8(shown().text);
         }
         break;
+    case pathcells::kIconRole:
+        if (col == State) return QString::fromLatin1(shown().icon);
+        if (col == Match && r->source == StagingRow::ByHand) return QStringLiteral("rename");   // chosen by hand
+        return {};
     case Qt::CheckStateRole:
         if (col == File) return r->included ? Qt::Checked : Qt::Unchecked;
         break;
     case Qt::ForegroundRole:
         if (col == State) {
-            if (r->state == StagingRow::AlreadyThere && m_ok.isValid()) return m_ok;
-            if (r->state == StagingRow::Clash && m_err.isValid()) return m_err;
+            if ((r->state == StagingRow::AlreadyThere || r->state == StagingRow::Sent) && m_ok.isValid()) return m_ok;
+            if ((r->state == StagingRow::Clash || r->state == StagingRow::Failed) && m_err.isValid()) return m_err;
             if (r->state == StagingRow::NeedsMatch && m_warn.isValid()) return m_warn;
             if (r->state == StagingRow::LeftOut && m_muted.isValid()) return m_muted;
         }
@@ -220,16 +268,23 @@ QVariant StagingModel::data(const QModelIndex& index, int role) const
             const QString id = r->match.imdbId.isEmpty() ? QString() : QStringLiteral(" (IMDb %1)").arg(r->match.imdbId);
             const QString what = kind.isEmpty() ? QString() : kind + id + QStringLiteral(". ");
             switch (r->source) {
-            case StagingRow::FromImdb: return what + QStringLiteral("Found on IMDb from the file's name. Right-click to choose another.");
-            case StagingRow::FromName: return what + QStringLiteral("Read from the file's name only (the IMDb titles aren't downloaded). Right-click to choose on IMDb.");
-            case StagingRow::ByHand: return what + QStringLiteral("Chosen by hand.");
-            default: return QStringLiteral("Nothing found. Right-click to choose the movie or show.");
+            case StagingRow::FromImdb: return what + QStringLiteral("Found on IMDb by the file's name. Double-click to choose another.");
+            case StagingRow::FromName: return what + QStringLiteral("Read from the file's name alone, because the IMDb titles aren't downloaded. Double-click to choose another.");
+            case StagingRow::ByHand: return what + QStringLiteral("Chosen by hand. Double-click to change it.");
+            default: return QStringLiteral("Nothing was found for this name. Double-click to choose the movie or the show.");
             }
         }
-        if (col == State && r->state == StagingRow::Clash) return QStringLiteral("Another file would get the same new name. Leave one out or choose another match.");
-        if (col == State && r->state == StagingRow::NeedsMatch && r->file.release.kind == Release::Episode && r->file.release.season < 0)
-            return QStringLiteral("No season and episode number in the name.");
-        if (col == NewName && !r->target.isEmpty()) return QStringLiteral("Inside the Ready folder.");
+        if (col == NewName) return r->target.isEmpty() ? QVariant() : QVariant(QDir::toNativeSeparators(r->target));
+        switch (r->state) {
+        case StagingRow::Clash: return QStringLiteral("Another file would get the same new name. Leave one of them out or choose another match.");
+        case StagingRow::NeedsMatch: return QStringLiteral("Double-click to choose the movie or the show.");
+        case StagingRow::Rename: return QStringLiteral("It is in the Ready folder under the name it had before, %1. Adding gives it the new one.").arg(QFileInfo(r->before).fileName());
+        case StagingRow::Subtitles: return QStringLiteral("The video is in the Ready folder, but not all of its subtitles.");
+        case StagingRow::Failed:
+        case StagingRow::Sent: return r->why;
+        case StagingRow::LeftOut: return QStringLiteral("Tick it to add it after all.");
+        default: break;
+        }
         break;
     case SortRole:
         switch (col) {
@@ -238,7 +293,7 @@ QVariant StagingModel::data(const QModelIndex& index, int role) const
             return matchText(r->match).toLower() + QStringLiteral(" %1 %2").arg(qMax(0, r->file.release.season), 3, 10, QLatin1Char('0'))
                                                        .arg(qMax(0, r->file.release.episode), 4, 10, QLatin1Char('0'));
         case NewName: return r->target.toLower();
-        case State: return int(r->state);
+        case State: return shown().order;
         }
         break;
     case StateRole: return int(r->state);
@@ -305,9 +360,11 @@ bool StagingFilter::filterAcceptsRow(int row, const QModelIndex& parent) const
 {
     const QModelIndex i = sourceModel()->index(row, 0, parent);
     const int state = i.data(StagingModel::StateRole).toInt();
-    if (m_show == QLatin1String("needs") && state != StagingRow::NeedsMatch && state != StagingRow::Clash) return false;
-    if (m_show == QLatin1String("ready") && state != StagingRow::Ready) return false;
-    if (m_show == QLatin1String("done") && state != StagingRow::AlreadyThere) return false;
+    static const QHash<QString, QList<int>> shown = {
+        {QStringLiteral("needs"), {StagingRow::NeedsMatch}}, {QStringLiteral("ready"), {StagingRow::Ready, StagingRow::Rename, StagingRow::Subtitles, StagingRow::Failed}},
+        {QStringLiteral("done"), {StagingRow::AlreadyThere}}, {QStringLiteral("clash"), {StagingRow::Clash}},
+        {QStringLiteral("sent"), {StagingRow::Sent}},         {QStringLiteral("out"), {StagingRow::LeftOut}}};
+    if (const auto want = shown.constFind(m_show); want != shown.cend() && !want->contains(state)) return false;
     if (!m_text.isEmpty()) {
         const QString all = i.data().toString() + QLatin1Char(' ') +
                             sourceModel()->index(row, StagingModel::Match, parent).data().toString();
@@ -346,15 +403,24 @@ StagingPage::StagingPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
 
     m_cards->setup(m_leftCol, m_leftScroll->widget(), m_leftScroll, {kFolder, kNaming, kImdb}, &m_s.stagingLeftCards,
                    m_rightCol, m_rightWidget, {kFiles, kActivity}, &m_s.stagingRightCards, {kFiles, kActivity});
+    connect(&SentFiles::all(), &SentFiles::changed, this, [this] { if (!m_working) computeTargets(); });
     applyLook();
     updateImdbCard();
+    showFolderTrouble();
     updateButtons();
-    QTimer::singleShot(0, this, &StagingPage::refresh);
+    QTimer::singleShot(0, this, [this] { refresh(); });
 }
 
 StagingPage::~StagingPage()
 {
     if (m_stop) *m_stop = true;
+}
+
+// What finished on Torrents or Usenet meanwhile is there when the page is opened again.
+void StagingPage::showEvent(QShowEvent* e)
+{
+    Page::showEvent(e);
+    if (m_read.isValid() && m_read.elapsed() > 3000 && !busy() && QFileInfo(stagingFolder()).isDir()) read(true);
 }
 
 // The cards are the window's shared ones (Cards): a padlock and Hide/Show in the title row, dragged in their column
@@ -363,6 +429,12 @@ QFrame* StagingPage::makeCard(const QString& title, QVBoxLayout** body) { return
 
 void StagingPage::setCardOpen(const QString& name, bool open, bool save) { m_cards->setOpen(name, open, save); }
 
+void StagingPage::sayAt(QLabel* line, const QString& text)
+{
+    line->setText(core::fmt::breakable(text));
+    line->setVisible(!text.isEmpty());
+}
+
 QWidget* StagingPage::buildLeft()
 {
     auto* col = new CardColumn;
@@ -370,9 +442,32 @@ QWidget* StagingPage::buildLeft()
     m_leftCol->setContentsMargins(0, 0, 0, 0);
     m_leftCol->setSpacing(12);
 
-    // STAGING FOLDER
+    // FOLDERS: each with its name above it and, when something is wrong with it, the reason right under it.
     QVBoxLayout* b = nullptr;
-    m_leftCol->addWidget(makeCard(kFolder, &b));
+    QLabel* cardTitle = nullptr;
+    m_leftCol->addWidget(m_cards->make(kFolder, &b, &cardTitle));
+    if (cardTitle) cardTitle->setText(QStringLiteral("FOLDERS"));
+    const auto folder = [&b](const QString& name, QWidget* field, const QString& tip, QLabel** bad) {
+        auto* group = new QVBoxLayout;
+        group->setSpacing(4);
+        auto* label = new QLabel(name);
+        label->setBuddy(field);
+        group->addWidget(label);
+        auto* row = new QHBoxLayout;
+        row->setSpacing(8);
+        auto* choose = new QPushButton(QStringLiteral("Choose…"));
+        choose->setToolTip(tip);
+        row->addWidget(field, 1);
+        row->addWidget(choose);
+        group->addLayout(row);
+        *bad = new QLabel;
+        (*bad)->setProperty("tone", QStringLiteral("err"));
+        (*bad)->setWordWrap(true);
+        (*bad)->hide();
+        group->addWidget(*bad);
+        b->addLayout(group);
+        return choose;
+    };
     m_folderCombo = new PathCombo(18);
     m_folderCombo->setToolTip(QStringLiteral("The folder the downloads are in. qBittorrent's download folders are listed."));
     QStringList folders = qbittorrentFolders();
@@ -381,16 +476,14 @@ QWidget* StagingPage::buildLeft()
     for (const QString& f : std::as_const(folders)) m_folderCombo->addItem(QDir::toNativeSeparators(f), f);
     const int at = m_s.stagingFolder.isEmpty() ? 0 : m_folderCombo->findData(m_s.stagingFolder);
     m_folderCombo->setCurrentIndex(qMax(0, at));
-    auto* browse = new QPushButton(QStringLiteral("Browse…"));
-    auto* row = new QHBoxLayout;
-    row->addWidget(m_folderCombo, 1);
-    row->addWidget(browse);
-    b->addLayout(row);
+    QPushButton* browse = folder(QStringLiteral("Staging Folder"), m_folderCombo, QStringLiteral("Choose the folder the downloads are in."), &m_folderBad);
     connect(m_folderCombo, &QComboBox::currentIndexChanged, this, [this] {
         m_s.stagingFolder = m_folderCombo->currentData().toString();
         m_readyEdit->setPlaceholderText(QDir::toNativeSeparators(readyFolder()));
         saveSettingsSoon();
+        showFolderTrouble();
         refresh();
+        emit readyChanged();                                   // (without a folder of its own, Ready is beside this one)
     });
     connect(browse, &QPushButton::clicked, this, [this] {
         const QString f = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose the Staging Folder"), stagingFolder(),
@@ -404,34 +497,24 @@ QWidget* StagingPage::buildLeft()
         }
         m_folderCombo->setCurrentIndex(i);
     });
-    auto* readyLabel = new QLabel(QStringLiteral("Ready Folder"));
-    b->addWidget(readyLabel);
+    b->addSpacing(4);
     m_readyEdit = new PathField(QDir::toNativeSeparators(m_s.readyFolder));
     m_readyEdit->setPlaceholderText(QDir::toNativeSeparators(readyFolder()));
     m_readyEdit->setToolTip(QStringLiteral("Where the Jellyfin names are made, ready to send to the server. Empty: "
-                                           "\"Ready for Jellyfin\" beside the staging folder."));
-    auto* browseReady = new QPushButton(QStringLiteral("Browse…"));
-    auto* row2 = new QHBoxLayout;
-    row2->addWidget(m_readyEdit, 1);
-    row2->addWidget(browseReady);
-    b->addLayout(row2);
-    connect(m_readyEdit, &QLineEdit::editingFinished, this, [this] {
-        m_s.readyFolder = QDir::fromNativeSeparators(m_readyEdit->text().trimmed());
-        saveSettingsSoon();
-        computeTargets();
-    });
+                                           "“Ready for Jellyfin” beside the staging folder."));
+    QPushButton* browseReady = folder(QStringLiteral("Ready Folder"), m_readyEdit, QStringLiteral("Choose the folder for the new names."), &m_readyBad);
+    connect(m_readyEdit, &QLineEdit::editingFinished, this, [this] { setReadyFolder(QDir::fromNativeSeparators(m_readyEdit->text().trimmed())); });
     connect(browseReady, &QPushButton::clicked, this, [this] {
         const QString f = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose the Ready Folder"), readyFolder(),
                                                             filedialogs::options(QFileDialog::ShowDirsOnly));
         if (f.isEmpty()) return;
         m_readyEdit->setText(QDir::toNativeSeparators(f));
-        m_s.readyFolder = QDir::cleanPath(f);
-        saveSettingsSoon();
-        computeTargets();
+        setReadyFolder(QDir::cleanPath(f));
     });
-    b->addWidget(note(QStringLiteral("The files in the staging folder are never renamed or changed, so qBittorrent keeps "
-                                     "seeding them. The new names are made in the Ready folder: hard links on the same "
-                                     "drive (no extra space), copies elsewhere.")));
+    b->addSpacing(4);
+    b->addWidget(note(QStringLiteral("The files in the staging folder are never renamed or changed, so they can go on seeding. "
+                                     "The new names are made in the Ready folder: hard links on the same drive (no extra "
+                                     "space), copies elsewhere.")));
 
     // NAMING
     m_leftCol->addWidget(makeCard(kNaming, &b));
@@ -448,13 +531,18 @@ QWidget* StagingPage::buildLeft()
     b->addWidget(m_idCheck);
     b->addWidget(m_subsCheck);
     connect(m_idCheck, &QCheckBox::toggled, this, [this](bool on) { m_s.imdbInFolders = on; saveSettingsSoon(); computeTargets(); });
-    connect(m_subsCheck, &QCheckBox::toggled, this, [this](bool on) { m_s.stagingSubtitles = on; saveSettingsSoon(); });
+    connect(m_subsCheck, &QCheckBox::toggled, this, [this](bool on) { m_s.stagingSubtitles = on; saveSettingsSoon(); computeTargets(); });
 
     // IMDB TITLES
     m_leftCol->addWidget(makeCard(kImdb, &b));
     m_imdbStatus = new QLabel;
     m_imdbStatus->setWordWrap(true);
     b->addWidget(m_imdbStatus);
+    m_imdbBad = new QLabel;
+    m_imdbBad->setProperty("tone", QStringLiteral("err"));
+    m_imdbBad->setWordWrap(true);
+    m_imdbBad->hide();
+    b->addWidget(m_imdbBad);
     m_imdbBtn = new QPushButton;
     connect(m_imdbBtn, &QPushButton::clicked, this, &StagingPage::downloadImdb);
     auto* row3 = new QHBoxLayout;
@@ -490,12 +578,19 @@ QWidget* StagingPage::buildRight()
     m_showCombo->addItem(QStringLiteral("Show: Needs a Match"), QStringLiteral("needs"));
     m_showCombo->addItem(QStringLiteral("Show: To Add"), QStringLiteral("ready"));
     m_showCombo->addItem(QStringLiteral("Show: In Ready Folder"), QStringLiteral("done"));
+    m_showCombo->addItem(QStringLiteral("Show: Same Name Twice"), QStringLiteral("clash"));
+    m_showCombo->addItem(QStringLiteral("Show: Sent"), QStringLiteral("sent"));
+    m_showCombo->addItem(QStringLiteral("Show: Left Out"), QStringLiteral("out"));
     m_showCombo->setCurrentIndex(qMax(0, m_showCombo->findData(m_s.stagingShow)));
     bar->addWidget(m_showCombo);
     m_search = new QLineEdit;
     m_search->setPlaceholderText(QStringLiteral("Search Files and Matches"));
     m_search->setClearButtonEnabled(true);
+    m_search->installEventFilter(this);
     bar->addWidget(m_search);
+    m_matchBtn = new QPushButton(QStringLiteral("Choose Match…"));
+    connect(m_matchBtn, &QPushButton::clicked, this, [this] { chooseMatch(selectedSourceRows()); });
+    bar->addWidget(m_matchBtn);
     b->addLayout(bar);
 
     m_model = new StagingModel(this);
@@ -507,20 +602,20 @@ QWidget* StagingPage::buildRight()
     m_table->setModel(m_filter);
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
     m_table->setMinimumHeight(170);
-    // Every column can be made wider or narrower and moved; New Name takes what's left of the width until its own
-    // edge is dragged. Long paths are shortened in the middle, where they say the least.
-    m_table->setTextElideMode(Qt::ElideMiddle);
-    m_table->setColumns({QStringLiteral("staging"), {250, 240, 0, 150}, StagingModel::NewName, 220, 60, StagingModel::File,
-                         Qt::AscendingOrder, {150, 130, 0, 0}},
+    // A file and its new name show the name itself first, the folder behind it. Every column can be made wider or narrower
+    // and moved; New Name takes what's left of the width until its own edge is dragged.
+    m_table->setItemDelegateForColumn(StagingModel::File, new pathcells::PathCell(m_table));
+    m_table->setItemDelegateForColumn(StagingModel::Match, new pathcells::PathCell(m_table));
+    m_table->setItemDelegateForColumn(StagingModel::NewName, new pathcells::PathCell(m_table));
+    m_table->setItemDelegateForColumn(StagingModel::State, new pathcells::StateCell(m_table));
+    m_table->setColumns({QStringLiteral("staging"), {300, 250, 0, 150}, StagingModel::NewName, 220, 60, StagingModel::File,
+                         Qt::AscendingOrder, {150, 130, 0, 0}, {StagingModel::Match}, {{StagingModel::State, QStringLiteral("In Ready Folder WW")}}},
                         &m_s.stagingTableState, &m_s.tablesKeepWidths);
     connect(m_table, &ListTable::columnsChanged, this, &StagingPage::saveSettingsSoon);
+    m_table->installEventFilter(this);
     m_table->viewport()->installEventFilter(this);
     b->addWidget(m_table, 1);
-    m_emptyText = new QLabel(m_table->viewport());
-    m_emptyText->setObjectName(QStringLiteral("emptyText"));
-    m_emptyText->setAlignment(Qt::AlignCenter);
-    m_emptyText->setAttribute(Qt::WA_TransparentForMouseEvents);
-    m_emptyText->resize(600, 80);
+    m_emptyText = new pagetable::EmptyText(m_table);
     m_summary = new QLabel;
     m_summary->setObjectName(QStringLiteral("muted"));
     m_summary->setWordWrap(true);
@@ -535,16 +630,23 @@ QWidget* StagingPage::buildRight()
         m_filter->setText(t);
         updateSummary();
     });
+    connect(m_filter, &QAbstractItemModel::rowsInserted, this, &StagingPage::updateSummary);   // (the list looks at its filter again a little later)
+    connect(m_filter, &QAbstractItemModel::rowsRemoved, this, &StagingPage::updateSummary);
     connect(m_model, &StagingModel::includedChanged, this, [this] {
-        m_leftOut.clear();
-        for (const StagingRow& r : std::as_const(m_model->rows()))
-            if (!r.included) m_leftOut.insert(r.file.path);
+        for (const StagingRow& r : std::as_const(m_model->rows())) {
+            if (r.included) m_leftOut.remove(r.file.path);
+            else m_leftOut.insert(r.file.path);
+        }
         saveMemory();
         computeTargets();
+        if (m_scanning) read(m_quiet);                         // (it began with what was left out before)
     });
+    connect(m_table->selectionModel(), &QItemSelectionModel::selectionChanged, this, &StagingPage::updateMatchButton);
     connect(m_table, &QWidget::customContextMenuRequested, this, &StagingPage::rowMenu);
     connect(m_table, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex& i) {
-        if (i.column() != StagingModel::File) chooseMatch(m_filter->mapToSource(i).row());
+        const int box = m_table->columnViewportPosition(StagingModel::File) + 26;   // (a double click on the check box ticks it twice)
+        if (i.column() == StagingModel::File && m_doubleAt.x() < box) return;
+        chooseMatch({m_filter->mapToSource(i).row()});
     });
 
     m_rightCol->addWidget(makeCard(kActivity, &b), 1);
@@ -585,8 +687,10 @@ QWidget* StagingPage::buildBottom()
     m_addBtn->setObjectName(QStringLiteral("primary"));
     connect(m_addBtn, &QPushButton::clicked, this, [this] { addToReady(true); });
     m_stopBtn = new QPushButton(QStringLiteral("Stop"));
-    m_stopBtn->setToolTip(QStringLiteral("Stops after the file being copied. What's made so far stays, and Undo Last Run takes it away."));
-    connect(m_stopBtn, &QPushButton::clicked, this, [this] { if (m_stop) *m_stop = true; });
+    connect(m_stopBtn, &QPushButton::clicked, this, [this] {
+        if (m_stop) *m_stop = true;
+        m_stopBtn->setEnabled(false);
+    });
     h->addWidget(m_addBtn);
     h->addWidget(m_stopBtn);
     return bar;
@@ -601,10 +705,7 @@ void StagingPage::buildMenu()
     add->setShortcut(QKeySequence(QStringLiteral("Ctrl+Return")));
     m_menu->addAction(QStringLiteral("&Undo Last Run"), this, [this] { undoLast(true); });
     m_menu->addSeparator();
-    QAction* choose = m_menu->addAction(QStringLiteral("&Choose Match…"), this, [this] {
-        const QList<int> rows = selectedSourceRows();
-        if (!rows.isEmpty()) chooseMatch(rows.first());
-    });
+    QAction* choose = m_menu->addAction(QStringLiteral("&Choose Match…"), this, [this] { chooseMatch(selectedSourceRows()); });
     choose->setShortcut(QKeySequence(QStringLiteral("Ctrl+M")));
     m_menu->addSeparator();
     QAction* openStaging = m_menu->addAction(QStringLiteral("Open &Staging Folder"), this, [this] {
@@ -619,9 +720,8 @@ void StagingPage::buildMenu()
     connect(m_menu, &QMenu::aboutToShow, this, [this, refresh, add, choose, openStaging, openReady, imdb] {
         const QString busy = QStringLiteral("Wait for the files being made, or stop them.");
         menus::setAvailable(refresh, m_refreshBtn->isEnabled(), busy);
-        menus::setAvailable(add, m_addBtn->isEnabled(), m_working ? busy : m_note->text().isEmpty() ? QStringLiteral("Nothing to add.") : m_note->text());
-        menus::setAvailable(choose, !selectedSourceRows().isEmpty() && !m_working,
-                            m_working ? busy : QStringLiteral("Choose a file in the list first."));
+        menus::setAvailable(add, m_addBtn->isEnabled(), m_working ? busy : m_addBtn->toolTip());
+        menus::setAvailable(choose, m_matchBtn->isEnabled(), m_matchBtn->toolTip());
         menus::setAvailable(m_menu->actions().at(2), m_undoBtn->isEnabled(), m_working ? busy : QStringLiteral("Nothing to undo yet."));
         const QString staging = stagingFolder();
         menus::setAvailable(openStaging, QFileInfo(staging).isDir(),
@@ -631,6 +731,7 @@ void StagingPage::buildMenu()
         menus::setAvailable(openReady, QFileInfo(ready).isDir(),
                             ready.isEmpty() ? QStringLiteral("No staging folder chosen yet.")
                                             : QStringLiteral("%1 doesn't exist yet: Add to Ready Folder makes it.").arg(QDir::toNativeSeparators(ready)));
+        imdb->setText(m_imdbBtn->text().startsWith(QLatin1String("Update")) ? QStringLiteral("Update IMDb &Titles…") : QStringLiteral("Download IMDb &Titles…"));
         menus::setAvailable(imdb, !m_imdbBusy, QStringLiteral("IMDb's title list is being downloaded."));
     });
 }
@@ -668,6 +769,36 @@ QString StagingPage::readyFolder() const
     return QDir(QFileInfo(QDir::cleanPath(staging)).absolutePath()).filePath(QStringLiteral("Ready for Jellyfin"));
 }
 
+void StagingPage::setReadyFolder(const QString& folder)
+{
+    if (folder == m_s.readyFolder) return;
+    m_s.readyFolder = folder;
+    m_failed.clear();
+    saveSettingsSoon();
+    showFolderTrouble();
+    computeTargets();
+    emit readyChanged();
+}
+
+QString StagingPage::folderTrouble() const
+{
+    const QString ready = readyFolder();
+    if (ready.isEmpty()) return {};
+    if (const QString bad = core::folderProblem(ready); !bad.isEmpty()) return bad;
+    if (QDir::cleanPath(ready).compare(QDir::cleanPath(stagingFolder()), Qt::CaseInsensitive) == 0)
+        return QStringLiteral("That is the staging folder itself. The new names need a folder of their own.");
+    return {};
+}
+
+void StagingPage::showFolderTrouble()
+{
+    const QString staging = stagingFolder();
+    QString bad = staging.isEmpty() ? QString() : core::folderProblem(staging);
+    if (bad.isEmpty() && !QFileInfo(staging).isDir()) bad = QStringLiteral("This folder isn't there now.");
+    sayAt(m_folderBad, bad);
+    sayAt(m_readyBad, folderTrouble());
+}
+
 QStringList StagingPage::qbittorrentFolders()
 {
 #ifdef Q_OS_WIN
@@ -696,8 +827,17 @@ QStringList StagingPage::qbittorrentFolders()
 
 void StagingPage::refresh()
 {
+    if (m_working) return;
+    m_failed.clear();
+    read(false);
+}
+
+// quiet: by itself, with the list as it is until the new one is there.
+void StagingPage::read(bool quiet)
+{
     const QString folder = stagingFolder();
     if (m_working) return;
+    showFolderTrouble();
     if (folder.isEmpty() || !QFileInfo(folder).isDir()) {
         m_model->setRows({});
         log(QStringLiteral("The staging folder %1 doesn't exist.").arg(QDir::toNativeSeparators(folder)));
@@ -709,17 +849,18 @@ void StagingPage::refresh()
     m_stop = std::make_shared<std::atomic_bool>(false);
     const int generation = ++m_generation;
     m_scanning = true;
+    m_quiet = quiet && !m_model->rows().isEmpty();
     updateButtons();
     updateSummary();
     log(QStringLiteral("Reading %1…").arg(QDir::toNativeSeparators(folder)), true);
-    const QString db = imdbDb();
+    const QString db = imdbDb(), ready = readyFolder();
     const auto byFile = m_fileMatches;
     const auto byShow = m_showMatches;
     const auto leftOut = m_leftOut;
     const auto stop = m_stop;
     QPointer<StagingPage> self(this);
-    QThread* t = QThread::create([self, folder, db, byFile, byShow, leftOut, stop, generation] {
-        const QList<StagingRow> rows = scanAndMatch(folder, db, byFile, byShow, leftOut, stop.get());
+    QThread* t = QThread::create([self, folder, ready, db, byFile, byShow, leftOut, stop, generation] {
+        const QList<StagingRow> rows = scanAndMatch(folder, ready, db, byFile, byShow, leftOut, stop.get());
         if (*stop) return;
         QMetaObject::invokeMethod(qApp, [self, generation, rows] { if (self) self->onScanned(generation, rows); }, Qt::QueuedConnection);
     });
@@ -731,20 +872,100 @@ void StagingPage::onScanned(int generation, const QList<StagingRow>& rows)
 {
     if (generation != m_generation) return;
     m_scanning = false;
+    m_read.start();
+    // The files chosen in the list stay chosen, and the list stays where it was scrolled to.
+    QSet<QString> chosen, before;
+    for (int i : selectedSourceRows()) chosen.insert(m_model->at(i)->file.path);
+    for (const StagingRow& r : std::as_const(m_model->rows())) before.insert(r.file.path);
+    const int scroll = m_table->verticalScrollBar()->value();
     m_model->setRows(rows);
+    learnMade();
     computeTargets();
-    int needs = 0;
-    for (const StagingRow& r : std::as_const(m_model->rows())) needs += r.state == StagingRow::NeedsMatch;
-    log(QStringLiteral("%1 in %2%3.")
-            .arg(core::fmt::countOf(rows.size(), QStringLiteral("video"), QStringLiteral("videos")), QDir::toNativeSeparators(stagingFolder()))
-            .arg(needs == 1 ? QStringLiteral(", 1 needs a match") : needs > 0 ? QStringLiteral(", %1 need a match").arg(core::fmt::count(needs)) : QString()));
+    if (!chosen.isEmpty()) {
+        QItemSelection again;
+        for (int i = 0; i < rows.size(); ++i)
+            if (chosen.contains(rows.at(i).file.path))
+                if (const QModelIndex at = m_filter->mapFromSource(m_model->index(i, 0)); at.isValid()) again.select(at, at);
+        m_table->selectionModel()->select(again, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    }
+    m_table->verticalScrollBar()->setValue(scroll);
+    int needs = 0, fresh = 0;
+    for (const StagingRow& r : std::as_const(m_model->rows())) {
+        needs += r.state == StagingRow::NeedsMatch;
+        fresh += !before.contains(r.file.path);
+    }
+    if (!m_quiet)
+        log(QStringLiteral("%1 in %2%3.")
+                .arg(core::fmt::countOf(rows.size(), QStringLiteral("video"), QStringLiteral("videos")), QDir::toNativeSeparators(stagingFolder()))
+                .arg(needs == 1 ? QStringLiteral(", 1 needs a match") : needs > 0 ? QStringLiteral(", %1 need a match").arg(core::fmt::count(needs)) : QString()));
+    else if (fresh > 0)
+        log(QStringLiteral("%1 in %2.").arg(core::fmt::countOf(fresh, QStringLiteral("new video"), QStringLiteral("new videos")), QDir::toNativeSeparators(stagingFolder())));
+    m_quiet = false;
+    updateButtons();
     emit refreshed();
+}
+
+// What the app itself made from a file, in the Ready folder of now and still there; empty: nothing.
+QString StagingPage::madeFrom(const QString& key) const
+{
+    const QString made = m_made.value(key);
+    if (made.isEmpty() || !made.startsWith(QDir::cleanPath(readyFolder()) + QLatin1Char('/'), Qt::CaseInsensitive)) return {};
+    return QFileInfo::exists(made) ? made : QString();
+}
+
+// Runs of older versions kept only the names that were made. A hard link says which download it is.
+void StagingPage::learnMade()
+{
+    if (m_learned) return;
+    m_learned = true;
+    const QStringList known = m_made.values();
+    const QSet<QString> have(known.cbegin(), known.cend());
+    QHash<qint64, QStringList> bySize;
+    for (const QJsonObject& run : std::as_const(m_runs))
+        for (const QJsonValue& v : run.value(QLatin1String("created")).toArray()) {
+            const QFileInfo f(v.toString());
+            if (!have.contains(v.toString()) && f.isFile()) bySize[f.size()] << v.toString();
+        }
+    if (bySize.isEmpty()) return;
+    bool any = false;
+    const auto learn = [&](const QString& key, const QString& source) {
+        if (m_made.contains(key)) return;
+        for (const QString& made : bySize.value(QFileInfo(source).size()))
+            if (core::sameFile(source, made)) {
+                m_made.insert(key, QDir::cleanPath(made));
+                any = true;
+                return;
+            }
+    };
+    for (const StagingRow& r : std::as_const(m_model->rows())) {
+        learn(r.file.path, r.file.path);
+        for (const QString& sub : r.file.subtitles) learn(madeKey(r.file.path, sub), sub);
+    }
+    if (any) saveMemory();
+}
+
+QList<core::ReadyItem> StagingPage::itemsOf(const StagingRow& r) const
+{
+    QList<core::ReadyItem> items;
+    if (r.target.isEmpty()) return items;
+    const QString target = QDir(QDir::cleanPath(readyFolder())).filePath(r.target);
+    items << core::ReadyItem{r.file.path, target, r.file.bytes, madeFrom(r.file.path)};
+    const QFileInfo t(target);
+    const QString base = t.absoluteDir().filePath(t.completeBaseName());
+    QHash<QString, int> used;
+    for (const QString& sub : r.file.subtitles) {
+        QString name = core::subtitleName(base, sub, 1);
+        const int n = ++used[name];
+        if (n > 1) name = core::subtitleName(base, sub, n);
+        const QString made = madeFrom(madeKey(r.file.path, sub));
+        if (m_s.stagingSubtitles || !made.isEmpty()) items << core::ReadyItem{sub, name, QFileInfo(sub).size(), made};
+    }
+    return items;
 }
 
 void StagingPage::computeTargets()
 {
     QList<StagingRow>& rows = m_model->rows();
-    const QString ready = readyFolder();
     QHash<QString, int> seen;   // target -> how many rows want it
     for (StagingRow& r : rows) {
         const QString ext = QFileInfo(r.file.path).suffix().toLower();
@@ -752,12 +973,33 @@ void StagingPage::computeTargets()
         if (r.included && !r.target.isEmpty()) seen[r.target.toLower()]++;
     }
     for (StagingRow& r : rows) {
-        if (!r.included) r.state = StagingRow::LeftOut;
-        else if (r.target.isEmpty()) r.state = StagingRow::NeedsMatch;
-        else if (seen.value(r.target.toLower()) > 1) r.state = StagingRow::Clash;
-        else {
-            const QFileInfo t(QDir(ready).filePath(r.target));
-            r.state = t.exists() && t.size() == r.file.bytes ? StagingRow::AlreadyThere : StagingRow::Ready;
+        r.before.clear();
+        r.why.clear();
+        const QList<core::ReadyItem> items = itemsOf(r);
+        const bool named = !items.isEmpty() && otherName(items.first());                 // its file there has the name before
+        const bool there = !items.isEmpty() && isThere(items.first());
+        const bool own = there && (!items.first().before.isEmpty() || core::sameFile(r.file.path, items.first().target));
+        if (!r.included) {
+            r.state = named || own ? StagingRow::AlreadyThere : StagingRow::LeftOut;     // (un-ticked later: it is there all the same)
+        } else if (r.target.isEmpty()) {
+            r.state = StagingRow::NeedsMatch;
+        } else if (seen.value(r.target.toLower()) > 1 && !(own && !named)) {             // (the one that has the name keeps it)
+            r.state = StagingRow::Clash;
+        } else if (m_failed.contains(r.file.path)) {
+            r.state = StagingRow::Failed;
+            r.why = m_failed.value(r.file.path);
+        } else if (named) {
+            r.state = StagingRow::Rename;
+            r.before = items.first().before;
+        } else if (there) {
+            r.state = StagingRow::AlreadyThere;
+            for (const core::ReadyItem& i : items.mid(1))
+                if (otherName(i) || !isThere(i)) r.state = StagingRow::Subtitles;
+        } else if (const SentFiles::One* sent = SentFiles::all().sentAs(r.target, r.file.bytes)) {
+            r.state = StagingRow::Sent;
+            r.why = QStringLiteral("Sent on %1 to %2.").arg(core::fmt::moment(sent->when), placeText(sent->to));
+        } else {
+            r.state = StagingRow::Ready;
         }
     }
     m_model->changed();
@@ -769,6 +1011,7 @@ QString StagingPage::imdbDb() const { return QDir(m_imdbDir).filePath(QStringLit
 
 void StagingPage::updateImdbCard()
 {
+    sayAt(m_imdbBad, m_imdbError);
     if (m_imdbBusy) return;
     core::ImdbIndex idx(imdbDb());
     if (idx.isOpen()) {
@@ -782,54 +1025,95 @@ void StagingPage::updateImdbCard()
     }
 }
 
+QHash<int, int> StagingPage::counts() const
+{
+    QHash<int, int> n;
+    for (const StagingRow& r : std::as_const(m_model->rows())) ++n[r.state];
+    return n;
+}
+
 void StagingPage::updateSummary()
 {
     const QList<StagingRow>& rows = m_model->rows();
-    int ready = 0, needs = 0, there = 0, clash = 0;
+    const QHash<int, int> n = counts();
+    const int add = n.value(StagingRow::Ready) + n.value(StagingRow::Failed);
     qint64 bytes = 0;
-    for (const StagingRow& r : rows) {
-        ready += r.state == StagingRow::Ready;
-        needs += r.state == StagingRow::NeedsMatch;
-        there += r.state == StagingRow::AlreadyThere;
-        clash += r.state == StagingRow::Clash;
-        if (r.state == StagingRow::Ready) bytes += r.file.bytes;
-    }
+    for (const StagingRow& r : rows)
+        if (r.state == StagingRow::Ready || r.state == StagingRow::Failed) bytes += r.file.bytes;
     QStringList parts;
     parts << core::fmt::countOf(rows.size(), QStringLiteral("video"), QStringLiteral("videos"));
     if (m_filter->rowCount() != rows.size()) parts << QStringLiteral("%1 shown").arg(core::fmt::count(m_filter->rowCount()));
-    parts << QStringLiteral("%1 to add (%2)").arg(core::fmt::count(ready), core::fmt::size(bytes));
-    if (needs) parts << (needs == 1 ? QStringLiteral("1 needs a match") : QStringLiteral("%1 need a match").arg(core::fmt::count(needs)));
-    if (clash) parts << QStringLiteral("%1 with the same name as another").arg(core::fmt::count(clash));
-    if (there) parts << QStringLiteral("%1 in the Ready folder").arg(core::fmt::count(there));
-    m_summary->setText(parts.join(QStringLiteral(" · ")));
+    if (add) parts << QStringLiteral("%1 to add (%2)").arg(core::fmt::count(add), core::fmt::size(bytes));
+    const auto part = [&](int state, const QString& text) { if (n.value(state)) parts << text.arg(core::fmt::count(n.value(state))); };
+    part(StagingRow::Rename, QStringLiteral("%1 to rename"));
+    part(StagingRow::Subtitles, QStringLiteral("%1 with subtitles to add"));
+    part(StagingRow::NeedsMatch, n.value(StagingRow::NeedsMatch) == 1 ? QStringLiteral("%1 needs a match") : QStringLiteral("%1 need a match"));
+    part(StagingRow::Clash, QStringLiteral("%1 with the same name"));
+    part(StagingRow::AlreadyThere, QStringLiteral("%1 in the Ready folder"));
+    part(StagingRow::Sent, QStringLiteral("%1 sent"));
+    part(StagingRow::LeftOut, QStringLiteral("%1 left out"));
+    m_summary->setText(rows.isEmpty() ? QString() : parts.join(QStringLiteral(" · ")));
     QString empty;
     if (m_scanning && rows.isEmpty()) empty = QStringLiteral("Reading the Folder…");
-    else if (rows.isEmpty()) empty = QStringLiteral("No Videos in the Staging Folder");
+    else if (rows.isEmpty() && !QFileInfo(stagingFolder()).isDir()) empty = QStringLiteral("The Staging Folder Isn't There\nChoose another one in the card Folders.");
+    else if (rows.isEmpty()) empty = QStringLiteral("No Videos in the Staging Folder\nFilms and episodes that are downloaded into it show up here.");
     else if (m_filter->rowCount() == 0) empty = QStringLiteral("No Files Match the Filters");
-    m_emptyText->setText(empty);
-    m_emptyText->setVisible(!empty.isEmpty());
-    m_emptyText->setGeometry(m_table->viewport()->rect().adjusted(20, 20, -20, -20));
+    m_emptyText->show(empty, !empty.isEmpty());
     emit badgeChanged();
 }
 
 void StagingPage::updateButtons()
 {
-    int ready = 0;
-    for (const StagingRow& r : std::as_const(m_model->rows())) ready += r.state == StagingRow::Ready;
+    const QHash<int, int> n = counts();
+    const int names = n.value(StagingRow::Rename), add = n.value(StagingRow::Ready) + n.value(StagingRow::Failed) + n.value(StagingRow::Subtitles);
+    const QString trouble = folderTrouble();
+    const bool reading = m_scanning && !m_quiet;
     m_refreshBtn->setEnabled(!m_working);
-    m_addBtn->setEnabled(!m_working && !m_scanning && ready > 0);
-    m_addBtn->setText(ready > 0 ? QStringLiteral("Add %1 to Ready Folder").arg(core::fmt::count(ready)) : QStringLiteral("Add to Ready Folder"));
-    m_stopBtn->setEnabled(m_working);
+    m_addBtn->setEnabled(!m_working && !reading && add + names > 0 && trouble.isEmpty());
+    m_addBtn->setText(add > 0 ? QStringLiteral("Add %1 to Ready Folder").arg(core::fmt::count(add + names))
+                              : names > 0 ? QStringLiteral("Rename %1 in Ready Folder").arg(core::fmt::count(names)) : QStringLiteral("Add to Ready Folder"));
+    m_stopBtn->setEnabled(m_working && m_stop && !*m_stop);
+    m_stopBtn->setToolTip(m_working ? QStringLiteral("Stops after the file being copied. What's made so far stays, and Undo Last Run takes it away.")
+                                    : QStringLiteral("Nothing is being added now."));
     m_undoBtn->setEnabled(!m_working && !m_runs.isEmpty());
     m_undoBtn->setToolTip(m_runs.isEmpty() ? QStringLiteral("Nothing to undo yet.")
                                            : QStringLiteral("Takes away the files the last run made in the Ready folder."));
-    QString n;
-    if (m_scanning) n = QStringLiteral("Reading the folder…");
-    else if (!m_working && ready == 0 && !m_model->rows().isEmpty()) n = QStringLiteral("Nothing to add: every file is in the Ready folder or needs a match.");
-    m_note->setText(n);
-    m_addBtn->setToolTip(m_addBtn->isEnabled() ? QStringLiteral("Makes the new names in %1.").arg(QDir::toNativeSeparators(readyFolder())) : n);
+    QString why;
+    if (reading) why = QStringLiteral("Reading the folder…");
+    else if (!trouble.isEmpty() && add + names > 0) why = QStringLiteral("The Ready folder can't be used. %1").arg(trouble);
+    else if (!m_working && add + names == 0 && !m_model->rows().isEmpty()) why = nothingText(n);
+    if (!m_working) m_note->setText(core::fmt::breakable(why));
+    m_addBtn->setToolTip(m_addBtn->isEnabled() ? QStringLiteral("Makes the new names in %1.").arg(QDir::toNativeSeparators(readyFolder()))
+                         : m_working           ? QStringLiteral("The files are being added.")
+                         : why.isEmpty()       ? QStringLiteral("No videos in the staging folder.")
+                                               : why);
+    updateMatchButton();
     emit statusChanged();
     emit badgeChanged();
+}
+
+// Why there is nothing to add, all of it.
+QString StagingPage::nothingText(const QHash<int, int>& n) const
+{
+    QStringList parts;
+    const auto part = [&](int state, const QString& one, const QString& many) {
+        if (const int c = n.value(state)) parts << (c == 1 ? one : many.arg(core::fmt::count(c)));
+    };
+    part(StagingRow::Clash, QStringLiteral("1 would get the name of another"), QStringLiteral("%1 would get the same name as another"));
+    part(StagingRow::NeedsMatch, QStringLiteral("1 needs a match"), QStringLiteral("%1 need a match"));
+    part(StagingRow::LeftOut, QStringLiteral("1 is left out"), QStringLiteral("%1 are left out"));
+    if (!parts.isEmpty()) return QStringLiteral("Nothing to add: %1.").arg(parts.join(QStringLiteral(", ")));
+    if (n.value(StagingRow::Sent) && !n.value(StagingRow::AlreadyThere)) return QStringLiteral("Nothing to add: everything was sent.");
+    return QStringLiteral("Nothing to add: everything is in the Ready folder.");
+}
+
+void StagingPage::updateMatchButton()
+{
+    const bool chosen = m_table->selectionModel()->hasSelection();
+    m_matchBtn->setEnabled(chosen && !m_working);
+    m_matchBtn->setToolTip(m_working ? QStringLiteral("Wait for the files being made, or stop them.")
+                           : chosen  ? QStringLiteral("Which movie or show the chosen files are. A double-click on a file does the same.")
+                                     : QStringLiteral("Choose a file in the list first."));
 }
 
 QList<Page::Doing> StagingPage::doing() const
@@ -840,20 +1124,20 @@ QList<Page::Doing> StagingPage::doing() const
 
 QString StagingPage::badge() const
 {
-    int ready = 0;
-    for (const StagingRow& r : std::as_const(m_model->rows())) ready += r.state == StagingRow::Ready;
-    return ready > 0 ? core::fmt::count(ready) : QString();
+    int n = 0;
+    for (const StagingRow& r : std::as_const(m_model->rows())) n += r.toAdd();
+    return n > 0 ? core::fmt::count(n) : QString();
 }
 
 QString StagingPage::statusText() const
 {
     if (m_working) return QStringLiteral("● Adding to Ready Folder");
-    if (m_scanning) return QStringLiteral("● Reading the Folder");
+    if (m_scanning && !m_quiet) return QStringLiteral("● Reading the Folder");
     if (m_imdbBusy) return QStringLiteral("● Getting IMDb Titles");
     return QStringLiteral("● Ready");
 }
 
-QString StagingPage::statusTone() const { return m_working || m_scanning || m_imdbBusy ? QStringLiteral("idle") : QStringLiteral("ok"); }
+QString StagingPage::statusTone() const { return m_working || (m_scanning && !m_quiet) || m_imdbBusy ? QStringLiteral("idle") : QStringLiteral("ok"); }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Choosing a match
@@ -866,128 +1150,128 @@ QList<int> StagingPage::selectedSourceRows() const
     return rows;
 }
 
-void StagingPage::setMatchForTests(int row, const MediaMatch& m, bool wholeShow)
+QStringList StagingPage::pathsOf(const QList<int>& sourceRows) const
 {
-    StagingRow& r = m_model->rows()[row];
-    if (wholeShow && r.file.release.kind == Release::Episode) {
-        const QString k = showKey(r.file.release.title, r.file.release.year);
-        m_showMatches.insert(k, m);
-        for (StagingRow& o : m_model->rows())
-            if (o.file.release.kind == Release::Episode && showKey(o.file.release.title, o.file.release.year) == k && !m_fileMatches.contains(o.file.path)) {
-                o.match = m;
-                o.source = StagingRow::ByHand;
+    QStringList paths;
+    for (int r : sourceRows)
+        if (const StagingRow* row = m_model->at(r)) paths << row->file.path;
+    return paths;
+}
+
+QList<int> StagingPage::rowsOf(const QStringList& paths) const
+{
+    const QSet<QString> want(paths.cbegin(), paths.cend());
+    QList<int> rows;
+    for (int i = 0; i < m_model->rows().size(); ++i)
+        if (want.contains(m_model->rows().at(i).file.path)) rows << i;
+    return rows;
+}
+
+int StagingPage::applyMatch(const QList<int>& sourceRows, const MediaMatch& m, bool wholeShow)
+{
+    QList<StagingRow>& rows = m_model->rows();
+    MediaMatch title = m;                          // the film or show alone, without a file's own numbers
+    title.season = title.episode = -1;
+    QSet<QString> shows;
+    const auto showOf = [](const StagingRow& r) { return r.file.release.kind == Release::Episode ? showKey(r.file.release.title, r.file.release.year) : QString(); };
+    if (wholeShow && m.kind == Release::Episode)
+        for (int i : sourceRows)
+            if (const QString k = showOf(rows.at(i)); !k.isEmpty()) {
+                shows.insert(k);
+                m_showMatches.insert(k, title);
             }
-    } else {
-        m_fileMatches.insert(r.file.path, m);
-        r.match = m;
+    int changed = 0;
+    for (int i = 0; i < rows.size(); ++i) {
+        StagingRow& r = rows[i];
+        const bool chosen = sourceRows.contains(i), ofShow = shows.contains(showOf(r));
+        if (!chosen && !ofShow) continue;
+        MediaMatch now = title;
+        const MediaMatch& numbers = chosen && sourceRows.size() == 1 ? m : r.match;      // numbers typed for a file stay with it
+        if (m.kind == Release::Episode && numbers.season >= 0) {
+            now.season = numbers.season;
+            now.episode = numbers.episode;
+        }
+        if (ofShow && now.season < 0) m_fileMatches.remove(r.file.path);
+        else m_fileMatches.insert(r.file.path, now);
+        changed += !(r.match.sameTitle(now) && r.match.season == now.season && r.match.episode == now.episode);
+        r.match = now;
         r.source = StagingRow::ByHand;
+        m_failed.remove(r.file.path);
     }
     saveMemory();
     computeTargets();
+    if (m_scanning) read(m_quiet);                 // (it began with the matches before)
+    return changed;
 }
 
-void StagingPage::chooseMatch(int sourceRow)
-{
-    const StagingRow* row = m_model->at(sourceRow);
-    if (!row || m_working) return;
-    const bool episode = row->file.release.kind == Release::Episode;
-    QDialog d(this);
-    d.setWindowTitle(QStringLiteral("Choose Match"));
-    auto* v = new QVBoxLayout(&d);
-    v->addWidget(note(QStringLiteral("For: %1").arg(row->file.relative)));
-    auto* top = new QHBoxLayout;
-    auto* kind = new QComboBox;
-    kind->addItem(QStringLiteral("Movie"), int(Release::Movie));
-    kind->addItem(QStringLiteral("Show"), int(Release::Episode));
-    kind->setCurrentIndex(episode ? 1 : 0);
-    auto* search = new QLineEdit(row->file.release.title);
-    search->setPlaceholderText(QStringLiteral("Search IMDb Titles"));
-    search->setClearButtonEnabled(true);
-    top->addWidget(kind);
-    top->addWidget(search, 1);
-    v->addLayout(top);
-    auto* list = new QListWidget;
-    list->setMinimumHeight(240);
-    v->addWidget(list, 1);
-    v->addWidget(note(QStringLiteral("Or type it in:")));
-    auto* form = new QFormLayout;
-    auto* title = new QLineEdit(row->match.isValid() ? row->match.title : row->file.release.title);
-    title->setPlaceholderText(QStringLiteral("Title"));
-    auto* year = new QSpinBox;
-    year->setRange(0, 2100);
-    year->setSpecialValueText(QStringLiteral("No Year"));
-    year->setValue(row->match.isValid() ? row->match.year : row->file.release.year);
-    auto* id = new QLineEdit(row->match.imdbId);
-    id->setPlaceholderText(QStringLiteral("tt1234567"));
-    id->setToolTip(QStringLiteral("The IMDb ID from the title's address on imdb.com (optional)."));
-    form->addRow(QStringLiteral("Title"), title);
-    form->addRow(QStringLiteral("Year"), year);
-    form->addRow(QStringLiteral("IMDb ID"), id);
-    v->addLayout(form);
-    auto* whole = new QCheckBox(QStringLiteral("All Episodes of This Show"));
-    whole->setChecked(true);
-    whole->setVisible(episode);
-    v->addWidget(whole);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    v->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+void StagingPage::setMatchForTests(int row, const MediaMatch& m, bool wholeShow) { applyMatch({row}, m, wholeShow); }
 
-    auto idx = std::make_shared<core::ImdbIndex>(imdbDb());
-    auto fill = [list, search, kind, idx] {
-        list->clear();
-        if (!idx->isOpen()) {
-            list->addItem(QStringLiteral("The IMDb titles aren't downloaded: type the title and year below, or download them "
-                                         "in the IMDb Titles card."));
-            list->item(0)->setFlags(Qt::NoItemFlags);
-            return;
-        }
-        for (const core::ImdbTitle& t : idx->search(search->text(), Release::Kind(kind->currentData().toInt()), 40)) {
-            auto* it = new QListWidgetItem(QStringLiteral("%1%2 · %3 · %4 · %5")
-                                               .arg(t.title, t.year > 0 ? QStringLiteral(" (%1)").arg(t.year) : QString(),
-                                                    t.kind == Release::Episode ? QStringLiteral("Show") : QStringLiteral("Movie"),
-                                                    core::fmt::countOf(t.votes, QStringLiteral("vote"), QStringLiteral("votes")), t.id));
-            it->setData(Qt::UserRole, t.id);
-            it->setData(Qt::UserRole + 1, t.title);
-            it->setData(Qt::UserRole + 2, t.year);
-            list->addItem(it);
-        }
-        if (list->count() == 0) {
-            list->addItem(QStringLiteral("Nothing found."));
-            list->item(0)->setFlags(Qt::NoItemFlags);
-        }
-    };
-    connect(search, &QLineEdit::textChanged, &d, fill);
-    connect(kind, &QComboBox::currentIndexChanged, &d, fill);
-    connect(list, &QListWidget::currentItemChanged, &d, [title, year, id](QListWidgetItem* it) {
-        if (!it || !(it->flags() & Qt::ItemIsSelectable)) return;
-        title->setText(it->data(Qt::UserRole + 1).toString());
-        year->setValue(it->data(Qt::UserRole + 2).toInt());
-        id->setText(it->data(Qt::UserRole).toString());
-    });
-    connect(list, &QListWidget::itemDoubleClicked, &d, [&d](QListWidgetItem* it) {
-        if (it->flags() & Qt::ItemIsSelectable) d.accept();
-    });
-    connect(kind, &QComboBox::currentIndexChanged, &d, [kind, whole, episode] {
-        whole->setVisible(episode && kind->currentData().toInt() == int(Release::Episode));
-    });
-    fill();
-    d.resize(620, 560);
-    if (d.exec() != QDialog::Accepted) return;
-    MediaMatch m;
-    m.kind = Release::Kind(kind->currentData().toInt());
-    m.title = title->text().trimmed();
-    m.year = year->value();
-    const QString typedId = id->text().trimmed();
-    static const QRegularExpression ttId(QStringLiteral("^tt\\d{7,10}$"));
-    m.imdbId = ttId.match(typedId).hasMatch() ? typedId : QString();
-    if (!m.isValid()) return;
-    if (m.kind == Release::Episode && !episode) {
-        log(QStringLiteral("%1 has no season and episode number in its name, so it can't be named as an episode.").arg(row->file.relative));
-        return;
+void StagingPage::useAutomaticMatch(const QList<int>& sourceRows)
+{
+    QList<StagingRow>& rows = m_model->rows();
+    QSet<QString> shows;
+    QSet<int> which(sourceRows.cbegin(), sourceRows.cend());
+    for (int i : sourceRows) {
+        const Release& rel = rows.at(i).file.release;
+        m_fileMatches.remove(rows.at(i).file.path);
+        if (rel.kind == Release::Episode && m_showMatches.remove(showKey(rel.title, rel.year))) shows.insert(showKey(rel.title, rel.year));
     }
-    setMatchForTests(sourceRow, m, whole->isVisible() && whole->isChecked());
-    log(QStringLiteral("%1 is now matched with %2.").arg(row->file.relative, matchText(m)));
+    const core::ImdbIndex idx(imdbDb());
+    QHash<QString, MediaMatch> known;
+    int n = 0;
+    for (int i = 0; i < rows.size(); ++i) {
+        const Release& rel = rows.at(i).file.release;
+        if (!which.contains(i) && !(rel.kind == Release::Episode && shows.contains(showKey(rel.title, rel.year)))) continue;
+        n += rows.at(i).source == StagingRow::ByHand;
+        matchRow(rows[i], idx, m_fileMatches, m_showMatches, known);
+    }
+    saveMemory();
+    computeTargets();
+    if (m_scanning) read(m_quiet);
+    if (n > 0) log(n == 1 ? QStringLiteral("%1 is matched by its name again.").arg(QFileInfo(rows.at(sourceRows.first()).file.path).fileName())
+                          : QStringLiteral("%1 files are matched by their names again.").arg(core::fmt::count(n)));
+}
+
+void StagingPage::chooseMatch(const QList<int>& sourceRows)
+{
+    if (sourceRows.isEmpty() || m_working || !m_model->at(sourceRows.first())) return;
+    MatchDialog::Ask a;
+    QSet<QString> shows;
+    for (int i : sourceRows) {
+        a.rows << *m_model->at(i);
+        const Release& rel = a.rows.last().file.release;
+        if (rel.kind == Release::Episode) shows.insert(showKey(rel.title, rel.year));
+    }
+    a.db = imdbDb();
+    a.imdbInFolders = m_s.imdbInFolders;
+    for (const StagingRow& r : std::as_const(m_model->rows())) {
+        if (r.file.release.kind != Release::Episode || !shows.contains(showKey(r.file.release.title, r.file.release.year))) continue;
+        ++a.ofShow;
+        a.spread = a.spread || !r.match.sameTitle(a.rows.first().match);
+    }
+    const QStringList paths = pathsOf(sourceRows);         // (the folder may be read again while the window is open)
+    const auto got = MatchDialog::ask(this, a);
+    if (!got) return;
+    const QList<int> rows = rowsOf(paths);
+    if (rows.isEmpty()) return;
+    if (got->automatic) return useAutomaticMatch(rows);
+    const int changed = applyMatch(rows, got->match, got->wholeShow);
+    if (changed == 0) return;
+    const QString what = matchText(got->match);
+    log(changed == 1 ? QStringLiteral("%1 is now matched with %2.").arg(QFileInfo(paths.first()).fileName(), what)
+                     : QStringLiteral("%1 files are now matched with %2.").arg(core::fmt::count(changed), what));
+    if (changed > 1) tell(QStringLiteral("%1 files are now matched with %2.").arg(core::fmt::count(changed), what), QStringLiteral("ok"));
+}
+
+void StagingPage::setIncluded(const QList<int>& sourceRows, bool on)
+{
+    bool any = false;
+    for (int r : sourceRows) {
+        if (r < 0 || r >= m_model->rows().size() || m_model->rows().at(r).included == on) continue;
+        m_model->rows()[r].included = on;
+        any = true;
+    }
+    if (any) emit m_model->includedChanged();
 }
 
 void StagingPage::rowMenu(const QPoint& pos)
@@ -997,84 +1281,144 @@ void StagingPage::rowMenu(const QPoint& pos)
         m_table->selectionModel()->select(at, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
     const QList<int> rows = selectedSourceRows();
     if (rows.isEmpty()) return;
+    const bool one = rows.size() == 1;
     const StagingRow* first = m_model->at(rows.first());
+    int in = 0, byHand = 0;
+    QList<int> add, there;
+    for (int r : rows) {
+        const StagingRow* row = m_model->at(r);
+        in += row->included;
+        byHand += row->source == StagingRow::ByHand;
+        if (row->toAdd() || row->state == StagingRow::Sent) add << r;
+        if (row->state == StagingRow::AlreadyThere || row->state == StagingRow::Subtitles || row->state == StagingRow::Rename) there << r;
+    }
+    const QString busy = QStringLiteral("Wait for the files being made, or stop them.");
     QMenu m(this);
     m.setToolTipsVisible(true);
-    menus::setAvailable(m.addAction(QStringLiteral("Choose Match…"), this, [this, rows] { chooseMatch(rows.first()); }), !m_working,
-                        QStringLiteral("Wait for the files being made, or stop them."));
-    int in = 0;
-    for (int r : rows) in += m_model->at(r)->included;
-    menus::setAvailable(m.addAction(QStringLiteral("Leave Out"), this, [this, rows] {
-        for (int r : rows) m_model->setData(m_model->index(r, StagingModel::File), Qt::Unchecked, Qt::CheckStateRole);
-    }), in > 0, rows.size() == 1 ? QStringLiteral("Already left out.") : QStringLiteral("All already left out."));
-    menus::setAvailable(m.addAction(QStringLiteral("Include"), this, [this, rows] {
-        for (int r : rows) m_model->setData(m_model->index(r, StagingModel::File), Qt::Checked, Qt::CheckStateRole);
-    }), in < rows.size(), rows.size() == 1 ? QStringLiteral("Already included.") : QStringLiteral("All already included."));
+    QAction* choose = m.addAction(QStringLiteral("Choose Match…"), this, [this, rows] { chooseMatch(rows); });
+    m.setDefaultAction(choose);
+    menus::setAvailable(choose, !m_working, busy);
+    menus::setAvailable(m.addAction(QStringLiteral("Use Automatic Match"), this, [this, rows] { useAutomaticMatch(rows); }), !m_working && byHand > 0,
+                        m_working ? busy : one ? QStringLiteral("Its match wasn't chosen by hand.") : QStringLiteral("None of their matches was chosen by hand."));
+    m.addSeparator();
+    menus::setAvailable(m.addAction(QStringLiteral("Add to Ready Folder"), this, [this, add] { addToReady(true, add); }), !m_working && !add.isEmpty() && folderTrouble().isEmpty(),
+                        m_working ? busy : !folderTrouble().isEmpty() ? folderTrouble() : !there.isEmpty() ? QStringLiteral("Already in the Ready folder.")
+                        : in == 0 ? QStringLiteral("Left out: include it first.") : one && first->state == StagingRow::Clash ? QStringLiteral("Another file would get the same name.")
+                                                                                        : QStringLiteral("No new name yet: choose a match first."));
+    menus::setAvailable(m.addAction(QStringLiteral("Take Out of Ready Folder"), this, [this, there] { takeOut(there); }), !m_working && !there.isEmpty(),
+                        m_working ? busy : one ? QStringLiteral("It isn't in the Ready folder.") : QStringLiteral("None of them is in the Ready folder."));
+    menus::setAvailable(m.addAction(QStringLiteral("Leave Out"), this, [this, rows] { setIncluded(rows, false); }), in > 0,
+                        one ? QStringLiteral("Already left out.") : QStringLiteral("All already left out."));
+    menus::setAvailable(m.addAction(QStringLiteral("Include"), this, [this, rows] { setIncluded(rows, true); }), in < rows.size(),
+                        one ? QStringLiteral("Already included.") : QStringLiteral("All already included."));
     m.addSeparator();
     const QString path = first->file.path;
-    m.addAction(QStringLiteral("Show in Folder"), this, [path] { QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath())); });
-    const QString target = first->target;
-    menus::setAvailable(m.addAction(QStringLiteral("Copy New Name"), this, [target] { QApplication::clipboard()->setText(QDir::toNativeSeparators(target)); }),
-                        !target.isEmpty(), QStringLiteral("No new name yet: choose a match first."));
-    if (!first->match.imdbId.isEmpty()) {
-        const QString id = first->match.imdbId;
-        m.addAction(QStringLiteral("Open on IMDb"), this, [id] { QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.imdb.com/title/%1/").arg(id))); });
-    }
+    m.addAction(QStringLiteral("Show in Folder"), this, [path] { showInFolder(path); });
+    QStringList names;
+    for (int r : rows)
+        if (!m_model->at(r)->target.isEmpty()) names << QDir::toNativeSeparators(m_model->at(r)->target);
+    menus::setAvailable(m.addAction(names.size() > 1 ? QStringLiteral("Copy New Names") : QStringLiteral("Copy New Name"), this,
+                                    [names] { QApplication::clipboard()->setText(names.join(QLatin1Char('\n'))); }),
+                        !names.isEmpty(), QStringLiteral("No new name yet: choose a match first."));
+    const QString id = first->match.imdbId;
+    menus::setAvailable(m.addAction(QStringLiteral("Open on IMDb"), this, [id] { QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.imdb.com/title/%1/").arg(id))); }),
+                        !id.isEmpty(), QStringLiteral("Its IMDb ID isn't known."));
     m.exec(m_table->viewport()->mapToGlobal(pos));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Making the Ready folder, and undoing it
 
-void StagingPage::addToReady(bool ask)
+void StagingPage::addToReady(bool ask, const QList<int>& only)
 {
-    if (m_working || m_scanning) return;
-    const QString ready = readyFolder();
+    if (m_working || (m_scanning && !m_quiet)) return;
+    if (const QString bad = folderTrouble(); !bad.isEmpty()) {
+        showFolderTrouble();
+        updateButtons();
+        return fail(QStringLiteral("Nothing was added. %1").arg(bad));
+    }
+    if (m_scanning) {                                  // (it was read again by itself: that can wait)
+        *m_stop = true;
+        ++m_generation;
+        m_scanning = m_quiet = false;
+    }
+    computeTargets();
+    const QString ready = QDir::cleanPath(readyFolder());
+    const QList<StagingRow>& all = m_model->rows();
+    QList<int> rows = only;
+    if (rows.isEmpty())
+        for (int i = 0; i < all.size(); ++i)
+            if (all.at(i).toAdd()) rows << i;
     QList<core::ReadyItem> items;
-    int videos = 0;
+    QStringList keys;                                  // what each item is made from (madeKey)
+    int videos = 0, names = 0, subtitles = 0;
     qint64 bytes = 0;
-    for (const StagingRow& r : std::as_const(m_model->rows())) {
-        if (r.state != StagingRow::Ready) continue;
-        const QString target = QDir(ready).filePath(r.target);
-        items << core::ReadyItem{r.file.path, target, r.file.bytes};
-        ++videos;
-        bytes += r.file.bytes;
-        if (m_s.stagingSubtitles) {
-            const QString base = QFileInfo(target).absoluteDir().filePath(QFileInfo(target).completeBaseName());
-            QHash<QString, int> used;
-            for (const QString& sub : r.file.subtitles) {
-                QString name = core::subtitleName(base, sub, 1);
-                const int n = ++used[name];
-                if (n > 1) name = core::subtitleName(base, sub, n);
-                items << core::ReadyItem{sub, name, QFileInfo(sub).size()};
+    for (int n : rows) {
+        const StagingRow& r = all.at(n);
+        if (r.target.isEmpty() || r.state == StagingRow::Clash) continue;
+        m_failed.remove(r.file.path);
+        const QList<core::ReadyItem> own = itemsOf(r);
+        for (qsizetype i = 0; i < own.size(); ++i) {
+            const core::ReadyItem& it = own.at(i);
+            if (isThere(it) && !otherName(it)) continue;
+            items << it;
+            keys << (i == 0 ? r.file.path : madeKey(r.file.path, it.source));
+            if (otherName(it)) {
+                names += i == 0;
+                continue;
             }
+            (i == 0 ? videos : subtitles)++;
+            bytes += it.bytes;
         }
     }
     if (items.isEmpty()) return;
+    // The drive it goes to: the names of the downloads' own drive take no room, on another one the files are copied.
+    QString there = ready;
+    while (!QFileInfo::exists(there) && QFileInfo(there).absolutePath() != there) there = QFileInfo(there).absolutePath();
+    const QStorageInfo drive(there);
+    const bool copies = drive.isValid() && drive.rootPath() != QStorageInfo(stagingFolder()).rootPath();
+    if (copies && bytes > 0 && drive.bytesAvailable() < bytes)
+        return fail(QStringLiteral("Nothing was added: it needs %1, and only %2 are free on %3.")
+                        .arg(core::fmt::size(bytes), core::fmt::size(drive.bytesAvailable()), QDir::toNativeSeparators(drive.rootPath())));
     if (ask) {
-        const bool exists = QFileInfo(ready).isDir();
-        QMessageBox box(QMessageBox::Question, QStringLiteral("Add to Ready Folder"),
-                        QStringLiteral("Make %1 (%2) in %3?")
-                            .arg(core::fmt::countOf(videos, QStringLiteral("video"), QStringLiteral("videos")), core::fmt::size(bytes),
-                                 QDir::toNativeSeparators(ready)),
-                        QMessageBox::NoButton, this);
-        box.setInformativeText((exists ? QString() : QStringLiteral("The folder doesn't exist yet and will be made. ")) +
-                               QStringLiteral("Hard links where the drive allows (no extra space), copies elsewhere. The files in "
-                                              "the staging folder aren't changed."));
-        QPushButton* go = box.addButton(QStringLiteral("Add to Ready Folder"), QMessageBox::AcceptRole);
-        box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
-        box.exec();
-        if (box.clickedButton() != go) return;
+        const QString to = quoted(ready);
+        QString text;
+        if (videos + subtitles == 0 && names == 0) text = QStringLiteral("Give the subtitles in %1 their new names?").arg(to);
+        else if (videos + subtitles == 0) text = names == 1 ? QStringLiteral("Give 1 video in %1 its new name?").arg(to)
+                                                            : QStringLiteral("Give %1 videos in %2 their new names?").arg(core::fmt::count(names), to);
+        else {
+            text = QStringLiteral("Add %1 (%2) to %3").arg(videosAnd(videos, subtitles), core::fmt::size(bytes), to);
+            if (names > 0) text += names == 1 ? QStringLiteral(" and give 1 that is there its new name") : QStringLiteral(" and give %1 that are there their new names").arg(core::fmt::count(names));
+            text += QLatin1Char('?');
+        }
+        QStringList more;
+        if (!QFileInfo(ready).isDir()) more << QStringLiteral("The folder %1 doesn't exist yet and will be made.").arg(QDir::toNativeSeparators(ready));
+        if (videos + subtitles > 0)
+            more << (copies ? QStringLiteral("It is on another drive than the downloads, so they are copied there. The downloads themselves aren't changed.")
+                            : QStringLiteral("The new names take no extra space, and the downloads themselves aren't changed."));
+        if (only.isEmpty()) {
+            const QHash<int, int> n = counts();
+            QStringList left;
+            if (const int c = n.value(StagingRow::Clash)) left << (c == 1 ? QStringLiteral("1 that would get the name of another") : QStringLiteral("%1 that would get the same name as another").arg(core::fmt::count(c)));
+            if (const int c = n.value(StagingRow::NeedsMatch)) left << (c == 1 ? QStringLiteral("1 that needs a match") : QStringLiteral("%1 that need a match").arg(core::fmt::count(c)));
+            if (!left.isEmpty()) more << QStringLiteral("Not added: %1.").arg(left.join(QStringLiteral(", ")));
+        }
+        if (!asks::sure(this, {text, more.join(QLatin1Char('\n')), videos + subtitles == 0 ? QStringLiteral("Rename") : QStringLiteral("Add to Ready Folder"), false,
+                               QStringLiteral("Add to Ready Folder")}))
+            return;
+        if (m_working || m_scanning) return;
     }
     m_working = true;
     m_stop = std::make_shared<std::atomic_bool>(false);
     m_progress->setValue(0);
     m_progress->show();
+    m_note->clear();
     updateButtons();
-    log(QStringLiteral("Adding %1 to %2…").arg(core::fmt::countOf(videos, QStringLiteral("video"), QStringLiteral("videos")), QDir::toNativeSeparators(ready)));
+    log(videos + subtitles > 0 ? QStringLiteral("Adding %1 to %2…").arg(videosAnd(videos, subtitles), QDir::toNativeSeparators(ready))
+                               : QStringLiteral("Giving new names in %1…").arg(QDir::toNativeSeparators(ready)));
     const auto stop = m_stop;
     QPointer<StagingPage> self(this);
-    QThread* t = QThread::create([self, items, stop] {
+    QThread* t = QThread::create([self, items, keys, stop] {
         const core::ReadyResult res = core::makeReady(items, [self, stop](qint64 done, qint64 total, const QString& file) {
             const int permille = total > 0 ? int(done * 1000 / total) : 0;
             QMetaObject::invokeMethod(qApp, [self, permille, file] {
@@ -1084,28 +1428,96 @@ void StagingPage::addToReady(bool ask)
             }, Qt::QueuedConnection);
             return !*stop;
         });
-        QMetaObject::invokeMethod(qApp, [self, res] {
-            if (!self) return;
-            self->m_working = false;
-            self->m_progress->hide();
-            if (!res.created.isEmpty()) {
-                QJsonObject run;
-                run[QStringLiteral("when")] = QDateTime::currentDateTime().toString(Qt::ISODate);
-                run[QStringLiteral("created")] = QJsonArray::fromStringList(res.created);
-                run[QStringLiteral("folders")] = QJsonArray::fromStringList(res.folders);
-                self->m_runs.append(run);
-                while (self->m_runs.size() > 20) self->m_runs.removeFirst();
-                self->saveMemory();
-            }
-            self->log(QStringLiteral("Done: %1 linked, %2 copied, %3 already there, %4 failed.")
-                          .arg(res.linked).arg(res.copied).arg(res.already).arg(res.failed));
-            for (const QString& e : res.errors) self->log(e);
-            self->computeTargets();
-            emit self->readyDone();
-        }, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(qApp, [self, res, items, keys] { if (self) self->runDone(res, items, keys); }, Qt::QueuedConnection);
     });
     connect(t, &QThread::finished, t, &QObject::deleteLater);
     t->start();
+}
+
+void StagingPage::runDone(const core::ReadyResult& res, const QList<core::ReadyItem>& items, const QStringList& keys)
+{
+    m_working = false;
+    m_progress->hide();
+    m_note->clear();
+    const QSet<QString> made(res.created.cbegin(), res.created.cend());
+    QSet<QString> named;
+    for (const auto& [from, to] : res.moved) named.insert(to);
+    int videos = 0, subtitles = 0, names = 0, failed = 0, wanted = 0;
+    QStringList reasons;                               // each one once
+    for (qsizetype i = 0; i < items.size(); ++i) {
+        const core::ReadyItem& it = items.at(i);
+        const bool video = !keys.at(i).contains(QLatin1Char('|'));
+        const QString path = keys.at(i).section(QLatin1Char('|'), 0, 0);
+        wanted += video;
+        if (const QString why = res.why.value(it.source); !why.isEmpty()) {
+            const QString said = why.left(1).toUpper() + why.mid(1);
+            failed += video;
+            m_failed.insert(path, video ? said : QStringLiteral("Its subtitle %1: %2").arg(QFileInfo(it.source).fileName(), why));
+            if (!reasons.contains(said)) reasons << said;
+            continue;
+        }
+        if (isThere(it)) m_made.insert(keys.at(i), QDir::cleanPath(it.target));
+        videos += video && made.contains(it.target);
+        subtitles += !video && made.contains(it.target);
+        names += video && named.contains(it.target);
+    }
+    // Earlier runs know their files under the names they have now.
+    for (const auto& [from, to] : res.moved) renameInRuns(from, to);
+    if (!res.created.isEmpty() || !res.moved.isEmpty()) {
+        QJsonArray moved;
+        for (const auto& [from, to] : res.moved) moved.append(QJsonArray{from, to});
+        m_runs.append(QJsonObject{{QStringLiteral("when"), QDateTime::currentDateTime().toString(Qt::ISODate)},
+                                  {QStringLiteral("created"), QJsonArray::fromStringList(res.created)},
+                                  {QStringLiteral("folders"), QJsonArray::fromStringList(res.folders)},
+                                  {QStringLiteral("moved"), moved}});
+        while (m_runs.size() > 20) m_runs.removeFirst();
+    }
+    saveMemory();
+
+    const QString to = QDir::toNativeSeparators(readyFolder());
+    QStringList parts;
+    if (videos + subtitles > 0) parts << QStringLiteral("%1 added").arg(videosAnd(videos, subtitles));
+    if (names > 0) parts << QStringLiteral("%1 renamed").arg(videos + subtitles > 0 ? core::fmt::count(names) : core::fmt::countOf(names, QStringLiteral("video"), QStringLiteral("videos")));
+    if (parts.isEmpty() && res.failed == 0) parts << (res.stopped ? QStringLiteral("nothing was added") : QStringLiteral("everything was there already"));
+    const QString how = res.copied == 0 && res.linked > 0 ? QStringLiteral(" They are links and take no extra space.") : QString();
+    if (res.failed > 0) {
+        // The reasons first, the sum last: that is what Activity shows at its end.
+        if (reasons.size() > 1)
+            for (const QString& e : res.errors.mid(0, 10)) log(e);
+        if (res.errors.size() > 10 && reasons.size() > 1) log(QStringLiteral("… and %1 more: the Status column has every reason.").arg(res.errors.size() - 10));
+        const QString why = reasons.size() == 1 ? QStringLiteral(" %1").arg(reasons.first()) : QStringLiteral(" The Status column says why.");
+        if (!parts.isEmpty()) log(QStringLiteral("Done: %1.").arg(parts.join(QStringLiteral(", "))));
+        fail(parts.isEmpty() ? (wanted == 1 && failed == 1 ? QStringLiteral("The video couldn't be added.") : QStringLiteral("None of the %1 could be added.").arg(core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files")))) + why
+                             : QStringLiteral("%1 of %2 couldn't be added.").arg(core::fmt::count(res.failed), core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files"))) + why);
+    } else if (res.stopped) {
+        const QString text = QStringLiteral("Stopped: %1. The rest can be added later.").arg(parts.join(QStringLiteral(", ")));
+        log(text);
+        tell(text, QStringLiteral("warn"));
+    } else {
+        const QString text = parts.join(QStringLiteral(", ")) + QLatin1Char('.');
+        log(QStringLiteral("Done: %1%2").arg(text, how));
+        tell(text.left(1).toUpper() + text.mid(1), QStringLiteral("ok"), QStringLiteral("Open Transfer"), [this] { emit pageWanted(QStringLiteral("transfer")); });
+    }
+    showFolderTrouble();
+    computeTargets();
+    emit readyDone();
+    emit readyChanged();
+}
+
+void StagingPage::renameInRuns(const QString& from, const QString& to)
+{
+    for (QJsonObject& run : m_runs) {
+        QJsonArray created = run.value(QLatin1String("created")).toArray();
+        bool any = false;
+        for (qsizetype i = 0; i < created.size(); ++i)
+            if (created.at(i).toString().compare(from, Qt::CaseInsensitive) == 0) {
+                created[i] = to;
+                any = true;
+            }
+        if (any) run[QStringLiteral("created")] = created;
+    }
+    for (auto it = m_made.begin(); it != m_made.end(); ++it)
+        if (it.value().compare(from, Qt::CaseInsensitive) == 0) it.value() = to;
 }
 
 void StagingPage::undoLast(bool ask)
@@ -1113,18 +1525,94 @@ void StagingPage::undoLast(bool ask)
     if (m_working || m_runs.isEmpty()) return;
     const QJsonObject run = m_runs.last();
     QStringList created, folders;
+    QList<QPair<QString, QString>> moved;
     for (const QJsonValue& v : run.value(QLatin1String("created")).toArray()) created << v.toString();
     for (const QJsonValue& v : run.value(QLatin1String("folders")).toArray()) folders << v.toString();
-    if (ask && !asks::sure(this, {QStringLiteral("Take the %1 of the last run out of the Ready folder?").arg(core::fmt::countOf(created.size(), QStringLiteral("file"), QStringLiteral("files"))),
-                                  QStringLiteral("The files in the staging folder aren't touched."), QStringLiteral("Take Out"), false, QStringLiteral("Undo Last Run")}))
-        return;
+    for (const QJsonValue& v : run.value(QLatin1String("moved")).toArray()) moved << qMakePair(v.toArray().at(0).toString(), v.toArray().at(1).toString());
+    const auto files = [](qsizetype n) { return core::fmt::countOf(n, QStringLiteral("file"), QStringLiteral("files")); };
+    const QString text = created.isEmpty() ? QStringLiteral("Give %1 in the Ready folder %2 before back?").arg(files(moved.size()), moved.size() == 1 ? QStringLiteral("its name") : QStringLiteral("their names"))
+                         : created.size() == 1 ? QStringLiteral("Take the file of the last run out of the Ready folder?")
+                                               : QStringLiteral("Take the %1 of the last run out of the Ready folder?").arg(files(created.size()));
+    QString more = QStringLiteral("The files in the staging folder aren't touched.");
+    if (!created.isEmpty() && !moved.isEmpty()) more.prepend(QStringLiteral("%1 that got a new name then get the name before back.\n").arg(files(moved.size())));
+    if (ask && !asks::sure(this, {text, more, created.isEmpty() ? QStringLiteral("Undo") : QStringLiteral("Take Out"), false, QStringLiteral("Undo Last Run")})) return;
     QStringList errors;
-    const int removed = core::undoReady(created, folders, &errors);
+    QHash<QString, QString> sources;                   // what was made -> its download
+    for (auto i = m_made.cbegin(); i != m_made.cend(); ++i) sources.insert(i.value(), i.key().section(QLatin1Char('|'), -1));
+    const int removed = core::undoReady(created, folders, sources, &errors);
+    const int back = core::undoMoves(moved, &errors);
+    core::undoReady({}, folders, {}, nullptr);             // (folders that were made for new names are empty only now)
     m_runs.removeLast();
+    for (const auto& [from, to] : std::as_const(moved)) renameInRuns(to, from);
+    const QSet<QString> gone(created.cbegin(), created.cend());
+    m_made.removeIf([&gone](const auto& it) { return gone.contains(it.value()) && !QFileInfo::exists(it.value()); });
     saveMemory();
-    log(QStringLiteral("Undone: %1 removed from the Ready folder.").arg(core::fmt::countOf(removed, QStringLiteral("file"), QStringLiteral("files"))));
+    QStringList parts;
+    if (removed > 0 || back == 0) parts << QStringLiteral("%1 taken out of the Ready folder").arg(files(removed));
+    if (back > 0) parts << (parts.isEmpty() ? QStringLiteral("%1 got %2 before back").arg(files(back), back == 1 ? QStringLiteral("its name") : QStringLiteral("their names"))
+                                            : QStringLiteral("%1 renamed back").arg(core::fmt::count(back)));
     for (const QString& e : std::as_const(errors)) log(e);
+    const QString done = parts.join(QStringLiteral(", ")) + QLatin1Char('.');
+    log(QStringLiteral("Undone: %1").arg(done));
+    if (errors.isEmpty()) tell(QStringLiteral("Undone: %1").arg(done), QStringLiteral("ok"));
+    else fail(errors.size() == 1 ? errors.first() : QStringLiteral("%1 couldn't be undone. Activity says why.").arg(files(errors.size())));
     computeTargets();
+    emit readyChanged();
+}
+
+void StagingPage::takeOut(const QList<int>& sourceRows)
+{
+    if (m_working) return;
+    QStringList files, keys;
+    int videos = 0;
+    const QString root = QDir::cleanPath(readyFolder());
+    for (int n : sourceRows) {
+        const StagingRow* r = m_model->at(n);
+        if (!r) continue;
+        const QList<core::ReadyItem> items = itemsOf(*r);
+        for (qsizetype i = 0; i < items.size(); ++i) {
+            const core::ReadyItem& it = items.at(i);
+            const QString file = !it.before.isEmpty() ? it.before : isThere(it) ? it.target : QString();
+            if (file.isEmpty()) continue;
+            files << file;
+            keys << (i == 0 ? r->file.path : madeKey(r->file.path, it.source));
+            videos += i == 0;
+        }
+    }
+    if (files.isEmpty()) return;
+    if (!asks::sure(this, {videos == 1 ? QStringLiteral("Take 1 video out of the Ready folder?") : QStringLiteral("Take %1 videos out of the Ready folder?").arg(core::fmt::count(videos)),
+                           QStringLiteral("The files in the staging folder aren't touched. They are left out from then on, until they are ticked again."), QStringLiteral("Take Out"), false,
+                           QStringLiteral("Take Out of Ready Folder")}))
+        return;
+    int failed = 0, only = 0;
+    for (qsizetype i = 0; i < files.size(); ++i) {
+        if (!core::isElsewhere(files.at(i), keys.at(i).section(QLatin1Char('|'), -1))) {
+            log(QStringLiteral("%1 stays in the Ready folder: its download isn't there any more.").arg(QFileInfo(files.at(i)).fileName()));
+            ++only;
+            continue;
+        }
+        if (!QFile::remove(files.at(i))) {
+            log(QStringLiteral("Can't remove %1.").arg(QDir::toNativeSeparators(files.at(i))));
+            ++failed;
+            continue;
+        }
+        m_made.remove(keys.at(i));
+        core::removeEmptyFolders(QFileInfo(files.at(i)).absolutePath(), root);
+    }
+    setIncluded(sourceRows, false);
+    saveMemory();
+    computeTargets();
+    const QString text = QStringLiteral("%1 taken out of the Ready folder.").arg(core::fmt::countOf(files.size() - failed - only, QStringLiteral("file"), QStringLiteral("files")));
+    if (only > 0) {
+        fail(only == 1 ? QStringLiteral("1 file stays in the Ready folder: its download isn't there any more, so it is the only one left.")
+                       : QStringLiteral("%1 files stay in the Ready folder: their downloads aren't there any more, so they are the only ones left.").arg(core::fmt::count(only)));
+    } else if (failed > 0) {
+        fail(failed == 1 ? QStringLiteral("1 file couldn't be taken out. Is it open in another program?") : QStringLiteral("%1 files couldn't be taken out. Are they open in another program?").arg(core::fmt::count(failed)));
+    } else {
+        log(text);
+        tell(text, QStringLiteral("ok"));
+    }
+    emit readyChanged();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1133,12 +1621,17 @@ void StagingPage::undoLast(bool ask)
 void StagingPage::downloadImdb()
 {
     if (m_imdbBusy) return;
-    if (!asks::sure(this, {QStringLiteral("Download IMDb's title list?"), QStringLiteral("It's a download of about 250 MB, kept as a file of about 60 MB in the app data folder, and takes a minute or two to prepare."),
+    const bool again = QFileInfo::exists(imdbDb());
+    if (!asks::sure(this, {again ? QStringLiteral("Download IMDb's title list again?") : QStringLiteral("Download IMDb's title list?"),
+                           QStringLiteral("It's a download of about 250 MB, kept as a file of about 60 MB in the app data folder, and takes a minute or two to prepare.%1")
+                               .arg(again ? QStringLiteral(" The list from before is used until then.") : QString()),
                            QStringLiteral("Download"), false, QStringLiteral("IMDb Titles")}))
         return;
     QDir().mkpath(m_imdbDir);
     m_imdbBusy = true;
     m_imdbBtn->setEnabled(false);
+    m_imdbError.clear();
+    sayAt(m_imdbBad, QString());
     emit statusChanged();
     const QList<QPair<QString, QString>> files = {{QString::fromLatin1(core::ImdbIndex::ratingsUrl()), QDir(m_imdbDir).filePath(QStringLiteral("title.ratings.tsv.gz"))},
                                                   {QString::fromLatin1(core::ImdbIndex::basicsUrl()), QDir(m_imdbDir).filePath(QStringLiteral("title.basics.tsv.gz"))}};
@@ -1151,10 +1644,7 @@ void StagingPage::downloadImdb()
         auto* out = new QFile(files.at(i).second + QStringLiteral(".part"), this);
         if (!out->open(QIODevice::WriteOnly | QIODevice::Truncate)) {
             delete out;
-            m_imdbBusy = false;
-            m_imdbBtn->setEnabled(true);
-            log(QStringLiteral("Can't write to %1.").arg(QDir::toNativeSeparators(m_imdbDir)));
-            emit statusChanged();
+            imdbFailed(QStringLiteral("Couldn't save the list in %1.").arg(QDir::toNativeSeparators(m_imdbDir)));
             return;
         }
         QNetworkRequest req{QUrl(files.at(i).first)};
@@ -1162,9 +1652,8 @@ void StagingPage::downloadImdb()
         QNetworkReply* reply = m_net->get(req);
         connect(reply, &QNetworkReply::readyRead, this, [reply, out] { out->write(reply->readAll()); });
         connect(reply, &QNetworkReply::downloadProgress, this, [this, i, files](qint64 got, qint64 total) {
-            m_imdbStatus->setText(QStringLiteral("Downloading %1 (%2 of 2): %3 of %4")
-                                      .arg(QUrl(files.at(i).first).fileName()).arg(i + 1)
-                                      .arg(core::fmt::size(got), total > 0 ? core::fmt::size(total) : QStringLiteral("?")));
+            m_imdbStatus->setText(total > 0 ? QStringLiteral("Downloading %1 (%2 of 2): %3 of %4").arg(QUrl(files.at(i).first).fileName()).arg(i + 1).arg(core::fmt::size(got), core::fmt::size(total))
+                                            : QStringLiteral("Downloading %1 (%2 of 2): %3").arg(QUrl(files.at(i).first).fileName()).arg(i + 1).arg(core::fmt::size(got)));
         });
         connect(reply, &QNetworkReply::finished, this, [this, reply, out, i, files, next] {
             out->write(reply->readAll());
@@ -1176,11 +1665,8 @@ void StagingPage::downloadImdb()
             out->deleteLater();
             if (!ok) {
                 QFile::remove(part);
-                m_imdbBusy = false;
-                m_imdbBtn->setEnabled(true);
-                log(QStringLiteral("Couldn't download IMDb's title list: %1").arg(err));
-                updateImdbCard();
-                emit statusChanged();
+                log(QStringLiteral("IMDb's title list: %1").arg(err));
+                imdbFailed(QStringLiteral("Couldn't download IMDb's title list. Check the internet connection, then try again."));
                 return;
             }
             QFile::remove(files.at(i).second);
@@ -1190,6 +1676,16 @@ void StagingPage::downloadImdb()
     };
     log(QStringLiteral("Downloading IMDb's title list…"));
     (*next)(0);
+}
+
+void StagingPage::imdbFailed(const QString& why)
+{
+    m_imdbBusy = false;
+    m_imdbBtn->setEnabled(true);
+    m_imdbError = why;
+    fail(why);
+    updateImdbCard();
+    emit statusChanged();
 }
 
 void StagingPage::buildImdb()
@@ -1209,12 +1705,14 @@ void StagingPage::buildImdb()
         QFile::remove(ratings);
         QMetaObject::invokeMethod(qApp, [self, ok, error] {
             if (!self) return;
+            if (!ok) return self->imdbFailed(QStringLiteral("The IMDb title list couldn't be made: %1").arg(error));
             self->m_imdbBusy = false;
             self->m_imdbBtn->setEnabled(true);
             self->updateImdbCard();
-            self->log(ok ? QStringLiteral("IMDb's title list is ready: matching again.") : QStringLiteral("The IMDb title list couldn't be made: %1").arg(error));
+            self->log(QStringLiteral("IMDb's title list is ready: matching again."));
+            self->tell(QStringLiteral("IMDb's title list is ready."), QStringLiteral("ok"));
             emit self->statusChanged();
-            if (ok) self->refresh();
+            self->refresh();
         }, Qt::QueuedConnection);
     });
     connect(t, &QThread::finished, t, &QObject::deleteLater);
@@ -1235,18 +1733,21 @@ void StagingPage::loadMemory()
     for (auto it = shows.begin(); it != shows.end(); ++it) m_showMatches.insert(it.key(), MediaMatch::fromJson(it.value().toObject()));
     for (const QJsonValue& v : o.value(QLatin1String("left_out")).toArray()) m_leftOut.insert(v.toString());
     for (const QJsonValue& v : o.value(QLatin1String("runs")).toArray()) m_runs << v.toObject();
+    const QJsonObject made = o.value(QLatin1String("made")).toObject();
+    for (auto it = made.begin(); it != made.end(); ++it) m_made.insert(it.key(), it.value().toString());
 }
 
 void StagingPage::saveMemory()
 {
-    QJsonObject files, shows;
+    QJsonObject files, shows, made;
     for (auto it = m_fileMatches.cbegin(); it != m_fileMatches.cend(); ++it) files[it.key()] = it.value().toJson();
     for (auto it = m_showMatches.cbegin(); it != m_showMatches.cend(); ++it) shows[it.key()] = it.value().toJson();
+    for (auto it = m_made.cbegin(); it != m_made.cend(); ++it) made[it.key()] = it.value();
     QJsonArray left, runs;
     for (const QString& p : std::as_const(m_leftOut)) left.append(p);
     for (const QJsonObject& r : std::as_const(m_runs)) runs.append(r);
-    const QJsonObject o{{QStringLiteral("files"), files}, {QStringLiteral("shows"), shows},
-                        {QStringLiteral("left_out"), left}, {QStringLiteral("runs"), runs}};
+    const QJsonObject o{{QStringLiteral("files"), files}, {QStringLiteral("shows"), shows}, {QStringLiteral("left_out"), left},
+                        {QStringLiteral("runs"), runs},   {QStringLiteral("made"), made}};
     QSaveFile f(QDir(appdata::folder()).filePath(QStringLiteral("staging.json")));
     if (f.open(QIODevice::WriteOnly)) {
         f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
@@ -1279,8 +1780,30 @@ void StagingPage::resetView()
 
 bool StagingPage::eventFilter(QObject* watched, QEvent* e)
 {
-    if (m_table && watched == m_table->viewport() && e->type() == QEvent::Resize)
-        m_emptyText->setGeometry(m_table->viewport()->rect().adjusted(20, 20, -20, -20));
+    if (m_table && watched == m_table->viewport() && e->type() == QEvent::MouseButtonDblClick) m_doubleAt = static_cast<QMouseEvent*>(e)->position().toPoint();
+    if (e->type() == QEvent::KeyPress) {
+        auto* k = static_cast<QKeyEvent*>(e);
+        if (watched == m_search && k->key() == Qt::Key_Escape && !m_search->text().isEmpty()) {
+            m_search->clear();
+            return true;
+        }
+        if (watched == m_table && k->modifiers() == Qt::NoModifier) {
+            const QList<int> rows = selectedSourceRows();
+            const bool enter = k->key() == Qt::Key_Return || k->key() == Qt::Key_Enter;
+            if (!rows.isEmpty() && enter) {
+                chooseMatch(rows);
+                return true;
+            }
+            if (!rows.isEmpty() && k->key() == Qt::Key_Space) {          // ticks all chosen ones; once more: none
+                setIncluded(rows, std::any_of(rows.cbegin(), rows.cend(), [this](int r) { return !m_model->rows().at(r).included; }));
+                return true;
+            }
+            if (!rows.isEmpty() && k->key() == Qt::Key_Delete) {
+                setIncluded(rows, false);
+                return true;
+            }
+        }
+    }
     return Page::eventFilter(watched, e);
 }
 

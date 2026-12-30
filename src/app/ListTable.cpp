@@ -191,7 +191,7 @@ void ListTable::setColumns(const ListColumns& columns, QByteArray* state, QStrin
     disconnect(hh, &QHeaderView::sectionHandleDoubleClicked, this, nullptr);
     connect(hh, &QHeaderView::sectionHandleDoubleClicked, this, &ListTable::fitToContents);
     connect(hh, &QHeaderView::sectionResized, this, [this](int section, int, int width) {
-        if (m_loading || m_fitting) return;
+        if (m_loading || m_fitting || width == 0) return;   // (0: Qt hides a column again after a new sort; it wasn't dragged)
         if (section >= 0 && section < m_want.size()) m_want[section] = width;
         setDragged(section, true);
         if (section == m_cols.fill) setFit(false);   // dragged by hand: that width stays

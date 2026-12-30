@@ -55,7 +55,7 @@ QStringList rsyncArgs(const Options& o)
 
 bool parseProgress(const QString& line, Progress* p)
 {
-    static const QRegularExpression re(QStringLiteral("^\\s*([\\d,.]+)\\s+(\\d+)%\\s+(\\S+)\\s+(\\d+:\\d+:\\d+)"));
+    static const QRegularExpression re(QStringLiteral("^\\s*([\\d,.]+)\\s+(\\d+)%\\s+(\\S+)\\s+(\\d+:\\d+:\\d+)(?:\\s*\\([^)]*\\))?(.*)$"));
     const auto m = re.match(line);
     if (!m.hasMatch()) return false;
     QString bytes = m.captured(1);
@@ -64,7 +64,41 @@ bool parseProgress(const QString& line, Progress* p)
     p->percent = m.captured(2).toInt();
     p->speed = m.captured(3);
     p->timeLeft = m.captured(4);
+    p->after = m.captured(5).trimmed();
     return true;
+}
+
+QString printedName(const QString& printed)
+{
+    if (!printed.contains(QLatin1String("\\#"))) return printed;
+    const QByteArray in = printed.toUtf8();
+    QByteArray out;
+    const auto octal = [&in](qsizetype i) { return i < in.size() && in.at(i) >= '0' && in.at(i) <= '7'; };
+    for (qsizetype i = 0; i < in.size(); ++i) {
+        if (in.at(i) == '\\' && i + 4 < in.size() && in.at(i + 1) == '#' && octal(i + 2) && octal(i + 3) && octal(i + 4)) {
+            out += char((in.at(i + 2) - '0') * 64 + (in.at(i + 3) - '0') * 8 + (in.at(i + 4) - '0'));
+            i += 4;
+        } else {
+            out += in.at(i);
+        }
+    }
+    return QString::fromUtf8(out);
+}
+
+int secondsOf(const QString& timeLeft)
+{
+    const QStringList p = timeLeft.split(QLatin1Char(':'));
+    return p.size() == 3 ? p.at(0).toInt() * 3600 + p.at(1).toInt() * 60 + p.at(2).toInt() : -1;
+}
+
+QString tellingLine(const QStringList& lines)
+{
+    for (const char* cause : {"Permission denied (publickey", "Host key verification failed", "command not found", "No space left", "Permission denied"})
+        for (const QString& l : lines)
+            if (l.contains(QLatin1String(cause), Qt::CaseInsensitive)) return l;
+    for (const QString& l : lines)
+        if (!l.startsWith(QLatin1String("rsync error:"))) return l;
+    return lines.value(lines.size() - 1);
 }
 
 double speedOf(const QString& text)
@@ -96,7 +130,9 @@ QString explain(int exitCode, const QString& last)
 #else
         return QStringLiteral("rsync isn't installed on the server.");
 #endif
-    if (last.contains(QLatin1String("No space left"), Qt::CaseInsensitive)) return QStringLiteral("The server's drive is full.");
+    if (last.contains(QLatin1String("No space left"), Qt::CaseInsensitive)) return QStringLiteral("The drive the files go to is full.");
+    if (last.contains(QLatin1String("Permission denied"), Qt::CaseInsensitive))
+        return QStringLiteral("Your user may not write to the folder the files go to.");
     switch (exitCode) {
     case 0: return {};
     case 20: return QStringLiteral("Stopped.");

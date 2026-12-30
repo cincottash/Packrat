@@ -87,6 +87,14 @@ QString sendProblem(const QString& from, const QString& to, const QStringList& f
     return {};
 }
 
+qint64 freeSpace(const QString& folder)
+{
+    QString at = plain(folder);
+    while (!at.isEmpty() && !QFileInfo::exists(at)) at = parentOf(at);
+    const QStorageInfo drive(at);
+    return !at.isEmpty() && drive.isValid() && drive.isReady() ? drive.bytesAvailable() : -1;
+}
+
 bool onOwnDrive(const QString& folder)
 {
     const QString path = plain(folder);
@@ -126,7 +134,7 @@ QString folderProblem(const QString& typed)
     if (!QDir::isAbsolutePath(path)) return QStringLiteral("Type the whole path, for example %1.").arg(example);
 #ifdef Q_OS_WIN
     if (path.size() > 1 && path.at(1) == QLatin1Char(':') && !QFileInfo::exists(path.left(2) + QLatin1Char('/')))
-        return QStringLiteral("There is no drive %1 on this computer.").arg(path.left(2).toUpper());
+        return QStringLiteral("There is no drive %1 now. Is it connected?").arg(path.left(2).toUpper());
 #endif
     if (const QFileInfo fi(path); fi.exists() && !fi.isDir()) return QStringLiteral("That is a file, not a folder.");
     return {};

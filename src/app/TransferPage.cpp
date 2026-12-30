@@ -7,15 +7,20 @@
 #include "FileDialogs.h"
 #include "ListTable.h"
 #include "MenuHelp.h"
+#include "PageTable.h"
 #include "PathCombo.h"
 #include "PathField.h"
 #include "ServerDialog.h"
+#include "SentFiles.h"
 #include "SshConnection.h"
 #include "StagingPage.h"
+#include "Themes.h"
 #include "core/Folders.h"
 #include "core/Format.h"
+#include "core/RemoteOps.h"
 #include "core/Rsync.h"
 #include "core/SshKeys.h"
+#include "core/Staging.h"
 
 #include <QButtonGroup>
 #include <QCheckBox>
@@ -31,18 +36,21 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QHostAddress>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
 #include <QMenu>
-#include <QMessageBox>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRegularExpression>
 #include <QScrollArea>
+#include <QSet>
 #include <QSortFilterProxyModel>
 #include <QStandardItemModel>
 #include <QStandardPaths>
+#include <QStyle>
 #include <QTime>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -65,6 +73,31 @@ QLabel* note(const QString& text)
     l->setWordWrap(true);
     return l;
 }
+
+QLabel* redLine()                             // what is wrong with a field, right under it
+{
+    auto* l = new QLabel;
+    l->setProperty("tone", QStringLiteral("err"));
+    l->setWordWrap(true);
+    l->hide();
+    return l;
+}
+
+void sayAt(QLabel* line, const QString& text)
+{
+    line->setText(core::fmt::breakable(text));
+    line->setVisible(!text.isEmpty());
+}
+
+const QString kSent = QStringLiteral("✓ Sent"), kThere = QStringLiteral("✓ Already There"), kFailed = QStringLiteral("✕ Failed"),
+              kWaiting = QStringLiteral("Waiting"), kSending = QStringLiteral("Sending"), kStopped = QStringLiteral("Stopped");
+bool hasArrived(const QString& status) { return status == kSent || status == kThere; }
+QString files(qsizetype n) { return core::fmt::countOf(n, QStringLiteral("file"), QStringLiteral("files")); }
+
+struct Copied {                               // what came of the built-in copy
+    QStringList errors;
+    QString halt;                             // why it ended before the last file
+};
 }  // namespace
 
 bool TransferPage::wslAvailable()
@@ -127,14 +160,18 @@ QWidget* TransferPage::buildLeft()
     lay->addWidget(m_cards->make(kTransfer, &b));
 
     b->addWidget(new QLabel(QStringLiteral("Send From")));
+    const QString chooseText = QStringLiteral("Choose…");
     m_from = new PathField(QDir::toNativeSeparators(m_s.transferFrom));
     m_from->setToolTip(QStringLiteral("Its contents are sent, keeping their folders. Empty: the Staging page's Ready folder."));
-    auto* fromBrowse = new QPushButton(QStringLiteral("Browse…"));
+    auto* fromBrowse = new QPushButton(chooseText);
+    fromBrowse->setToolTip(QStringLiteral("Chooses the folder whose files are sent."));
     auto* r1 = new QHBoxLayout;
     r1->addWidget(m_from, 1);
     r1->addWidget(fromBrowse);
     b->addLayout(r1);
+    b->addWidget(m_fromLine = redLine());
     connect(m_from, &QLineEdit::editingFinished, this, [this] {
+        if (QDir::fromNativeSeparators(m_from->text().trimmed()) == m_s.transferFrom) return;
         m_s.transferFrom = QDir::fromNativeSeparators(m_from->text().trimmed());
         saveSettingsSoon();
         listFiles();
@@ -157,6 +194,8 @@ QWidget* TransferPage::buildLeft()
     (m_s.transferTarget == QLatin1String("folder") ? m_toFolder : m_toServer)->setChecked(true);
     // One folder was kept for both targets until 0.1.4.
     if (m_s.transferTarget == QLatin1String("folder") && m_s.transferFolder.isEmpty()) m_s.transferFolder = std::exchange(m_s.transferTo, QString());
+    static const QRegularExpression ofWindows(QStringLiteral("^([A-Za-z]:|\\\\\\\\)"));   // (taken over from the other choice: never a folder on the server)
+    if (ofWindows.match(m_s.transferTo).hasMatch()) m_s.transferTo.clear();
     // What belongs to a target is right under it, and only seen while it is the one chosen.
     b->addWidget(m_toServer);
     m_serverPart = new QWidget;
@@ -169,17 +208,27 @@ QWidget* TransferPage::buildLeft()
     m_addServer->setToolTip(QStringLiteral("Its address, user name, and a password or key"));
     connect(m_addServer, &QPushButton::clicked, this, &TransferPage::serversWanted);
     sv->addWidget(m_addServer);
+    m_onServerName = new QLabel(QStringLiteral("Folder on the Server"));
+    sv->addWidget(m_onServerName);
     m_onServer = new PathField(m_s.transferTo);
-    m_onServer->setToolTip(QStringLiteral("The folder on the server the files go to. Empty: the server's media folder."));
+    m_onServer->setToolTip(QStringLiteral("The folder on the server that holds your Movies and TV folders. Empty: the one from the server's settings."));
+    m_onServerName->setBuddy(m_onServer);
     sv->addWidget(m_onServer);
+    sv->addWidget(m_serverLine = redLine());
+    sv->addWidget(m_serverLands = note(QString()));
     b->addWidget(m_serverPart);
     b->addWidget(m_toFolder);
     m_folderPart = new QWidget;
-    auto* r2 = new QHBoxLayout(m_folderPart);
-    r2->setContentsMargins(0, 0, 0, 0);
+    auto* fv = new QVBoxLayout(m_folderPart);
+    fv->setContentsMargins(0, 0, 0, 0);
+    auto* r2 = new QHBoxLayout;
+    fv->addLayout(r2);
+    fv->addWidget(m_folderLine = redLine());
+    fv->addWidget(m_folderLands = note(QString()));
     m_to = new PathField(QDir::toNativeSeparators(m_s.transferFolder));
-    m_to->setPlaceholderText(QStringLiteral("Choose the Folder"));
-    m_toBrowse = new QPushButton(QStringLiteral("Browse…"));
+    m_to->setPlaceholderText(QStringLiteral("The Folder"));
+    m_toBrowse = new QPushButton(chooseText);
+    m_toBrowse->setToolTip(QStringLiteral("Chooses the folder the files go to."));
     r2->addWidget(m_to, 1);
     r2->addWidget(m_toBrowse);
     b->addWidget(m_folderPart);
@@ -187,18 +236,25 @@ QWidget* TransferPage::buildLeft()
         m_s.transferTarget = m_toFolder->isChecked() ? QStringLiteral("folder") : QStringLiteral("server");
         m_serverPart->setVisible(m_toServer->isChecked());
         m_folderPart->setVisible(m_toFolder->isChecked());
-        const core::SshProfile* p = server();
-        m_onServer->setPlaceholderText(p && !p->mediaFolder.isEmpty() ? p->mediaFolder : QStringLiteral("Folder on the Server"));
-        if (m_toFolder->isChecked() && m_method->currentData().toString() == QLatin1String("sftp")) m_method->setCurrentIndex(0);
-        m_method->setEnabled(m_toServer->isChecked());
+        {   // Into a folder, rsync does it; the choice for servers is kept.
+            const QSignalBlocker quiet(m_method);
+            m_method->setCurrentIndex(qMax(0, m_method->findData(m_toFolder->isChecked() ? QStringLiteral("rsync") : m_s.transferMethod)));
+        }
+        m_methodNote->setText(methodNote());
         saveSettingsSoon();
+        idle();
+        markKnown();
         updateButtons();
     };
     m_serverPart->setVisible(m_toServer->isChecked());
     m_folderPart->setVisible(m_toFolder->isChecked());
     connect(m_onServer, &QLineEdit::editingFinished, this, [this] { m_s.transferTo = m_onServer->text().trimmed(); saveSettingsSoon(); updateButtons(); });
-    connect(m_onServer, &QLineEdit::textChanged, this, &TransferPage::updateButtons);
-    connect(m_to, &QLineEdit::textChanged, this, &TransferPage::updateButtons);
+    for (QLineEdit* e : {m_onServer, m_to})
+        connect(e, &QLineEdit::textChanged, this, [this] {
+            idle();
+            markKnown();
+            updateButtons();
+        });
     connect(m_to, &QLineEdit::editingFinished, this, [this] { m_s.transferFolder = QDir::fromNativeSeparators(m_to->text().trimmed()); saveSettingsSoon(); updateButtons(); });
     connect(m_toBrowse, &QPushButton::clicked, this, [this] {
         const QString f = QFileDialog::getExistingDirectory(this, QStringLiteral("Send To"), m_to->text(), filedialogs::options(QFileDialog::ShowDirsOnly));
@@ -217,12 +273,8 @@ QWidget* TransferPage::buildLeft()
     m_method = new QComboBox;
 #ifdef Q_OS_WIN
     const QString rsyncName = QStringLiteral("rsync (Through WSL)");
-    const QString rsyncNote = QStringLiteral("rsync runs in WSL and signs in with WSL's own SSH key, as when it's run by hand. "
-                                             "It sends only what's new or changed, and carries on where a stopped run ended.");
 #else
     const QString rsyncName = QStringLiteral("rsync");
-    const QString rsyncNote = QStringLiteral("rsync signs in with the server's SSH key, as when it's run by hand. "
-                                             "It sends only what's new or changed, and carries on where a stopped run ended.");
 #endif
     m_method->addItem(rsyncName, QStringLiteral("rsync"));
     m_method->addItem(QStringLiteral("Built-In Copy (SFTP)"), QStringLiteral("sftp"));
@@ -231,12 +283,9 @@ QWidget* TransferPage::buildLeft()
     b->addLayout(form);
     m_methodNote = note(QString());
     b->addWidget(m_methodNote);
-    auto methodChanged = [this, rsyncNote] {
-        m_s.transferMethod = m_method->currentData().toString();
-        m_methodNote->setText(m_s.transferMethod == QLatin1String("rsync")
-                                  ? rsyncNote
-                                  : QStringLiteral("The app copies the files itself with the server's sign-in from the Files page. "
-                                                   "Files already there with the same size are skipped."));
+    auto methodChanged = [this] {
+        if (m_toServer->isChecked()) m_s.transferMethod = m_method->currentData().toString();
+        m_methodNote->setText(methodNote());
         saveSettingsSoon();
         updateButtons();
     };
@@ -249,6 +298,7 @@ QWidget* TransferPage::buildLeft()
     b->addWidget(m_remove);
     connect(m_toServer, &QRadioButton::toggled, this, targetChanged);
     methodChanged();
+    m_fields = {m_from, fromBrowse, m_toServer, m_toFolder, m_serverPart, m_folderPart, m_remove};
     lay->addStretch(1);
     QTimer::singleShot(0, this, targetChanged);
 
@@ -286,17 +336,16 @@ QWidget* TransferPage::buildRight()
     m_files->setTextElideMode(Qt::ElideMiddle);
     m_files->setMinimumHeight(150);
     // File takes the spare width (until its own edge is dragged); Size and Status keep theirs.
-    m_files->setColumns({QStringLiteral("transfer"), {520, 100, 130}, 0, 220, 50, 0, Qt::AscendingOrder},
-                        &m_s.transferTableState, &m_s.tablesKeepWidths);
+    ListColumns columns{QStringLiteral("transfer"), {520, 100, 130}, 0, 220, 50, 0, Qt::AscendingOrder};
+    columns.goFirst = {1};
+    columns.longest = {{2, kThere}};
+    m_files->setColumns(columns, &m_s.transferTableState, &m_s.tablesKeepWidths);
+    m_files->installEventFilter(this);   // Delete
     connect(m_files, &ListTable::columnsChanged, this, &TransferPage::saveSettingsSoon);
     m_files->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_files, &QWidget::customContextMenuRequested, this, &TransferPage::fileMenu);
     b->addWidget(m_files, 1);
-    m_emptyText = new QLabel(m_files->viewport());
-    m_emptyText->setObjectName(QStringLiteral("emptyText"));
-    m_emptyText->setAlignment(Qt::AlignCenter);
-    m_emptyText->setAttribute(Qt::WA_TransparentForMouseEvents);
-    m_files->viewport()->installEventFilter(this);   // keeps the empty text centred
+    m_emptyText = new pagetable::EmptyText(m_files);
     m_summary = note(QString());
     b->addWidget(m_summary);
 
@@ -308,7 +357,7 @@ QWidget* TransferPage::buildRight()
     m_bar->setRange(0, 100);
     m_bar->setTextVisible(false);
     b->addWidget(m_bar);
-    m_stats = note(QString());
+    m_stats = note(QStringLiteral(" "));   // (its line is there from the start)
     b->addWidget(m_stats);
 
     lay->addWidget(m_cards->make(kActivity, &b), 1);
@@ -380,7 +429,13 @@ void TransferPage::fileMenu(const QPoint& pos)
     QMenu m(this);
     m.setToolTipsVisible(true);
     QAction* leave = m.addAction(QStringLiteral("Remove from the List"), this, &TransferPage::leaveOutSelected);
+    leave->setShortcut(QKeySequence(Qt::Key_Delete));
+    leave->setShortcutVisibleInContextMenu(true);
     menus::setAvailable(leave, !m_running, running, QStringLiteral("Leaves the file out of this transfer; it stays in the folder. Refresh lists it again."));
+    bool arrived = false;
+    for (const QModelIndex& i : m_files->selectionModel()->selectedRows()) arrived = arrived || hasArrived(statusOf(m_fileSort->mapToSource(i).row()));
+    menus::setAvailable(m.addAction(QStringLiteral("Send Again"), this, &TransferPage::sendAgain), arrived && !m_running,
+                        m_running ? running : QStringLiteral("It hasn't been sent yet."), QStringLiteral("Counts as not sent, for example after it was deleted on the server."));
     const QString local = QDir(source()).filePath(pathOf(m_fileSort->mapToSource(at).row()));   // the list is sorted: the model's row
     QAction* show = m.addAction(QStringLiteral("Show in Folder"), this, [local] {
         QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(local).absolutePath()));
@@ -407,6 +462,7 @@ void TransferPage::leaveOutSelected()
     m_total = qMax<qint64>(0, m_total);
     showSummary();
     updateEmptyText();
+    idle();
     updateButtons();
     emit badgeChanged();
 }
@@ -414,15 +470,15 @@ void TransferPage::leaveOutSelected()
 void TransferPage::showSummary()
 {
     const QString from = source();
-    if (from.isEmpty() || !QFileInfo(from).isDir()) {
-        m_summary->setText(QStringLiteral("%1 doesn't exist yet: the Staging page's Add to Ready Folder makes it.")
-                               .arg(core::fmt::breakable(QDir::toNativeSeparators(from))));
+    if (!m_fromBad.isEmpty() || !QFileInfo(from).isDir()) {
+        m_summary->setText(m_fromBad.isEmpty() && !from.isEmpty() ? QStringLiteral("%1 doesn't exist yet: the Staging page's Add to Ready Folder makes it.")
+                                                                        .arg(core::fmt::breakable(QDir::toNativeSeparators(from)))
+                                                                  : QString());
         return;
     }
-    QString text = QStringLiteral("%1, %2, in %3").arg(core::fmt::countOf(m_fileModel->rowCount(), QStringLiteral("file"), QStringLiteral("files")),
-                                                       core::fmt::size(m_total), core::fmt::breakable(QDir::toNativeSeparators(from)));
-    if (!m_leftOut.isEmpty())
-        text += QStringLiteral(" (%1 left out: Refresh lists them again)").arg(core::fmt::countOf(m_leftOut.size(), QStringLiteral("file"), QStringLiteral("files")));
+    QString text = QStringLiteral("%1, %2, in %3").arg(files(m_fileModel->rowCount()), core::fmt::size(m_total), core::fmt::breakable(QDir::toNativeSeparators(from)));
+    if (!m_leftOut.isEmpty()) text += QStringLiteral(" (%1 left out: Refresh lists them again)").arg(files(m_leftOut.size()));
+    else if (m_fileModel->rowCount() > 0) text += QStringLiteral(". The Delete key leaves out the chosen ones.");
     m_summary->setText(text);
 }
 
@@ -434,9 +490,22 @@ void TransferPage::unitsChanged()
     if (m_fileModel->rowCount() > 0 || !m_leftOut.isEmpty()) showSummary();
 }
 
+void TransferPage::applyLook()
+{
+    for (int i = 0; i < m_fileModel->rowCount(); ++i) {       // the statuses' colors
+        const QString st = statusOf(i), tip = m_fileModel->item(i, 2)->toolTip();
+        m_fileModel->item(i, 2)->setText(QString());
+        setStatus(i, st, tip);
+    }
+}
+
 QString TransferPage::source() const
 {
-    if (!m_s.transferFrom.isEmpty()) return m_s.transferFrom;
+    return m_s.transferFrom.isEmpty() ? readyFolder() : m_s.transferFrom;
+}
+
+QString TransferPage::readyFolder() const
+{
     if (!m_s.readyFolder.isEmpty()) return m_s.readyFolder;
     QString staging = m_s.stagingFolder;
     if (staging.isEmpty()) {
@@ -462,65 +531,128 @@ void TransferPage::serversChanged()
     const bool any = !m_s.servers.isEmpty();   // none: the button to add one is at the drop-down's place
     m_serverCombo->setVisible(any);
     m_onServer->setVisible(any);
+    m_onServerName->setVisible(any);
     m_addServer->setVisible(!any);
     const int i = m_serverCombo->findData(m_s.transferServer);
     m_serverCombo->setCurrentIndex(qMax(0, i));
     m_s.transferServer = m_serverCombo->currentData().toString();
+    markKnown();
     updateButtons();
 }
 
 void TransferPage::listFiles()
 {
     if (m_running) return;
-    m_from->setPlaceholderText(QDir::toNativeSeparators(source()));
-    m_fileModel->setRowCount(0);
-    m_total = 0;
     m_leftOut.clear();   // everything in the folder is listed again
+    idle();
+    read(false);
+}
+
+void TransferPage::look()
+{
+    if (!m_running) read(true);   // (after a transfer it is read again anyway)
+}
+
+void TransferPage::showEvent(QShowEvent* e)
+{
+    Page::showEvent(e);
+    look();
+}
+
+// quiet: files that are listed already keep their status, and an unchanged list stays as it is.
+void TransferPage::read(bool quiet)
+{
+    m_from->setPlaceholderText(QDir::toNativeSeparators(source()));
     const QString from = source();
-    if (from.isEmpty() || !QFileInfo(from).isDir()) {
-        showSummary();
-        updateEmptyText();
-        updateButtons();
-        return;
+    m_fromBad = m_s.transferFrom.isEmpty() ? QString() : core::folderProblem(from);
+    const bool there = !from.isEmpty() && m_fromBad.isEmpty() && QFileInfo(from).isDir();
+    if (!there && m_fromBad.isEmpty() && !m_s.transferFrom.isEmpty()) m_fromBad = QStringLiteral("This folder isn't there now.");
+    QList<QPair<QString, qint64>> found;
+    if (there) {
+        const QDir base(from);
+        QDirIterator it(from, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QFileInfo f = it.nextFileInfo();
+            const QString rel = base.relativeFilePath(f.filePath());
+            if (!m_leftOut.contains(rel)) found << qMakePair(rel, f.size());
+        }
     }
-    QStringList files;
-    QDirIterator it(from, QDir::Files, QDirIterator::Subdirectories);
-    while (it.hasNext()) files << QDir(from).relativeFilePath(it.next());
-    std::sort(files.begin(), files.end(), [](const QString& a, const QString& b) { return a.compare(b, Qt::CaseInsensitive) < 0; });
-    QList<QList<QStandardItem*>> rows;
-    rows.reserve(files.size());
-    for (const QString& f : std::as_const(files)) {
-        const qint64 size = QFileInfo(QDir(from).filePath(f)).size();
-        m_total += size;
-        auto* name = new QStandardItem(QDir::toNativeSeparators(f));
-        name->setData(f, kPathRole);
-        name->setData(f.toLower(), kSortRole);
-        auto* sz = new QStandardItem(core::fmt::size(size));
-        sz->setData(size, kSortRole);   // by value: "2.1 GB" above "900 MB"; shown again in other units (View > Units)
-        sz->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        rows << QList<QStandardItem*>{name, sz, statusItem(QStringLiteral("Waiting"))};
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first.compare(b.first, Qt::CaseInsensitive) < 0; });
+    QHash<QString, QPair<QString, QString>> before;           // path -> its status and tip
+    QList<QPair<QString, qint64>> listed;
+    for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+        const qint64 size = m_fileModel->item(i, 1)->data(kSortRole).toLongLong();
+        listed << qMakePair(pathOf(i), size);
+        if (quiet) before.insert(pathOf(i) + QLatin1Char('|') + QString::number(size), {statusOf(i), m_fileModel->item(i, 2)->toolTip()});
     }
-    for (const QList<QStandardItem*>& r : std::as_const(rows)) m_fileModel->appendRow(r);
-    m_files->resortNow();
+    if (!quiet || listed != found) {
+        m_fileModel->setRowCount(0);
+        m_total = 0;
+        m_tops.clear();
+        for (const auto& [f, size] : std::as_const(found)) {
+            m_total += size;
+            if (const QString top = f.section(QLatin1Char('/'), 0, 0); top != f && !m_tops.contains(top)) m_tops << top;
+            auto* name = new QStandardItem(QDir::toNativeSeparators(f));
+            name->setData(f, kPathRole);
+            name->setData(f.toLower(), kSortRole);
+            auto* sz = new QStandardItem(core::fmt::size(size));
+            sz->setData(size, kSortRole);   // by value: "2.1 GB" above "900 MB"; shown again in other units (View > Units)
+            sz->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            m_fileModel->appendRow(QList<QStandardItem*>{name, sz, new QStandardItem});
+            const auto was = before.value(f + QLatin1Char('|') + QString::number(size), {kWaiting, QString()});
+            setStatus(m_fileModel->rowCount() - 1, was.first, was.second);
+        }
+        m_files->resortNow();
+        markKnown();
+    }
     showSummary();
     updateEmptyText();
     updateButtons();
     emit badgeChanged();
 }
 
-QStandardItem* TransferPage::statusItem(const QString& text)
+// What went to this place before, with the same size. (What failed or was stopped says so until something changes.)
+void TransferPage::markKnown()
 {
-    auto* st = new QStandardItem(text);
-    st->setData(text.toLower(), kSortRole);
-    return st;
+    if (m_running || !m_fileModel || !m_remove) return;
+    for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+        const SentFiles::One* one = SentFiles::all().sentTo(placeOf(pathOf(i)), m_fileModel->item(i, 1)->data(kSortRole).toLongLong());
+        if (one) setStatus(i, statusOf(i) == kThere ? kThere : kSent, QStringLiteral("Sent on %1.").arg(core::fmt::moment(one->when)));
+        else if (hasArrived(statusOf(i))) setStatus(i, kWaiting);
+    }
+    emit badgeChanged();
 }
 
-void TransferPage::setStatus(int row, const QString& text)
+int TransferPage::waiting() const
+{
+    int n = 0;
+    for (int i = 0; i < m_fileModel->rowCount(); ++i) n += !hasArrived(statusOf(i));
+    return n;
+}
+
+void TransferPage::sendAgain()
+{
+    if (m_running) return;
+    QStringList places;
+    for (const QModelIndex& i : m_files->selectionModel()->selectedRows()) places << placeOf(pathOf(m_fileSort->mapToSource(i).row()));
+    SentFiles::all().forget(places);
+    idle();
+    markKnown();
+    updateButtons();
+}
+
+void TransferPage::setStatus(int row, const QString& text, const QString& tip)
 {
     QStandardItem* st = m_fileModel->item(row, 2);
-    if (!st || st->text() == text) return;
+    if (!st) return;
+    st->setToolTip(tip);
+    if (st->text() == text) return;
     st->setText(text);
     st->setData(text.toLower(), kSortRole);
+    const themes::Theme& t = themes::forChoice(m_s.theme);
+    const QString color = hasArrived(text) ? QStringLiteral("ok") : text == kFailed ? QStringLiteral("err") : text == kSending ? QStringLiteral("accent")
+                        : text == kWaiting ? QStringLiteral("muted") : QString();
+    st->setData(color.isEmpty() ? QVariant() : QVariant(QColor(t.c(color))), Qt::ForegroundRole);
 }
 
 QString TransferPage::statusOf(int row) const
@@ -538,51 +670,148 @@ QString TransferPage::pathOf(int row) const
 void TransferPage::updateEmptyText()
 {
     const bool empty = m_fileModel->rowCount() == 0;
-    m_emptyText->setText(empty ? QStringLiteral("No Files Chosen Yet") : QString());
-    m_emptyText->setVisible(empty);
-    m_emptyText->setGeometry(m_files->viewport()->rect().adjusted(20, 20, -20, -20));
+    const bool ready = m_s.transferFrom.isEmpty();
+    m_emptyText->show(!m_leftOut.isEmpty() ? QStringLiteral("Every File Is Left Out\n\nRefresh lists them again.")
+                      : ready ? QStringLiteral("Nothing to Send\n\nOn the Staging page, Add to Ready Folder puts named films and shows here.")
+                              : QStringLiteral("Nothing to Send\n\nThere are no files in the folder under Send From."), empty);
 }
 
 bool TransferPage::eventFilter(QObject* watched, QEvent* e)
 {
-    if (m_files && watched == m_files->viewport() && e->type() == QEvent::Resize)
-        m_emptyText->setGeometry(m_files->viewport()->rect().adjusted(20, 20, -20, -20));
+    if (watched == m_files && e->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Delete) {
+        leaveOutSelected();
+        return true;
+    }
     return Page::eventFilter(watched, e);
 }
 
-// Where the files go: a folder on the server (its media folder when none is typed), or one on this computer.
+QString TransferPage::methodNote() const
+{
+    if (!withRsync()) return QStringLiteral("The app copies the files itself with the server's sign-in from the Files page. Files already there with the same size are skipped.");
+#ifdef Q_OS_WIN
+    if (m_toServer->isChecked())
+        return QStringLiteral("rsync runs in WSL and signs in with WSL's own SSH key, as when it's run by hand. "
+                              "It sends only what's new or changed, and carries on where a stopped run ended.");
+#else
+    if (m_toServer->isChecked())
+        return QStringLiteral("rsync signs in with the server's SSH key, as when it's run by hand. "
+                              "It sends only what's new or changed, and carries on where a stopped run ended.");
+#endif
+    return QStringLiteral("rsync sends only what's new or changed, and carries on where a stopped run ended.");
+}
+
+bool TransferPage::withRsync() const { return !m_toServer->isChecked() || m_method->currentData().toString() == QLatin1String("rsync"); }
+
+// The server's media folder. When that is the Movies folder itself and a folder Movies is sent, the one above it: the films
+// would land in Movies/Movies otherwise.
+QString TransferPage::usualOnServer() const
+{
+    if (!server()) return {};
+    QString folder = server()->mediaFolder;
+    while (folder.size() > 1 && folder.endsWith(QLatin1Char('/'))) folder.chop(1);
+    const QStringList tops = !m_tops.isEmpty() ? m_tops : m_s.transferFrom.isEmpty() ? QStringList{QStringLiteral("Movies"), QStringLiteral("TV")} : QStringList();
+    return folder.startsWith(QLatin1Char('/')) && tops.contains(folder.section(QLatin1Char('/'), -1)) ? core::parentRemote(folder) : folder;
+}
+
+// Where the files go: a folder on the server (its usual one when none is typed), or one on this computer.
 QString TransferPage::target() const
 {
     if (!m_toServer->isChecked()) return QDir::fromNativeSeparators(m_to->text().trimmed());
     const QString typed = m_onServer->text().trimmed();
-    return typed.isEmpty() && server() ? server()->mediaFolder : typed;
+    return typed.isEmpty() ? usualOnServer() : typed;
+}
+
+QString TransferPage::placeOf(const QString& relative) const
+{
+    if (!m_toServer->isChecked()) return QDir::cleanPath(target() + QLatin1Char('/') + relative);
+    return server() ? server()->name + QLatin1Char(':') + QDir::cleanPath(core::joinRemote(target(), relative)) : QString();
+}
+
+QString TransferPage::placeName() const
+{
+    return m_toServer->isChecked() && server() ? QStringLiteral("%1 on %2").arg(target(), server()->name) : QDir::toNativeSeparators(target());
+}
+
+QString TransferPage::landsText() const
+{
+    if (m_tops.isEmpty() || target().isEmpty()) return {};
+    const auto at = [this](const QString& top) {
+        const QString path = m_toServer->isChecked() ? core::joinRemote(target(), top) : QDir::toNativeSeparators(QFileInfo(QDir::cleanPath(target())).fileName() + QLatin1Char('/') + top);   // (all of it is in the field)
+        return core::fmt::breakable(path);
+    };
+    const bool films = m_tops.contains(QLatin1String("Movies")), shows = m_tops.contains(QLatin1String("TV"));
+    if (films && shows) return QStringLiteral("Films land in %1, shows in %2.").arg(at(QStringLiteral("Movies")), at(QStringLiteral("TV")));
+    if (films || shows) return (films ? QStringLiteral("Films land in %1.") : QStringLiteral("Shows land in %1.")).arg(at(films ? QStringLiteral("Movies") : QStringLiteral("TV")));
+    return m_tops.size() == 1 ? QStringLiteral("The files land in %1.").arg(at(m_tops.first()))
+                              : QStringLiteral("The files land in %1 and %2 beside it.").arg(at(m_tops.first()), core::fmt::countOf(m_tops.size() - 1, QStringLiteral("folder"), QStringLiteral("folders")));
 }
 
 bool TransferPage::takesOut() const { return m_remove->isChecked(); }
 
-void TransferPage::dropGone()
+// After a run, before the list is read again: what has arrived is remembered, whether it stays here or was taken out.
+void TransferPage::keepSent(const QString& from)
 {
-    const QDir from(source());
-    m_total = 0;
-    for (int i = m_fileModel->rowCount() - 1; i >= 0; --i) {
-        if (const QFileInfo fi(from.filePath(pathOf(i))); fi.isFile()) m_total += fi.size();
-        else m_fileModel->removeRow(i);
+    const QDir base(from);
+    const QDateTime now = QDateTime::currentDateTime();
+    QList<SentFiles::One> sent;
+    QStringList emptied;
+    for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+        if (!hasArrived(statusOf(i))) continue;
+        const QString rel = pathOf(i);
+        sent << SentFiles::One{m_runTo + (m_runTo.endsWith(QLatin1Char('/')) ? QString() : QStringLiteral("/")) + rel, rel,
+                               m_fileModel->item(i, 1)->data(kSortRole).toLongLong(), now};
+        const QString folder = QFileInfo(base.filePath(rel)).path();
+        if (m_takesOut && !emptied.contains(folder) && !QFileInfo::exists(base.filePath(rel))) emptied << folder;
     }
-    showSummary();
-    updateEmptyText();
-    emit badgeChanged();
+    SentFiles::all().add(sent);
+    // The folders of the files taken out, when nothing at all is left in them. Only below the Ready folder: another folder
+    // is somebody's own, with its folders as they want them.
+    const QString ready = QDir::cleanPath(readyFolder());
+    if (ready.isEmpty() || !core::sameFolder(ready, from)) return;
+    for (const QString& f : std::as_const(emptied)) core::removeEmptyFolders(f, QDir::cleanPath(from));
 }
 
-QString TransferPage::problem(bool complete) const
+void TransferPage::idle()
 {
+    if (m_running || !m_current) return;
+    untell();
+    for (int i = 0; i < m_fileModel->rowCount(); ++i)          // (what came of the last run was about another folder, or is over)
+        if (const QString st = statusOf(i); st != kWaiting && !hasArrived(st)) setStatus(i, kWaiting);
+    m_current->setText(QStringLiteral("Not sending."));
+    m_stats->setText(QStringLiteral(" "));
+    m_bar->setValue(0);
+}
+
+void TransferPage::saySpeed(qint64 done, double speed, qint64 left)
+{
+    m_sent = done;
+    m_speed = speed;
+    QString text = QStringLiteral("%1 of %2").arg(core::fmt::size(done), core::fmt::size(m_total));
+    if (speed > 0) text += QStringLiteral(" · %1").arg(core::fmt::speed(speed));
+    if (speed > 0 && left >= 0) text += QStringLiteral(" · %1 left").arg(core::fmt::timeLeft(left));
+    m_stats->setText(text);
+}
+
+QString TransferPage::problem(bool complete, At* at) const
+{
+    At page = At::Page;
+    At& where = at ? *at : page;
+    where = At::From;
+    if (!m_fromBad.isEmpty()) return m_fromBad;
+    where = At::Page;
     const bool toServer = m_toServer->isChecked();
     if (m_fileModel->rowCount() == 0) return QStringLiteral("Nothing to send.");
     if (toServer && !server()) return QStringLiteral("Add a server first.");
     if (toServer && target().isEmpty()) return QStringLiteral("Type the folder on the server to send to.");
+    if (toServer && !target().startsWith(QLatin1Char('/'))) {
+        where = At::Server;
+        return QStringLiteral("A folder on the server starts with a /, such as /srv/media.");
+    }
     if (!toServer && target().isEmpty()) return QStringLiteral("Choose the folder to send to.");
     // A folder of this computer is looked at while it is typed; a share only at the start (one that is away takes seconds).
     const bool share = target().startsWith(QLatin1String("//")) || source().startsWith(QLatin1String("//"));
     if (!toServer && (complete || !share)) {
+        where = At::Folder;
         if (const QString p = core::folderProblem(target()); !p.isEmpty()) return p;
         QStringList files;
         if (complete) for (int i = 0; i < m_fileModel->rowCount(); ++i) files << pathOf(i);
@@ -591,6 +820,7 @@ QString TransferPage::problem(bool complete) const
         if (takesOut() && target().startsWith(QLatin1Char('/')) && !share && !target().startsWith(QLatin1String("/mnt/")))
             return QStringLiteral("With Take Sent Files Out of the Folder, type the folder as Windows names it (D:\\Media).");
 #endif
+        where = At::Page;
     }
     if (toServer && takesOut()) {
         // Sent onto itself and then taken out, a file would be gone: the folder here can be the server's own, by its share.
@@ -600,7 +830,9 @@ QString TransferPage::problem(bool complete) const
         if (share || !core::onOwnDrive(source()))
             return QStringLiteral("Send From is on a network drive, which can be the server's own folder: untick Take Sent Files Out of the Folder.");
     }
-    if (m_method->currentData().toString() == QLatin1String("rsync") && !wslAvailable())
+    if (waiting() == 0 && !(takesOut() && withRsync()))
+        return QStringLiteral("Everything has been sent. To send a file again, right-click it.");
+    if (withRsync() && !wslAvailable())
 #ifdef Q_OS_WIN
         return QStringLiteral("WSL isn't installed: choose Built-In Copy, or install WSL with rsync.");
 #else
@@ -612,15 +844,38 @@ QString TransferPage::problem(bool complete) const
 void TransferPage::updateButtons()
 {
     if (!m_files || !m_startBtn || !m_method || !m_toServer || !m_remove) return;   // still being built
-    const QString why = m_running ? QString() : problem(false);
+    At at = At::Page;
+    const QString why = m_running ? QString() : problem(false, &at);
+    sayAt(m_fromLine, at == At::From ? why : QString());
+    sayAt(m_serverLine, at == At::Server ? why : QString());
+    sayAt(m_folderLine, at == At::Folder ? why : QString());
+    m_onServer->setPlaceholderText(usualOnServer().isEmpty() ? QStringLiteral("/srv/media") : usualOnServer());
+    const bool toServer = m_toServer->isChecked();
+    // Where it all lands. A folder named like one that is sent is most likely the wrong one, one too deep.
+    const QString last = QDir::cleanPath(target()).section(QLatin1Char('/'), -1);
+    const bool twice = !last.isEmpty() && m_tops.contains(last, Qt::CaseInsensitive);
+    const QString above = toServer ? core::parentRemote(QDir::cleanPath(target())) : QDir::toNativeSeparators(QFileInfo(QDir::cleanPath(target())).path());
+    for (QLabel* l : {m_serverLands, m_folderLands}) {
+        const QString text = at == At::Server || at == At::Folder ? QString() : landsText();
+        l->setText(text.isEmpty() || !twice ? text : QStringLiteral("%1 Most likely %2 is the right folder here.").arg(text, core::fmt::breakable(above)));
+        l->setVisible(!text.isEmpty());
+        if (l->property("tone").toString() != (twice ? QLatin1String("warn") : QLatin1String(""))) {
+            l->setProperty("tone", twice ? QStringLiteral("warn") : QString());
+            l->setObjectName(twice ? QString() : QStringLiteral("muted"));
+            l->style()->unpolish(l);
+            l->style()->polish(l);
+        }
+    }
+    for (QWidget* w : std::as_const(m_fields)) w->setEnabled(!m_running);
+    for (QRadioButton* b : {m_toServer, m_toFolder}) b->setToolTip(m_running ? QStringLiteral("Wait for the transfer to end, or stop it.") : QString());
+    m_method->setEnabled(!m_running && m_toServer->isChecked());
     m_startBtn->setEnabled(!m_running && why.isEmpty());
-    m_previewBtn->setEnabled(!m_running && why.isEmpty() && m_method->currentData().toString() == QLatin1String("rsync"));
-    m_previewBtn->setToolTip(m_method->currentData().toString() == QLatin1String("rsync") ? QStringLiteral("Asks rsync what it would send, without sending anything.")
-                                                                                         : QStringLiteral("Preview works with rsync."));
+    m_previewBtn->setEnabled(!m_running && why.isEmpty() && withRsync());
+    m_previewBtn->setToolTip(withRsync() ? QStringLiteral("Asks rsync what it would send, without sending anything.") : QStringLiteral("Preview works with rsync."));
     m_refreshBtn->setEnabled(!m_running);
     m_stopBtn->setEnabled(m_running);
-    m_startBtn->setToolTip(why.isEmpty() ? QStringLiteral("Sends the files.") : why);
-    m_note->setText(m_running ? QString() : why);
+    m_startBtn->setToolTip(m_running ? QStringLiteral("Files are being sent.") : why.isEmpty() ? QStringLiteral("Sends the files.") : why);
+    m_note->setText(at == At::Page ? why : QString());
     emit statusChanged();
 }
 
@@ -629,40 +884,56 @@ void TransferPage::start(bool dryRun, bool ask)
     if (m_running || !m_startBtn->isEnabled()) return;
     const bool toServer = m_toServer->isChecked();
     const core::SshProfile* p = server();
-    const QString dest = target();
-    if (const QString why = problem(true); !why.isEmpty()) {   // the disks may have changed since the buttons were set
-        m_note->setText(why);
-        log(QStringLiteral("Nothing was sent: %1").arg(why));
+    QString why = problem(true);                               // the disks may have changed since the buttons were set
+    if (why.isEmpty() && !toServer && !dryRun) {               // room for it, before anything is sent
+        qint64 needs = 0;
+        for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+            const qint64 size = m_fileModel->item(i, 1)->data(kSortRole).toLongLong();
+            if (QFileInfo(placeOf(pathOf(i))).size() != size) needs += size;
+        }
+        if (const qint64 free = core::freeSpace(target()); free >= 0 && needs > free)
+            why = QStringLiteral("%1 are needed in %2, and only %3 are free.").arg(core::fmt::size(needs), QDir::toNativeSeparators(target()), core::fmt::size(free));
+    }
+    if (!why.isEmpty()) {
+        fail(QStringLiteral("Nothing was sent. %1").arg(why));
         emit finished(false);
         return;
     }
     if (ask && !dryRun) {
-        QMessageBox box(QMessageBox::Question, QStringLiteral("Start Transfer"),
-                        QStringLiteral("Send %1 (%2) to %3?")
-                            .arg(core::fmt::countOf(m_fileModel->rowCount(), QStringLiteral("file"), QStringLiteral("files")), core::fmt::size(m_total),
-                                 toServer ? QStringLiteral("%1:%2").arg(p->name, dest) : QDir::toNativeSeparators(dest)),
-                        QMessageBox::NoButton, this);
-        box.setInformativeText(m_remove->isChecked() ? QStringLiteral("Each file is taken out of %1 once it has arrived.").arg(QDir::toNativeSeparators(source()))
-                                                     : QStringLiteral("Files already there and unchanged are skipped."));
-        QPushButton* go = box.addButton(QStringLiteral("Start Transfer"), QMessageBox::AcceptRole);
-        box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
-        box.exec();
-        if (box.clickedButton() != go) return;
+        qint64 bytes = 0;
+        for (int i = 0; i < m_fileModel->rowCount(); ++i)
+            if (!hasArrived(statusOf(i))) bytes += m_fileModel->item(i, 1)->data(kSortRole).toLongLong();
+        const int fresh = waiting();
+        QStringList more;
+        if (const QString lands = landsText(); !lands.isEmpty()) more << lands;
+        more << (takesOut() ? QStringLiteral("Each file is taken out of %1 once it has arrived.").arg(core::fmt::breakable(QDir::toNativeSeparators(source())))
+                            : QStringLiteral("Files already there and unchanged are skipped."));
+        if (!asks::sure(this, {fresh > 0 ? QStringLiteral("Send %1 (%2) to %3?").arg(files(fresh), core::fmt::size(bytes), core::fmt::breakable(placeName()))
+                                         : QStringLiteral("Send the files to %1 again?").arg(core::fmt::breakable(placeName())),
+                               more.join(QStringLiteral("\n\n")), QStringLiteral("Start Transfer"), false, QStringLiteral("Start Transfer")}))
+            return;
+        if (m_running || !m_startBtn->isEnabled()) return;     // (something changed while the question was open)
     }
+    untell();
     m_running = true;
     m_dryRun = dryRun;
     m_takesOut = takesOut() && !dryRun;
+    m_runFrom = source();
+    m_runTo = placeOf(QString());
     m_kept = 0;
-    m_lastError.clear();
+    m_errors.clear();
     m_wouldSend.clear();
+    m_named.clear();
     m_sending.clear();
     m_speed = 0;
+    m_sent = m_moved = 0;
+    m_clock.start();
     m_bar->setValue(0);
     m_current->setText(dryRun ? QStringLiteral("Asking rsync what it would send…") : QStringLiteral("Starting…"));
-    m_stats->clear();
-    for (int i = 0; i < m_fileModel->rowCount(); ++i) setStatus(i, dryRun ? QStringLiteral("Checking") : QStringLiteral("Waiting"));
+    m_stats->setText(QStringLiteral(" "));
+    for (int i = 0; i < m_fileModel->rowCount(); ++i) setStatus(i, dryRun ? QStringLiteral("Checking") : kWaiting);
     updateButtons();
-    if (m_method->currentData().toString() == QLatin1String("sftp") && toServer) startSftp();
+    if (!withRsync()) startSftp();
     else if (toServer && p->routes().size() > 1) findRoute(dryRun);
     else startRsync(dryRun, toServer ? p->routes().value(0).host : QString());
 }
@@ -715,8 +986,8 @@ void TransferPage::startRsync(bool dryRun, const QString& host)
     }
     const QStringList args = core::rsync::programArgs(o);
     log(core::rsync::program() + QLatin1Char(' ') + args.join(QLatin1Char(' ')), true);
-    log(dryRun ? QStringLiteral("Preview: what rsync would send to %1…").arg(o.destination)
-               : QStringLiteral("Sending to %1 with rsync…").arg(o.destination));
+    log(dryRun ? QStringLiteral("Preview: what rsync would send to %1…").arg(placeName())
+               : QStringLiteral("Sending to %1 with rsync…").arg(placeName()));
     m_proc = new QProcess(this);
     m_buf.clear();
     connect(m_proc, &QProcess::readyReadStandardOutput, this, &TransferPage::onRsyncOutput);
@@ -726,7 +997,7 @@ void TransferPage::startRsync(bool dryRun, const QString& host)
             const QString t = l.trimmed();
             log(QStringLiteral("rsync: ") + t, true);
             // WSL's own notes ("wsl: Failed to start the systemd user session...") aren't rsync's errors.
-            if (!t.startsWith(QLatin1String("wsl:"))) m_lastError = t;
+            if (!t.startsWith(QLatin1String("wsl:")) && m_errors.size() < 200) m_errors << t;
         }
     });
     connect(m_proc, &QProcess::finished, this, [this, dryRun](int code, QProcess::ExitStatus st) {
@@ -736,7 +1007,12 @@ void TransferPage::startRsync(bool dryRun, const QString& host)
         Q_UNUSED(st);
         if (m_stop && *m_stop) done(false, QStringLiteral("Stopped."), dryRun);
         else if (code == 0) done(true, QString(), dryRun);
-        else done(false, core::rsync::explain(code, m_lastError), dryRun);
+        else {
+            QString why = core::rsync::explain(code, core::rsync::tellingLine(m_errors));
+            if (why.contains(QLatin1String("is full")) && m_total > m_sent)
+                why = QStringLiteral("The drive the files go to is full: %1 more are needed there.").arg(core::fmt::size(m_total - m_sent));
+            done(false, why, dryRun);
+        }
     });
     connect(m_proc, &QProcess::errorOccurred, this, [this, dryRun](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart) return;
@@ -744,6 +1020,7 @@ void TransferPage::startRsync(bool dryRun, const QString& host)
         m_proc = nullptr;
         done(false, core::rsync::explain(-1, QString()), dryRun);
     });
+    m_clock.start();
     m_stop = std::make_shared<std::atomic_bool>(false);
     m_proc->start(core::rsync::program(), args);
 }
@@ -764,18 +1041,19 @@ void TransferPage::onRsyncOutput()
         core::rsync::Progress pr;
         if (core::rsync::parseProgress(line, &pr)) {
             m_bar->setValue(pr.percent);
-            m_speed = core::rsync::speedOf(pr.speed);
-            m_stats->setText(QStringLiteral("%1 sent · %2 · Time Left %3").arg(core::fmt::size(pr.bytes), pr.speed, pr.timeLeft));
-            continue;
+            m_moved = pr.bytes;
+            saySpeed(pr.bytes, core::rsync::speedOf(pr.speed), core::rsync::secondsOf(pr.timeLeft));
+            if (pr.after.isEmpty()) continue;
         }
-        const QString name = line.trimmed();
+        const QString name = core::rsync::printedName(pr.after.isEmpty() ? line.trimmed() : pr.after);
         if (name.endsWith(QLatin1Char('/')) || name.startsWith(QLatin1String("sending ")) || name.startsWith(QLatin1String("sent "))
             || name.startsWith(QLatin1String("total size")) || name.startsWith(QLatin1String("created directory")))
             continue;
         if (m_dryRun) m_wouldSend << name;
         else {
             m_sending = name;
-            m_current->setText(QStringLiteral("Sending %1").arg(core::fmt::breakable(name)));
+            m_named << name;
+            m_current->setText(QStringLiteral("Sending %1 to %2").arg(core::fmt::breakable(name.section(QLatin1Char('/'), -1)), core::fmt::breakable(placeName())));
             markSent(name);
         }
     }
@@ -785,8 +1063,8 @@ void TransferPage::markSent(const QString& relative)
 {
     // rsync names the file as it starts it; the one named before is done by then.
     for (int i = 0; i < m_fileModel->rowCount(); ++i) {
-        if (statusOf(i) == QLatin1String("Sending")) setStatus(i, QStringLiteral("✓ Sent"));
-        if (pathOf(i) == relative) setStatus(i, QStringLiteral("Sending"));
+        if (statusOf(i) == kSending) setStatus(i, kSent);
+        if (pathOf(i) == relative) setStatus(i, kSending);
     }
 }
 
@@ -798,21 +1076,59 @@ void TransferPage::startSftp()
     const bool remove = m_takesOut;
     QStringList files;
     for (int i = 0; i < m_fileModel->rowCount(); ++i) files << pathOf(i);
-    log(QStringLiteral("Sending to %1:%2 with the built-in copy…").arg(p.name, folder));
+    log(QStringLiteral("Sending to %1 with the built-in copy…").arg(placeName()));
     m_stop = std::make_shared<std::atomic_bool>(false);
     auto stop = m_stop;
     QPointer<TransferPage> self(this);
-    connectServer(m_conn, p, this, [this, self, files, from, folder, remove, stop](bool ok, const QString& error) {
+    connectServer(m_conn, p, this, [this, self, files, from, folder, remove, stop, place = core::fmt::breakable(placeName())](bool ok, const QString& error) {
         if (!self) return;
-        if (!ok) {
-            done(false, error, false);
+        if (!ok || *stop) {
+            m_conn->close();
+            done(false, *stop ? QStringLiteral("Stopped.") : error, false);
             return;
         }
+        m_clock.start();                                       // (the questions of signing in aren't sending)
         const qint64 total = m_total;
-        m_conn->run<QStringList>([self, files, from, folder, remove, stop, total](core::SshSession& s) {
-            QStringList errors;
-            qint64 before = 0;
-            QElapsedTimer clock;
+        m_current->setText(QStringLiteral("Looking at what is there already…"));
+        m_conn->run<Copied>([self, files, from, folder, remove, stop, total, place](core::SshSession& s) {
+            Copied out;
+            const auto freeNow = [&s, folder]() -> qint64 {        // -1: not known
+                QString at = folder;
+                while (at.size() > 1 && !s.stat(at, nullptr, nullptr)) at = core::parentRemote(at);
+                QByteArray said, bad;
+                int code = -1;
+                QString why;
+                qint64 free = -1, all = -1;
+                if (!s.exec(core::remote::freeSpaceCommand(at), &said, &bad, &code, &why)) return -1;
+                return core::remote::parseFreeSpace(QString::fromUtf8(said), &free, &all) ? free : -1;
+            };
+            const auto noRoom = [](qint64 needs, qint64 free) {
+                return QStringLiteral("%1 are needed, and only %2 are free on the server's drive.").arg(core::fmt::size(needs), core::fmt::size(free));
+            };
+            // What has to be sent, and is there room for it?
+            QSet<int> already;
+            qint64 toGo = 0;
+            for (int i = 0; i < files.size(); ++i) {
+                if (*stop || s.lost()) return out;
+                const qint64 size = QFileInfo(QDir(from).filePath(files.at(i))).size();
+                core::RemoteEntry e;
+                if (s.stat(core::joinRemote(folder, files.at(i)), &e, nullptr) && !e.isDir && e.size == size) already.insert(i);
+                else toGo += size;
+            }
+            if (const qint64 free = freeNow(); free >= 0 && toGo > free) {
+                qint64 parts = 0;                                  // (an earlier run may have left some of it there)
+                for (int i = 0; i < files.size(); ++i) {
+                    const QString local = QDir(from).filePath(files.at(i));
+                    core::RemoteEntry e;
+                    if (!already.contains(i) && s.stat(core::SshSession::uploadPart(local, core::joinRemote(folder, files.at(i))), &e, nullptr)) parts += e.size;
+                }
+                if (toGo - parts > free) {
+                    out.halt = QStringLiteral("Nothing was sent: ") + noRoom(toGo - parts, free);
+                    return out;
+                }
+            }
+            qint64 before = 0, moved = 0;
+            QElapsedTimer clock, shown;
             clock.start();
             for (int i = 0; i < files.size() && !*stop; ++i) {
                 const QString rel = files.at(i);
@@ -821,11 +1137,11 @@ void TransferPage::startSftp()
                 const QFileInfo was(local);
                 const qint64 size = was.size();
                 const QDateTime changed = was.lastModified();
-                QMetaObject::invokeMethod(qApp, [self, i, rel] {
+                QMetaObject::invokeMethod(qApp, [self, i, rel, place] {
                     if (!self) return;
-                    self->setStatus(i, QStringLiteral("Sending"));
+                    self->setStatus(i, kSending);
                     self->m_sending = rel;
-                    self->m_current->setText(QStringLiteral("Sending %1").arg(core::fmt::breakable(rel)));
+                    self->m_current->setText(QStringLiteral("Sending %1 to %2").arg(core::fmt::breakable(rel.section(QLatin1Char('/'), -1)), place));
                 }, Qt::QueuedConnection);
                 QString err;
                 bool ok = was.isFile();
@@ -834,21 +1150,24 @@ void TransferPage::startSftp()
                 core::RemoteEntry there;
                 const bool sent = ok && s.stat(remote, &there, nullptr) && !there.isDir && there.size == size;   // there already
                 const QString part = core::SshSession::uploadPart(local, remote);
+                qint64 start = -1, own = 0;                        // (a part that was there already isn't speed)
                 if (ok && !sent) ok = s.upload(local, part, [&](qint64 d, qint64) {
-                    const qint64 done = before + d;
-                    const double secs = qMax(0.001, clock.elapsed() / 1000.0);
-                    const int pct = total > 0 ? int(done * 100 / total) : 0;
-                    const QString text = QStringLiteral("%1 sent · %2 · Time Left %3")
-                                             .arg(core::fmt::size(done), core::fmt::speed(done / secs),
-                                                  core::fmt::timeLeft(qint64((total - done) / qMax(1.0, done / secs))));
-                    QMetaObject::invokeMethod(qApp, [self, pct, text, speed = done / secs] {
-                        if (!self) return;
-                        self->m_bar->setValue(pct);
-                        self->m_speed = speed;
-                        self->m_stats->setText(text);
-                    }, Qt::QueuedConnection);
+                    if (start < 0) start = qMax<qint64>(0, d - 256 * 1024);
+                    own = d - start;
+                    if (!shown.isValid() || shown.elapsed() > 100 || d == size) {
+                        shown.start();
+                        const qint64 done = before + d, sofar = moved + own;
+                        const double speed = sofar / qMax(0.001, clock.elapsed() / 1000.0);
+                        QMetaObject::invokeMethod(qApp, [self, done, total, sofar, speed] {
+                            if (!self) return;
+                            self->m_moved = sofar;
+                            self->m_bar->setValue(total > 0 ? int(done * 100 / total) : 0);
+                            self->saySpeed(done, speed, speed > 0 ? qint64((total - done) / speed) : -1);
+                        }, Qt::QueuedConnection);
+                    }
                     return !*stop;
                 }, &err);
+                moved += own;
                 if (ok && !sent) ok = s.renameOver(part, remote, &err);   // its real name once it's whole
                 bool kept = false;
                 if (ok && remove) {
@@ -860,19 +1179,37 @@ void TransferPage::startSftp()
                            now.size() != size || now.lastModified() != changed || !QFile::remove(local);
                 }
                 before += size;
-                QMetaObject::invokeMethod(qApp, [self, i, ok, sent, kept] {
+                if (ok && !already.contains(i)) toGo -= size;
+                const bool stopped = !ok && *stop;
+                if (!ok && !stopped) {
+                    // What stops every other file too ends the run, instead of failing file by file.
+                    if (s.lost()) {
+                        out.halt = QStringLiteral("The connection to the server was lost. Start Transfer goes on from there.");
+                    } else if (err.endsWith(QLatin1String("Permission denied."))) {
+                        out.halt = QStringLiteral("Your user may not write to %1 on the server.").arg(core::parentRemote(remote));
+                    } else {
+                        core::RemoteEntry e;
+                        const qint64 half = s.stat(part, &e, nullptr) ? e.size : 0, free = freeNow();
+                        if (free >= 0 && free < size - half) out.halt = QStringLiteral("The server's drive is full: ") + noRoom(toGo - half, free);
+                    }
+                    if (!out.halt.isEmpty()) err = out.halt;
+                }
+                QMetaObject::invokeMethod(qApp, [self, i, ok, sent, kept, stopped, err] {
                     if (!self) return;
                     self->m_kept += kept;
-                    self->setStatus(i, !ok ? QStringLiteral("✕ Failed") : sent ? QStringLiteral("Already There") : QStringLiteral("✓ Sent"));
+                    self->setStatus(i, stopped ? kStopped : !ok ? kFailed : sent ? kThere : kSent, ok || stopped ? QString() : err);
                 }, Qt::QueuedConnection);
-                if (!ok) errors << QStringLiteral("%1: %2").arg(rel, err);
+                if (!ok && !stopped) out.errors << QStringLiteral("%1: %2").arg(rel, err);
+                if (!out.halt.isEmpty()) break;
             }
-            return errors;
-        }, [this, self, stop](const QStringList& errors) {
+            return out;
+        }, [this, self, stop](const Copied& c) {
             if (!self) return;
-            for (const QString& e : errors) log(QStringLiteral("Couldn't send %1").arg(e));
-            done(errors.isEmpty() && !*stop, *stop ? QStringLiteral("Stopped.") : errors.isEmpty() ? QString() : QStringLiteral("Some files couldn't be sent."), false);
             m_conn->close();
+            if (c.halt.isEmpty())
+                for (const QString& e : c.errors.mid(0, 10)) log(QStringLiteral("Couldn't send %1").arg(e));
+            const bool ok = c.errors.isEmpty() && c.halt.isEmpty() && !*stop;
+            done(ok, *stop ? QStringLiteral("Stopped.") : c.halt, false);
         });
     }, [this, self](const core::SshProfile& np) {   // Set Up Key Sign-In ran: the server's settings changed
         if (!self) return;
@@ -888,44 +1225,85 @@ void TransferPage::stop()
     if (m_stop) *m_stop = true;
     if (m_proc) m_proc->kill();
     m_current->setText(QStringLiteral("Stopping…"));
+    m_stopBtn->setEnabled(false);
 }
 
 void TransferPage::done(bool ok, const QString& message, bool dryRun)
 {
     m_running = false;
     if (dryRun) {
-        int would = 0;
+        const QSet<QString> would(m_wouldSend.cbegin(), m_wouldSend.cend());
+        int n = 0;
         for (int i = 0; i < m_fileModel->rowCount(); ++i) {
-            const bool sends = m_wouldSend.contains(pathOf(i));
-            setStatus(i, !ok ? QStringLiteral("Waiting") : sends ? QStringLiteral("Would Send") : QStringLiteral("Already There"));
-            would += sends;
+            const bool sends = would.contains(pathOf(i));
+            setStatus(i, !ok ? kWaiting : sends ? QStringLiteral("Would Send") : kThere);
+            n += sends;
         }
-        m_current->setText(ok ? QStringLiteral("Preview: %1 would be sent; the rest is already there.")
-                                    .arg(core::fmt::countOf(would, QStringLiteral("file"), QStringLiteral("files")))
-                              : QStringLiteral("Preview failed."));
+        m_current->setText(!ok ? QStringLiteral("Preview failed.") : n == 0 ? QStringLiteral("Preview: everything is there already.")
+                           : n == m_fileModel->rowCount() ? QStringLiteral("Preview: %1 would be sent.").arg(files(n))
+                                                          : QStringLiteral("Preview: %1 would be sent; the rest is already there.").arg(files(n)));
         m_bar->setValue(0);
-        log(ok ? m_current->text() : message);
+        if (ok) log(m_current->text());
+        else if (message == QLatin1String("Stopped.")) log(QStringLiteral("The preview was stopped."));
+        else fail(QStringLiteral("The preview didn't work. %1").arg(message));
+        if (!ok) markKnown();
     } else {
+        const bool stopped = message == QLatin1String("Stopped.");
+        const QSet<QString> named(m_named.cbegin(), m_named.cend());
+        const QDir from(m_runFrom), to(m_runTo);
+        int sent = 0, there = 0, failed = 0;
         for (int i = 0; i < m_fileModel->rowCount(); ++i) {
-            const QString st = statusOf(i);
-            if (ok && (st == QLatin1String("Sending") || st == QLatin1String("Waiting"))) setStatus(i, QStringLiteral("✓ Sent"));
-            else if (!ok && st == QLatin1String("Sending")) setStatus(i, QStringLiteral("Stopped"));
+            const QString st = statusOf(i), rel = pathOf(i);
+            if (ok && (st == kSending || st == kWaiting)) {
+                setStatus(i, withRsync() && !named.contains(rel) ? kThere : kSent);
+            } else if (st == kSending) {
+                setStatus(i, stopped ? kStopped : kFailed, stopped ? QString() : message);
+            } else if (!ok && withRsync() && st == kSent) {
+                // rsync only names the file it begins with. After an error or a stop, a file has arrived for sure when rsync
+                // took it out of the folder here, or when it is seen in the folder it went to.
+                const bool sure = (m_takesOut && !QFileInfo::exists(from.filePath(rel))) ||
+                                  (!m_toServer->isChecked() && QFileInfo(to.filePath(rel)).size() == m_fileModel->item(i, 1)->data(kSortRole).toLongLong());
+                if (!sure) setStatus(i, kWaiting, QStringLiteral("The next run looks whether it has arrived."));
+            }
+            const QString now = statusOf(i);
+            sent += now == kSent;
+            there += now == kThere;
+            failed += now == kFailed;
         }
-        if (ok) m_bar->setValue(100);
-        if (m_takesOut) dropGone();
-        QString said = QStringLiteral("Done: everything has arrived.");
-        if (ok && m_takesOut) {
-            said = m_fileModel->rowCount() == 0 ? QStringLiteral("Done: everything has arrived and was taken out of the folder.")
-                 : m_kept > 0 ? QStringLiteral("Done: everything has arrived. %1 stayed in the folder: the server had a file of that name and size already.")
-                                    .arg(core::fmt::countOf(m_kept, QStringLiteral("file"), QStringLiteral("files")))
-                              : QStringLiteral("Done. The files still listed weren't taken out of the folder.");
+        const int all = m_fileModel->rowCount();
+        keepSent(m_runFrom);
+        read(true);                                            // without what was taken out, with what came meanwhile
+        QString said;
+        if (ok) {
+            m_bar->setValue(100);
+            said = sent == 0 ? QStringLiteral("Everything was there already.")
+                   : there == 0 ? QStringLiteral("Done: everything has arrived.")
+                                : QStringLiteral("Done: %1 sent, %2 there already.").arg(files(sent), there == 1 ? QStringLiteral("1 was") : QStringLiteral("%1 were").arg(core::fmt::count(there)));
+            if (m_takesOut)
+                said = m_fileModel->rowCount() == 0 ? QStringLiteral("Done: everything has arrived and was taken out of the folder.")
+                     : m_kept > 0 ? QStringLiteral("Done: everything has arrived. %1 stayed in the folder: the server had a file of that name and size already.").arg(files(m_kept))
+                                  : QStringLiteral("Done. The files still listed weren't taken out of the folder.");
+        } else if (stopped) {
+            said = m_sent > 0 ? QStringLiteral("Stopped at %1 of %2. Start Transfer goes on from there.").arg(core::fmt::size(m_sent), core::fmt::size(m_total))
+                              : QStringLiteral("Stopped before anything was sent.");
+        } else {
+            said = !message.isEmpty() ? message : failed == all ? QStringLiteral("None of the files could be sent. The Status column says why.")
+                                                : QStringLiteral("%1 of %2 couldn't be sent. The Status column says why.").arg(core::fmt::count(failed), files(all));
+            if (!message.isEmpty() && sent + there > 0) said += QStringLiteral(" %1 of %2 arrived.").arg(core::fmt::count(sent + there), files(all));
         }
-        m_current->setText(ok ? said : message);
-        log(ok ? QStringLiteral("Transfer finished.") : QStringLiteral("Transfer didn't finish: %1").arg(message));
-        if (ok && m_takesOut) log(said);
+        m_current->setText(said);
+        m_stats->setText(m_moved > 0 ? QStringLiteral("%1 in %2").arg(core::fmt::size(m_moved), core::fmt::timeLeft(qMax<qint64>(1, m_clock.elapsed() / 1000)).remove(QLatin1Char('~')))
+                                     : QStringLiteral(" "));
+        if (ok || stopped) {
+            log(said);
+            tell(said, ok ? QStringLiteral("ok") : QString());
+        } else {
+            fail(said);
+        }
     }
     m_takesOut = false;
     updateButtons();
+    emit badgeChanged();
     emit finished(ok);
 }
 
@@ -935,7 +1313,7 @@ QList<Page::Doing> TransferPage::doing() const
     return {{QStringLiteral("Transfer"), m_sending.isEmpty() ? QStringLiteral("Starting") : m_sending.section(QLatin1Char('/'), -1), m_bar->value() / 100.0, m_speed}};
 }
 
-QString TransferPage::badge() const { return m_fileModel->rowCount() > 0 ? core::fmt::count(m_fileModel->rowCount()) : QString(); }
+QString TransferPage::badge() const { const int n = waiting(); return n > 0 ? core::fmt::count(n) : QString(); }
 QString TransferPage::statusText() const { return m_running ? (m_dryRun ? QStringLiteral("● Previewing") : QStringLiteral("● Sending")) : QStringLiteral("● Ready"); }
 QString TransferPage::statusTone() const { return m_running ? QStringLiteral("idle") : QStringLiteral("ok"); }
 void TransferPage::setActivityShown(bool shown) { m_cards->setOpen(kActivity, shown); }

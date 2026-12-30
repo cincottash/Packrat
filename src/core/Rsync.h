@@ -31,11 +31,17 @@ struct Progress {
     int percent = 0;
     QString speed;             // as rsync writes it: "11.23MB/s"
     QString timeLeft;          // "0:01:23"
+    QString after;             // a file's name that came right behind it, in the same line
 };
 // One line of --info=progress2: "  1,234,567  45%   11.23MB/s    0:00:12 (xfr#2, to-chk=5/9)".
 bool parseProgress(const QString& line, Progress* p);
+// A file's name as rsync prints it: "Am\\#303\\#251lie.mkv" is Amélie.mkv (letters its language settings don't know).
+QString printedName(const QString& printed);
 double speedOf(const QString& text);       // "11.23MB/s" -> bytes a second (rsync counts in 1024s); 0: not a speed
-// A plain-words reason for rsync's exit code (and its last error line).
+int secondsOf(const QString& timeLeft);    // "0:01:23" -> 83; -1: not a time
+// Of all lines rsync wrote about errors, the one that says what happened (the last ones only sum it up).
+QString tellingLine(const QStringList& lines);
+// A plain-words reason for rsync's exit code (and that line).
 QString explain(int exitCode, const QString& lastErrorLine);
 
 }  // namespace core::rsync

@@ -19,6 +19,9 @@ bool sameFolder(const QString& a, const QString& b);
 // by a link: a file "sent" onto itself and then taken out of the source would be gone.
 QString sendProblem(const QString& from, const QString& to, const QStringList& files = {});
 
+// How much room is left where a folder is (or will be made); -1: not known.
+qint64 freeSpace(const QString& folder);
+
 // On a drive of this computer itself: not a network drive and not a server's folder shown as a drive (sshfs, rclone).
 // Such a folder can be the very one on the server that files are sent to.
 bool onOwnDrive(const QString& folder);
