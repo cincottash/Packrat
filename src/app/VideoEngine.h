@@ -83,6 +83,7 @@ public:
     void addSubtitle(const QString& address, const QString& title, const QString& language);   // from a file of its own, and chosen
     void setSubtitleSize(double times);
     void setSubtitleDelay(double seconds);
+    void setSubtitleRoom(double share);                       // how much of the picture's height below them stays free
 
     bool paused() const { return m_paused; }
     bool waiting() const { return m_waiting; }                // for the network
@@ -127,6 +128,7 @@ private:
     bool m_open = false, m_shown = false, m_paused = false, m_waiting = false, m_muted = false;
     int m_volume = 100;
     double m_subtitleSize = 1, m_subtitleDelay = 0;
+    int m_subtitlePlace = 100;
     bool m_ended = false;
     int m_wantSound = -1, m_wantSubtitle = -1;                // of the film being opened, until its streams are known
     QMutex m_readerLock;

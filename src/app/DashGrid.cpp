@@ -171,6 +171,8 @@ void DashGrid::setAway(const QString& id, bool away)
     if (away) m_away.insert(id);
     else m_away.remove(id);
     if (!m_started || m_customizing || !isShown(id)) return;
+    for (const Cell& c : std::as_const(m_layout))
+        if (!m_cards.contains(c.id)) return;   // a card being filled says so: once all are there, they are placed
     if (!m_held.isEmpty()) m_later = true;
     else arrange(true);
 }

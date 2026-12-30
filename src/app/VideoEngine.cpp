@@ -477,6 +477,12 @@ void VideoEngine::setSubtitleSize(double times)
     emit changed();
 }
 
+void VideoEngine::setSubtitleRoom(double share)
+{
+    const int at = 100 - qRound(qBound(0.0, share, 0.5) * 100);
+    if (std::exchange(m_subtitlePlace, at) != at) set("sub-pos", QString::number(at));
+}
+
 void VideoEngine::setSubtitleDelay(double seconds)
 {
     m_subtitleDelay = qBound(-600.0, seconds, 600.0);
