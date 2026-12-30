@@ -9,6 +9,7 @@
 #include <QString>
 #include <atomic>
 #include <functional>
+#include <memory>
 
 struct _LIBSSH2_SESSION;
 struct _LIBSSH2_SFTP;
@@ -40,6 +41,7 @@ struct SshProfile {
                                         // (Add to Phone): that key is trusted without a question, any other is refused
     QByteArray keyData;                 // the private key itself, in place of keyFile (the phone's, from Android's
                                         // key store). Only in memory: toJson() leaves it out.
+    bool readOnly = false;              // Read Only: nothing on this server is changed from here (setReadOnly below)
 
     bool isValid() const { return !routes().isEmpty() && !user.isEmpty(); }
     // The addresses to try, in order. One of them is always there when the server has any address at all.
@@ -87,8 +89,19 @@ public:
     void abort();
 
     // Runs a command (through the server's shell) and collects what it prints. cancel() is asked now and then.
+    // exec() is for commands that may change something: a server that is read only gets none of them. look() is for
+    // those that only read, and works there too: use it for nothing else.
     bool exec(const QString& command, QByteArray* out, QByteArray* err, int* exitCode, QString* error,
               const std::function<bool()>& cancel = {});
+    bool look(const QString& command, QByteArray* out, QByteArray* err, int* exitCode, QString* error,
+              const std::function<bool()>& cancel = {});
+
+    // Read Only, by the server's name: set for every server when the settings are read or saved. It counts at once,
+    // for the connections that are open as well. While it's on, everything here that changes something fails with
+    // readOnlyText(). (What is typed into the terminal isn't looked at.)
+    static void setReadOnly(const QString& server, bool on);
+    static bool isReadOnly(const QString& server);
+    static QString readOnlyText(const QString& server);
 
     QString realPath(const QString& path, QString* error);   // "." -> the home folder
     // cancel: looked at between two entries; a listing given up is a failed one.
@@ -136,6 +149,7 @@ public:
     static bool libraryWorks();                                   // it starts, and signs in with ed25519 and RSA keys
 
 private:
+    bool mayChange(QString* error) const;
     _LIBSSH2_SFTP* sftp(QString* error);
     bool waitSocket(int ms);
     void closeAll();                      // what disconnect() does, inside connect()
@@ -153,6 +167,8 @@ private:
     std::atomic<bool> m_aborted{false};   // abort() was called: connect() stops trying
     SshRoute m_route;
     bool m_lost = false, m_refused = false;
+    QString m_name;                       // the server's, and whether it's read only now
+    std::shared_ptr<std::atomic_bool> m_readOnly;
 };
 
 // A quoted argument for a POSIX shell: 'it'\''s'.

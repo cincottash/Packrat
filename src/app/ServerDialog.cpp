@@ -77,6 +77,7 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     kr->addWidget(m_key, 1);
     kr->addWidget(m_browse);
     m_wslKey = p.wslKey;
+    m_readOnly = p.readOnly;
     m_keyNote = new ElideLabel(Qt::ElideMiddle);   // one line whatever it says: the window doesn't move while a path is typed
     m_keyNote->setObjectName(QStringLiteral("muted"));
     m_keyNote->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -386,6 +387,7 @@ core::SshProfile ServerDialog::profile() const
     p.keyFile = QDir::fromNativeSeparators(m_key->text().trimmed());
     p.mediaFolder = m_media->text().trimmed();
     p.wslKey = m_wslKey;
+    p.readOnly = m_readOnly;
     return p;
 }
 

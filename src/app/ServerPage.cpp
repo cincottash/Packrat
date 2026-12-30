@@ -1946,7 +1946,7 @@ void ServerPage::showJellyfinPath(const QString& path)
         QByteArray out;
         int code = 0;
         QString why;
-        if (s.exec(core::jelly::mountsCommand(), &out, nullptr, &code, &why)) there(core::jelly::onServer(path, QString::fromUtf8(out)));
+        if (s.look(core::jelly::mountsCommand(), &out, nullptr, &code, &why)) there(core::jelly::onServer(path, QString::fromUtf8(out)));
         return f;
     }, [this, path](const Found& f) {
         if (!m_conn->isOpen()) return;
@@ -2026,7 +2026,7 @@ void ServerPage::refreshStatus()
         }
         QByteArray out;
         int code = 0;
-        s.exec(cmd, &out, nullptr, &code, &err);
+        s.look(cmd, &out, nullptr, &code, &err);
         r.out = QString::fromUtf8(out);
         return r;
     }, [this, media](const Status& r) {
@@ -2205,7 +2205,7 @@ void ServerPage::openFolder(const QString& path, Nav nav)
             QByteArray out;
             int code = 0;
             QString e;
-            s.exec(core::remote::freeSpaceCommand(l.path), &out, nullptr, &code, &e);
+            s.look(core::remote::freeSpaceCommand(l.path), &out, nullptr, &code, &e);
             l.df = QString::fromUtf8(out);
         }
         return l;

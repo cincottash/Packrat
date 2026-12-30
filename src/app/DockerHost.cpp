@@ -22,7 +22,7 @@ DockerHost::Answer DockerHost::execute(core::SshSession& s, const QString& comma
     Answer a;
     QByteArray own;
     QByteArray* out = sofar ? sofar : &own;
-    a.ran = s.exec(command, out, &a.err, &a.code, &a.error, tick);
+    a.ran = s.look(command, out, &a.err, &a.code, &a.error, tick);   // (change() asks first whether it may)
     a.out = *out;
     return a;
 }
@@ -321,6 +321,10 @@ void DockerHost::change(const QString& key, const QString& doing, const QString&
         if (done) done(false, QStringLiteral("Not connected."));
         return;
     }
+    if (core::SshSession::isReadOnly(m_profile.name)) {
+        if (done) done(false, core::SshSession::readOnlyText(m_profile.name));
+        return;
+    }
     if (m_doing.contains(key)) {
         if (done) done(false, QStringLiteral("Something is being done to it already."));
         return;
@@ -374,7 +378,7 @@ void DockerHost::ended(const JobPtr& j, const Answer& a)
     }
     const QByteArray out = core::job::text(a.out);
     const bool gone = a.ran && core::job::isGone(a.out);
-    if (a.ran && !gone) {                                    // (first of all, in case the app is closed now)
+    if (a.ran && !gone && !core::SshSession::isReadOnly(m_profile.name)) {   // (first of all, in case the app is closed now)
         const QString forget = core::job::forgetCommand(j->id);
         if (m_changes.line.isOpen()) m_changes.line.run<Answer>([forget](core::SshSession& s) { return execute(s, forget); }, {});
         else ask(forget, [](const Answer&) {});

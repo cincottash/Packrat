@@ -45,6 +45,7 @@ void PhoneStore::load()
     for (const QJsonValue& v : o.value(QLatin1String("servers")).toArray()) {
         const core::SshProfile p = core::SshProfile::fromJson(v.toObject());
         if (!p.name.isEmpty()) m_servers << p;
+        core::SshSession::setReadOnly(p.name, p.readOnly);
     }
     m_current = o.value(QLatin1String("current")).toString();
     if (indexOf(m_current) < 0) m_current = m_servers.isEmpty() ? QString() : m_servers.first().name;
@@ -75,7 +76,10 @@ bool PhoneStore::write(const QString& file, const QJsonObject& o)
 void PhoneStore::save()
 {
     QJsonArray servers, commands;
-    for (const core::SshProfile& p : m_servers) servers << p.toJson();
+    for (const core::SshProfile& p : std::as_const(m_servers)) {
+        servers << p.toJson();
+        core::SshSession::setReadOnly(p.name, p.readOnly);
+    }
     for (const SavedCommand& c : m_commands) commands << QJsonObject{{QStringLiteral("name"), c.name}, {QStringLiteral("command"), c.command}};
     QJsonObject configs;
     for (auto it = m_configs.begin(); it != m_configs.end(); ++it) configs.insert(it.key(), QJsonArray::fromStringList(it.value()));

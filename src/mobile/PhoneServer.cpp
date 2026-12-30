@@ -273,7 +273,7 @@ void PhoneServer::look()
     run<bool>([](core::SshSession& s) {
         QByteArray out;
         QString e;
-        return s.exec(QStringLiteral("true"), &out, nullptr, nullptr, &e);
+        return s.look(QStringLiteral("true"), &out, nullptr, nullptr, &e);
     }, [this, round = m_round](bool ok) {
         if (round != m_round) return;   // found broken: it's being opened again
         m_check.stop();
@@ -341,7 +341,7 @@ void PhoneServer::refreshStatus()
     run<Answer>([media](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(core::facts::drivesCommand() + QStringLiteral("; echo '@@status'; ") + core::care::statusCommand(media), &out, nullptr, nullptr, &e);
+        s.look(core::facts::drivesCommand() + QStringLiteral("; echo '@@status'; ") + core::care::statusCommand(media), &out, nullptr, nullptr, &e);
         const QString all = QString::fromUtf8(out);
         return Answer{core::care::parseStatus(all), core::facts::parseDrives(all)};
     }, [this, media](Answer a) {

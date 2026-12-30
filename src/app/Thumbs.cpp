@@ -152,7 +152,7 @@ void Thumbs::look(const QString& folder, const QList<core::RemoteEntry>& entries
         QByteArray out;
         int code = 0;
         QString err;
-        if (!s.exec(core::files::findPostersCommand(folder), &out, nullptr, &code, &err)) return QString();
+        if (!s.look(core::files::findPostersCommand(folder), &out, nullptr, &code, &err)) return QString();
         return QString::fromUtf8(out) + QLatin1Char('\n');
     }, [self, folder, dirs, round](const QString& out) {
         if (!self || round != self->m_round) return;

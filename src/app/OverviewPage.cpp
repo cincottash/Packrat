@@ -50,7 +50,7 @@ QString ask(core::SshSession& s, const QString& command)
 {
     QByteArray out;
     QString e;
-    s.exec(command, &out, nullptr, nullptr, &e);
+    s.look(command, &out, nullptr, nullptr, &e);
     return QString::fromUtf8(out);
 }
 

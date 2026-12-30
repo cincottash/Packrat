@@ -227,6 +227,7 @@ bool Settings::load(const QString& path)
         const core::SshProfile p = core::SshProfile::fromJson(v.toObject());
         if (!p.name.isEmpty()) servers << p;
     }
+    for (const core::SshProfile& p : std::as_const(servers)) core::SshSession::setReadOnly(p.name, p.readOnly);
     pick(transferTarget, {QStringLiteral("server"), QStringLiteral("folder")}, QStringLiteral("server"));
     pick(transferMethod, {QStringLiteral("rsync"), QStringLiteral("sftp")}, QStringLiteral("rsync"));
     // Keep values sane even if the file was edited by hand.
@@ -256,7 +257,10 @@ bool Settings::save(const QString& path) const
     fields(const_cast<Settings&>(*this), [&](const char* k, auto& v) { put(o, k, v); });
     o[QLatin1String("channel_defaults")] = defaults.toJson();
     QJsonArray list;
-    for (const core::SshProfile& p : servers) list.append(p.toJson());
+    for (const core::SshProfile& p : servers) {
+        list.append(p.toJson());
+        core::SshSession::setReadOnly(p.name, p.readOnly);
+    }
     o[QLatin1String("servers")] = list;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;

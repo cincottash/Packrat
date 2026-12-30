@@ -1061,6 +1061,7 @@ void TransferPage::start(bool dryRun, bool ask)
     const core::SshProfile* p = server();
     markHalves();                                              // (a download may have begun or ended since the list was read)
     QString why = problem(true);                               // the disks may have changed since the buttons were set
+    if (why.isEmpty() && toServer && !dryRun && p && core::SshSession::isReadOnly(p->name)) why = core::SshSession::readOnlyText(p->name);
     if (why.isEmpty() && !toServer && !dryRun) {               // room for it, before anything is sent
         qint64 needs = 0;
         for (int i = 0; i < m_fileModel->rowCount(); ++i) {
@@ -1314,7 +1315,7 @@ void TransferPage::startSftp()
                 int code = -1;
                 QString why;
                 qint64 free = -1, all = -1;
-                if (!s.exec(core::remote::freeSpaceCommand(at), &said, &bad, &code, &why)) return -1;
+                if (!s.look(core::remote::freeSpaceCommand(at), &said, &bad, &code, &why)) return -1;
                 return core::remote::parseFreeSpace(QString::fromUtf8(said), &free, &all) ? free : -1;
             };
             const auto noRoom = [](qint64 needs, qint64 free) {

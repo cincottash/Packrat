@@ -20,6 +20,8 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QHash>
+#include <QMutex>
 #include <QJsonArray>
 #include <QFileInfo>
 #include <QStandardPaths>
@@ -212,6 +214,7 @@ QJsonObject SshProfile::toJson() const
                        {QStringLiteral("name"), name},   {QStringLiteral("host"), host},       {QStringLiteral("port"), port},
                        {QStringLiteral("user"), user},   {QStringLiteral("auth"), auth},       {QStringLiteral("key_file"), keyFile},
                        {QStringLiteral("media_folder"), mediaFolder}, {QStringLiteral("wsl_key"), wslKey},
+                       {QStringLiteral("read_only"), readOnly},
                        {QStringLiteral("pinned"), QJsonArray::fromStringList(pinned)}, {QStringLiteral("recent"), QJsonArray::fromStringList(recent)}};
 }
 
@@ -231,6 +234,7 @@ SshProfile SshProfile::fromJson(const QJsonObject& o)
     p.keyFile = o.value(QLatin1String("key_file")).toString();
     p.mediaFolder = o.value(QLatin1String("media_folder")).toString();
     p.wslKey = o.value(QLatin1String("wsl_key")).toBool();
+    p.readOnly = o.value(QLatin1String("read_only")).toBool();
     for (const QJsonValue& v : o.value(QLatin1String("pinned")).toArray()) p.pinned << v.toString();
     for (const QJsonValue& v : o.value(QLatin1String("recent")).toArray()) p.recent << v.toString();
     return p;
@@ -594,11 +598,25 @@ SshSession::HostKey SshSession::checkHostKey(const SshProfile& p, const QString&
     return HostKey::Known;
 }
 
+// Whether a server is read only: one mark for each name, shared by all connections to it.
+static std::shared_ptr<std::atomic_bool> lockOf(const QString& server)
+{
+    static QMutex mutex;
+    static QHash<QString, std::shared_ptr<std::atomic_bool>> all;
+    const QMutexLocker hold(&mutex);
+    std::shared_ptr<std::atomic_bool>& one = all[server];
+    if (!one) one = std::make_shared<std::atomic_bool>(false);
+    return one;
+}
+
 bool SshSession::connect(const SshProfile& p, const QString& secret, const QString& knownHostsFile, bool acceptNewKey, QString* error,
                          HostKey* hostKey, QString* fingerprint)
 {
     disconnect();
     m_refused = false;
+    m_name = p.name;
+    m_readOnly = lockOf(p.name);
+    if (p.readOnly) *m_readOnly = true;
     auto fail = [&](const QString& e) {
         if (error) *error = e;
         disconnect();
@@ -717,7 +735,29 @@ bool SshSession::waitSocket(int ms)
     return waitFor(m_socket, dir & LIBSSH2_SESSION_BLOCK_INBOUND, dir & LIBSSH2_SESSION_BLOCK_OUTBOUND, ms);
 }
 
+void SshSession::setReadOnly(const QString& server, bool on) { *lockOf(server) = on; }
+
+bool SshSession::isReadOnly(const QString& server) { return *lockOf(server); }
+
+QString SshSession::readOnlyText(const QString& server)
+{
+    return QStringLiteral("%1 is read only here. You can turn that off in its settings.").arg(server.isEmpty() ? QStringLiteral("This server") : QStringLiteral("“%1”").arg(server));
+}
+
+bool SshSession::mayChange(QString* error) const
+{
+    if (!m_readOnly || !*m_readOnly) return true;
+    if (error) *error = readOnlyText(m_name);
+    return false;
+}
+
 bool SshSession::exec(const QString& command, QByteArray* out, QByteArray* err, int* exitCode, QString* error,
+                      const std::function<bool()>& cancel)
+{
+    return mayChange(error) && look(command, out, err, exitCode, error, cancel);
+}
+
+bool SshSession::look(const QString& command, QByteArray* out, QByteArray* err, int* exitCode, QString* error,
                       const std::function<bool()>& cancel)
 {
     if (!m_session) {
@@ -901,6 +941,7 @@ bool SshSession::stat(const QString& path, RemoteEntry* entry, QString* error)
 
 bool SshSession::rename(const QString& from, const QString& to, QString* error)
 {
+    if (!mayChange(error)) return false;
     LIBSSH2_SFTP* s = sftp(error);
     if (!s) return false;
     RemoteEntry existing;
@@ -919,6 +960,7 @@ bool SshSession::rename(const QString& from, const QString& to, QString* error)
 
 bool SshSession::makeFolder(const QString& path, QString* error)
 {
+    if (!mayChange(error)) return false;
     LIBSSH2_SFTP* s = sftp(error);
     if (!s) return false;
     const QStringList parts = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
@@ -937,6 +979,7 @@ bool SshSession::makeFolder(const QString& path, QString* error)
 
 bool SshSession::removeFile(const QString& path, QString* error)
 {
+    if (!mayChange(error)) return false;
     LIBSSH2_SFTP* s = sftp(error);
     if (!s) return false;
     const QByteArray p = path.toUtf8();
@@ -949,6 +992,7 @@ bool SshSession::removeFile(const QString& path, QString* error)
 
 bool SshSession::removeTree(const QString& path, QString* error)
 {
+    if (!mayChange(error)) return false;
     LIBSSH2_SFTP* s = sftp(error);
     if (!s) return false;
     QList<RemoteEntry> entries;
@@ -990,6 +1034,7 @@ QString SshSession::uploadPart(const QString& local, const QString& remote)
 
 bool SshSession::renameOver(const QString& from, const QString& to, QString* error)
 {
+    if (!mayChange(error)) return false;
     LIBSSH2_SFTP* s = sftp(error);
     if (!s) return false;
     if (!stat(to, nullptr, nullptr)) return rename(from, to, error);
@@ -1006,6 +1051,7 @@ bool SshSession::renameOver(const QString& from, const QString& to, QString* err
 
 bool SshSession::upload(const QString& local, const QString& remote, const std::function<bool(qint64, qint64)>& progress, QString* error)
 {
+    if (!mayChange(error)) return false;
     LIBSSH2_SFTP* s = sftp(error);
     if (!s) return false;
     QFile in(local);
@@ -1092,6 +1138,7 @@ bool SshSession::readStart(const QString& remote, qint64 maxBytes, QByteArray* d
 
 bool SshSession::writeNew(const QString& remote, const QByteArray& data, QString* error)
 {
+    if (!mayChange(error)) return false;
     LIBSSH2_SFTP* s = sftp(error);
     if (!s) return false;
     const QByteArray r = remote.toUtf8();

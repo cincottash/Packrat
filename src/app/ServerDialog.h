@@ -52,7 +52,7 @@ private:
     bool m_setupRunning = false;   // Set Up Key Sign-In is running
     QStringList m_names;
     bool m_typed = false;
-    bool m_wslKey = false;
+    bool m_wslKey = false, m_readOnly = false;
 };
 
 // The first-connection question: trust this server's key from now on?

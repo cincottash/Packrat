@@ -69,7 +69,7 @@ void PhoneConfigs::look()
     m_server.run<QByteArray>([pins](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(config::findCommand(pins), &out, nullptr, nullptr, &e);
+        s.look(config::findCommand(pins), &out, nullptr, nullptr, &e);
         return out;
     }, [this, round](QByteArray out) {
         if (round != m_round) return;
@@ -279,7 +279,7 @@ void PhoneConfigs::offerToApply(const QString& otherwise)
     m_server.run<QByteArray>([](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(care::servicesCommand(), &out, nullptr, nullptr, &e);
+        s.look(care::servicesCommand(), &out, nullptr, nullptr, &e);
         return out;
     }, [this, path, otherwise](QByteArray out) {
         const care::Service sv = care::serviceForFile(path, care::parseServices(QString::fromUtf8(out)));

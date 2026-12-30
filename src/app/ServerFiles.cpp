@@ -291,7 +291,7 @@ void ServerPage::lookBefore(const QStringList& sources, const QString& destFolde
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(remote::sameDriveCommand(sources, destFolder), &out, nullptr, &code, &err);
+        s.look(remote::sameDriveCommand(sources, destFolder), &out, nullptr, &code, &err);
         b.sameDrive = remote::parseRoom(QString::fromUtf8(out)).sameDrive;
         b.small = sources.size() <= 200;
         for (const QString& p : sources) {
@@ -410,7 +410,7 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
                 QByteArray out;
                 int code = 0;
                 QString err;
-                s.exec(remote::roomCommand(from, destFolder), &out, nullptr, &code, &err);
+                s.look(remote::roomCommand(from, destFolder), &out, nullptr, &code, &err);
                 const remote::Room r = remote::parseRoom(QString::fromUtf8(out));
                 *total = qMax<qint64>(0, r.bytes);
                 // (What is replaced makes room, how much isn't looked up: then the drive itself says when it is full.)
@@ -595,7 +595,7 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
             QByteArray df;
             int none = 0;
             QString no;
-            s.exec(remote::freeRoomCommand(destFolder), &df, nullptr, &none, &no);
+            s.look(remote::freeRoomCommand(destFolder), &df, nullptr, &none, &no);
             if (const remote::Room room = remote::parseRoom(QString::fromUtf8(df)); over.isEmpty() && room.free >= 0 && total > room.free) {
                 r.why = noRoom(room.mount, total, room.free);
                 return r;
@@ -731,7 +731,7 @@ void ServerPage::downloadTo(const QStringList& remotes, const QSet<QString>& dir
             QByteArray out, said;
             int code = 0;
             QString err;
-            if (!s.exec(QStringLiteral("cd -- %1 && find . -mindepth 1 -printf '%y\\t%s\\t%P\\0'").arg(core::shellQuote(rp)), &out, &said, &code, &err, [&c] { return c.stopped(); }) || code != 0) {
+            if (!s.look(QStringLiteral("cd -- %1 && find . -mindepth 1 -printf '%y\\t%s\\t%P\\0'").arg(core::shellQuote(rp)), &out, &said, &code, &err, [&c] { return c.stopped(); }) || code != 0) {
                 if (c.stopped()) break;
                 r.errors << QStringLiteral("%1 couldn't be read whole: %2").arg(baseName(rp), plainWhy(!err.isEmpty() ? err : QString::fromUtf8(said).trimmed().section(QLatin1Char('\n'), -1)));
             }
@@ -889,7 +889,7 @@ void ServerPage::askTrashCopy(const Job& job, const QStringList& stayed, const Q
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(remote::stoppable(remote::roomCommand(stayed, home, true)), &out, nullptr, &code, &err, [&c] { return c.stopped(); });
+        s.look(remote::stoppable(remote::roomCommand(stayed, home, true)), &out, nullptr, &code, &err, [&c] { return c.stopped(); });
         return Size{remote::parseRoom(QString::fromUtf8(out)), c.stopped()};
     }, [this, job, stayed, what, home, none, drive, done](const Size& s) {
         // (A moment later: this job is over then, and the bar doesn't show it behind the question.)
@@ -928,7 +928,7 @@ void ServerPage::askTrashCopy(const Job& job, const QStringList& stayed, const Q
                 QByteArray out;
                 int code = 0;
                 QString err;
-                session.exec(remote::roomCommand(stayed, home), &out, nullptr, &code, &err);
+                session.look(remote::roomCommand(stayed, home), &out, nullptr, &code, &err);
                 const remote::Room now = remote::parseRoom(QString::fromUtf8(out));
                 *total = qMax<qint64>(0, now.bytes);
                 return now.enough() ? QString() : noRoom(now.mount, now.needed, now.free);
@@ -985,7 +985,7 @@ void ServerPage::deleteSelectedForever()
                 // Never into another drive that is mounted in the folder. Not known: nothing is deleted.
                 QByteArray out;
                 int code = -1;
-                const bool looked = s.exec(remote::mountedInCommand(p), &out, nullptr, &code, nullptr) && code == 0;
+                const bool looked = s.look(remote::mountedInCommand(p), &out, nullptr, &code, nullptr) && code == 0;
                 const QStringList drives = remote::parseMountedIn(QString::fromUtf8(out));
                 if (!looked) err = QStringLiteral("The app couldn't look whether another drive is mounted in it.");
                 else if (!drives.isEmpty()) err = QStringLiteral("The drive %1 is mounted in it.").arg(drives.first());
@@ -1054,7 +1054,7 @@ void ServerPage::openTrash(const QString& from)
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(remote::trashListCommand(), &out, nullptr, &code, &err);
+        s.look(remote::trashListCommand(), &out, nullptr, &code, &err);
         return QString::fromUtf8(out);
     }, [this, seq, from](const QString& out) {
         if (seq == m_listSeq) showTrash(remote::parseTrashList(out), from);
@@ -1070,7 +1070,7 @@ void ServerPage::countTrash()
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(remote::trashCountCommand(), &out, nullptr, &code, &err);
+        s.look(remote::trashCountCommand(), &out, nullptr, &code, &err);
         return QString::fromUtf8(out);
     }, [self = QPointer<ServerPage>(this)](const QString& out) {
         if (!self || !self->m_conn->isOpen()) return;
@@ -1468,7 +1468,7 @@ void ServerPage::showProperties()
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(remote::propsCommand(paths), &out, nullptr, &code, &err);
+        s.look(remote::propsCommand(paths), &out, nullptr, &code, &err);
         return QString::fromUtf8(out);
     }, [dlg](const QString& out) {
         if (dlg) dlg->setProps(remote::parseProps(out));
@@ -1623,7 +1623,7 @@ void ServerPage::searchBelow(const QString& text, const QString& in, bool again)
     m_searchJob = m_jobs->add<R>(j, [cmd = remote::stoppable(remote::searchCommand(folder, text, m_s.serverShowHidden, kMostFound))](core::SshSession& s, const FileJobs::Control& c) {
         R r;
         QByteArray o, e;
-        s.exec(cmd, &o, &e, &r.code, &r.why, [&c] { return c.stopped(); });
+        s.look(cmd, &o, &e, &r.code, &r.why, [&c] { return c.stopped(); });
         r.out = QString::fromUtf8(o);
         r.stopped = c.stopped();
         return r;
@@ -1802,14 +1802,14 @@ void ServerPage::loadPreview()
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(remote::detailsCommand(path), &out, nullptr, &code, &err, stale);
+        s.look(remote::detailsCommand(path), &out, nullptr, &code, &err, stale);
         p.about = remote::parseDetails(QString::fromUtf8(out));
         if (stale()) return p;
         if (e.isDir) p.listed = s.list(path, &p.inside, &err);
         else if (text) s.readStart(path, 64 * 1024, &p.text, &err);
         else if (kind == files::Kind::Video || kind == files::Kind::Music)
             // ffprobe when the server has it (Jellyfin's own is in its container: not reachable from here).
-            s.exec(QStringLiteral("command -v ffprobe >/dev/null 2>&1 && timeout 20 ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height "
+            s.look(QStringLiteral("command -v ffprobe >/dev/null 2>&1 && timeout 20 ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height "
                                   "-of default=nw=1 -- %1").arg(core::shellQuote(path)), &p.media, nullptr, &code, &err, stale);
         return p;
     }, [self, seq, e, path, line = QPointer<SshConnection>(line), now](const P& p) {
@@ -1856,7 +1856,7 @@ void ServerPage::loadPreview()
             QByteArray out;
             int code = 0;
             QString err;
-            s.exec(remote::stoppable(remote::folderSizeCommand(path, 15)), &out, nullptr, &code, &err, [now, seq] { return now->load() != seq; });
+            s.look(remote::stoppable(remote::folderSizeCommand(path, 15)), &out, nullptr, &code, &err, [now, seq] { return now->load() != seq; });
             return QString::fromUtf8(out);
         }, [self, seq](const QString& out) {
             qint64 bytes = 0;
@@ -2238,7 +2238,7 @@ void ServerPage::lookAtDrives()
     m_conn->run<QString>([](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(core::facts::drivesCommand(), &out, nullptr, nullptr, &e);
+        s.look(core::facts::drivesCommand(), &out, nullptr, nullptr, &e);
         return QString::fromUtf8(out);
     }, [this, server = m_conn->profile().name](const QString& out) {
         if (!m_conn->isOpen() || m_conn->profile().name != server) return;

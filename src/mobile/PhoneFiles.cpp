@@ -450,7 +450,7 @@ void PhoneFiles::lookForSpace()
     c->run<QString>([folder = m_folder](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(remote::freeSpaceCommand(folder), &out, nullptr, nullptr, &e);
+        s.look(remote::freeSpaceCommand(folder), &out, nullptr, nullptr, &e);
         return QString::fromUtf8(out);
     }, [self = QPointer<PhoneFiles>(this), folder = m_folder](const QString& out) {
         qint64 free = -1, total = 0;
@@ -493,7 +493,7 @@ void PhoneFiles::weighChosen()
         c->run<QString>([path = i.path](core::SshSession& s) {
             QByteArray out;
             QString e;
-            s.exec(remote::folderSizeCommand(path, 5), &out, nullptr, nullptr, &e);
+            s.look(remote::folderSizeCommand(path, 5), &out, nullptr, nullptr, &e);
             return QString::fromUtf8(out);
         }, [self = QPointer<PhoneFiles>(this), path = i.path](const QString& out) {
             qint64 bytes = 0;
@@ -614,7 +614,7 @@ void PhoneFiles::searchBelow()
         Out o;
         QByteArray err;
         int code = 0;
-        if (!*stop && s.exec(remote::stoppable(remote::searchCommand(folder, text, hidden, kLimit)), &o.out, &err, &code, &o.error, [stop] { return stop->load(); }) && code != 0 && o.out.isEmpty())
+        if (!*stop && s.look(remote::stoppable(remote::searchCommand(folder, text, hidden, kLimit)), &o.out, &err, &code, &o.error, [stop] { return stop->load(); }) && code != 0 && o.out.isEmpty())
             o.error = QStringLiteral("The search didn't work: %1").arg(QString::fromUtf8(err).trimmed().section(QLatin1Char('\n'), 0, 0));
         return o;
     }, [this, folder, text, round](Out o) {
@@ -805,7 +805,7 @@ void PhoneFiles::transfer(const QString& text, std::function<QString(core::SshSe
     m_side->run<QString>([work, stop, p, hosts](core::SshSession& s) {
         QString error;
         QByteArray out;
-        if (!s.isConnected() || !s.exec(QStringLiteral("true"), &out, nullptr, nullptr, &error)) {
+        if (!s.isConnected() || !s.look(QStringLiteral("true"), &out, nullptr, nullptr, &error)) {
             s.disconnect();   // (one that was cut takes no new connection before)
             if (!s.connect(p, QString(), hosts, false, &error)) return error;
         }
@@ -1028,7 +1028,7 @@ void PhoneFiles::properties()
     m_server.run<QByteArray>([paths](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(remote::propsCommand(paths), &out, nullptr, nullptr, &e);
+        s.look(remote::propsCommand(paths), &out, nullptr, nullptr, &e);
         return out;
     }, [this, paths, folder](QByteArray out) {
         const QList<remote::Props> all = remote::parseProps(QString::fromUtf8(out));
