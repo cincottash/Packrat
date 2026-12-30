@@ -18,7 +18,12 @@ struct Options {
     bool dryRun = false;       // list what would be sent, send nothing
     bool removeSent = false;   // take sent files out of the source folder
     QStringList leaveOut;      // files not sent, relative to the source ("Show/S01/E01.mkv")
+    // Written once more, also what is there with the same size and date. The file there is only replaced once the new one is
+    // complete: what is half-sent waits in a folder of its own beside it.
+    bool again = false;
+    QStringList only;          // these files and no others; their names go to rsync's input (onlyList)
 };
+QByteArray onlyList(const Options& o);
 QStringList rsyncArgs(const Options& o);   // rsync's own arguments
 // The arguments for wsl.exe: "--exec rsync ..." (no shell in between, so names with spaces and quotes are safe).
 QStringList wslArgs(const Options& o);

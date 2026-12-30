@@ -22,7 +22,10 @@ public:
     const One* sentTo(const QString& to, qint64 size);       // this file is there; nullptr: not known
     const One* sentAs(const QString& name, qint64 size);     // a file of this name went somewhere: the last time
     void add(const QList<One>& files);
-    void forget(const QStringList& to);                      // they may be sent again
+    void forget(const QStringList& to);                      // not known any more
+    // Send Again: they are written once more, also over a file of the same size. True until they have arrived.
+    void sendAgain(const QList<One>& files);
+    bool wantsAgain(const QString& to);
 
 signals:
     void changed();

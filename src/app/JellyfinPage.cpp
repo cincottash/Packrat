@@ -1035,7 +1035,7 @@ QString JellyfinPage::statusText() const
     return QStringLiteral("● %1").arg(m_c->info().name.isEmpty() ? q("Jellyfin") : m_c->info().name);
 }
 
-QString JellyfinPage::statusTone() const { return m_c->state() == P::Ready && !m_c->isRestarting() ? q("ok") : m_c->state() == P::SignedOut ? q("idle") : q("warn"); }
+QString JellyfinPage::statusTone() const { return m_c->isRestarting() || m_c->state() == P::Asking ? q("busy") : m_c->state() == P::Ready && !m_c->isRestarting() ? q("ok") : m_c->state() == P::SignedOut ? q("idle") : q("warn"); }
 
 // ---------------------------------------------------------------------------------------------------------------
 // What can be done

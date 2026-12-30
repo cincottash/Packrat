@@ -3,8 +3,10 @@
 #include <libtorrent/address.hpp>
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/create_torrent.hpp>
+#include <libtorrent/ip_filter.hpp>
 #include <libtorrent/load_torrent.hpp>
 #include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/mmap_disk_io.hpp>
 #include <libtorrent/peer_info.hpp>
 #include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session.hpp>
@@ -419,7 +421,20 @@ void BuiltinTorrents::start(Done done)
             params = lt::read_session_params(lt::span<char const>(b.constData(), b.size()), lt::session::save_dht_state);
         }
         params.settings = pack(m_opt, m_bound, m_waiting);
+#if LIBTORRENT_VERSION_NUM >= 20100
+        // What libtorrent 2.1 takes by itself (pread, "experimental") lets a finished torrent wait for the flush of
+        // others for more than a minute ("Writing to Disk"). This is the way of 2.0: written at once.
+        params.disk_io_constructor = lt::mmap_disk_io_constructor;
+#endif
         d->ses = std::make_unique<lt::session>(std::move(params));
+        // The limits hold for every peer: by itself, libtorrent leaves those in the home network out of them.
+        const std::uint32_t limited = 1u << static_cast<std::uint32_t>(lt::session::global_peer_class_id);
+        lt::address_v6::bytes_type last;
+        last.fill(0xff);
+        lt::ip_filter all;
+        all.add_rule(lt::address_v4::any(), lt::address_v4::broadcast(), limited);
+        all.add_rule(lt::address_v6::any(), lt::address_v6(last), limited);
+        d->ses->set_peer_class_filter(all);
         if (m_waiting) d->ses->pause();
     } catch (const std::exception& e) {
         d->ses.reset();

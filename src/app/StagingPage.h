@@ -24,6 +24,7 @@ class QCheckBox;
 class QComboBox;
 class QFrame;
 class QLabel;
+class PathField;
 class QLineEdit;
 class QNetworkAccessManager;
 class ActivityLog;
@@ -120,8 +121,12 @@ public:
 
     QString stagingFolder() const;
     QString readyFolder() const;
+    QString usualReady() const;                           // while none is chosen: "Ready for Jellyfin" beside the staging folder
     // Read this folder (Torrents' Open in Staging); mark: the file or folder in it whose videos are then selected and in view.
+    // Only these are ticked then: the others are set aside until Refresh, or until these are added.
     void showFolder(const QString& folder, const QString& mark = QString());
+    void dropped(const QPoint& at, const QStringList& paths);   // files or folders let go over the page
+    void takeIn(const QStringList& files, bool ask = true);     // copies them into the staging folder; they themselves stay
     void refresh();                                       // read the folder again (on a worker thread)
     bool busy() const { return m_scanning || m_working; }
     void addToReady(bool ask = true, const QList<int>& only = {});   // only: these rows (else all that are to be added)
@@ -158,6 +163,14 @@ private:
     void onScanned(int generation, const QList<StagingRow>& rows);
     void selectMarked();
     QString m_mark;                                       // what showFolder() was asked to select
+    void tickAside();                                     // the ones set aside are ticked again
+    QSet<QString> m_aside;                                // un-ticked while one torrent is looked at, not left out by hand
+    enum class Taker { Nothing, Staging, Ready, Files };
+    Taker takerAt(const QPoint& at) const;                // what is at this place for something dropped
+    QRect fieldAt(const QWidget* field, const QWidget* button) const;
+    void useFolder(const QString& clean);                 // as the staging folder
+    void takenIn(const core::ReadyResult& res, int files);
+    bool m_copying = false;                               // m_working: files are copied into the staging folder
     void computeTargets();
     QList<core::ReadyItem> itemsOf(const StagingRow& r) const;   // the video and its subtitles, with their names
     QString madeFrom(const QString& key) const;
@@ -202,7 +215,9 @@ private:
     QWidget* m_rightWidget = nullptr;
     QComboBox* m_folderCombo = nullptr;
     QLabel* m_folderBad = nullptr;                        // the red lines under both fields
-    QLineEdit* m_readyEdit = nullptr;
+    PathField* m_readyEdit = nullptr;
+    QPushButton *m_folderBrowse = nullptr, *m_readyBrowse = nullptr;
+    QFrame *m_foldersCard = nullptr, *m_filesCard = nullptr;
     QLabel* m_readyBad = nullptr;
     QCheckBox* m_idCheck = nullptr;
     QCheckBox* m_subsCheck = nullptr;

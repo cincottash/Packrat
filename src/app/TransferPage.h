@@ -8,6 +8,7 @@
 
 #include <QElapsedTimer>
 #include <QProcess>
+#include <QSet>
 #include <QTimer>
 #include <atomic>
 #include <memory>
@@ -17,6 +18,7 @@ class QComboBox;
 class QLabel;
 class QLineEdit;
 class ActivityLog;
+class QFrame;
 class QProgressBar;
 class QPushButton;
 class QRadioButton;
@@ -26,6 +28,7 @@ class QStandardItem;
 class QStandardItemModel;
 class Cards;
 class ListTable;
+class PathField;
 class SshConnection;
 namespace pagetable { class EmptyText; }
 
@@ -56,7 +59,8 @@ public:
     void serversChanged();                  // the Files page's servers changed
     void listFiles();                       // Refresh: the folder is read again, files left out are listed again too
     void look();                            // the same by itself: what is there already keeps its status
-    void sendAgain();                       // the chosen files count as not sent
+    void sendAgain();                       // the chosen files are written once more by the next run, also over what is there
+    void dropped(const QPoint& at, const QStringList& paths);   // files or a folder let go over the page
     void start(bool dryRun, bool ask = true);
     void stop();
     void leaveOutSelected();                // Remove from the List: the chosen files aren't sent (until Refresh)
@@ -100,6 +104,9 @@ private:
     QString placeOf(const QString& relative) const;   // where a file goes, as SentFiles keeps it
     QString placeName() const;              // "/srv/media on Media Server"
     QString landsText() const;              // "Films land in /srv/media/Movies, shows in /srv/media/TV."
+    QStringList tops() const;               // the folders at the top of what is in the list
+    QRect fieldAt(const QWidget* field, const QWidget* button) const;   // a folder's field with its name and its button
+    bool overSendTo(const QPoint& at) const;
     void markKnown();                       // the files that went there before
     int waiting() const;                    // how many files aren't known to be there
     QString target() const;                 // the folder sent to, on the server or here
@@ -123,7 +130,10 @@ private:
     QStringList m_named;                    // what rsync has named: the files it sends
     qint64 m_sent = 0, m_moved = 0;         // of the running transfer: done, and really sent by it
     QElapsedTimer m_clock;
-    QStringList m_tops;                     // the folders at the top of the folder sent
+    QStringList m_tops;                     // the folders at the top of the folder sent, with what is left out of the list
+    QSet<QString> m_again;                  // of the running transfer: the files that are written once more
+    QStringList m_only;                     // ... then rsync is only for these; empty: it looks at all of them
+    qint64 m_goal = 0;                      // ... and how much it sends altogether
     QString m_fromBad;                      // what is wrong with it
     int m_kept = 0;                         // files that were there already: they stay in the folder
     QByteArray m_buf;
@@ -135,12 +145,14 @@ private:
     double m_speed = 0;
 
     QScrollArea* m_leftScroll = nullptr;
-    QLineEdit* m_from = nullptr;
+    PathField* m_from = nullptr;
+    QPushButton* m_fromBrowse = nullptr;
+    QFrame* m_filesCard = nullptr;
     QRadioButton* m_toServer = nullptr;
     QRadioButton* m_toFolder = nullptr;
     QComboBox* m_serverCombo = nullptr;
     QPushButton* m_addServer = nullptr;     // instead of it while there is none
-    QLineEdit* m_onServer = nullptr;     // the folder on the server
+    PathField* m_onServer = nullptr;     // the folder on the server
     QLineEdit* m_to = nullptr;           // the folder on this computer, or a mounted one
     QLabel *m_fromLine = nullptr, *m_serverLine = nullptr, *m_folderLine = nullptr;   // red, right under their fields
     QLabel *m_serverLands = nullptr, *m_folderLands = nullptr;

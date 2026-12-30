@@ -181,6 +181,7 @@ QLabel#pill[tone="ok"], QLabel#smallPill[tone="ok"] { color: @ok; background: @o
 QLabel#pill[tone="warn"], QLabel#smallPill[tone="warn"] { color: @warn; background: @warn_bg; }
 QLabel#pill[tone="err"], QLabel#smallPill[tone="err"] { color: @err; background: @err_bg; }
 QLabel#pill[tone="idle"], QLabel#smallPill[tone="idle"] { color: @muted; background: @track; }
+QLabel#pill[tone="busy"], QLabel#smallPill[tone="busy"] { color: @accent; background: @faint_accent; }
 QLabel#checkLine { background: transparent; }
 QLabel#checkLine[tone="ok"] { color: @ok; }
 QLabel#checkLine[tone="warn"] { color: @warn; }
@@ -340,6 +341,7 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
         return QColor(mix(a.red(), b.red()), mix(a.green(), b.green()), mix(a.blue(), b.blue())).name();
     };
     s.replace(QStringLiteral("@soft"), over("accent", 0.28));
+    s.replace(QStringLiteral("@faint_accent"), over("accent", 0.16));
     s.replace(QStringLiteral("@faint"), over("text", 0.07));
     s.replace(QStringLiteral("@scroll"), over("text", flat ? 0.6 : 0.24));
     s.replace(QStringLiteral("@accent_hover"), accentHover(t));

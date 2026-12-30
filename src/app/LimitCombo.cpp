@@ -146,6 +146,7 @@ int LimitCombo::ask(int now)
         QString bad;
         if (n <= 0) bad = QStringLiteral("Type a number above 0, such as 2.5.");
         else if (m_wholeMBs && n != qRound(n)) bad = QStringLiteral("Only whole MB/s are possible here.");
+        else if (unit->currentData().toDouble() == 1.0 && n != qRound(n)) bad = QStringLiteral("Only whole KB/s are possible.");
         else if (kib > kMost) bad = QStringLiteral("That's more than any connection has.");
         wrong->setText(number->text().trimmed().isEmpty() ? QString() : bad);
         set->setEnabled(bad.isEmpty());

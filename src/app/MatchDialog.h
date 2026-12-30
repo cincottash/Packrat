@@ -52,6 +52,7 @@ private:
     QComboBox* m_kind;
     QLineEdit *m_search, *m_title, *m_year, *m_id, *m_season, *m_episode;
     QLabel *m_seasonLabel, *m_episodeLabel, *m_none, *m_name, *m_nameLabel;
+    QLabel* m_wrong = nullptr;
     QListWidget* m_list;
     QCheckBox* m_whole;
     QPushButton* m_use;

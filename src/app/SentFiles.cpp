@@ -13,6 +13,7 @@
 
 namespace {
 constexpr int kMost = 20000;   // the oldest ones are forgotten beyond this
+constexpr qint64 kAgain = -1;
 }
 
 SentFiles& SentFiles::all()
@@ -78,6 +79,21 @@ void SentFiles::add(const QList<One>& files)
     }
     save();
     emit changed();
+}
+
+// (Kept as files of a size that no file has: they count as not sent, here and in Staging, also after a restart.)
+void SentFiles::sendAgain(const QList<One>& files)
+{
+    QList<One> list = files;
+    for (One& o : list) o.size = kAgain;
+    add(list);
+}
+
+bool SentFiles::wantsAgain(const QString& to)
+{
+    look();
+    const auto i = m_all.constFind(to);
+    return i != m_all.cend() && i->size == kAgain;
 }
 
 void SentFiles::forget(const QStringList& to)

@@ -144,7 +144,7 @@ QString breakable(const QString& path)
         s += c;
         if (c.isSpace()) {
             run = 0;
-        } else if (QStringLiteral("\\/._-").contains(c)) {
+        } else if (QStringLiteral("\\/._-").contains(c) && s.size() > 1) {   // (no "/" alone at the end of a line)
             s += place;
             run = 0;
         } else {

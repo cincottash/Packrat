@@ -148,42 +148,43 @@ MatchDialog::MatchDialog(const Ask& a, QWidget* parent) : QDialog(parent), m_ask
     m_id->setPlaceholderText(QStringLiteral("tt1234567"));
     m_id->setFixedWidth(118);
     m_id->setToolTip(QStringLiteral("The number in the title's address on imdb.com. With it in the folder's name, Jellyfin can't mix up two titles. It can stay empty."));
-    m_season = number(0, 99, QStringLiteral("1"), 74);
-    m_episode = number(0, 999, QStringLiteral("1"), 74);
+    m_season = number(0, 99, QStringLiteral("1"), 58);
+    m_episode = number(0, 999, QStringLiteral("1"), 58);
     if (now.season >= 0) m_season->setText(QString::number(now.season));
     if (now.episode >= 0) m_episode->setText(QString::number(now.episode));
+    // One file of a show has its season and episode there too, from its name or typed. (Several keep the numbers of their names.)
+    // They are in the same line, so that nothing below moves when a movie is chosen instead.
+    m_seasonLabel = label(QStringLiteral("Season"));
+    m_episodeLabel = label(QStringLiteral("Episode"));
     g->addWidget(label(QStringLiteral("Title")), 0, 0);
     g->addWidget(label(QStringLiteral("Year")), 0, 1);
     g->addWidget(label(QStringLiteral("IMDb ID")), 0, 2);
+    g->addWidget(m_seasonLabel, 0, 3);
+    g->addWidget(m_episodeLabel, 0, 4);
     g->addWidget(m_title, 1, 0);
     g->addWidget(m_year, 1, 1);
     g->addWidget(m_id, 1, 2);
+    g->addWidget(m_season, 1, 3);
+    g->addWidget(m_episode, 1, 4);
     g->setColumnStretch(0, 1);
     v->addLayout(g);
-    // One file of a show: its season and episode, from its name or typed. (Several keep the numbers of their names.)
-    auto* n = new QHBoxLayout;
-    n->setSpacing(8);
-    m_seasonLabel = label(QStringLiteral("Season"));
-    m_episodeLabel = label(QStringLiteral("Episode"));
-    n->addWidget(m_seasonLabel);
-    n->addWidget(m_season);
-    n->addSpacing(8);
-    n->addWidget(m_episodeLabel);
-    n->addWidget(m_episode);
-    n->addSpacing(16);
+    m_wrong = new QLabel;                                  // what is wrong with the fields, right under them (its line is always there)
+    m_wrong->setProperty("tone", QStringLiteral("err"));
+    m_wrong->setFixedHeight(m_wrong->fontMetrics().height());
+    v->addSpacing(-4);
+    v->addWidget(m_wrong);
     m_whole = new QCheckBox(a.ofShow > 1 ? QStringLiteral("All %1 Episodes of This Show").arg(a.ofShow) : QStringLiteral("All Episodes of This Show"));
     m_whole->setChecked(true);
     m_whole->setToolTip(QStringLiteral("Also those that are downloaded later. Season and episode always come from each file's own name."));
-    n->addWidget(m_whole);
-    n->addStretch();
-    auto* numbers = new QWidget;
-    n->setContentsMargins(0, 2, 0, 0);
-    numbers->setLayout(n);
-    numbers->setFixedHeight(m_season->sizeHint().height() + 4);   // (its room stays when it's a movie)
-    v->addWidget(numbers);
-    v->addSpacing(4);
     m_nameLabel = label(QStringLiteral("New Name"));
-    v->addWidget(m_nameLabel);
+    auto* above = new QWidget;
+    auto* n = new QHBoxLayout(above);
+    n->setContentsMargins(0, 0, 0, 0);
+    n->addWidget(m_nameLabel);
+    n->addStretch();
+    n->addWidget(m_whole);
+    above->setFixedHeight(m_whole->sizeHint().height());   // (also without the box)
+    v->addWidget(above);
     m_name = new QLabel;
     m_name->setTextFormat(Qt::PlainText);
     m_name->setWordWrap(true);
@@ -224,7 +225,7 @@ MatchDialog::MatchDialog(const Ask& a, QWidget* parent) : QDialog(parent), m_ask
     connect(m_whole, &QCheckBox::toggled, this, &MatchDialog::check);
     find();
     check();
-    resize(620, sizeHint().height());
+    resize(660, sizeHint().height());
     m_search->setFocus();
     m_search->selectAll();
 }
@@ -306,8 +307,8 @@ void MatchDialog::check()
     } else if (show && one && (valueOf(m_season) < 0 || valueOf(m_episode) < 0)) {
         bad = QStringLiteral("Type the season and the episode: the file's name doesn't say them.");
     } else if (show && !one && unnumbered) {
-        bad = unnumbered == 1 ? QStringLiteral("One of these files has no season and episode in its name. Choose it alone, to type them.")
-                              : QStringLiteral("%1 of these files have no season and episode in their names. Choose them one by one, to type them.").arg(unnumbered);
+        bad = unnumbered == 1 ? QStringLiteral("One of these files has no season and episode in its name. Choose it alone.")
+                              : QStringLiteral("%1 of these files have no season and episode in their names. Choose them one by one.").arg(unnumbered);
     } else {
         bool same = first.match.isValid() && first.match.sameTitle(a.match) && !(a.wholeShow && m_ask.spread);
         if (same && a.match.season >= 0) same = a.match.season == first.match.season && a.match.episode == first.match.episode;
@@ -320,13 +321,8 @@ void MatchDialog::check()
     if (show && one) { m.season = valueOf(m_season); m.episode = valueOf(m_episode); }
     const QString path = bad.isEmpty() ? QDir::toNativeSeparators(core::jellyfinPath(m, first.file.release, ext, m_ask.imdbInFolders)) : QString();
     m_nameLabel->setText(one ? QStringLiteral("New Name") : QStringLiteral("New Name of the First One"));
-    m_name->setText(!bad.isEmpty() ? bad : path.isEmpty() ? QStringLiteral("–") : core::fmt::breakable(path));
-    const QString tone = bad.isEmpty() ? QString() : QStringLiteral("err");
-    if (m_name->property("tone").toString() != tone) {
-        m_name->setProperty("tone", tone);
-        style()->unpolish(m_name);
-        style()->polish(m_name);
-    }
+    m_name->setText(path.isEmpty() ? QStringLiteral("–") : core::fmt::breakable(path));
+    m_wrong->setText(bad);
     m_use->setEnabled(bad.isEmpty() && why.isEmpty());
     m_use->setToolTip(bad.isEmpty() ? why : bad);
 }
