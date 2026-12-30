@@ -302,8 +302,10 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     });
     connect(m_thumbs, &Thumbs::arrived, this, [this](const QString& path) {
         if (m_fileView == FileView::Details) m_table->viewport()->update();
-        if (path == m_previewPath && previewShown() && !m_preview->showsImage())
-            if (const QPixmap pm = m_thumbs->picture(path, Thumbs::kLargest); !pm.isNull()) m_preview->setImage(pm);
+        if (path == m_previewPath && previewShown()) {
+            const QPixmap pm = m_thumbs->picture(path, Thumbs::kLargest);
+            if (!pm.isNull() || !m_thumbs->has(path)) m_preview->setImage(pm);   // (none any more: its picture was moved away)
+        }
         shapeTiles();
     });
 
@@ -2002,7 +2004,7 @@ void ServerPage::refreshStatus()
     const QString media = p->mediaFolder.isEmpty() ? QStringLiteral("/") : p->mediaFolder;
     // One command for all of it; each part says nothing if its tool isn't there.
     const QString cmd = QStringLiteral(
-        "echo DISK; df -hP %1 2>/dev/null | tail -n 1; echo UP; uptime -p 2>/dev/null; echo JF; "
+        "echo DISK; df -kP %1 2>/dev/null | tail -n 1; echo UP; uptime -p 2>/dev/null; echo JF; "
         "(systemctl is-active jellyfin 2>/dev/null || docker ps --filter name=jellyfin --format '{{.Status}}' 2>/dev/null) | head -n 1")
                             .arg(core::shellQuote(media));
     struct Status {
@@ -2034,7 +2036,7 @@ void ServerPage::refreshStatus()
             if (l.isEmpty()) continue;
             if (section == QLatin1String("DISK")) {
                 const QStringList f = l.split(QLatin1Char(' '), Qt::SkipEmptyParts);   // Filesystem Size Used Avail Use% Mounted
-                if (f.size() >= 6) disk = QStringLiteral("%1 free of %2 (%3 used) on %4").arg(f.at(3), f.at(1), f.at(4), f.at(5));
+                if (f.size() >= 6) disk = QStringLiteral("%1 free of %2 (%3 used) on %4").arg(core::fmt::size(f.at(3).toLongLong() * 1024), core::fmt::size(f.at(1).toLongLong() * 1024), f.at(4), QStringList(f.mid(5)).join(QLatin1Char(' ')));
             } else if (section == QLatin1String("UP")) {
                 up = l;
             } else if (section == QLatin1String("JF")) {

@@ -80,6 +80,7 @@ QString kindWord(const RemoteEntry& e)
     case Kind::Other: break;
     }
     const QString ext = suffix(e.name).toUpper();
+    if (ext == QLatin1String("TORRENT")) return QStringLiteral("Torrent");
     // An "extension" of a dozen letters is a part of the name ("Notes.from the meeting").
     return ext.isEmpty() || ext.size() > 8 || ext.contains(QLatin1Char(' ')) ? QStringLiteral("File") : QStringLiteral("%1 File").arg(ext);
 }

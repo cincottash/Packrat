@@ -1742,6 +1742,7 @@ void ServerPage::loadPreview()
             if (single > 0) what << QStringLiteral("%1 (%2)").arg(core::fmt::countOf(single, QStringLiteral("file"), QStringLiteral("files")), core::fmt::size(bytes));
             m_preview->showMessage(QStringLiteral("%1 chosen\n%2%3").arg(items(sel.size()), what.join(QStringLiteral(", ")),
                                                                          dirs > 0 ? QStringLiteral("\n\nProperties (Alt+Enter) counts what is in the folders.") : QString()));
+            if (!trash) m_preview->offerDownload();
         }
         emit previewReady();
         return;
@@ -1814,13 +1815,16 @@ void ServerPage::loadPreview()
             if (!m.resolution.isEmpty()) pane->addChip(m.resolution);
         }
         if (p.listed) {
+            // Hidden items are counted as such, as in the list's own line at the bottom.
             QList<RemoteEntry> in = p.inside;
+            const qsizetype hidden = self->m_s.serverShowHidden ? 0 : in.removeIf([](const RemoteEntry& x) { return x.name.startsWith(QLatin1Char('.')); });
             int dirs = 0;
             for (const RemoteEntry& x : in) dirs += x.isDir;
             const int count = int(in.size());
             QStringList says;
             if (count - dirs > 0 || dirs == 0) says << core::fmt::countOf(count - dirs, QStringLiteral("file"), QStringLiteral("files"));
             if (dirs > 0) says << core::fmt::countOf(dirs, QStringLiteral("folder"), QStringLiteral("folders"));
+            if (hidden > 0) says << QStringLiteral("%1 hidden").arg(core::fmt::count(hidden));
             pane->addFacts({qMakePair(QStringLiteral("Inside"), says.join(QStringLiteral(", ")))}, 0);
             // The folders, then the largest files: the film before its texts.
             std::sort(in.begin(), in.end(), [](const RemoteEntry& a, const RemoteEntry& b) {
@@ -1888,7 +1892,9 @@ void ServerPage::updateStatusLine()
         if (bytes > 0) parts << core::fmt::size(bytes);
         if (hidden > 0 && !m_s.serverShowHidden && m_view != View::Trash) parts << QStringLiteral("%1 hidden (Ctrl+H)").arg(core::fmt::count(hidden));
     }
-    m_summary->setText(parts.join(QStringLiteral(", ")));
+    // What is typed finds names of this folder only.
+    const bool here = m_view == View::Folder && !m_filter->text().trimmed().isEmpty() && sel.isEmpty();
+    m_summary->setText(parts.join(QStringLiteral(", ")) + (here ? QStringLiteral(". Enter looks in the folders below, too.") : QString()));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1966,7 +1972,7 @@ void ServerPage::showSampleForScreenshot()
         return d;
     };
     m_drives = {drive("/", 218, 127), drive("/srv/backup", 9 * 1024, 2.6 * 1024), drive("/srv/media", 3726, 1530)};
-    m_statusLines = QStringLiteral("Connected to Media Server\nMedia drive: 1.5T free of 3.6T (59% used) on /srv/media\nJellyfin: running in Docker (Up 2 weeks)\nServer: up 2 weeks, 1 day");
+    m_statusLines = QStringLiteral("Connected to Media Server\nMedia drive: 1.5 TB free of 3.6 TB (59% used) on /srv/media\nJellyfin: running in Docker (Up 2 weeks)\nServer: up 2 weeks, 1 day");
     m_tabChanging = true;
     m_tabs << Tab{QStringLiteral("/srv/media/TV"), {}, false};
     m_tabBar->add(QStringLiteral("TV"), QStringLiteral("/srv/media/TV"));

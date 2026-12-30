@@ -271,7 +271,7 @@ SearchBox::SearchBox(QWidget* parent) : QLineEdit(parent)
     m_keys = new QLabel(this);
     m_keys->setObjectName(QStringLiteral("keyHint"));
     m_keys->setAttribute(Qt::WA_TransparentForMouseEvents);
-    connect(this, &QLineEdit::textChanged, this, [this](const QString& t) { m_keys->setVisible(t.isEmpty() && width() > 230); });
+    connect(this, &QLineEdit::textChanged, this, [this](const QString& t) { m_keys->setVisible(t.isEmpty() && !m_keys->text().isEmpty() && width() > 230); });
     redraw();
 }
 

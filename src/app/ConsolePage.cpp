@@ -48,9 +48,8 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_found = new QLabel;
     m_found->setObjectName(QStringLiteral("muted"));
     bar->addWidget(m_found);
-    m_find = new QLineEdit;
+    m_find = new SearchBox;
     m_find->setPlaceholderText(QStringLiteral("Search This Session"));
-    m_find->setClearButtonEnabled(true);
     m_find->setFixedWidth(200);
     m_find->installEventFilter(this);
     bar->addWidget(m_find);

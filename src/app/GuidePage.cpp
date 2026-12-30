@@ -134,7 +134,7 @@ void GuidePage::buildHome()
     m_question->setWordWrap(true);
     m_homeSearch = new SearchBox(in);
     m_homeSearch->setObjectName(QStringLiteral("guideSearch"));
-    m_homeSearch->setPlaceholderText(QStringLiteral("Search the guide"));
+    m_homeSearch->setPlaceholderText(QStringLiteral("Search the Guide"));
     m_startHead = label(m_guide.groups.isEmpty() ? QString() : m_guide.groups.first().name, "guideHeading");
     m_topicsHead = label(QStringLiteral("All Topics"), "guideHeading");
     m_problemsHead = label(QStringLiteral("Something's Not Working?"), "guideHeading");
@@ -264,7 +264,7 @@ void GuidePage::buildReader()
     sv->setSpacing(10);
     m_sideSearch = new SearchBox;
     m_sideSearch->setObjectName(QStringLiteral("guideSearch"));
-    m_sideSearch->setPlaceholderText(QStringLiteral("Search the guide"));
+    m_sideSearch->setPlaceholderText(QStringLiteral("Search the Guide"));
     sv->addWidget(m_sideSearch);
     m_contents = new QListWidget;
     m_contents->setObjectName(QStringLiteral("guideContents"));

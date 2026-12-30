@@ -752,6 +752,8 @@ void RemoteTable::mouseMoveEvent(QMouseEvent* e)
     if ((e->position().toPoint() - m_pressPos).manhattanLength() < QApplication::startDragDistance()) return;
     m_armed = false;
     // The selection as it is now (a press on a selected item leaves it whole until the button is let go).
+    QEvent leave(QEvent::Leave);          // the row under the pointer isn't followed during the drag: none is marked
+    ListTable::leaveEvent(&leave);
     runDrag(this, *this, indexAt(m_pressPos));
     const QItemSelection dragged = selectionModel()->selection();
     // The press is over: the list forgets it (and keeps the selection dragged).
@@ -906,7 +908,7 @@ void RemoteGrid::setShape(Shape s)
     setAcceptDrops(m_hooks != nullptr);
     viewport()->setAcceptDrops(m_hooks != nullptr);
     setDropIndicatorShown(false);
-    setViewportMargins(s == Shape::Strip ? 12 : 0, 0, s == Shape::Strip ? 12 : 0, 0);
+    setViewportMargins(s == Shape::Strip ? 12 : 0, s == Shape::Column ? 6 : 0, s == Shape::Strip ? 12 : 0, 0);
     setHorizontalScrollBarPolicy(s == Shape::List || s == Shape::Strip ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
     setVerticalScrollBarPolicy(s == Shape::List || s == Shape::Strip ? Qt::ScrollBarAlwaysOff : Qt::ScrollBarAsNeeded);
     fitGrid();
@@ -1109,6 +1111,7 @@ void RemoteGrid::mouseMoveEvent(QMouseEvent* e)
     }
     if ((pos - m_pressPos).manhattanLength() < QApplication::startDragDistance()) return;
     m_armed = false;
+    setHover({});
     runDrag(this, *m_hooks, indexAt(m_pressPos));
     const QItemSelection dragged = selectionModel()->selection();
     QMouseEvent release(QEvent::MouseButtonRelease, m_pressPos, mapToGlobal(m_pressPos), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
