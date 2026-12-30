@@ -122,6 +122,7 @@ void DashGrid::start()
             if (const int i = indexOf(own, c.id); i >= 0) c = own.at(i);
         m_layout = tidy(all, m_columns);
     }
+    m_folding.clear();
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it)
         if (indexOf(m_layout, it.key()) < 0) it->frame->hide();
     for (const Cell& c : std::as_const(m_layout)) {
@@ -131,7 +132,19 @@ void DashGrid::start()
     arrange(false);
 }
 
-void DashGrid::arrange(bool slide)
+void DashGrid::closeUp()
+{
+    const Layout l = closed(m_now, m_columns);
+    if (l == m_now) return;
+    m_now = l;
+    for (Cell& c : m_layout)                              // (a folded card keeps the height it has unfolded)
+        if (const int i = indexOf(m_now, c.id); i >= 0) {
+            c.x = m_now.at(i).x;
+            c.y = m_now.at(i).y;
+        }
+}
+
+void DashGrid::arrange(bool slide, bool close)
 {
     Layout l = m_layout;
     if (m_locked && !m_away.isEmpty()) {   // Lock Cards holds what is seen: a card with nothing to show leaves no hole
@@ -140,6 +153,7 @@ void DashGrid::arrange(bool slide)
         l = tidy(l, m_columns);
     }
     m_now = tidy(asShown(withLocks(l)), m_columns);
+    if (close) closeUp();
     shape();
     for (const Cell& c : std::as_const(m_layout)) {
         QFrame* f = card(c.id);
@@ -322,6 +336,10 @@ void DashGrid::make(const QString& id)
     c.frame->installEventFilter(this);
     c.corner->installEventFilter(this);
     c.corner->setProperty("dash", id);
+    if (k->opens) {
+        c.title->setProperty("dash", id);
+        c.title->installEventFilter(this);
+    }
     connect(c.show, &QToolButton::clicked, this, [this, id] { setFolded(id, false); });
     connect(c.lock, &QAbstractButton::clicked, this, [this, id] { setCardLocked(id, !isCardLocked(id)); });
     connect(c.more, &QToolButton::clicked, this, [this, id] {
@@ -354,7 +372,13 @@ void DashGrid::placeDots(const QString& id)
 {
     const Card c = m_cards.value(id);
     if (kind(id)->plain) return;
-    const int room = m_customizing ? 26 : 0;
+    // Where a narrow card's title has no room beside them, they come with the pointer as always.
+    int free = c.head->width() - 4;
+    for (const QWidget* w : QList<QWidget*>{c.lock, c.show, c.link})
+        if (w && !w->isHidden()) free -= w->sizeHint().width() + 4;
+    const bool fits = c.title->fontMetrics().horizontalAdvance(c.title->text()) + 30 <= free;
+    c.more->setVisible(c.frame->underMouse() || m_held == id || (m_customizing && fits));
+    const int room = m_customizing && fits ? 26 : 0;
     if (c.title->contentsMargins().right() != room) c.title->setContentsMargins(0, 0, room, 0);
     c.head->layout()->activate();
     int right = c.head->width();
@@ -383,7 +407,7 @@ void DashGrid::updateCard(const QString& id)
     c.show->setVisible(folded);
     if (c.link) c.link->setVisible(!folded && c.link->property("wanted").toBool());
     c.body->setVisible(!folded);
-    c.more->setVisible(over || m_customizing);
+    if (k->plain) c.more->setVisible(over || m_customizing);
     placeDots(id);
     c.corner->setVisible(free && !folded && (over || m_customizing));
     c.corner->raise();
@@ -393,9 +417,10 @@ void DashGrid::updateCard(const QString& id)
         placeHead(id);
         c.head->raise();
     }
-    c.title->setCursor(free ? Qt::OpenHandCursor : Qt::ArrowCursor);
-    c.title->setToolTip(free ? QStringLiteral("Drag this card (by its title or any empty part) to another place.")
-                             : m_locked ? QStringLiteral("Lock Cards is on: every card stays where it is.") : QStringLiteral("Locked in place: its padlock unlocks it."));
+    c.title->setCursor(k->opens ? Qt::PointingHandCursor : free ? Qt::OpenHandCursor : Qt::ArrowCursor);
+    const QString held = free ? QStringLiteral("Drag this card (by its title or any empty part) to another place.")
+                              : m_locked ? QStringLiteral("Lock Cards is on: every card stays where it is.") : QStringLiteral("Locked in place: its padlock unlocks it.");
+    c.title->setToolTip(k->opens ? QStringLiteral("A click opens the page %1.\n%2").arg(k->page, held) : held);
 }
 
 bool DashGrid::isShown(const QString& id) const { return indexOf(m_layout, id) >= 0; }
@@ -428,7 +453,7 @@ void DashGrid::setShown(const QString& id, bool shown)
         l = shown ? added(withLocks(l), {id, 0, 0, k->usual.width(), k->usual.height()}, kColumns) : removed(withLocks(l), id, kColumns);
         wide = l.isEmpty() ? QStringList{kNoCards} : toText(l);
     }
-    arrange(true);
+    arrange(true, true);
     keep();
     emit shownChanged(id);
 }
@@ -461,7 +486,22 @@ void DashGrid::setFolded(const QString& id, bool folded)
     m_s.foldedCards.removeAll(key(id));
     if (folded) m_s.foldedCards << key(id);
     updateCard(id);
-    arrange(true);
+    if (folded) {
+        Folding f{m_layout, {}, kept()};
+        arrange(true, true);
+        if (m_layout != f.before) {
+            f.after = m_layout;
+            m_folding.insert(id, f);
+            keep();
+            return;
+        }
+    } else {
+        if (const Folding f = m_folding.take(id); !f.after.isEmpty() && f.after == m_layout) {   // nothing was changed since: as it was
+            m_layout = f.before;
+            kept() = f.text;
+        }
+        arrange(true);
+    }
     emit changed();
 }
 
@@ -531,12 +571,25 @@ void DashGrid::setParts(const QString& id, const QList<QPair<QString, QString>>&
     }
 }
 
+void DashGrid::setUsual(const QString& id, const QRect& cells)
+{
+    for (Kind& k : m_kinds) {
+        if (k.id != id || k.usual == cells) continue;
+        k.usual = cells;
+        if (m_started && m_held.isEmpty() && isUsual()) start();
+    }
+}
+
 QMenu* DashGrid::menuFor(const QString& id, QWidget* parent)
 {
     auto* m = new QMenu(parent);
     m->setToolTipsVisible(true);
     const Kind* k = kind(id);
     if (!k) return m;
+    if (k->opens) {
+        m->addAction(QStringLiteral("Open %1").arg(k->page), this, [run = k->opens] { run(); });
+        m->addSeparator();
+    }
     if (!k->parts.isEmpty()) {
         QMenu* what = partsMenu(id, m);
         what->setTitle(QStringLiteral("What It Shows"));
@@ -576,7 +629,23 @@ void DashGrid::grow()
     if (minimumHeight() != need) setMinimumHeight(need);
 }
 
+// Under a folded card the next one begins right below it, however high the rows are, and ends where it did.
 QRect DashGrid::place(const Cell& c) const
+{
+    QRect r = cellRect(c);
+    int top = -1;
+    for (const Cell& o : std::as_const(m_now)) {
+        if (o.id == c.id || o.y + o.h != c.y || o.x >= c.x + c.w || c.x >= o.x + o.w) continue;
+        if (!isFolded(o.id)) return r;
+        top = qMax(top, place(o).bottom() + 1 + kGap);
+    }
+    if (top < 0 || top >= r.top()) return r;
+    if (isFolded(c.id)) r.moveTop(top);
+    else r.setTop(top);
+    return r;
+}
+
+QRect DashGrid::cellRect(const Cell& c) const
 {
     // Edges from the whole width, so that the last card ends where the page does.
     const double column = double(width() + kGap) / m_columns, row = m_rowHeight + kGap;
@@ -674,7 +743,7 @@ bool DashGrid::eventFilter(QObject* o, QEvent* e)
     const QString id = o->property("dash").toString();
     if (id.isEmpty()) return QWidget::eventFilter(o, e);
     const bool corner = o == m_cards.value(id).corner;
-    if (t == QEvent::Resize && !corner) {
+    if (t == QEvent::Resize && !corner && o == m_cards.value(id).frame) {
         const Card& c = m_cards[id];
         c.corner->move(c.frame->width() - c.corner->width() - 2, c.frame->height() - c.corner->height() - 2);
         if (kind(id)->plain) placeHead(id);
@@ -700,7 +769,8 @@ bool DashGrid::eventFilter(QObject* o, QEvent* e)
         const bool click = m_pressed == id && !corner && !isFolded(id) && static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton
                            && (static_cast<QMouseEvent*>(e)->globalPosition() - m_pressAt).manhattanLength() < QApplication::startDragDistance();
         m_pressed.clear();
-        if (click) emit cardClicked(id);
+        if (click && o == m_cards.value(id).title) kind(id)->opens();
+        else if (click) emit cardClicked(id);
         return !corner;
     }
     return QWidget::eventFilter(o, e);
@@ -734,6 +804,7 @@ void DashGrid::press(const QString& id, const QPointF& global, bool corner)
     m_corner = corner;
     m_before = m_now;
     m_startRect = f->geometry();
+    m_startCells = cellRect(m_now.at(indexOf(m_now, id)));
     m_spot = m_startRect;
     m_out = false;
     if (!corner) {
@@ -758,6 +829,7 @@ void DashGrid::press(const QString& id, const QPointF& global, bool corner)
     installEventFilter(this);                             // the grid's own moves now
     qApp->installEventFilter(this);
     m_scrollTimer.start();
+    emit heldChanged(true);
     move(global);
     update();
 }
@@ -792,12 +864,13 @@ void DashGrid::move(const QPointF& global)
         const int w = qBound(qMin(most, qRound(lw * column) - kGap), int(m_startRect.width() + by.x()), most);
         const int h = qMax(qRound(least.height() * row) - kGap, int(m_startRect.height() + by.y()));
         f->resize(w, h);
-        l = resized(m_before, m_held, qBound(lw, qRound((w + kGap) / column), m_columns - m_before.at(i).x), qBound(least.height(), qRound((h + kGap) / row), 40), m_columns);
+        const int cells = h - m_startRect.height() + m_startCells.height();   // (one under a folded card is higher than its cells)
+        l = resized(m_before, m_held, qBound(lw, qRound((w + kGap) / column), m_columns - m_before.at(i).x), qBound(least.height(), qRound((cells + kGap) / row), 40), m_columns);
     } else {
         QPointF at = m_startRect.topLeft() + by;
         at.setX(qBound(-m_startRect.width() / 2.0, at.x(), width() - m_startRect.width() / 2.0));
         at.setY(qMax(-20.0, at.y()));
-        const QPoint cell = cellAt(at);
+        const QPoint cell = cellAt(at + m_startCells.topLeft() - m_startRect.topLeft());
         // Outside the page: back where it came from.
         const QWidget* v = view();
         m_out = v && !v->rect().adjusted(-40, -60, 40, 60).contains(v->mapFromGlobal(global.toPoint())) && !(m_beside && m_beside->isOver(global.toPoint()));
@@ -830,6 +903,7 @@ void DashGrid::release(bool back)
     const bool other = m_now != m_before;
     if (other) {
         remember();
+        m_now = closed(m_now, m_columns, id);             // the others go up to where there is room
         // The kept layout: a folded card with the height it has unfolded.
         for (const Cell& c : std::as_const(m_now))
             if (const int i = indexOf(m_layout, c.id); i >= 0) {
@@ -855,6 +929,7 @@ void DashGrid::release(bool back)
         else land();
     }
     if (other) keep();
+    emit heldChanged(false);
 }
 
 // While a card is held the scroll bar stays as it is, there or not: the room added below would show it, and every card

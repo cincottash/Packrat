@@ -146,6 +146,7 @@ namespace {
 
 QString dateText(const QDateTime& t) { return core::fmt::moment(t); }
 QString dayOf(const QDateTime& t) { return core::fmt::when(t); }
+QString orDash(const QString& t) { return t.isEmpty() ? QStringLiteral("–") : t; }
 QString dateKey(const QDateTime& t) { return t.isValid() ? t.toUTC().toString(Qt::ISODateWithMs) : QString(); }
 
 void may(QWidget* w, const QString& whyNot, const QString& usual = QString())
@@ -684,20 +685,20 @@ protected:
             QStandardItem* name = cell(u.shown());
             name->setData(u.id, kIdRole);
             rows << QList<QStandardItem*>{name, cell(u.login), cell(u.roleText()), state(u.statusText(), u.status == QLatin1String("needs-approval") || u.status == QLatin1String("over-billing-limit") ? "warn"
-                                                                                                             : u.status == QLatin1String("suspended") ? "idle" : u.online ? "ok" : "idle"),
-                                          cell(core::fmt::count(u.devices), u.devices), cell(dayOf(u.created), dateKey(u.created)),
-                                          cell(u.online ? QStringLiteral("Now") : dateText(u.lastSeen), u.online ? QStringLiteral("9") : dateKey(u.lastSeen)), cell(QString(), 0)};
+                                                                                                             : u.status == QLatin1String("suspended") ? "idle" : u.online ? "ok" : "accent"),
+                                          cell(core::fmt::count(u.devices), u.devices), cell(orDash(dayOf(u.created)), dateKey(u.created)),
+                                          cell(u.online ? QStringLiteral("Now") : orDash(dateText(u.lastSeen)), u.online ? QStringLiteral("9") : dateKey(u.lastSeen)), cell(QString(), 0)};
         }
         for (const core::ts::Invite& i : m_net.invites()) {
             QStandardItem* name = cell(i.email.isEmpty() ? QStringLiteral("(Whoever Has the Link)") : i.email);
             name->setData(QStringLiteral("invite:") + i.id, kIdRole);
             core::ts::User as;
             as.role = i.role;
-            rows << QList<QStandardItem*>{name, cell(i.email), cell(as.roleText()), state(QStringLiteral("Invited"), "idle"), cell(QString(), -1), cell(QString()), cell(QString()), cell(QString(), 0)};
+            rows << QList<QStandardItem*>{name, cell(i.email), cell(as.roleText()), state(QStringLiteral("Invited"), "idle"), cell(orDash({}), -1), cell(orDash({})), cell(orDash({})), cell(QString(), 0)};
         }
         refill(m_table, m_model, rows);
         m_empty->show(m_search->text().trimmed().isEmpty() ? QStringLiteral("No Users Yet\nInvite Someone… makes a link to join the network with.") : QStringLiteral("No Users Found"), m_table->model()->rowCount() == 0);
-        may(m_invite, m_net.isPersonal() ? QString() : QStringLiteral("Tailscale lets only an access token invite people, not a trust credential."));
+        may(m_invite, m_net.isPersonal() ? QString() : QStringLiteral("This key can't invite people. One that starts with tskey-api- can."));
     }
 
 private:

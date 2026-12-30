@@ -1,14 +1,17 @@
 #include "Dashboard.h"
 
 #include "DashParts.h"
+#include "FileIcons.h"
 
 #include <QCheckBox>
 #include <QFrame>
+#include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -36,10 +39,23 @@ Dashboard::Dashboard(Settings& s, const QString& key, QWidget* parent) : QWidget
     auto* title = new QLabel(QStringLiteral("CARDS"));
     title->setObjectName(QStringLiteral("cardTitle"));
     title->setFixedHeight(22);                            // (on one line with the cards' own titles)
-    v->addWidget(title);
-    m_held = new QLabel(QStringLiteral("Lock Cards is on, at the top of the window: no card comes, goes or moves until it is off."));
+    m_side = new QToolButton;
+    m_side->setObjectName(QStringLiteral("link"));
+    m_side->setCursor(Qt::PointingHandCursor);
+    m_side->hide();
+    connect(m_side, &QToolButton::clicked, this, [this] {
+        m_atLeft = !m_atLeft;
+        placeList();
+    });
+    auto* head = new QHBoxLayout;
+    head->setContentsMargins(0, 0, 6, 0);
+    head->addWidget(title, 1);
+    head->addWidget(m_side);
+    v->addLayout(head);
+    m_held = new QLabel(QStringLiteral("Cards are locked. Untick Lock Cards at the top to change them."));
     m_held->setObjectName(QStringLiteral("muted"));
     m_held->setWordWrap(true);
+    m_held->setContentsMargins(0, 0, 8, 8);
     m_held->hide();
     v->addWidget(m_held);
     auto* rows = new QWidget;
@@ -58,6 +74,10 @@ Dashboard::Dashboard(Settings& s, const QString& key, QWidget* parent) : QWidget
     m_list->hide();
     h->addWidget(m_list);
 
+    // The list isn't in the way of a card in the hand.
+    connect(m_grid, &DashGrid::heldChanged, this, [this](bool held) {
+        if (m_customizing && m_over) m_list->setVisible(!held);
+    });
     connect(m_undo, &QPushButton::clicked, m_grid, &DashGrid::undo);
     connect(m_reset, &QPushButton::clicked, m_grid, &DashGrid::reset);
     connect(m_grid, &DashGrid::partsKnown, this, &Dashboard::showTicks);
@@ -147,13 +167,38 @@ void Dashboard::setLocked(bool locked)
     showTicks();
 }
 
-// In a window with little room the cards keep their widths while the list is beside them, and can be scrolled sideways:
-// squeezed into what is left, their titles were cut to a letter.
+// In a window with little room the list lies over the cards, at their right or left: squeezed into what is left beside
+// it, their titles were cut to a letter.
 void Dashboard::giveRoom()
 {
-    const bool narrow = m_customizing && width() < 1180;
-    m_area->setHorizontalScrollBarPolicy(narrow ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
-    m_grid->setMinimumWidth(narrow ? qMin(width(), 900) : 0);
+    const bool over = m_customizing && width() < 1180;
+    if (over != m_over) {
+        m_over = over;
+        if (over) {
+            layout()->removeWidget(m_list);
+            auto* shadow = new QGraphicsDropShadowEffect(m_list);   // it lies above the cards
+            shadow->setBlurRadius(36);
+            shadow->setOffset(0, 2);
+            shadow->setColor(QColor(0, 0, 0, 170));
+            m_list->setGraphicsEffect(shadow);
+        } else {
+            m_list->setGraphicsEffect(nullptr);
+            static_cast<QHBoxLayout*>(layout())->addWidget(m_list);
+        }
+        m_side->setVisible(over);
+    }
+    placeList();
+}
+
+void Dashboard::placeList()
+{
+    if (!m_over) return;
+    const QScrollBar* bar = m_area->verticalScrollBar();
+    const int beside = bar->maximum() > 0 ? bar->sizeHint().width() + 2 : 0;
+    m_list->setGeometry(m_atLeft ? 0 : width() - m_list->width() - beside, 0, m_list->width(), height());
+    m_list->raise();
+    m_side->setText(m_atLeft ? QStringLiteral("To the Right") : QStringLiteral("To the Left"));
+    m_side->setToolTip(QStringLiteral("Moves this list to the other side, to reach the cards under it."));
 }
 
 void Dashboard::resizeEvent(QResizeEvent* e)
@@ -169,6 +214,7 @@ void Dashboard::setCustomizing(bool on)
     giveRoom();
     m_grid->setCustomizing(on);
     m_list->setVisible(on);
+    placeList();
     showTicks();
     emit customizingChanged(on);
 }

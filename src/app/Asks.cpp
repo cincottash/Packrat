@@ -32,6 +32,7 @@ Parts make(QWidget* parent, const QString& title, const QString& label, const QS
 {
     Parts p;
     p.d = new QDialog(parent);
+    p.d->setObjectName(QStringLiteral("ask"));             // (Themes.cpp: as the questions)
     p.d->setWindowTitle(title);
     p.v = new QVBoxLayout(p.d);
     p.v->setContentsMargins(18, 16, 18, 16);

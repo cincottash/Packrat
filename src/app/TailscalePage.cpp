@@ -179,9 +179,9 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     m_read->setTextFormat(Qt::PlainText);
     m_read->setWordWrap(true);
     m_keyButton = new QToolButton;
-    m_keyButton->setObjectName(QStringLiteral("link"));
+    m_keyButton->setObjectName(QStringLiteral("tool"));
     m_keyButton->setPopupMode(QToolButton::InstantPopup);
-    m_refresh = new QPushButton(QStringLiteral("Refresh All"));   // (not in blue: a tab has its own main button)
+    m_refresh = new QPushButton(QStringLiteral("Refresh"));   // (not in blue: a tab has its own main button)
     m_refresh->setToolTip(QStringLiteral("Asks Tailscale again (F5)."));
     bb->addWidget(m_read, 1);
     bb->addWidget(m_keyButton);
@@ -201,7 +201,7 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     });
 
     m_menu = new QMenu(QStringLiteral("&Tailscale"), this);
-    m_menu->addAction(QStringLiteral("&Refresh All"), this, &TailscalePage::refreshAll)->setShortcut(QKeySequence(Qt::Key_F5));
+    m_menu->addAction(QStringLiteral("&Refresh"), this, &TailscalePage::refreshAll)->setShortcut(QKeySequence(Qt::Key_F5));
     m_menu->addSeparator();
     m_menu->addAction(QStringLiteral("&Connect"), this, [this] { upDown(true); });
     m_menu->addAction(QStringLiteral("&Disconnect"), this, [this] { upDown(false); });
@@ -237,7 +237,7 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
             m_bar->setTabText(Machines, n ? QStringLiteral("Machines %1").arg(n) : QStringLiteral("Machines"));
         }
         if (part == Tailnet::Users) {
-            const qsizetype n = m_net->users().size();
+            const qsizetype n = m_net->users().size() + m_net->invites().size();   // (as many as there are rows)
             m_bar->setTabText(Users, n ? QStringLiteral("Users %1").arg(n) : QStringLiteral("Users"));
         }
         showTop();
@@ -440,7 +440,7 @@ void TailscalePage::connectWithKey()
     connect(d, &AskDialog::worked, this, [this] {
         const bool kept = secrets::save(kSecret, m_net->key());
         say(!kept ? QStringLiteral("Connected, but the key couldn't be kept: it's needed again after the next start.")
-            : m_net->mayChange() ? QStringLiteral("Connected to Tailscale. This page may look and change.") : QStringLiteral("Connected to Tailscale. This page may look, not change."), !kept);
+            : m_net->mayChange() ? QStringLiteral("Connected to Tailscale. This page can now make changes.") : QStringLiteral("Connected to Tailscale. This page can only look: the key doesn't let it change anything."), !kept);
         refreshAll();
         if (m_bar->currentIndex() == Machines) m_machines->list()->setFocus();
     });
@@ -494,7 +494,7 @@ void TailscalePage::showBottom()
     if (m_read->text() != text) m_read->setText(text);
     setTone(m_read, m_said.isEmpty() || !m_saidProblem ? "" : "err");
     m_keyButton->setVisible(m_net->hasKey());
-    const QString key = m_net->mayChange() ? QStringLiteral("Key: Look and Change ▾") : QStringLiteral("Key: Look Only ▾");
+    const QString key = m_net->mayChange() ? QStringLiteral("Key: Look and Change") : QStringLiteral("Key: Look Only");
     if (m_keyButton->text() != key) m_keyButton->setText(key);
     m_keyButton->setToolTip(m_net->keyEnds().isValid() ? QStringLiteral("What to do with the key this app uses. It ends on %1.").arg(core::fmt::when(m_net->keyEnds())) : QString());
 }

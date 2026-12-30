@@ -338,6 +338,16 @@ void MachinesTab::showDetails()
     m_neverNote->setVisible(m_never->isVisibleTo(m_details) && !m.external);
     m_neverNote->setText(core::ts::neverText(m));
     const core::SshProfile* p = serverOf(m);
+    // Greyed out, all six look alike.
+    const auto look = [](QPushButton* b, const char* name, bool on) {
+        const QString as = on ? QString::fromLatin1(name) : QString();
+        if (b->objectName() == as) return;
+        b->setObjectName(as);
+        b->style()->unpolish(b);
+        b->style()->polish(b);
+    };
+    look(m_console, "primary", p != nullptr);
+    look(m_remove, "record", why.isEmpty());
     may(m_console, p != nullptr, QStringLiteral("It isn't one of your servers yet: More > Use for Server connects it with one."),
         p ? QStringLiteral("Opens a session on %1 (%2).").arg(p->name, p->user) : QString());
     may(m_ping, whyNoTest(m).isEmpty(), whyNoTest(m),
@@ -378,7 +388,7 @@ QMenu* MachinesTab::machineMenu(const Machine& m, QWidget* parent)
     add(QStringLiteral("Test the Connection"), away, [this, m] { choose(m.key()); testConnection(m); });
     add(QStringLiteral("Send Files…"), !away.isEmpty() ? away : !m.online ? QStringLiteral("It isn't connected right now.") : QString(), [this, m] { sendFiles(m); });
     add(QStringLiteral("Share…"), !theirs.isEmpty() ? theirs : !m_net.hasKey() ? m_net.whyNot("devices:core") : m_net.isPersonal() ? QString()
-            : QStringLiteral("Tailscale lets only an access token share a machine, not a trust credential."),
+            : QStringLiteral("This key can't share a machine. One that starts with tskey-api- can."),
         [this, m] {
             AskDialog* d = tsdialogs::share(m_net, m, this);
             connect(d, &AskDialog::worked, this, [this, m](const QString& link) {

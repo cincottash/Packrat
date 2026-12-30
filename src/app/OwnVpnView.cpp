@@ -2,7 +2,8 @@
 
 #include "ActivityLog.h"
 #include "Asks.h"
-#include "CardBoard.h"
+#include "Dashboard.h"
+#include "DashParts.h"
 #include "DockerTabs.h"
 #include "Fields.h"
 #include "MenuHelp.h"
@@ -14,12 +15,18 @@
 #include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
+#include <QDragEnterEvent>
 #include <QFileInfo>
 #include <QHeaderView>
 #include <QMenu>
+#include <QMimeData>
 #include <QPushButton>
 #include <QShortcut>
 #include <QToolButton>
+#include <QTimer>
+#include <QStyle>
+#include <QScrollArea>
+#include <QLabel>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -28,7 +35,7 @@ using core::vpn::Phase;
 
 namespace {
 
-const QString kList = QStringLiteral("MY VPNS"), kDetails = QStringLiteral("DETAILS"), kActivity = QStringLiteral("ACTIVITY");
+const QString kList = QStringLiteral("list"), kDetails = QStringLiteral("details"), kActivity = QStringLiteral("activity");
 enum Column { Name, Kind, Server, Status, Go, Dots };
 
 QString q(const char* s) { return QString::fromUtf8(s); }
@@ -55,22 +62,37 @@ QString buttonOf(const OwnVpns::Vpn& v) { return v.phase == Phase::Off ? q("Conn
 // Where one is set up that wasn't added here.
 QString homeOf(const OwnVpns::Vpn& v) { return v.id.isEmpty() ? q("Windows") : q("the system's network settings"); }
 
+// The files of a drag, if each is one that can be added; else none.
+QStringList vpnFiles(const QMimeData* data)
+{
+    QStringList files;
+    for (const QUrl& u : data->urls()) {
+        const QString f = u.toLocalFile(), end = QFileInfo(f).suffix().toLower();
+        if (end != QLatin1String("conf") && end != QLatin1String("ovpn")) return {};
+        files << f;
+    }
+    return files;
+}
+
 #ifdef Q_OS_WIN
 void openSystemSettings() { QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:network-vpn"))); }
 #endif
 
 }  // namespace
 
-OwnVpnView::OwnVpnView(Settings& s, OwnVpns& own, QWidget* parent) : QWidget(parent), m_s(s), m_own(own), m_board(new CardBoard(s, QStringLiteral("vpn_own")))
+OwnVpnView::OwnVpnView(Settings& s, OwnVpns& own, QWidget* parent) : QWidget(parent), m_s(s), m_own(own), m_board(new Dashboard(s, QStringLiteral("vpn_my")))
 {
     auto* outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->addWidget(m_board);
-    connect(m_board, &CardBoard::changed, this, &OwnVpnView::settingsChanged);
-    connect(m_board->cards(), &Cards::toggled, this, [this](const QString& title, bool open) { if (title == kActivity) emit activityToggled(open); });
+    connect(m_board, &Dashboard::changed, this, &OwnVpnView::settingsChanged);
+    connect(m_board->grid(), &DashGrid::shownChanged, this, [this](const QString& id) { if (id == kActivity) emit activityToggled(activityShown()); });
+    setAcceptDrops(true);
+    // What is in the cards waits here until its card is shown (one may be taken away).
+    auto* parts = new QWidget(this);
+    parts->hide();
+    auto* waiting = new QVBoxLayout(parts);
 
-    QVBoxLayout* left = nullptr;
-    m_board->add(CardBoard::Left, kList, &left);
     m_table = table(this, {q("Name"), q("Kind"), q("Server"), q("Status"), QString(), QString()}, &m_model);
     m_table->setItemDelegate(new RowDelegate(m_table, s, {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Pill, RowDelegate::Button, RowDelegate::Menu}));
     m_table->verticalHeader()->setDefaultSectionSize(RowDelegate::kRowHeight);
@@ -81,7 +103,7 @@ OwnVpnView::OwnVpnView(Settings& s, OwnVpns& own, QWidget* parent) : QWidget(par
     m_table->setContextMenuPolicy(Qt::CustomContextMenu);
     connect(m_table, &ListTable::columnsChanged, this, &OwnVpnView::settingsChanged);
     m_empty = new EmptyText(m_table);
-    left->addWidget(m_table, 1);
+    waiting->addWidget(m_table);
 
     const auto popup = [this](int row, const QPoint& at) {
         if (row < 0) return;
@@ -107,17 +129,18 @@ OwnVpnView::OwnVpnView(Settings& s, OwnVpns& own, QWidget* parent) : QWidget(par
     gone->setContext(Qt::WidgetShortcut);
     connect(gone, &QShortcut::activated, this, [this] { remove(chosenKey()); });
 
-    QVBoxLayout* a = nullptr;
-    m_board->add(CardBoard::Left, kActivity, &a);
     m_activity = new ActivityLog;
-    m_activity->setMinimumHeight(60);
-    a->addWidget(m_activity, 1);
+    m_activity->setMinimumHeight(40);
+    waiting->addWidget(m_activity);
 
-    QVBoxLayout* b = nullptr;
-    QLabel* title = nullptr;
-    m_board->add(CardBoard::Right, kDetails, &b, &title);
-    m_details = new DetailsCard(title);
-    b->addWidget(m_details);
+    m_details = new DetailsCard(new QLabel(parts));       // (the card's own title is the grid's: showDetails)
+    auto* top = new QWidget;                              // (as high as it is, however high the card)
+    auto* tv = new QVBoxLayout(top);
+    tv->setContentsMargins(0, 0, 0, 0);
+    tv->addWidget(m_details);
+    tv->addStretch(1);
+    QScrollArea* facts = dash::scrolled(top);
+    waiting->addWidget(facts);
     auto* row = new WrapRow;
     m_go = new QPushButton;
     m_go->setObjectName(q("primary"));
@@ -132,6 +155,12 @@ OwnVpnView::OwnVpnView(Settings& s, OwnVpns& own, QWidget* parent) : QWidget(par
     m_details->below()->addWidget(m_note);
     connect(m_go, &QPushButton::clicked, this, [this] { toggle(chosenKey()); });
     connect(m_log, &QPushButton::clicked, this, [this] { openLog(chosenKey()); });
+    const auto holds = [](QWidget* w) { return [w](QVBoxLayout* l) { l->addWidget(w, 1); }; };
+    m_board->grid()->setRowHeights(48, 104);
+    m_board->add({.id = kList, .name = q("My VPNs"), .usual = QRect(0, 0, 8, 6), .least = QSize(5, 3), .fill = holds(m_table), .tip = q("The VPNs that were added here, and those that are set up in the system.")});
+    m_board->add({.id = kDetails, .name = q("Details"), .usual = QRect(8, 0, 4, 6), .least = QSize(3, 3), .fill = holds(facts), .tip = q("The one that is chosen in the list.")});
+    m_board->add({.id = kActivity, .name = q("Activity"), .usual = QRect(0, 6, 12, 3), .least = QSize(3, 2), .fill = holds(m_activity), .tip = q("What was done, and what didn't work.")});
+    m_board->start();
     connect(&m_own, &OwnVpns::changed, this, &OwnVpnView::refresh);
     refresh();
 }
@@ -176,9 +205,9 @@ void OwnVpnView::refresh()
     refill(m_table, m_model, rows);
     const bool empty = rows.isEmpty();
 #ifdef Q_OS_WIN
-    m_empty->show(q("No VPNs Here Yet\n\n“Add a VPN…” takes a WireGuard or OpenVPN file. A VPN that is set up in Windows shows up here by itself."), empty);
+    m_empty->show(q("No VPNs Here Yet\n\n“Add a VPN…” takes a WireGuard or OpenVPN file; it can be dropped here too. A VPN that is set up in Windows shows up here by itself."), empty);
 #else
-    m_empty->show(q("No VPNs Here Yet\n\n“Add a VPN…” takes a WireGuard or OpenVPN file. A VPN that is set up in the system's network settings shows up here by itself."), empty);
+    m_empty->show(q("No VPNs Here Yet\n\n“Add a VPN…” takes a WireGuard or OpenVPN file; it can be dropped here too. A VPN that is set up in the system's network settings shows up here by itself."), empty);
 #endif
     if (!empty && chosenKey().isEmpty()) m_table->selectRow(0);
     showDetails();
@@ -186,14 +215,12 @@ void OwnVpnView::refresh()
 
 void OwnVpnView::showDetails()
 {
-    if (!m_finished) {
-        m_finished = true;
-        m_board->finish({kList, kActivity});
-    }
     const OwnVpns::Vpn* v = m_own.find(chosenKey());
-    m_board->setCardShown(kDetails, v);
-    if (!v) return;
-    m_details->setTitle(v->name);
+    m_board->grid()->setTitle(kDetails, v ? v->name : q("Details"));
+    if (!v) {
+        m_details->setNothing(q("What is chosen in the list shows here: its state, its address, and how much went through it."));
+        return;
+    }
     // The same lines in every state, so that the buttons under them stay where they are.
     const auto or0 = [](const QString& t) { return t.isEmpty() ? q("–") : t; };
     const bool on = v->phase == Phase::On;
@@ -299,12 +326,51 @@ void OwnVpnView::remove(const QString& key)
 
 void OwnVpnView::setLines(const QStringList& lines) { m_activity->setLines(lines); }
 void OwnVpnView::addLine(const QString& text, const QString& tone) { m_activity->add(text, tone); }
-bool OwnVpnView::activityShown() const { return m_board->cards()->isOpen(kActivity); }
-void OwnVpnView::setActivityShown(bool shown) { m_board->cards()->setOpen(kActivity, shown); }
+bool OwnVpnView::activityShown() const { return m_board->grid()->isShown(kActivity); }
+void OwnVpnView::setActivityShown(bool shown)
+{
+    m_board->grid()->setShown(kActivity, shown);
+    if (shown)                                             // it comes below the others: there it is
+        QTimer::singleShot(0, m_board, [b = m_board] {
+            if (QFrame* card = b->grid()->card(kActivity)) b->area()->ensureWidgetVisible(card, 0, 12);
+        });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A file dropped on the page
+
+void OwnVpnView::showDrop(bool over)
+{
+    QFrame* card = m_board->grid()->card(kList);
+    if (!card) return;
+    card->setProperty("held", over);
+    card->style()->unpolish(card);
+    card->style()->polish(card);
+}
+
+void OwnVpnView::dragEnterEvent(QDragEnterEvent* e)
+{
+    if (vpnFiles(e->mimeData()).isEmpty()) return e->ignore();
+    e->setDropAction(Qt::CopyAction);
+    e->accept();
+    showDrop(true);
+}
+
+void OwnVpnView::dragLeaveEvent(QDragLeaveEvent*) { showDrop(false); }
+
+void OwnVpnView::dropEvent(QDropEvent* e)
+{
+    showDrop(false);
+    const QStringList files = vpnFiles(e->mimeData());
+    if (files.isEmpty()) return e->ignore();
+    e->setDropAction(Qt::CopyAction);
+    e->accept();
+    QTimer::singleShot(0, this, [this, files] { emit filesDropped(files); });   // (the program it came from waits for the end of this)
+}
 
 void OwnVpnView::resetView()
 {
-    m_board->cards()->resetView();
+    m_board->resetView();
     m_table->resetColumns();
 }
 void OwnVpnView::saveState() { m_table->keepState(); }

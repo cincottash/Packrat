@@ -14,6 +14,7 @@
 
 #include <functional>
 
+class Dashboard;
 class ExpressVpn;
 class OwnVpns;
 class OwnVpnView;
@@ -55,7 +56,8 @@ public:
     OwnVpnView* ownView();
     void look();                                           // asks the chosen one how it is
     void power(bool on);                                   // connects it; or disconnects the one that is on
-    void addVpn();
+    void addVpn(const QStringList& files = {});            // the window with the ways to add one; files: dropped on the page, filled in
+    Dashboard* board();                                    // the cards that are shown
     QString addFile(const QString& file);                  // a WireGuard or OpenVPN file; empty, or why not
     struct Now {                                           // for the Overview page
         bool known = false, on = false, busy = false;

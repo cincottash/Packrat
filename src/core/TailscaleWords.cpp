@@ -169,8 +169,8 @@ QList<QPair<QString, QString>> facts(const Machine& m, const QString& usedFor, b
     add("Tailscale", m.version.isEmpty() ? QString() : m.version + (m.updateAvailable ? QStringLiteral(", update available") : QString()));
     if (m.expired()) add("Sign-In Ended", m.keyEndText());
     else add("Sign-In Ends", m.keyKnown || m.expires.isValid() ? m.keyText() : QString());
-    add("Added", fmt::when(m.created));
-    if (all) add("Last Seen", fmt::moment(m.lastSeen));
+    add("Added", all ? fmt::moment(m.created) : fmt::when(m.created));
+    if (all) add("Last Seen", m.online ? QStringLiteral("Now") : fmt::moment(m.lastSeen));
     add("Owner", m.tags.isEmpty() ? m.user : m.tags.join(QStringLiteral(", ")));
     if (m.keyKnown) {
         add("Tailscale SSH", m.sshOn ? QStringLiteral("On") : QStringLiteral("Off"));

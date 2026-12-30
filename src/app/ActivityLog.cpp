@@ -18,6 +18,7 @@ const QString kGap = QStringLiteral("  ");
 
 ActivityLog::ActivityLog(QWidget* parent) : QTextEdit(parent)
 {
+    setPlaceholderText(QStringLiteral("Nothing has happened yet. What this page does is written down here."));
     setObjectName(QStringLiteral("activity"));
     setReadOnly(true);
     setUndoRedoEnabled(false);

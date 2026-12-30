@@ -11,7 +11,7 @@
 #include <functional>
 
 class ActivityLog;
-class CardBoard;
+class Dashboard;
 class DetailsCard;
 class ListTable;
 class QLabel;
@@ -29,6 +29,7 @@ class OwnVpnView : public QWidget {
 public:
     OwnVpnView(Settings& s, OwnVpns& own, QWidget* parent = nullptr);
     ListTable* list() const { return m_table; }
+    Dashboard* board() const { return m_board; }
     void choose(const QString& key);
     QString chosenKey() const;
     QMenu* menuFor(const QString& key);        // what can be done with it; greyed out with the reason
@@ -48,10 +49,17 @@ public:
 signals:
     void settingsChanged();
     void activityToggled(bool shown);
+    void filesDropped(const QStringList& files);   // WireGuard or OpenVPN files
     void told(const QString& text, const QString& tone, const QString& action, std::function<void()> run);   // Page::tell
+
+protected:
+    void dragEnterEvent(QDragEnterEvent* e) override;
+    void dragLeaveEvent(QDragLeaveEvent* e) override;
+    void dropEvent(QDropEvent* e) override;
 
 private:
     void showDetails();
+    void showDrop(bool over);                  // the card of the list, while a file is held over the page
     void connectTo(const QString& key);
     void rename(const QString& key);
     void openLog(const QString& key);
@@ -59,7 +67,7 @@ private:
 
     Settings& m_s;
     OwnVpns& m_own;
-    CardBoard* m_board;
+    Dashboard* m_board;
     ListTable* m_table = nullptr;
     QStandardItemModel* m_model = nullptr;
     pagetable::EmptyText* m_empty = nullptr;
@@ -69,7 +77,6 @@ private:
     QLabel* m_note;                            // under the buttons: what is wrong with it and what helps, else how it works
     ActivityLog* m_activity;
     std::function<void(const QString&, const QString&, std::function<void()>)> m_gate;
-    bool m_finished = false;
     QString m_last;                            // a double-click on a Connect button is one click
     QElapsedTimer m_since;
 };

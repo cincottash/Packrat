@@ -48,7 +48,7 @@ QString Tailnet::keyProblem(const QString& text)
     if (k.startsWith(QLatin1String("tskey-auth-")))
         return QStringLiteral("That's an auth key: it only signs a machine in. Follow the steps above for the right one.");
     if (!k.startsWith(QLatin1String("tskey-")))
-        return QStringLiteral("That isn't a key. For a trust credential, paste its secret, not its ID.");
+        return QStringLiteral("That isn't a key. A key starts with tskey-api- or tskey-client-.");
     for (const QChar c : k)
         if (c.isSpace()) return QStringLiteral("There's a space in it: copy the key again, whole.");
     if (!k.startsWith(QLatin1String("tskey-api-")) && !k.startsWith(QLatin1String("tskey-client-")))

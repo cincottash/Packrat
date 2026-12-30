@@ -45,6 +45,8 @@ public:
         bool plain = false;                              // no title of its own: the padlock comes with the pointer
         QString link = {};                               // at the right of its title: "See All"
         std::function<void()> linked = {};               // ... clicked
+        std::function<void()> opens = {};                // the page it is about: a click on its title, and the first line of its menu
+        QString page = {};                               // ... "Tailscale"
         int low = 0;                                     // its rows at the start in a narrow window, where the next card is below it; 0: as in a wide one
     };
 
@@ -75,6 +77,7 @@ public:
     void undo();                                         // the last change of the cards: also a Reset Layout
     QMenu* menuFor(const QString& id, QWidget* parent);  // a card's right click and its three dots
     QMenu* partsMenu(const QString& id, QWidget* parent);   // What It Shows
+    void setUsual(const QString& id, const QRect& cells);   // another place at the start; moved there only while nothing was changed
     void setParts(const QString& id, const QList<QPair<QString, QString>>& parts);   // known only now: the drives there are
 
     QFrame* card(const QString& id) const { return m_cards.value(id).frame; }
@@ -94,6 +97,7 @@ signals:
     void partsChanged(const QString& id);                // one was ticked or unticked
     void partsKnown(const QString& id);                  // setParts()
     void cardClicked(const QString& id);                 // pressed and let go without dragging it, on no button of its own
+    void heldChanged(bool held);                         // a card is dragged or sized; it was let go
 
 protected:
     bool eventFilter(QObject* o, QEvent* e) override;
@@ -124,12 +128,14 @@ private:
     void take(const core::grid::Layout& l, bool slide);  // shows a layout
     core::grid::Layout withLocks(core::grid::Layout l) const;
     core::grid::Layout asShown(core::grid::Layout l) const;   // folded cards one row high
-    void arrange(bool slide);                            // shows the kept layout: without what is away, folded cards low
+    void arrange(bool slide, bool close = false);        // shows the kept layout: without what is away, folded cards low; close: the user has just changed it
+    void closeUp();                                      // no holes left where another card fits: also in the kept layout
     void keep();
     void addParts(QMenu* m, const QString& id);
     int fitting() const;                                 // columns, for the width there is
     void shape();                                        // columns and row height for the room there is
     QRect place(const core::grid::Cell& c) const;
+    QRect cellRect(const core::grid::Cell& c) const;     // ... if nothing were folded
     QPoint cellAt(const QPointF& topLeft) const;
     void updateCard(const QString& id);
     void placeHead(const QString& id);
@@ -167,9 +173,14 @@ private:
     bool m_makingWay = false;
     bool m_corner = false;
     QPointF m_pressAt, m_last;
-    QRect m_startRect;
+    QRect m_startRect, m_startCells;
     core::grid::Layout m_before;                         // the layout when it was picked up
     QRect m_spot;                                        // where it lands
     QTimer m_scrollTimer;
     QList<Step> m_steps;                                 // before each change, the last one at the end
+    struct Folding {                                     // a card was folded, and others went to where it made room
+        core::grid::Layout before, after;
+        QStringList text;                                // ... in the settings, before
+    };
+    QHash<QString, Folding> m_folding;                   // unfolded with nothing else changed, they go back
 };

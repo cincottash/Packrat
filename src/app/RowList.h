@@ -92,7 +92,8 @@ protected:
         const themes::Theme& t = themes::forChoice(m_s.theme);
         const bool chosen = o.state & QStyle::State_Selected;
         const QColor ink = o.palette.color(chosen ? QPalette::HighlightedText : QPalette::Text);
-        const QColor faint = chosen ? ink : QColor(t.c(QStringLiteral("muted")));
+        const bool strong = chosen && !m_table->property("soft").toBool();   // on the accent itself
+        const QColor faint = strong ? ink : QColor(t.c(QStringLiteral("muted")));
         const QRect r = o.rect.adjusted(10, 0, -8, 0);
         p->save();
         p->setRenderHint(QPainter::Antialiasing);
@@ -115,7 +116,7 @@ protected:
             const int width = qMin(fm.horizontalAdvance(text) + 2, line.width());
             p->drawText(line, Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(text, Qt::ElideRight, line.width()));
             labels(p, t, sm, smaller(o.font), QRect(line.left() + width + 8, line.top(), line.width() - width - 8, line.height()), i.data(kMoreRole).toStringList(), faint,
-                   chosen ? o.palette.color(QPalette::Highlight) : QColor());
+                   strong ? o.palette.color(QPalette::Highlight) : QColor());
             break;
         }
         case TwoLines: {
@@ -147,8 +148,8 @@ protected:
                 p->setFont(o.font);
             }
             // (On the selected row's strong color the dot's own color alone is hard to see.)
-            p->setPen(chosen ? QPen(ink, 1.4) : QPen(Qt::NoPen));
-            p->setBrush(lit ? QColor(t.c(tone)) : chosen ? QColor(Qt::transparent) : faint);
+            p->setPen(strong ? QPen(ink, 1.4) : QPen(Qt::NoPen));
+            p->setBrush(lit ? QColor(t.c(tone)) : strong ? QColor(Qt::transparent) : faint);
             p->drawEllipse(QPointF(r.left() + 4, line.center().y() + (under.isEmpty() ? 0.5 : 1.5)), 4, 4);
             p->setPen(ink);
             p->drawText(line, Qt::AlignVCenter | Qt::AlignLeft, o.fontMetrics.elidedText(text, Qt::ElideRight, line.width()));
