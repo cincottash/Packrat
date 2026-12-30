@@ -41,7 +41,7 @@ void ActivityLog::wholeLines()
 {
     const QTextLayout* l = document()->firstBlock().layout();
     const int line = l && l->lineCount() > 0 ? qCeil(l->lineAt(0).height()) : fontMetrics().lineSpacing();
-    const int rest = qMax(0, contentsRect().height() - qRound(2 * document()->documentMargin())) % qMax(1, line);
+    const int rest = qMax(0, contentsRect().height() - qRound(document()->documentMargin())) % qMax(1, line);   // (the margin after the last one)
     if (rest != viewportMargins().bottom()) setViewportMargins(0, 0, 0, rest);
 }
 

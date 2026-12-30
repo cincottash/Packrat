@@ -219,6 +219,7 @@ QListView::item { border-radius: 4px; padding: 3px 4px; }
    which was invisible in light themes: the server's list, 2026-12-20). Lists with their own drawing (channels,
    sidebar) paint over this. */
 QListView::item:selected { background: @accent; color: @accent_text; }
+QListWidget#matchList { selection-color: @text; }
 QListWidget#matchList::item:selected { background: @chosen; color: @text; }   /* (as the tables' rows) */
 QListView::item:hover:!selected { background: @track; }
 QTabWidget::pane { border: 1px solid @border; border-radius: 6px; top: -1px; background: @card; padding: 10px; }

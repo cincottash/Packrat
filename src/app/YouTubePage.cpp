@@ -2071,7 +2071,12 @@ void YouTubePage::updateSummary()
     goFirst << chosen << all;
     if (seen >= 0) goFirst << seen;
     m_summary->setParts(parts, goFirst);
-    for (QPushButton* b : {m_chooseAll, m_chooseNone}) b->setEnabled(m_filter->rowCount() > 0);
+    const bool any = m_filter->rowCount() > 0;
+    for (QPushButton* b : {m_chooseAll, m_chooseNone}) {
+        if (b->property("tip").isNull()) b->setProperty("tip", b->toolTip());
+        b->setEnabled(any);
+        b->setToolTip(any ? b->property("tip").toString() : QStringLiteral("The list shows no videos."));
+    }
     updateEmptyText();
 }
 
