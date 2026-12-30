@@ -107,7 +107,7 @@ public:
         : JellyPlace(c, s, a, q("jellyfin_dashboard"), {{P::Sessions, 5}, {P::Info, 30}, {P::Libraries, 30}, {P::Tasks, 10}, {P::Activity, 20}, {P::Counts, 300}, {P::Storage, 300}, {P::Users, 60}})
     {
         m_board->grid()->setRowHeights(44, 72);
-        m_board->add(Kind{.id = q("watching"), .name = q("Watching Now"), .usual = QRect(0, 0, 8, 3), .least = QSize(4, 2), .fill = [this](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("watching"), .name = q("Watching Now"), .usual = QRect(0, 0, 8, 2), .least = QSize(4, 2), .fill = [this](QVBoxLayout* l) {
             m_watching = new jellyparts::Watching(m_c);
             l->addWidget(dash::scrolled(m_watching), 1);
             connect(m_watching, &jellyparts::Watching::said, this, &JellyPlace::said);
@@ -124,8 +124,8 @@ public:
                 sure(q("Restart Jellyfin"), q("Jellyfin is away for about a minute. Whatever is being watched stops."), q("Restart"), [this](P::Done done) { m_c.restart(done); });
             });
             l->addLayout(row);
-        }});
-        m_board->add(Kind{.id = q("libraries"), .name = q("Libraries"), .usual = QRect(0, 3, 8, 2), .least = QSize(4, 2), .fill = [this](QVBoxLayout* l) {
+        }, .low = 4});
+        m_board->add(Kind{.id = q("libraries"), .name = q("Libraries"), .usual = QRect(0, 2, 8, 2), .least = QSize(4, 2), .fill = [this](QVBoxLayout* l) {
             m_libraries = new Rows(Rows::Table);
             l->addWidget(dash::scrolled(m_libraries), 1);
             connect(m_libraries, &Rows::opened, this, [this](const QString& id) { emit placeWanted(q("library/") + id); });
@@ -139,8 +139,8 @@ public:
             m_next = text({}, "muted");
             v->addWidget(m_next);
             v->addStretch(1);
-        }, .link = q("All Tasks"), .linked = [this] { emit placeWanted(q("tasks")); }});
-        m_board->add(Kind{.id = q("activity"), .name = q("Activity"), .usual = QRect(0, 5, 8, 6), .least = QSize(4, 2), .fill = [this](QVBoxLayout* l) {
+        }, .link = q("All Tasks"), .linked = [this] { emit placeWanted(q("tasks")); }, .low = 4});
+        m_board->add(Kind{.id = q("activity"), .name = q("Activity"), .usual = QRect(0, 4, 8, 7), .least = QSize(4, 2), .fill = [this](QVBoxLayout* l) {
             m_activity = new Rows(Rows::Table);
             m_activity->setPlain(true);
             m_activity->setWhole(true);                           // the older ones are under All Activity
@@ -260,7 +260,7 @@ private:
 List::Shape deviceShape(const char* key, bool search)
 {
     return {.key = q(key), .headers = {q("Device"), q("App"), q("User"), q("Last Seen"), QString()}, .kinds = {RowKind::Name, RowKind::Text, RowKind::Text, RowKind::Text, RowKind::Button},
-            .columns = {.widths = {260, 190, 130, 120, 110}, .sortColumn = 3, .sortOrder = Qt::DescendingOrder, .least = {0, 110, 70, 0, 0}, .goFirst = {1, 2}}, .search = search ? q("Search for a device, an app or a user") : QString()};
+            .columns = {.widths = {260, 190, 130, 120, 110}, .sortColumn = 3, .sortOrder = Qt::DescendingOrder, .least = {0, 110, 70, 0, 0}, .goFirst = {1, 2}}, .search = search ? q("Search by Device, App, User") : QString()};
 }
 
 QList<QList<QStandardItem*>> deviceRows(const P& c)
@@ -269,8 +269,9 @@ QList<QList<QStandardItem*>> deviceRows(const P& c)
     for (const Device& d : c.devices()) {
         const bool own = d.id == c.deviceId();
         QList<QStandardItem*> r = List::row(d.id, d.name, own ? QStringList{q("info|This App")} : QStringList(), {}, {}, d.app + QLatin1Char(' ') + d.user);
-        r << List::cell(QStringLiteral("%1 %2").arg(d.app, d.version).trimmed()) << List::cell(d.user) << List::cell(ago(d.seen, now()), d.seen.isValid() ? d.seen.toSecsSinceEpoch() : 0) << List::cell(own ? QString() : q("Sign Out"));
-        r.at(3)->setToolTip(day(d.seen));
+        const QDateTime seen = own ? now() : d.seen;              // (Jellyfin notes it now and then only)
+        r << List::cell(QStringLiteral("%1 %2").arg(d.app, d.version).trimmed()) << List::cell(d.user) << List::cell(ago(seen, now()), seen.isValid() ? seen.toSecsSinceEpoch() : 0) << List::cell(own ? QString() : q("Sign Out"));
+        r.at(3)->setToolTip(day(seen));
         rows << r;
     }
     return rows;
@@ -302,7 +303,7 @@ public:
             connect(m_list, &List::chosenChanged, this, [this] { showUser(); });
             connect(m_list, &List::clicked, this, [this](const QString&, int column) { if (column < 4) reveal(q("user")); });
         }, .link = q("Add User…"), .linked = [this] { addUser(); }, .low = 5});
-        m_board->add(Kind{.id = q("user"), .name = q("The Chosen User"), .usual = QRect(7, 0, 5, 10), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) { makeDetails(l); }, .low = 8});
+        m_board->add(Kind{.id = q("user"), .name = q("The Chosen User"), .usual = QRect(7, 0, 5, 10), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) { makeDetails(l); }, .low = 13});
         m_board->add(Kind{.id = q("devices"), .name = q("Signed In"), .usual = QRect(0, 10, 12, 4), .least = QSize(5, 3), .fill = [this](QVBoxLayout* l) {
             m_devices = list(l, deviceShape("jellyfin_signed_in", false));
             connect(m_devices, &List::clicked, this, [this](const QString& id, int column) {
@@ -323,8 +324,9 @@ public:
                 if (!u.password) chips << q("warn|No Password");
                 QList<QStandardItem*> r = List::row(u.id, u.name, chips);
                 if (!u.password) r.first()->setToolTip(q("Anybody who knows this name can sign in with it. New Password sets one."));
-                r << List::cell(roleText(u)) << List::cell(librariesText(u, m_c.libraries())) << List::cell(ago(u.seen, now()), u.seen.isValid() ? u.seen.toSecsSinceEpoch() : 0) << List::dots();
-                r.at(3)->setToolTip(day(u.seen));
+                const QDateTime seen = isMe(u) ? now() : u.seen;
+                r << List::cell(roleText(u)) << List::cell(librariesText(u, m_c.libraries())) << List::cell(ago(seen, now()), seen.isValid() ? seen.toSecsSinceEpoch() : 0) << List::dots();
+                r.at(3)->setToolTip(day(seen));
                 rows << r;
             }
             m_list->put(rows, m_c.problemOf(P::Users));
@@ -861,12 +863,12 @@ public:
                 if (const QString x = v.toString().trimmed(); !x.isEmpty() && !good(x)) return {QLatin1String(key), QStringLiteral("“%1” isn't an address. Type one such as %2.").arg(x, QLatin1String(like))};
             return {};
         };
-        m_board->add(Kind{.id = q("server"), .name = q("Address and Ports"), .usual = QRect(0, 0, 6, 12), .least = QSize(4, 4), .fill = [this, later, place, lines](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("server"), .name = q("Address and Ports"), .usual = QRect(0, 0, 6, 11), .least = QSize(4, 4), .fill = [this, later, place, lines](QVBoxLayout* l) {
             Form* f = form(l, P::Networking, {
                 {.type = Field::Number, .key = q("InternalHttpPort"), .title = q("Port"), .least = 1, .most = 65535},
                 {.type = Field::Text, .key = q("BaseUrl"), .title = q("Path"), .note = q("Only when Jellyfin is behind a proxy under a path."), .hint = q("/jellyfin")},
                 {.type = Field::Lines, .key = q("LocalNetworkAddresses"), .title = q("Answers Only at These Addresses"), .note = q("One in each line. Empty: at all of the server's."), .hint = q("192.168.1.20")},
-                {.type = Field::Switch, .key = q("EnableHttps"), .title = q("Jellyfin Speaks HTTPS Itself"), .note = q("Not needed behind a proxy such as Nginx Proxy Manager, which does that.")},
+                {.type = Field::Switch, .key = q("EnableHttps"), .title = q("Use HTTPS"), .note = q("Not needed behind a proxy such as Nginx Proxy Manager, which does that.")},
                 {.type = Field::Number, .key = q("InternalHttpsPort"), .title = q("HTTPS Port"), .least = 1, .most = 65535},
                 {.type = Field::Switch, .key = q("RequireHttps"), .title = q("Only HTTPS From Outside")},
                 {.type = Field::Text, .key = q("CertificatePath"), .title = q("Certificate"), .note = q("A .pfx file on the server."), .hint = q("/config/certificate.pfx")},
@@ -877,12 +879,12 @@ public:
                 if (base.contains(QLatin1Char(' ')) || base.contains(QLatin1String("://"))) return {q("BaseUrl"), q("The path is only the part after the address, such as /jellyfin.")};
                 if (const auto wrong = lines(o, "LocalNetworkAddresses", place, "192.168.1.20"); !wrong.second.isEmpty()) return wrong;
                 if (o.value(q("EnableHttps")).toBool() && o.value(q("InternalHttpPort")).toInt() == o.value(q("InternalHttpsPort")).toInt()) return {q("InternalHttpsPort"), q("The two ports have to be different ones.")};
-                if (o.value(q("RequireHttps")).toBool() && !o.value(q("EnableHttps")).toBool()) return {q("RequireHttps"), q("Only HTTPS From Outside needs Jellyfin to speak HTTPS itself.")};
+                if (o.value(q("RequireHttps")).toBool() && !o.value(q("EnableHttps")).toBool()) return {q("RequireHttps"), q("Only HTTPS From Outside works when Use HTTPS is on.")};
                 if (o.value(q("EnableHttps")).toBool() && o.value(q("CertificatePath")).toString().isEmpty()) return {q("CertificatePath"), q("HTTPS needs a certificate.")};
                 return {};
             };
         }});
-        m_board->add(Kind{.id = q("outside"), .name = q("From Outside"), .usual = QRect(6, 0, 6, 12), .least = QSize(4, 4), .fill = [this, later, place, range, lines](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("outside"), .name = q("From Outside"), .usual = QRect(6, 0, 6, 14), .least = QSize(4, 4), .fill = [this, later, place, range, lines](QVBoxLayout* l) {
             Form* f = form(l, P::Networking, {
                 {.type = Field::Switch, .key = q("EnableRemoteAccess"), .title = q("Can Be Reached From Outside"), .note = q("Off: only from your home network. Tailscale counts as outside unless it is in the list under Home Network.")},
                 {.type = Field::Lines, .key = q("KnownProxies"), .title = q("Your Proxy's Address"), .note = q("So that Jellyfin sees who really connects. For Nginx Proxy Manager in Docker: its container's address or network."), .hint = q("172.18.0.0/16")},
@@ -900,7 +902,7 @@ public:
                 return {};
             };
         }});
-        m_board->add(Kind{.id = q("home"), .name = q("Home Network"), .usual = QRect(0, 12, 12, 7), .least = QSize(4, 3), .fill = [this, later, range, lines](QVBoxLayout* l) {
+        m_board->add(Kind{.id = q("home"), .name = q("Home Network"), .usual = QRect(0, 11, 6, 8), .least = QSize(4, 3), .fill = [this, later, range, lines](QVBoxLayout* l) {
             Form* f = form(l, P::Networking, {
                 {.type = Field::Lines, .key = q("LocalNetworkSubnets"), .title = q("What Counts as Home"), .note = q("One in each line. Empty: all private addresses. With 100.64.0.0/10 Tailscale counts as home."), .hint = q("192.168.1.0/24")},
                 {.type = Field::Switch, .key = q("AutoDiscovery"), .title = q("Apps Find It by Themselves"), .note = q("On the home network, without typing its address.")},
@@ -942,8 +944,8 @@ public:
                 {.type = Field::Switch, .key = q("EnableGroupingMoviesIntoCollections"), .title = q("Movies of a Collection as One"), .note = q("In the library's list. Opening it shows its movies.")},
                 {.type = Field::Switch, .key = q("EnableGroupingShowsIntoCollections"), .title = q("Shows of a Collection as One")},
                 {.type = Field::Switch, .key = q("DisplaySpecialsWithinSeasons"), .title = q("Specials Among the Episodes"), .note = q("In the season they were shown in.")},
-                {.type = Field::Switch, .key = q("EnableFolderView"), .title = q("A Library With the Plain Folders")},
-                pick("LibraryMonitorDelay", "New Files Are Looked At After", {30, 60, 120, 300, 600}, seconds, "So that a file that is still being copied isn't read too soon."),
+                {.type = Field::Switch, .key = q("EnableFolderView"), .title = q("Folder View"), .note = q("One more library, with the plain folders in it.")},
+                pick("LibraryMonitorDelay", "Wait Before Reading New Files", {30, 60, 120, 300, 600}, seconds, "So that a file that is still being copied isn't read too soon."),
                 {.type = Field::Choice, .key = q("LibraryScanFanoutConcurrency"), .title = q("Folders Scanned at Once"), .choices = {{q("Automatic"), q("0")}, {q("1"), q("1")}, {q("2"), q("2")}, {q("4"), q("4")}, {q("8"), q("8")}, {q("16"), q("16")}}},
                 {.type = Field::Choice, .key = q("ParallelImageEncodingLimit"), .title = q("Pictures Made at Once"), .choices = {{q("Automatic"), q("0")}, {q("1"), q("1")}, {q("2"), q("2")}, {q("4"), q("4")}, {q("8"), q("8")}, {q("16"), q("16")}}},
             });
@@ -951,7 +953,7 @@ public:
         m_board->add(Kind{.id = q("look"), .name = q("Sign-In Page and Look"), .usual = QRect(0, 8, 6, 7), .least = QSize(4, 4), .fill = [this](QVBoxLayout* l) {
             form(l, P::Branding, {
                 {.type = Field::Words, .key = q("LoginDisclaimer"), .title = q("Text on the Sign-In Page"), .hint = q("Welcome!")},
-                {.type = Field::Code, .key = q("CustomCss"), .title = q("Own Look of Its Web Page (CSS)"), .hint = q("@import url(\"…\");")},
+                {.type = Field::Code, .key = q("CustomCss"), .title = q("Custom CSS"), .note = q("Changes how Jellyfin's web page looks."), .hint = q("@import url(\"…\");")},
                 {.type = Field::Switch, .key = q("SplashscreenEnabled"), .title = q("Posters Behind the Sign-In Page")},
             });
         }});
@@ -960,7 +962,7 @@ public:
                 {.type = Field::Text, .key = q("CachePath"), .title = q("Folder for the Cache"), .hint = q("Jellyfin's own")},
                 {.type = Field::Text, .key = q("MetadataPath"), .title = q("Folder for Pictures and Facts"), .hint = q("Jellyfin's own")},
                 {.type = Field::Switch, .key = q("EnableSlowResponseWarning"), .title = q("Note Slow Answers in the Log")},
-                {.type = Field::Switch, .key = q("EnableMetrics"), .title = q("Numbers for Prometheus"), .note = q("At /metrics, for everybody who can reach the server.")},
+                {.type = Field::Switch, .key = q("EnableMetrics"), .title = q("Prometheus Metrics"), .note = q("At /metrics, for everybody who can reach the server.")},
                 {.type = Field::Lines, .key = q("CorsHosts"), .title = q("Web Pages That May Use It"), .note = q("One in each line. * allows all."), .hint = q("*")},
             });
             // Only what needs a restart says so.
@@ -1070,7 +1072,10 @@ public:
         if (m_list) {
             QList<QList<QStandardItem*>> rows;
             for (const Library& x : m_c.libraries()) {
-                QList<QStandardItem*> r = List::row(x.id, x.name, x.progress >= 0 ? QStringList{QStringLiteral("warn|Scanning, %1").arg(percent(x.progress * 100))} : QStringList(), x.folders.join(q(", ")));
+                QStringList chips;
+                if (m_drafts.contains(x.id)) chips << q("warn|Not Saved");
+                if (x.progress >= 0) chips << QStringLiteral("warn|Scanning, %1").arg(percent(x.progress * 100));
+                QList<QStandardItem*> r = List::row(x.id, x.name, chips, x.folders.join(q(", ")));
                 r.first()->setToolTip(x.folders.join(QLatin1Char('\n')));
                 r << List::cell(libraryKind(x.kind)) << List::cell(m_c.countOf(x)) << List::dots();
                 rows << r;
@@ -1091,7 +1096,7 @@ public:
         if (what == QLatin1String("add")) addLibrary();
         else if (m_list) m_list->choose(what);
     }
-    bool isBusy() const override { return m_form && m_form->isChanged(); }
+    bool isBusy() const override { return !m_drafts.isEmpty() || (m_form && m_form->isChanged()); }
 
 private:
     const Library* library(const QString& id) const
@@ -1146,19 +1151,23 @@ private:
             const Library* x = chosen();
             if (!x) return;
             m_form->setBusy(true);
-            const auto end = [self = QPointer<LibrariesPlace>(this)](bool ok, const QString& why) {
+            const QStringList keys = m_form->changedKeys();
+            QJsonObject wanted;
+            m_form->put(wanted);
+            const auto end = [self = QPointer<LibrariesPlace>(this), id = x->id](bool ok, const QString& why) {
                 if (!self || !self->m_form) return;
-                if (ok) self->m_form->saved();
+                if (ok && self->m_shown == id) self->m_form->saved();
+                if (ok && self->m_drafts.remove(id)) self->refill();      // (another library was looked at meanwhile)
                 self->m_form->setBusy(false);
                 emit self->said(ok ? q("Saved. This takes effect at the next scan.") : why, !ok);
             };
             // The newest options first, as for the server's settings.
-            m_c.get(q("/Library/VirtualFolders"), {}, [self = QPointer<LibrariesPlace>(this), id = x->id, end](const P::Answer& a) {
+            m_c.get(q("/Library/VirtualFolders"), {}, [self = QPointer<LibrariesPlace>(this), id = x->id, end, keys, wanted](const P::Answer& a) {
                 if (!self) return;
                 for (const Library& y : parseLibraries(a.json())) {
                     if (y.id != id) continue;
                     QJsonObject o = y.options;
-                    self->m_form->put(o);
+                    for (const QString& key : keys) jellyparts::setAt(o, key, jellyparts::at(wanted, key));
                     return self->m_c.change("POST", q("/Library/VirtualFolders/LibraryOptions"), {}, QJsonObject{{q("Id"), id}, {q("LibraryOptions"), o}}, {P::Libraries}, end);
                 }
                 end(false, a.ok() ? q("Jellyfin doesn't have this library any more.") : a.error);
@@ -1172,11 +1181,23 @@ private:
         const Library* x = chosen();
         m_board->grid()->setTitle(q("library"), x ? x->name : q("The Chosen Library"));
         if (!x) return;
-        if (m_shown != x->id) m_form->undo();                     // another one: what was changed for the last one isn't its
         const bool other = m_shown != x->id;
-        m_shown = x->id;
-        if (other) m_form->setValues({});
-        m_form->setValues(x->options);
+        if (other) {
+            // What was changed for the last one and not saved is there again when it is chosen again; its row says so.
+            QJsonObject draft;
+            m_form->put(draft);
+            if (!draft.isEmpty() && library(m_shown)) m_drafts.insert(m_shown, draft);
+            const QJsonObject own = m_drafts.take(x->id);
+            const bool told = !draft.isEmpty() || !own.isEmpty();
+            m_shown = x->id;
+            m_form->undo();
+            m_form->setValues({});
+            m_form->setValues(x->options);
+            m_form->change(own);
+            if (told) QTimer::singleShot(0, this, [this] { refill(); });
+        } else {
+            m_form->setValues(x->options);
+        }
         const QString now = x->id + x->folders.join(QLatin1Char('\n'));
         if (now == m_folderText) return;
         m_folderText = now;
@@ -1345,6 +1366,7 @@ private:
     Form* m_form = nullptr;
     QVBoxLayout* m_folders = nullptr;
     QString m_shown, m_folderText, m_wanted;
+    QHash<QString, QJsonObject> m_drafts;                         // by library: options that were changed and aren't saved
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1383,6 +1405,14 @@ public:
             l->addWidget(dash::scrolled(m_open), 1);
         }, .tip = q("Where Jellyfin is open right now.")});
         start();
+    }
+    void hideEvent(QHideEvent* e) override
+    {
+        JellyPlace::hideEvent(e);
+        if (std::exchange(m_wrong, false)) {                      // a code that wasn't right isn't there the next time
+            m_code->clear();
+            sayQuick({}, {});
+        }
     }
     void look() override
     {
@@ -1439,6 +1469,7 @@ private:
     {
         if (!m_code) return;
         const QString off = q("Quick Connect is turned off on this server. It can be turned on under Settings.");
+        if (m_off && !m_code->text().isEmpty()) return m_code->clear();      // (which comes back here)
         may(m_code, m_off ? off : QString());
         may(m_let, m_off ? off : m_code->text().trimmed().isEmpty() ? q("Type the code first.") : QString());
         if (m_off || m_said->text() == off) sayQuick(m_off ? off : QString(), {});
@@ -1456,7 +1487,9 @@ private:
             if (!self) return;
             const bool in = a.ok() && a.body.trimmed() != "false";
             self->sayQuick(in ? q("The device is signed in as you now.") : a.status == 404 || a.ok() ? q("No device waits with this code. A code counts for ten minutes.") : a.status == 401 ? q("Quick Connect is turned off on this server (Settings, General).") : a.error);
+            self->m_wrong = !in;
             if (in) self->m_code->clear();
+            else self->m_code->selectAll();                       // the next one is typed over it
             if (in) QTimer::singleShot(3000, self, [self] { self->askAgain(P::Devices); });
         });
     }
@@ -1465,7 +1498,7 @@ private:
     QPushButton* m_let = nullptr;
     QLabel* m_said = nullptr;
     Rows* m_open = nullptr;
-    bool m_off = false;                                           // Quick Connect
+    bool m_off = false, m_wrong = false;                          // Quick Connect; the code that was typed
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1702,27 +1735,43 @@ private:
             form->setRowVisible(at, k == QLatin1String("DailyTrigger") || k == QLatin1String("WeeklyTrigger"));
             form->setRowVisible(every, k == QLatin1String("IntervalTrigger"));
         };
+        const auto trigger = [=] {
+            const QString k = kind->currentData().toString();
+            QJsonObject o{{q("Type"), k}};
+            if (k == QLatin1String("DailyTrigger") || k == QLatin1String("WeeklyTrigger")) o[q("TimeOfDayTicks")] = double(QTime(0, 0).secsTo(core::jelly::readTime(at->currentText())) * kTicks);
+            if (k == QLatin1String("WeeklyTrigger")) o[q("DayOfWeek")] = day->currentData().toString();
+            if (k == QLatin1String("IntervalTrigger")) o[q("IntervalTicks")] = double(every->currentData().toInt() * 60 * kTicks);
+            return o;
+        };
+        const auto there = [trigger, all = t->triggers] {         // however long it may run then
+            const QJsonObject o = trigger();
+            return std::any_of(all.begin(), all.end(), [&o](const QJsonValue& v) {
+                const QJsonObject x = v.toObject();
+                return x.value(q("Type")) == o.value(q("Type")) && x.value(q("TimeOfDayTicks")).toDouble() == o.value(q("TimeOfDayTicks")).toDouble()
+                    && x.value(q("DayOfWeek")).toString() == o.value(q("DayOfWeek")).toString() && x.value(q("IntervalTicks")).toDouble() == o.value(q("IntervalTicks")).toDouble();
+            });
+        };
+        while (at->currentIndex() < 23 && there()) at->setCurrentIndex(at->currentIndex() + 1);      // (the first hour that is free)
         const auto check = [=] {
-            const bool bad = form->isRowVisible(at) && !core::jelly::readTime(at->currentText()).isValid();
-            const QString why = QStringLiteral("That isn't a time. It looks like %1.").arg(QLocale::system().toString(QTime(16, 30), QLocale::ShortFormat));
-            d->setReady(!bad, why);
-            d->hint(bad && !at->currentText().trimmed().isEmpty() ? why : QString());
+            const bool bad = form->isRowVisible(at) && !core::jelly::readTime(at->currentText()).isValid(), twice = !bad && there();
+            const QString why = twice ? q("It runs then already.") : QStringLiteral("That isn't a time. It looks like %1.").arg(QLocale::system().toString(QTime(16, 30), QLocale::ShortFormat));
+            d->setReady(!bad && !twice, why);
+            d->hint(twice || (bad && !at->currentText().trimmed().isEmpty()) ? why : QString());
         };
         connect(kind, &QComboBox::activated, d, [=] {
             show();
             check();
         });
         connect(at, &QComboBox::editTextChanged, d, check);
+        connect(day, &QComboBox::activated, d, check);
+        connect(every, &QComboBox::activated, d, check);
         connect(at->lineEdit(), &QLineEdit::returnPressed, d, [d] { if (d->okButton()->isEnabled()) d->okButton()->click(); });
         show();
-        d->setWork([this, id = t->id, kind, day, at, every, most](P::Done done) {
+        check();
+        d->setWork([this, id = t->id, trigger, most](P::Done done) {
             const Task* x = task(id);
             if (!x) return done(false, q("Jellyfin doesn't have this task any more."));
-            const QString k = kind->currentData().toString();
-            QJsonObject o{{q("Type"), k}};
-            if (k == QLatin1String("DailyTrigger") || k == QLatin1String("WeeklyTrigger")) o[q("TimeOfDayTicks")] = double(QTime(0, 0).secsTo(core::jelly::readTime(at->currentText())) * kTicks);
-            if (k == QLatin1String("WeeklyTrigger")) o[q("DayOfWeek")] = day->currentData().toString();
-            if (k == QLatin1String("IntervalTrigger")) o[q("IntervalTicks")] = double(every->currentData().toInt() * 60 * kTicks);
+            QJsonObject o = trigger();
             if (most->currentData().toInt() > 0) o[q("MaxRuntimeTicks")] = double(most->currentData().toInt() * 3600 * kTicks);
             QJsonArray l = x->triggers;
             l << o;
@@ -1741,6 +1790,13 @@ private:
 // ---------------------------------------------------------------------------------------------------------------
 // Plugins
 
+// "MoviesAndShows", "LiveTV": as the catalog writes them, in words.
+QString groupName(QString group)
+{
+    static const QRegularExpression word(q("(?<=[a-z])(?=[A-Z])"));
+    return group.replace(word, q(" ")).replace(q(" And "), q(" and "));
+}
+
 class PluginsPlace : public JellyPlace {
 public:
     PluginsPlace(P& c, Settings& s, JellyActions& a) : JellyPlace(c, s, a, q("jellyfin_plugins"), {{P::Plugins, 0}, {P::Repositories, 0}, {P::Info, 30}})
@@ -1756,7 +1812,7 @@ public:
         }, .tip = q("The lists that the catalog is made of."), .link = q("Add…"), .linked = [this] { addRepository(); }, .low = 4});
         m_board->add(Kind{.id = q("catalog"), .name = q("Catalog"), .usual = QRect(0, 6, 12, 7), .least = QSize(5, 3), .fill = [this](QVBoxLayout* l) {
             m_catalog = list(l, {.key = q("jellyfin_catalog"), .headers = {q("Name"), q("Kind"), q("Newest"), QString()}, .kinds = {RowKind::Name, RowKind::Text, RowKind::Text, RowKind::Button}, .columns = {.widths = {480, 130, 100, 110}, .sortColumn = 0, .least = {0, 80, 0, 0}},
-                                 .search = q("Search the catalog"), .shows = {{q("All"), q("all")}, {q("Not Installed"), q("!installed")}, {q("Installed"), q("installed")}}, .sentence = true});
+                                 .search = q("Search the Catalog"), .shows = {{q("All"), q("all")}, {q("Not Installed"), q("!installed")}, {q("Installed"), q("installed")}}, .sentence = true});
             connect(m_catalog, &List::clicked, this, [this](const QString& id, int column) { if (column == 3) install(id); });
         }});
         connect(&c, &P::changed, this, [this](int part) { if (part == P::Packages) refill(); });
@@ -1772,6 +1828,9 @@ public:
     void refill() override
     {
         QHash<QString, QString> have;
+        QSet<QString> broke;                                      // installed, and Jellyfin couldn't load them
+        for (const Plugin& p : m_c.plugins())
+            if (p.status == QLatin1String("NotSupported") || p.status == QLatin1String("Malfunctioned")) broke << plainId(p.id);
         for (const Plugin& p : m_c.plugins())
             if (p.status != QLatin1String("Deleted") && p.status != QLatin1String("Superseded") && p.status != QLatin1String("Superceded")) have.insert(plainId(p.id), p.version);
         if (m_list) {
@@ -1795,8 +1854,9 @@ public:
                 const QList<Package::Version> good = fitting(p);
                 const QString newest = !good.isEmpty() ? good.first().version : p.versions.isEmpty() ? QString() : p.versions.first().version;
                 const bool newer = in && !good.isEmpty() && newest != have.value(plainId(p.id));
-                QList<QStandardItem*> r = List::row(p.id, p.name, in ? QStringList{q("ok|Installed")} : QStringList(), p.about.isEmpty() ? p.more : p.about, in ? QStringList{q("installed")} : QStringList(), p.owner + QLatin1Char(' ') + p.group);
-                r << List::cell(p.group) << List::cell(newest) << List::cell(good.isEmpty() ? QString() : !in ? q("Install") : newer ? q("Update") : QString());
+                const bool broken = broke.contains(plainId(p.id));
+                QList<QStandardItem*> r = List::row(p.id, p.name, broken ? QStringList{q("err|Doesn't Work Here")} : in ? QStringList{q("ok|Installed")} : QStringList(), p.about.isEmpty() ? p.more : p.about, in ? QStringList{q("installed")} : QStringList(), p.owner + QLatin1Char(' ') + groupName(p.group));
+                r << List::cell(groupName(p.group)) << List::cell(newest) << List::cell(good.isEmpty() ? QString() : !in ? q("Install") : newer ? q("Update") : QString());
                 if (good.isEmpty() && !in) r.at(2)->setText(q("Doesn't Fit"));
                 if (good.isEmpty() && !in) r.at(2)->setToolTip(QStringLiteral("None of its versions is made for Jellyfin %1.").arg(m_c.info().version));
                 r.first()->setToolTip(p.more.isEmpty() ? p.about : p.more);
@@ -1871,9 +1931,12 @@ private:
             for (const Package::Version& v : p.versions) version->addItem(v.at.isValid() ? QStringLiteral("%1, %2").arg(v.version, QLocale::system().toString(v.at.toLocalTime().date(), QLocale::ShortFormat)) : v.version);
             form->addRow(q("Version"), version);
             d->body()->addLayout(form);
+            QLabel* made = d->say({}, true);
             auto* from = d->say({}, true);
-            const auto show = [=] {
+            const auto show = [=, server = m_c.info().version] {
                 const Package::Version& v = p.versions.at(version->currentIndex());
+                made->setText(v.needs.isEmpty() ? q("The catalog doesn't say which Jellyfin it is made for.")
+                                                : QStringLiteral("The catalog says it is made for Jellyfin %1. This server has %2. Whether it really works shows after the restart.").arg(v.needs.section(QLatin1Char('.'), 0, 2), server));
                 from->setText(QStringLiteral("By %1%2. A plugin runs inside Jellyfin and can do whatever Jellyfin can: install only what you trust.\n\nIt works after Jellyfin restarts.").arg(p.owner.isEmpty() ? q("an unnamed author") : p.owner, v.repository.isEmpty() ? QString() : QStringLiteral(", from %1").arg(v.repository)));
             };
             connect(version, &QComboBox::activated, d, show);
@@ -2143,7 +2206,7 @@ public:
         m_board->add(Kind{.id = q("log"), .name = q("Contents"), .usual = QRect(4, 0, 8, 12), .least = QSize(4, 3), .fill = [this](QVBoxLayout* l) {
             auto* row = new WrapRow(8);
             m_only = new QLineEdit;
-            m_only->setPlaceholderText(q("Only lines with"));
+            m_only->setPlaceholderText(q("Only Lines With"));
             m_only->setClearButtonEnabled(true);
             m_only->setMinimumWidth(180);
             m_which = new QComboBox;

@@ -74,7 +74,7 @@ QString placeOf(const QString& type)
     if (type == QLatin1String("Episode")) return q("episode");
     if (type == QLatin1String("Series") || type == QLatin1String("Season")) return q("show");
     for (const char* t : {"MusicAlbum", "BoxSet", "Playlist", "MusicArtist", "Person"})
-        if (type == QLatin1String(t)) return q("set");
+        if (type == QLatin1String(t)) return type == QLatin1String("Person") ? q("person") : q("set");
     for (const char* t : {"Folder", "CollectionFolder", "UserView", "PhotoAlbum", "AggregateFolder", "UserRootFolder"})
         if (type == QLatin1String(t)) return q("library");
     return q("title");
@@ -431,8 +431,8 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
         });
     });
     m_search = new QLineEdit;
-    m_search->setPlaceholderText(q("Search your media"));
-    m_search->setAccessibleName(q("Search your media"));
+    m_search->setPlaceholderText(q("Search Media"));
+    m_search->setAccessibleName(q("Search Media"));
     m_search->setClearButtonEnabled(true);
     m_search->setMinimumWidth(130);
     m_search->setMaximumWidth(230);
@@ -642,7 +642,7 @@ JellyfinPage::~JellyfinPage()
 {
     qApp->removeEventFilter(this);
     // Its places ask through the client: they go first.
-    for (JellyPlace* p : std::as_const(m_made)) p->disconnect();
+    for (JellyPlace* p : std::as_const(m_made)) p->disconnect(this);
     m_c->disconnect();
 }
 
@@ -660,7 +660,7 @@ JellyPlace* JellyfinPage::made(const QString& kind)
     else if (kind == QLatin1String("title")) p = new TitlePlace(*m_c, m_s, *m_do);
     else if (kind == QLatin1String("episode")) p = new EpisodePlace(*m_c, m_s, *m_do);
     else if (kind == QLatin1String("show")) p = new ShowPlace(*m_c, m_s, *m_do);
-    else if (kind == QLatin1String("set")) p = new SetPlace(*m_c, m_s, *m_do);
+    else if (kind == QLatin1String("set") || kind == QLatin1String("person")) p = new SetPlace(*m_c, m_s, *m_do, kind == QLatin1String("person"));
     else p = jellyadmin::make(kind, *m_c, m_s, *m_do);
     if (!p) return nullptr;
     p->setProperty("kind", kind);
@@ -900,12 +900,14 @@ void JellyfinPage::showState()
             m_homeOf = now;
             if (JellyPlace* old = m_made.take(q("home"))) {
                 m_places->removeWidget(old);
-                old->disconnect();
+                old->disconnect(this);                            // (only from here: signedOut() says why)
                 old->deleteLater();
             }
         }
         showMenu();
-        const int width = qBound(kMenuLeast, m_s.panelWidth(q("jellyfin_menu"), kMenuWidth), kMenuMost);
+        // (until it is sized by hand, a library's longer name makes it a little wider)
+        const int usual = qBound(kMenuWidth, m_list->sizeHintForColumn(0) + 26, 220);
+        const int width = qBound(kMenuLeast, m_s.panelWidth(q("jellyfin_menu"), usual), kMenuMost);
         const bool right = m_sides->onRight(q("menu"));
         if (m_side->width() != width && !m_split->property("sized").toBool()) {
             m_split->setProperty("sized", true);
@@ -934,11 +936,13 @@ void JellyfinPage::showHead()
     tone(m_dot, state == P::Ready && !restarting ? q("ok") : q("warn"));
     m_name->setText(i.name.isEmpty() ? QUrl(m_c->address()).host() : i.name);
     m_name->setToolTip(m_c->address());
-    const QString in = m_c->user().isEmpty() ? QString() : QStringLiteral("signed in as %1").arg(m_c->user());
+    const bool warns = restarting || away, restart = i.restartNeeded && m_c->isAdmin() && !warns;
+    // (beside Restart Needed there is less room in a small window: the version is in the tooltip then)
+    const QString version = restart || i.version.isEmpty() ? QString() : QStringLiteral("Jellyfin %1").arg(shortVersion(i.version));
+    const QString in = m_c->user().isEmpty() ? QString() : (version.isEmpty() ? QStringLiteral("Signed in as %1") : QStringLiteral("signed in as %1")).arg(m_c->user());
     m_about->setText(restarting ? q("Jellyfin is restarting. That takes about a minute.") : away ? QStringLiteral("%1 Packrat tries again by itself.").arg(m_c->problem())
-                     : i.version.isEmpty() ? in : QStringList{QStringLiteral("Jellyfin %1").arg(shortVersion(i.version)), in}.join(q(", ")));
+                     : version.isEmpty() ? in : QStringList{version, in}.join(q(", ")));
     m_about->setToolTip(i.version.isEmpty() ? QString() : QStringLiteral("Jellyfin %1").arg(i.version));
-    const bool warns = restarting || away;
     if (m_about->objectName() != (warns ? QString() : q("muted"))) {
         m_about->setObjectName(warns ? QString() : q("muted"));
         m_about->setProperty("tone", warns ? q("warn") : QString());
@@ -946,7 +950,7 @@ void JellyfinPage::showHead()
         m_about->style()->polish(m_about);
     }
     m_now->setVisible(away);
-    m_restart->setVisible(i.restartNeeded && m_c->isAdmin() && !warns);
+    m_restart->setVisible(restart);
     const JellyPlace* p = shown();
     const bool on = p && p->board()->customizing();
     m_customize->setText(on ? q("Done") : q("Customize"));
@@ -1003,10 +1007,12 @@ void JellyfinPage::signedOut()
     m_menuOf.clear();
     m_search->clear();
     m_s.jellyfinPlace.clear();
-    // What somebody else's sign-in showed isn't there for the next one.
+    // What somebody else's sign-in showed isn't there for the next one. They are cut off from this page only: a plain
+    // disconnect() also took away what tells the style sheet that a widget is gone, and the next change of the theme went to
+    // the ones deleted here (a crash, 2026-12-30).
     for (JellyPlace* p : std::as_const(m_made)) {
         m_places->removeWidget(p);
-        p->disconnect();
+        p->disconnect(this);
         p->deleteLater();
     }
     m_made.clear();

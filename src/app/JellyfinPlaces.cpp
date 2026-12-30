@@ -347,7 +347,7 @@ void JellyActions::fixMatch(const Item& i)
 {
     auto* d = new AskDialog(QStringLiteral("Fix the Match of %1").arg(heading(i)), q("Use This One"), m_page->window());
     d->setObjectName(q("fixMatch"));
-    d->setBusyText(q("Jellyfin is fetching its facts and pictures…"));
+    d->setBusyText(q("Jellyfin is fetching its facts and pictures. That can take half a minute…"));
     d->setMinimumWidth(620);
     if (!i.path.isEmpty()) d->say(i.path, true);
     auto* form = new QFormLayout;
@@ -425,9 +425,19 @@ void JellyActions::fixMatch(const Item& i)
     d->okButton()->setDefault(false);
     connect(found, &QListWidget::currentRowChanged, d, [d](int r) { d->setReady(r >= 0, q("Choose one in the list first.")); });
     connect(found, &QListWidget::itemActivated, d, [d] { if (d->okButton()->isEnabled()) d->okButton()->click(); });      // a double-click, or Enter
-    d->setWork([this, i, found, matches](JellyfinClient::Done done) {
+    d->setWork([this, i, found, matches, others = QList<QPointer<QWidget>>{name, year, id, look, found}](JellyfinClient::Done said) {
         const int r = found->currentRow();
-        if (r < 0 || r >= matches->size()) return done(false, q("Choose one in the list first."));
+        if (r < 0 || r >= matches->size()) return said(false, q("Choose one in the list first."));
+        // Meanwhile nothing else can be chosen or searched for: the row that is marked is the one that is taken.
+        const auto may = [others](bool on) {
+            for (QWidget* w : others)
+                if (w) w->setEnabled(on);
+        };
+        may(false);
+        const JellyfinClient::Done done = [said, may](bool ok, const QString& why) {
+            may(true);
+            said(ok, why);
+        };
         m_c.send("POST", q("/Items/RemoteSearch/Apply/") + i.id, {{q("replaceAllImages"), q("true")}}, QJsonDocument(matches->at(r).all).toJson(QJsonDocument::Compact),
                  [self = QPointer<JellyActions>(this), done, i, title = matches->at(r).name](const JellyfinClient::Answer& a) {
                      done(a.ok(), a.error);

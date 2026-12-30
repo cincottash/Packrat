@@ -661,9 +661,14 @@ QString soundText(const Item& i)
 QString subtitleText(const Item& i)
 {
     QStringList l;
-    for (const Stream& s : i.streams)
-        if (s.type == QLatin1String("Subtitle"))
-            if (const QString name = language(s.language); !l.contains(name)) l << name;
+    int nameless = 0;                         // the file has them, and doesn't say in which language
+    for (const Stream& s : i.streams) {
+        if (s.type != QLatin1String("Subtitle")) continue;
+        const QString name = language(s.language);
+        if (name == q("Unknown")) ++nameless;
+        else if (!l.contains(name)) l << name;
+    }
+    if (nameless > 0) l << (l.isEmpty() ? q("Yes, language not given") : q("one without a language"));
     if (l.size() > 5) l = l.mid(0, 4) << QStringLiteral("%1 more").arg(l.size() - 4);
     return l.isEmpty() ? q("None") : l.join(q(", "));
 }
@@ -933,7 +938,8 @@ bool fits(const QString& needs, const QString& server)
 {
     // Every second number of a version ("10.11") is another way for plugins to talk to Jellyfin.
     const QStringList a = needs.split(QLatin1Char('.')), b = server.split(QLatin1Char('.'));
-    return needs.isEmpty() || server.isEmpty() || a.size() < 2 || b.size() < 2 || (a.at(0) == b.at(0) && a.at(1) == b.at(1));
+    // ("10.11.4" doesn't load on 10.11.0: it is the oldest that a plugin works with)
+    return needs.isEmpty() || server.isEmpty() || a.size() < 2 || b.size() < 2 || (a.at(0) == b.at(0) && a.at(1) == b.at(1) && a.value(2).toInt() <= b.value(2).toInt());
 }
 
 QString plainId(const QString& id) { return QString(id).remove(QLatin1Char('-')).toLower(); }

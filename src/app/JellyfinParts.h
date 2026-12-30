@@ -102,6 +102,7 @@ public:
     void setValues(const QJsonObject& now);                       // what was changed here and not saved yet stays
     void setChoices(const QString& key, const QList<QPair<QString, QString>>& choices);
     void put(QJsonObject& into) const;                            // what was changed here
+    void change(const QJsonObject& draft);                        // ... and back into the form, as if it was changed again
     bool isChanged() const;
     void undo();
     void saved();                                                 // what is shown is on the server now
@@ -121,7 +122,7 @@ signals:
     void saveWanted();
 
 private:
-    void fill(const Field& f);
+    void fill(const Field& f, const QJsonObject& from);
     bool isChanged(const Field& f) const;
     void edited();
     QPair<QString, QString> wrong() const;

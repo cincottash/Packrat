@@ -250,7 +250,7 @@ DockerLog::DockerLog(DockerHost& d, const QString& title, Command command, QWidg
     m_lines = new QComboBox;
     for (const int n : {200, 1000, 5000, 20000}) m_lines->addItem(QStringLiteral("Last %1 Lines").arg(core::fmt::count(n)), n);
     m_only = new QLineEdit;
-    m_only->setPlaceholderText(QStringLiteral("Only lines with"));
+    m_only->setPlaceholderText(QStringLiteral("Only Lines With"));
     m_only->setClearButtonEnabled(true);
     m_times = new QCheckBox(QStringLiteral("Times"));
     m_times->setToolTip(QStringLiteral("When each line was written."));
@@ -857,6 +857,12 @@ void CleanDialog::fill()
     for (const int c : {1, 2}) m_list->setColumnWidth(c, m_list->columnWidth(c) + 12);
     m_empty->setText(!all.isEmpty() ? QString() : m_d.measuring() ? QStringLiteral("Looking for what nothing uses any more…") : QStringLiteral("There's nothing to clean up."));
     m_empty->setVisible(all.isEmpty());
+    // Nothing to tick: no heads, no buttons for it, and what is left to do is to close the window.
+    const bool nothing = all.isEmpty() && !m_d.measuring();
+    m_list->horizontalHeader()->setVisible(!nothing);
+    for (QWidget* w : QList<QWidget*>{m_all, m_none, okButton()}) w->setVisible(!nothing);
+    if (auto* buttons = findChild<QDialogButtonBox*>())
+        if (QPushButton* b = buttons->button(QDialogButtonBox::Cancel)) b->setText(nothing ? QStringLiteral("Close") : QStringLiteral("Cancel"));
     m_filling = false;
     count();
 }
@@ -921,19 +927,11 @@ class NameDialog : public AskDialog {
 public:
     NameDialog(const NameAsk& n, QWidget* parent) : AskDialog(n.title, n.okText, parent), m_ask(n)
     {
-        auto* label = new QLabel(n.label);
         m_field = new QLineEdit(n.start);
         m_field->setPlaceholderText(n.example);
+        m_field->setAccessibleName(n.label);
         m_field->selectAll();
-        label->setBuddy(m_field);
-        m_line = muted();
-        m_line->setMinimumHeight(m_line->fontMetrics().lineSpacing());       // (its room is there from the start)
-        auto* v = new QVBoxLayout;
-        v->setSpacing(6);
-        v->addWidget(label);
-        v->addWidget(m_field);
-        v->addWidget(m_line);
-        body()->addLayout(v);
+        m_line = row(form(), n.label, m_field);
         connect(m_field, &QLineEdit::textChanged, this, [this] { look(); });
         look();
         resize(500, sizeHint().height());

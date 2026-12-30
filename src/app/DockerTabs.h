@@ -91,6 +91,7 @@ public:
     void refresh() { fill(); }
     ListTable* list() const { return m_table; }
     void choose(const QString& id);
+    bool says(const QString& reason) const;                // the card of the chosen one says this as what went wrong
     QString chosenId() const;
     virtual QMenu* menuFor(const QStringList& ids) = 0;   // what can be done with these; greyed out with the reason
     void resetView();
@@ -146,6 +147,7 @@ private:
     CardBoard* m_board = nullptr;
     DetailsCard* m_details = nullptr;
     QString m_title, m_choose;                             // m_choose: "Choose a container..."
+    QString m_picked;                                      // the last one that was chosen, not just the first of a search
     bool m_finished = false, m_filling = false;
 };
 

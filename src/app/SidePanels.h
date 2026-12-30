@@ -4,6 +4,7 @@
 // padlock come with the pointer, so the page stays quiet without it.
 #pragma once
 
+#include "HeldCard.h"
 #include "Settings.h"
 
 #include <QHash>
@@ -13,7 +14,6 @@
 
 #include <functional>
 
-class QLabel;
 class QMenu;
 class QSplitter;
 class QWidget;
@@ -74,8 +74,7 @@ private:
     QWidget* m_page;
     QHash<QString, Panel> m_panels;
     bool m_all = false;
-    QPointer<QLabel> m_ghost;
+    QPointer<HeldCard> m_ghost;
     QPointer<QWidget> m_spot;
-    QPoint m_grab;
     QHash<QString, bool> m_gaveWay;                        // the side they were on
 };

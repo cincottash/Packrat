@@ -686,7 +686,7 @@ void About::fit()
 {
     // As high as the card, unless that takes the words their room.
     const bool wide = m_picture->shape > 1.2;
-    int w = qBound(84, qRound(width() * (wide ? 0.46 : 0.36)), wide ? 560 : 320);
+    int w = qBound(84, qRound(width() * (wide ? 0.38 : 0.36)), wide ? 560 : 320);      // (an episode's buttons fit into one row beside it)
     int h = qRound(w / m_picture->shape);
     const int most = qMax(120, height());
     if (h > most) {
@@ -956,11 +956,11 @@ void TitlePlace::related() { askLike(); }
 // ---- an episode ----
 EpisodePlace::EpisodePlace(JellyfinClient& c, Settings& s, JellyActions& a) : ItemPlace(c, s, a, q("jellyfin_episode"), {{JellyfinClient::Sessions, 10}})
 {
-    m_board->grid()->setRowHeights(46, 56);
-    addAbout(QRect(0, 0, 8, 7));
+    m_board->grid()->setRowHeights(46, 64);
+    addAbout(QRect(0, 0, 8, 6));
     addChecks(QRect(8, 0, 4, 4), q("Check"));
-    addPlayOn(QRect(8, 4, 4, 3));
-    m_board->add(Kind{.id = q("season"), .name = q("More of This Season"), .usual = QRect(0, 7, 12, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
+    addPlayOn(QRect(8, 4, 4, 2));
+    m_board->add(Kind{.id = q("season"), .name = q("More of This Season"), .usual = QRect(0, 6, 12, 5), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
         m_others = shelf(l, Posters::Wide, Posters::Row, q("This season has no other episodes."));
         m_others->words = [](const Item& i) { return qMakePair(i.episode >= 0 ? QStringLiteral("%1. %2").arg(i.episode).arg(i.name) : i.name, left(i).isEmpty() ? length(i.ticks) : left(i)); };
         connect(m_others, &Posters::filled, this, [this] { m_others->reveal(m_item.id); });
@@ -988,7 +988,7 @@ void EpisodePlace::related()
 // ---- a show ----
 ShowPlace::ShowPlace(JellyfinClient& c, Settings& s, JellyActions& a) : ItemPlace(c, s, a, q("jellyfin_show"), {{JellyfinClient::Sessions, 10}})
 {
-    m_board->grid()->setRowHeights(38, 64);
+    m_board->grid()->setRowHeights(36, 64);                       // (all of it fits into a window 1000 high)
     addAbout(QRect(0, 0, 8, 8));
     m_board->add(Kind{.id = q("next"), .name = q("Next Episode"), .usual = QRect(8, 0, 4, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
         m_next = shelf(l, Posters::Wide, Posters::Row, q("You have watched all of it."));
@@ -1074,10 +1074,10 @@ void ShowPlace::itemChanged(const Item& i)
 }
 
 // ---- an album, a collection, a playlist, a person ----
-SetPlace::SetPlace(JellyfinClient& c, Settings& s, JellyActions& a) : ItemPlace(c, s, a, q("jellyfin_set"), {{JellyfinClient::Sessions, 10}})
+SetPlace::SetPlace(JellyfinClient& c, Settings& s, JellyActions& a, bool person) : ItemPlace(c, s, a, person ? q("jellyfin_person") : q("jellyfin_set"), {{JellyfinClient::Sessions, 10}})
 {
     m_board->grid()->setRowHeights(46, 76);
-    addAbout(QRect(0, 0, 5, 8));
+    addAbout(QRect(0, 0, 5, person ? 12 : 8));                    // (somebody's life is a long text, and nobody can be played)
     m_board->add(Kind{.id = q("items"), .name = q("In It"), .usual = QRect(5, 0, 7, 12), .least = QSize(4, 4), .fill = [this](QVBoxLayout* l) {
         m_stack = new QStackedWidget;
         auto* one = new QWidget;
@@ -1101,8 +1101,8 @@ SetPlace::SetPlace(JellyfinClient& c, Settings& s, JellyActions& a) : ItemPlace(
         m_stack->addWidget(two);
         l->addWidget(m_stack, 1);
     }});
-    addPlayOn(QRect(0, 8, 5, 4));
-    addLike(QRect(0, 0, 12, 5), false);
+    if (!person) addPlayOn(QRect(0, 8, 5, 4));
+    if (!person) addLike(QRect(0, 0, 12, 5), false);
     start();
 }
 
@@ -1111,7 +1111,6 @@ void SetPlace::shown()
     const bool album = m_item.type == QLatin1String("MusicAlbum");
     m_board->grid()->setTitle(q("items"), album ? q("Songs") : m_item.type == QLatin1String("Person") ? q("In Your Libraries") : m_item.type == QLatin1String("MusicArtist") ? q("Albums") : q("In It"));
     if (m_stack) m_stack->setCurrentIndex(album ? 1 : 0);
-    m_board->grid()->setAway(q("play"), m_item.type == QLatin1String("Person"));      // (nobody can be played)
 }
 
 void SetPlace::related()
