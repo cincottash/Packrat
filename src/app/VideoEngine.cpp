@@ -457,7 +457,11 @@ void VideoEngine::forget()
     if (m_painter) m_painter->clear();
 }
 
-void VideoEngine::setPaused(bool on) { set("pause", on ? QStringLiteral("yes") : QStringLiteral("no")); }
+void VideoEngine::setPaused(bool on)
+{
+    m_held = on;
+    set("pause", on ? QStringLiteral("yes") : QStringLiteral("no"));
+}
 
 void VideoEngine::seek(double seconds, bool exact)
 {

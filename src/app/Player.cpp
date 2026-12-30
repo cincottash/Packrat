@@ -23,6 +23,7 @@ namespace {
 QString q(const char* s) { return QString::fromUtf8(s); }
 constexpr int kNextIn = 10;                                   // seconds
 constexpr int kTries = 5;                                     // half a minute altogether, for a server that starts again
+int g_tryAgain = 2000;
 }  // namespace
 
 Player::Player(Settings& s, QWidget* window) : QObject(window), m_s(s), m_window(window)
@@ -198,7 +199,7 @@ void Player::ended(VideoEngine::End how, const QString& why)
         // The line broke, or the server starts again: it goes on by itself where it was. Twice at the same place it's the file.
         const double was = std::exchange(m_brokeAt, m_engine->at());
         m_wanted = m_brokeAt;
-        m_startPaused = m_engine->paused();
+        m_startPaused = m_engine->held();
         m_film->over(m_wanted, false);
         if (was >= 0 && qAbs(was - m_brokeAt) < 2) return setStep(Failed, why);
         m_tries = 1;
@@ -223,9 +224,11 @@ void Player::failed(const QString& why)
         m_tries = 0;
         return setStep(Failed, why);
     }
-    m_retry.start(2000 * m_tries++);
+    m_retry.start(g_tryAgain * m_tries++);
     setStep(Opening, q("The connection broke. Packrat tries again…"));
 }
+
+void Player::setTryAgainMs(int ms) { g_tryAgain = ms; }
 
 void Player::second()
 {
@@ -455,7 +458,7 @@ void Player::anew()
         return;
     }
     if (m_step == Failed) return again();
-    m_startPaused = m_step == Playing ? m_engine->paused() : m_startPaused;
+    if (m_step == Playing) m_startPaused = m_engine->held();
     m_wanted = at();
     m_film->over(m_wanted, false);
     begin();

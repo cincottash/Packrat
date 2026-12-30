@@ -86,6 +86,7 @@ public:
     void setSubtitleRoom(double share);                       // how much of the picture's height below them stays free
 
     bool paused() const { return m_paused; }
+    bool held() const { return m_held; }                      // it was told to pause (at its end the library pauses by itself)
     bool waiting() const { return m_waiting; }                // for the network
     bool muted() const { return m_muted; }
     int volume() const { return m_volume; }
@@ -130,7 +131,7 @@ private:
     int m_volume = 100;
     double m_subtitleSize = 1, m_subtitleDelay = 0;
     int m_subtitlePlace = 100;
-    bool m_ended = false, m_far = false;                      // m_far: it comes from a server
+    bool m_ended = false, m_held = false, m_far = false;                      // m_far: it comes from a server
     int m_wantSound = -1, m_wantSubtitle = -1;                // of the film being opened, until its streams are known
     QMutex m_readerLock;
     std::shared_ptr<Reader> m_reader;

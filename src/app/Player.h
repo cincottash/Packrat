@@ -80,6 +80,7 @@ public:
     void toCorner();                                          // the small player, also while its card is there; goBack() ends it
     void goBack();                                            // to the page with the film
     void keepSettings() { emit settingsChanged(); }
+    static void setTryAgainMs(int ms);                        // tests: how long after the first try
     void quit();                                              // the program ends: Jellyfin still gets to know where it was left
 
 signals:
