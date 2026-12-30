@@ -375,7 +375,7 @@ void DashGrid::placeDots(const QString& id)
     // Where a narrow card's title has no room beside them, they come with the pointer as always.
     int free = c.head->width() - 4;
     for (const QWidget* w : QList<QWidget*>{c.lock, c.show, c.link})
-        if (w && !w->isHidden()) free -= w->sizeHint().width() + 4;
+        if (w && !w->isHidden()) free -= w->sizeHint().expandedTo(w->minimumSize()).width() + 4;
     const bool fits = c.title->fontMetrics().horizontalAdvance(c.title->text()) + 30 <= free;
     c.more->setVisible(c.frame->underMouse() || m_held == id || (m_customizing && fits));
     const int room = m_customizing && fits ? 26 : 0;
@@ -420,7 +420,8 @@ void DashGrid::updateCard(const QString& id)
     c.title->setCursor(k->opens ? Qt::PointingHandCursor : free ? Qt::OpenHandCursor : Qt::ArrowCursor);
     const QString held = free ? QStringLiteral("Drag this card (by its title or any empty part) to another place.")
                               : m_locked ? QStringLiteral("Lock Cards is on: every card stays where it is.") : QStringLiteral("Locked in place: its padlock unlocks it.");
-    c.title->setToolTip(k->opens ? QStringLiteral("A click opens the page %1.\n%2").arg(k->page, held) : held);
+    const bool cut = c.title->fontMetrics().horizontalAdvance(c.title->text()) > c.title->contentsRect().width();
+    c.title->setToolTip((cut && !k->plain ? k->name + QLatin1Char('\n') : QString()) + (k->opens ? QStringLiteral("A click opens the page %1.\n%2").arg(k->page, held) : held));
 }
 
 bool DashGrid::isShown(const QString& id) const { return indexOf(m_layout, id) >= 0; }

@@ -5,16 +5,40 @@
 
 #include <QCheckBox>
 #include <QFrame>
-#include <QGraphicsDropShadowEffect>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+namespace {
+
+// The soft shadow of the list where it lies over the cards. Painted here and not by a graphics effect: that one draws
+// the whole list anew, through a picture, with every change in it.
+class Shade : public QWidget
+{
+public:
+    static constexpr int kWide = 16;
+    explicit Shade(QWidget* parent) : QWidget(parent) { setAttribute(Qt::WA_TransparentForMouseEvents); }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, 5));
+        const QRectF list = QRectF(rect()).adjusted(kWide, kWide, -kWide, -kWide);
+        for (int i = 1; i < kWide - 2; ++i) p.drawRoundedRect(list.adjusted(-i, 2 - i, i, 2 + i), 8 + i, 8 + i);
+    }
+};
+
+} // namespace
 
 Dashboard::Dashboard(Settings& s, const QString& key, QWidget* parent) : QWidget(parent)
 {
@@ -30,6 +54,8 @@ Dashboard::Dashboard(Settings& s, const QString& key, QWidget* parent) : QWidget
     m_area->setWidget(m_grid);
     h->addWidget(m_area, 1);
 
+    m_shade = new Shade(this);
+    m_shade->hide();
     m_list = new QFrame;
     m_list->setObjectName(QStringLiteral("card"));
     m_list->setFixedWidth(276);
@@ -76,7 +102,7 @@ Dashboard::Dashboard(Settings& s, const QString& key, QWidget* parent) : QWidget
 
     // The list isn't in the way of a card in the hand.
     connect(m_grid, &DashGrid::heldChanged, this, [this](bool held) {
-        if (m_customizing && m_over) m_list->setVisible(!held);
+        if (m_customizing && m_over) showList(!held);
     });
     connect(m_undo, &QPushButton::clicked, m_grid, &DashGrid::undo);
     connect(m_reset, &QPushButton::clicked, m_grid, &DashGrid::reset);
@@ -176,16 +202,11 @@ void Dashboard::giveRoom()
         m_over = over;
         if (over) {
             layout()->removeWidget(m_list);
-            auto* shadow = new QGraphicsDropShadowEffect(m_list);   // it lies above the cards
-            shadow->setBlurRadius(36);
-            shadow->setOffset(0, 2);
-            shadow->setColor(QColor(0, 0, 0, 170));
-            m_list->setGraphicsEffect(shadow);
         } else {
-            m_list->setGraphicsEffect(nullptr);
             static_cast<QHBoxLayout*>(layout())->addWidget(m_list);
         }
         m_side->setVisible(over);
+        m_shade->setVisible(over && !m_list->isHidden());
     }
     placeList();
 }
@@ -196,9 +217,17 @@ void Dashboard::placeList()
     const QScrollBar* bar = m_area->verticalScrollBar();
     const int beside = bar->maximum() > 0 ? bar->sizeHint().width() + 2 : 0;
     m_list->setGeometry(m_atLeft ? 0 : width() - m_list->width() - beside, 0, m_list->width(), height());
+    m_shade->setGeometry(m_list->geometry().adjusted(-Shade::kWide, -Shade::kWide, Shade::kWide, Shade::kWide));
+    m_shade->raise();
     m_list->raise();
     m_side->setText(m_atLeft ? QStringLiteral("To the Right") : QStringLiteral("To the Left"));
     m_side->setToolTip(QStringLiteral("Moves this list to the other side, to reach the cards under it."));
+}
+
+void Dashboard::showList(bool shown)
+{
+    m_list->setVisible(shown);
+    m_shade->setVisible(shown && m_over);
 }
 
 void Dashboard::resizeEvent(QResizeEvent* e)
@@ -213,7 +242,7 @@ void Dashboard::setCustomizing(bool on)
     m_customizing = on;
     giveRoom();
     m_grid->setCustomizing(on);
-    m_list->setVisible(on);
+    showList(on);
     placeList();
     showTicks();
     emit customizingChanged(on);

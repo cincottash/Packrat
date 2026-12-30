@@ -43,10 +43,12 @@ private:
     void showTicks();
     void giveRoom();                          // the list beside the cards, or over them
     void placeList();
+    void showList(bool shown);
 
     DashGrid* m_grid;
     QScrollArea* m_area;
     QFrame* m_list;
+    QWidget* m_shade;                         // the soft shadow of the list where it lies over the cards
     QVBoxLayout* m_rows;
     QLabel* m_held;                           // why nothing can be ticked
     QToolButton* m_side;                      // the list lies over the cards: to their other side
