@@ -11,6 +11,7 @@ AppPage {
     subtitle: s.folder || ""
     elidePath: true
     needsServer: !docker.sample
+    showsLock: true
     onSChanged: if (!s.name && StackView.status === StackView.Active) win.goBack()
     function act(what) { docker.act("stack", s.name, what) }
     function more() { win.openDockerSheet(s.name, s.folder, "stack", s.name) }

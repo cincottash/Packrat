@@ -448,7 +448,10 @@ QVariantList PhoneDocker::actions(const QString& kind, const QString& id) const
         for (QVariant& v : l) {
             QVariantMap one = v.toMap();
             const QString key = one.value(QStringLiteral("key")).toString();
-            if (key == QLatin1String("edit")) one.insert(QStringLiteral("text"), QStringLiteral("View File"));
+            if (key == QLatin1String("edit")) {
+                one.insert(QStringLiteral("text"), QStringLiteral("View File"));
+                one.insert(QStringLiteral("icon"), QStringLiteral("eye"));
+            }
             if (onlyLooks(kind, key)) {
                 v = one;
                 continue;

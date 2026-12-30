@@ -215,12 +215,13 @@ ApplicationWindow {
     function showScreen(name) {
         const pages = {
             files: "FilesPage", configs: "ConfigsPage", editor: "EditorPage", console: "ConsolePage", network: "NetworkPage", services: "ServicesPage",
-            log: "LogPage", servers: "ServersPage", addserver: "ServerForm", settings: "SettingsPage", themes: "ThemesPage",
+            log: "LogPage", servers: "ServersPage", addserver: "ServerForm", server: "ServerForm", settings: "SettingsPage", themes: "ThemesPage",
             tailscale: "TailscalePage", tsmachine: "TailscaleMachine", tskey: "TailscaleKey",
             guide: "GuidePage", article: "GuideArticle", topic: "GuideTopic",
             docker: "DockerPage", container: "DockerContainer", stack: "DockerStack", variables: "DockerVariables", clean: "DockerClean"
         }
         const part = name.split(":")
+        if (part[0] === "lock") { App.setReadOnly(App.server.name, true); return true }
         sheet.close()
         if (part[0] !== "same") stack.pop(null, StackView.Immediate)
         if (part[0] === "services" || part[0] === "log") App.services.refresh()
@@ -228,7 +229,7 @@ ApplicationWindow {
         if (part[0] === "tsmachine") App.tailscale.openMachine(part[1])
         if (part[0] === "container" || part[0] === "variables") App.docker.openContainer(part[1])
         if (part[0] === "stack") App.docker.openStack(part[1])
-        const how = part[0] === "article" ? { article: part[1], part: part[2] || "" } : part[0] === "topic" ? { topic: App.guide.topics[parseInt(part[1])] } : {}
+        const how = part[0] === "article" ? { article: part[1], part: part[2] || "" } : part[0] === "topic" ? { topic: App.guide.topics[parseInt(part[1])] } : part[0] === "server" ? { old: App.server.name } : {}
         if (pages[part[0]]) stack.push(Qt.resolvedUrl(pages[part[0]] + ".qml"), how, StackView.Immediate)
         else if (part[0] !== "home" && part[0] !== "same" && part[0] !== "question") return false
         if (part[0] === "question") question.ask({ title: "Restart Jellyfin?", text: "Whoever is watching something now is interrupted for a moment.", buttons: ["Restart", "Cancel"] })

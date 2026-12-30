@@ -10,6 +10,7 @@ AppPage {
     title: "Docker"
     subtitle: docker.summary || App.server.name
     needsServer: !docker.sample
+    showsLock: true
     covered: doing.visible ? doing.height : 0
     onShown: docker.look()
     Component.onCompleted: docker.search = ""

@@ -12,6 +12,7 @@ AppPage {
     title: c.name || ""
     subtitle: c.image || ""
     needsServer: !docker.sample
+    showsLock: true
     // Removed, or made again under another id meanwhile.
     onCChanged: if (!c.name && StackView.status === StackView.Active) win.goBack()
     function more() { win.openDockerSheet(c.name, c.image, "container", c.id) }
