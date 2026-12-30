@@ -236,7 +236,8 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
             const qsizetype n = m_net->machines().size();
             m_bar->setTabText(Machines, n ? QStringLiteral("Machines %1").arg(n) : QStringLiteral("Machines"));
         }
-        if (part == Tailnet::Users) {
+        // (Both parts at once, so that the number on the tab doesn't grow when the tab is opened.)
+        if ((part == Tailnet::Users || part == Tailnet::Invites) && !(m_net->isLoading(Tailnet::Invites) && !m_net->has(Tailnet::Invites))) {
             const qsizetype n = m_net->users().size() + m_net->invites().size();   // (as many as there are rows)
             m_bar->setTabText(Users, n ? QStringLiteral("Users %1").arg(n) : QStringLiteral("Users"));
         }
@@ -507,7 +508,8 @@ void TailscalePage::refreshAll()
     lookHere();
     if (!m_net->hasKey()) return;
     m_net->load(Tailnet::Machines);
-    m_net->load(Tailnet::Users);          // (their number is on the tab)
+    m_net->load(Tailnet::Invites);
+    m_net->load(Tailnet::Users);          // (the number of both is on the tab)
     if (m_bar->currentIndex() != Machines) m_tabs.at(m_bar->currentIndex())->load();
 }
 

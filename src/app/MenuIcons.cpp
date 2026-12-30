@@ -1,0 +1,84 @@
+#include "FilesChrome.h"
+#include "MenuHelp.h"
+
+#include <QHash>
+
+namespace menus {
+
+namespace {
+
+// By the command's words, without "&" and "…". One name for one thing: the same command has the same icon on every page.
+QString iconOf(const QString& text)
+{
+    static const QHash<QString, QString> all = [] {
+        QHash<QString, QString> h;
+        const auto add = [&h](const char* icon, std::initializer_list<const char*> commands) {
+            for (const char* c : commands) h.insert(QString::fromUtf8(c), QLatin1String(icon));
+        };
+        add("plug", {"Connect", "Start Engine"});
+        add("unlink", {"Disconnect"});
+        add("refresh", {"Refresh", "Check for New Videos", "Refresh From Disk", "Check for Updates", "Update DuckDNS Now", "Try Failed Videos Again"});
+        add("plus", {"Add a Server", "Add Channel", "Add a VPN", "New Tab", "Open Session", "New Stack", "Add to Ready Folder"});
+        add("close", {"Close Tab", "Close Session", "Clear Status"});
+        add("phone", {"Add to Phone"});
+        add("cut", {"Cut"});
+        add("copy", {"Copy"});
+        add("paste", {"Paste"});
+        add("duplicate", {"Duplicate"});
+        add("rename", {"Rename"});
+        add("trash", {"Move to the Trash", "Delete Permanently", "Trash", "Remove Channel", "Remove", "Clean Up"});
+        add("info", {"Properties"});
+        add("link", {"Copy Path", "Copy Video Links"});
+        add("restore", {"Undo", "Undo Last Run", "Reset Layout"});
+        add("folder", {"New Folder", "Open Library Folder", "Open Channel Folder", "Open Staging Folder", "Open Ready Folder"});
+        add("file", {"Add .torrent File"});
+        add("text", {"New Text File"});
+        add("upload", {"Upload Files", "Upload Folder"});
+        add("download", {"Download", "Download Image", "Download IMDb Titles"});
+        add("archive", {"Compress"});
+        add("extract", {"Extract Here", "Extract to a Folder"});
+        add("tab", {"Tabs"});
+        add("grid", {"View", "Customize Cards"});
+        add("console", {"Open Console Here"});
+        add("back", {"Back", "Previous Tab"});
+        add("forward", {"Forward", "Go", "Next Tab"});
+        add("up", {"Folder Above", "Move Up"});
+        add("down", {"Move Down"});
+        add("home", {"Home Folder", "Home"});
+        add("drive", {"System Drive"});
+        add("search", {"Search", "Find in This Session", "Preview", "Choose Match"});
+        add("video", {"Check Selected Channel Only"});
+        add("network", {"Open Channel on YouTube", "Open in Browser", "Open the Website"});
+        add("play", {"Start Download", "Start Transfer", "Resume"});
+        add("pause", {"Pause Download", "Pause"});
+        add("stop", {"Stop Download", "Stop Transfer", "Stop Engine"});
+        add("clock", {"After Download"});
+        add("staging", {"Open in Staging"});
+        add("minus", {"Smaller Text"});
+        add("list", {"All Topics"});
+        add("key", {"Connect With a Key"});
+        add("overview", {"Its Dashboard"});
+        add("tasks", {"Scan All Libraries"});
+        add("power", {"Sign Out"});
+        return h;
+    }();
+    return all.value(text.startsWith(QLatin1String("Undo ")) && text != QLatin1String("Undo Last Run") ? QStringLiteral("Undo") : text);
+}
+
+}  // namespace
+
+void giveIcons(QMenu* m)
+{
+    QObject::connect(m, &QMenu::aboutToShow, m, [m] {
+        for (QAction* a : m->actions()) {
+            QString text = a->text().remove(QLatin1Char('&'));
+            if (text.endsWith(QChar(0x2026))) text.chop(1);
+            const QString icon = iconOf(text);
+            if (!icon.isEmpty()) a->setIcon(PopMenu::picture(icon, text == QLatin1String("Delete Permanently")));
+        }
+    });
+    for (QAction* a : m->actions())
+        if (a->menu()) giveIcons(a->menu());
+}
+
+}  // namespace menus

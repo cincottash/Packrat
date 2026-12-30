@@ -21,9 +21,11 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointer>
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QScopedValueRollback>
+#include <QTimer>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -625,6 +627,38 @@ DockerHost::Done DockerTab::told(const QString& good, const QString& bad)
     };
 }
 
+DockerHost::Done DockerTab::toldStarted(const QString& name, const QStringList& ids, const QString& good, const QString& bad)
+{
+    return [self = QPointer<DockerTab>(this), name, ids, good, bad](bool ok, const QString& text) {
+        if (!self) return;
+        if (ok && self->fellOver(name, ids)) return;
+        self->told(good, bad)(ok, text);
+        if (!ok) return;
+        QTimer::singleShot(2500, self, [self, name, ids] {
+            self->m_d.lookAgain([self, name, ids] {
+                if (self) self->fellOver(name, ids);
+            });
+        });
+    };
+}
+
+bool DockerTab::fellOver(const QString& name, const QStringList& ids)
+{
+    const bool one = ids.size() == 1;
+    for (const QString& id : ids) {
+        const Container* c = m_d.host().container(id);
+        if (!c || m_d.allDoing().contains(id)) continue;                 // (gone, or being stopped by now)
+        const bool again = c->state == QLatin1String("restarting");
+        // In a stack a helper may be done at once, and that is right.
+        if (!again && (c->alive() || (!one && !c->failed()))) continue;
+        const QString what = again ? QStringLiteral("keeps stopping and starting again.") : QStringLiteral("stopped again right away.");
+        emit saidWith(one ? QStringLiteral("%1 started, but %2").arg(name, what) : QStringLiteral("%1 started, but %2 %3").arg(name, c->name, what),
+                      QStringLiteral("Show Log"), [self = QPointer<DockerTab>(this), id] { if (self) self->showLogOf(id); });
+        return true;
+    }
+    return false;
+}
+
 void DockerTab::sure(const core::ts::Ask& ask, std::function<void()> run, bool gone)
 {
     tsdialogs::sure(ask, [run](Tailnet::Done done) {
@@ -801,8 +835,10 @@ void ContainersTab::run(const QStringList& ids, Do what)
     static const char* const done[] = {"%1 is started.", "%1 is stopped.", "%1 is restarted.", "%1 is paused.", "%1 is running again."};
     static const char* const bad[] = {"%1 wasn't started.", "%1 wasn't stopped.", "%1 wasn't restarted.", "%1 wasn't paused.", "%1 is still paused."};
     auto go = [this, all, what] {
-        for (const Container& c : all)
-            m_d.container(c, what, told(QString::fromUtf8(done[int(what)]).arg(c.name), QString::fromUtf8(bad[int(what)]).arg(c.name)));
+        for (const Container& c : all) {
+            const QString good = QString::fromUtf8(done[int(what)]).arg(c.name), no = QString::fromUtf8(bad[int(what)]).arg(c.name);
+            m_d.container(c, what, what == Do::Start || what == Do::Restart ? toldStarted(c.name, {c.id}, good, no) : told(good, no));
+        }
     };
     if (what != Do::Stop && what != Do::Restart) return go();
     if (all.size() == 1) return sure(what == Do::Stop ? askStop(all.first(), m_d.host(), m_d.throughTailscale()) : askRestart(all.first(), m_d.host(), m_d.throughTailscale()), go);
@@ -825,6 +861,11 @@ void ContainersTab::update(const Container& c)
 void ContainersTab::showLog(const Container& c)
 {
     (new DockerLog(m_d, c.name, [this, id = c.id](int lines, bool times) { return logCommand(m_d.host().cli, id, lines, times); }, this))->QWidget::show();
+}
+
+void ContainersTab::showLogOf(const QString& id)
+{
+    if (const Container* c = m_d.host().container(id)) showLog(*c);
 }
 
 void ContainersTab::open(const QString& id)
@@ -967,7 +1008,7 @@ void StacksTab::fill()
         if (s.newer != Newer::No) labels << core::ts::Chip{QStringLiteral("Update Available"), QStringLiteral("info")};
         const QString doing = m_d.doingHere(QStringLiteral("stack:") + s.name);
         const QString key = s.needsAttention ? QStringLiteral("0") : s.running ? QStringLiteral("1") : s.down() ? QStringLiteral("3") : QStringLiteral("2");
-        QStandardItem* status = doing.isEmpty() ? stateCell(stackText(s), QString(), stackTone(s, m_d.host()), key) : busyCell(doing, key);
+        QStandardItem* status = doing.isEmpty() ? stateCell(stackText(s, m_d.host()), QString(), stackTone(s, m_d.host()), key) : busyCell(doing, key);
         if (doing.isEmpty() && s.down()) status->setToolTip(QStringLiteral("Only its file is there: Start makes its containers."));
         rows << QList<QStandardItem*>{nameCell(s.name, s.name, s.file().isEmpty() ? s.folder : s.file(), labels, state, s.services), status, tipped(cell(names(s.services))), cell(QString(), 0)};
     }
@@ -984,7 +1025,7 @@ void StacksTab::chosenChanged()
     const QString key = QStringLiteral("stack:") + s->name, doing = m_d.doingHere(key);
     m_card->setTitle(s->name);
     const QString tone = stackTone(*s, m_d.host());
-    QList<QPair<QString, QString>> f{{QStringLiteral("Name"), s->name}, {QStringLiteral("Status"), doing.isEmpty() ? stackText(*s) : doing}};
+    QList<QPair<QString, QString>> f{{QStringLiteral("Name"), s->name}, {QStringLiteral("Status"), doing.isEmpty() ? stackText(*s, m_d.host()) : doing}};
     QStringList why;                                       // of the ones that couldn't start
     for (const Container* c : m_d.host().of(*s))
         if (const QString one = c->alive() || c->error.isEmpty() ? QString() : errorText(c->error, QString(), &m_d.host()); !one.isEmpty() && !why.contains(one)) why << one;
@@ -1017,7 +1058,11 @@ void StacksTab::start(const Stack& s, Ended ended)
 {
     m_d.stack(s, StackDo::Start, [self = QPointer<StacksTab>(this), s, ended](bool ok, const QString& text) {
         const bool shown = ended && ended(ok, text);
-        if (self && (ok || !shown)) self->told(QStringLiteral("%1 is running.").arg(s.name), QStringLiteral("%1 wasn't started.").arg(s.name))(ok, text);
+        if (!self || (!ok && shown)) return;
+        QStringList ids;
+        if (const Stack* now = self->m_d.host().stack(s.name))
+            for (const Container* c : self->m_d.host().of(*now)) ids << c->id;
+        self->toldStarted(s.name, ids, QStringLiteral("%1 is running.").arg(s.name), QStringLiteral("%1 wasn't started.").arg(s.name))(ok, text);
     });
 }
 
@@ -1034,6 +1079,12 @@ void StacksTab::run(const Stack& s, StackDo what)
     case StackDo::Update: return sure(askUpdate(s, m_d.host(), through), go("%1 has the newest images.", "%1 wasn't updated."));
     case StackDo::TakeDown: return sure(askTakeDown(s, m_d.host(), through), go("%1 is taken down. Start makes it again.", "%1 wasn't taken down."), true);
     }
+}
+
+void StacksTab::showLogOf(const QString& id)
+{
+    if (const Container* c = m_d.host().container(id))
+        (new DockerLog(m_d, c->name, [this, id](int lines, bool times) { return logCommand(m_d.host().cli, id, lines, times); }, this))->QWidget::show();
 }
 
 void StacksTab::showLog(const Stack& s)

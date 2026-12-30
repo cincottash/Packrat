@@ -69,6 +69,8 @@ public:
     void change(const QString& key, const QString& doing, const QString& command, Done done);
     // Asks something and changes nothing. There is always an answer, also when the connection is gone.
     void ask(const QString& command, Reply reply);
+    // Reads the lists once more, and then says so (also when the server didn't answer).
+    void lookAgain(std::function<void()> then) { whenSeen(std::move(then)); }
     void stopChange();                                     // ends the running command, unless it would leave something half done
     void rest();                                           // the extra connections nothing runs on end; they open again when needed
 

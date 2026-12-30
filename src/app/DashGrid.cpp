@@ -631,7 +631,8 @@ void DashGrid::shape()
     const int n = rows(m_now), room = view() ? view()->height() : height();
     // The rows get as high as fills the window, within what looks right.
     const double fitted = n > 0 ? double(room + kGap) / n - kGap : m_rowLeast;
-    m_rowHeight = qBound(m_rowLeast, fitted, m_rowMost);
+    const double most = m_widens ? m_rowMost * qBound(1.0, width() / 1550.0, 1.5) : m_rowMost;   // (wide cards that stay low look empty)
+    m_rowHeight = qBound(m_rowLeast, fitted, most);
     grow();
 }
 

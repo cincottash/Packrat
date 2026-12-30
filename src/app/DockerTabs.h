@@ -101,6 +101,7 @@ public:
 
 signals:
     void said(const QString& text, bool problem);          // what a change came to
+    void saidWith(const QString& text, const QString& action, std::function<void()> run);   // a problem, and what helps with it
     void checkWanted();                                    // whether there are newer images
     void settingsChanged();
     void insideWanted(const QString& container);           // the console, inside this container
@@ -128,6 +129,11 @@ protected:
     void put(const QList<QList<QStandardItem*>>& rows, const Empty& none);
     // good: once it worked. bad: the first sentence when it didn't, before the reason ("web wasn't started.").
     DockerHost::Done told(const QString& good, const QString& bad = QString());
+    // The same for something started: a program that ends at once was called started. So the lists are read again a moment
+    // later, and if one of these (ids) isn't on any more, that is said, with the way to its log.
+    DockerHost::Done toldStarted(const QString& name, const QStringList& ids, const QString& good, const QString& bad);
+    bool fellOver(const QString& name, const QStringList& ids);
+    virtual void showLogOf(const QString&) {}              // of a container (id)
     // Asks, then starts it (the row shows how far it is). gone: something is taken away for it.
     void sure(const core::ts::Ask& ask, std::function<void()> run, bool gone = false);
     void showDetails();
@@ -165,6 +171,7 @@ private:
     void run(const QStringList& ids, core::docker::Do what);
     void update(const core::docker::Container& c);
     void showLog(const core::docker::Container& c);
+    void showLogOf(const QString& id) override;
     QMenu* menuOf(const core::docker::Container& c);
 
     DetailsCard* m_card;
@@ -189,6 +196,7 @@ protected:
 private:
     void run(const core::docker::Stack& s, core::docker::StackDo what);
     void showLog(const core::docker::Stack& s);
+    void showLogOf(const QString& id) override;
 
     DetailsCard* m_card;
     MemberList* m_members;

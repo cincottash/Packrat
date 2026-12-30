@@ -1062,6 +1062,16 @@ QString stateTone(const Container& c)
     return c.running() ? QStringLiteral("ok") : QStringLiteral("idle");
 }
 
+QString stackText(const Stack& s, const Host& h)
+{
+    // Off because one of them couldn't start or ended with an error: that is said, in the container's own words.
+    const Container* worst = nullptr;
+    if (!s.running)
+        for (const Container* c : h.of(s))
+            if (c->failed() && (!worst || (c->state == QLatin1String("created") && worst->state != QLatin1String("created")))) worst = c;
+    return worst ? stateWord(*worst) : stackText(s);
+}
+
 QString stackText(const Stack& s)
 {
     if (s.down()) return QStringLiteral("Stopped");

@@ -298,6 +298,7 @@ QScrollBar:vertical { width: 12px; background: transparent; border: none; margin
 QScrollBar:horizontal { height: 12px; background: transparent; border: none; margin: 0; }
 QScrollBar::handle { background: @scroll; border-radius: 3px; margin: 3px; }
 QScrollBar::handle:vertical { min-height: 36px; }
+QScrollBar::handle:disabled { background: transparent; }
 QScrollBar::handle:horizontal { min-width: 36px; }
 QScrollBar::handle:hover, QScrollBar::handle:pressed { background: @muted; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }
@@ -372,8 +373,8 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     s.replace(QStringLiteral("@family"), QApplication::font().family());
     s.replace(QStringLiteral("@size"), QString::number(QApplication::font().pointSizeF()));
     const bool darkTheme = !isLight(t.c("bg"));
-    s.replace(QStringLiteral("@open"), isLight(t.c("accent_text")) ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));
-    s.replace(QStringLiteral("@menuarrow"), isLight(t.c("accent_text")) ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
+    s.replace(QStringLiteral("@open"), isLight(t.c("accent_text")) ? QStringLiteral(":/right_white.svg") : QStringLiteral(":/right_black.svg"));   // on the accent, as strong as the text there
+    s.replace(QStringLiteral("@menuarrow"), isLight(t.c("accent_text")) ? QStringLiteral(":/down_white.svg") : QStringLiteral(":/down_black.svg"));
     s.replace(QStringLiteral("@down"), darkTheme ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
     s.replace(QStringLiteral("@left"), darkTheme ? QStringLiteral(":/left_light.svg") : QStringLiteral(":/left_dark.svg"));
     s.replace(QStringLiteral("@right"), darkTheme ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));

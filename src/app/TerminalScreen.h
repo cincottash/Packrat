@@ -110,6 +110,8 @@ private:
     VTermScreen* m_screen = nullptr;
     int m_rows = 24, m_cols = 80;
     QFont m_font;
+    bool ownLetter(char32_t c) const;                     // in the console's font, and exactly one column wide
+    mutable QHash<char32_t, bool> m_own;                  // what was found out about it
     qreal m_cw = 8, m_ch = 16, m_ascent = 12;
     VTermPos m_cursor{0, 0};
     bool m_cursorVisible = true;

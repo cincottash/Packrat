@@ -115,6 +115,7 @@ public:
     // tab's folder: no step of the history), Again (what is shown, read again in the background: what is chosen, typed
     // or scrolled to stays, and so does the keyboard).
     enum class Nav { Go, Back, Forward, Same, Again };
+    static inline const QString kTrashPlace = QStringLiteral("trash:");   // the Trash among the folders gone through
     void openFolder(const QString& path, Nav nav = Nav::Go);
     QString folder() const { return m_path; }
     bool isConnected() const;
@@ -148,7 +149,8 @@ public:
     void duplicateSelection();                                // Ctrl+D
     void trashSelection();                                    // Delete
     void deleteSelectedForever();                             // Shift+Delete (asks first)
-    void openTrash(const QString& from = {});                 // from: the folder Back goes to ("": the one shown now)
+    // from: the folder Back goes to ("": the one shown now, and the Trash becomes a stop on the way, as a folder is)
+    void openTrash(const QString& from = {}, core::FolderHistory::Step step = core::FolderHistory::Step::Go);
     void restoreSelection();                                  // in the Trash
     void emptyTrash();                                        // asks first
     void undo();                                              // Ctrl+Z

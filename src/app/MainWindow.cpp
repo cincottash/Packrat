@@ -60,7 +60,7 @@ namespace {
 
 enum SidebarRole { KeyRole = Qt::UserRole + 1, GroupRole, BadgeRole };
 
-constexpr int kSidebarLeast = 150;   // its edge dragged: at least (the page names still fit) ...
+constexpr int kSidebarLeast = 158;   // its edge dragged: at least (the page names, a count and the scroll bar still fit) ...
 constexpr int kSidebarMost = 360;    // ... and at most
 
 const QString kLockCardsTip = QStringLiteral("Every card stays where it is while this is on: none can be dragged. A card's "
@@ -143,8 +143,9 @@ public:
         bf.setBold(true);
         const QFontMetrics bfm(bf);
         const int bw = badge.isEmpty() ? 0 : bfm.horizontalAdvance(badge) + 14;
-        p->drawText(QRect(r.left() + 38, r.top(), r.width() - 46 - bw, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
-                    fm.elidedText(i.data(Qt::DisplayRole).toString(), Qt::ElideRight, r.width() - 46 - bw));
+        const int room = r.width() - 46 - (bw ? bw + 6 : 0);   // (the count keeps its distance to the name)
+        p->drawText(QRect(r.left() + 38, r.top(), room, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
+                    fm.elidedText(i.data(Qt::DisplayRole).toString(), Qt::ElideRight, room));
         if (!badge.isEmpty()) {
             QRect b(0, 0, bw, bfm.height() + 2);
             b.moveCenter(QPoint(r.right() - 6 - bw / 2, r.center().y()));
@@ -340,6 +341,7 @@ QWidget* MainWindow::buildHeader()
     h->addWidget(title);
     m_pageTitle = new QLabel;
     m_pageTitle->setObjectName(QStringLiteral("muted"));
+    m_pageTitle->setContentsMargins(0, 4, 0, 0);          // on the line of the larger name beside it
     h->addWidget(m_pageTitle);
     m_notKept = new QToolButton;
     m_notKept->setObjectName(QStringLiteral("link"));
@@ -651,6 +653,7 @@ void MainWindow::buildMenus()
         m->setTitle(p->title());
         tools->addMenu(m);
         connect(m, &QMenu::triggered, this, [this, p] { showPage(p->key()); });
+        menus::giveIcons(m);
         menus::releaseOnHide(m);   // what its page greyed out while it was open works again (and its keys)
     }
 

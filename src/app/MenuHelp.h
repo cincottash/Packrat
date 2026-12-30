@@ -63,6 +63,10 @@ inline void releaseOnHide(QMenu* m)
     QObject::connect(m, &QMenu::aboutToHide, m, [m] { release(m); });
 }
 
+// Each command of a page's menu, and of the menus in it, gets its icon when the menu opens, in the theme's colors then
+// (MenuIcons.cpp has the list).
+void giveIcons(QMenu* m);
+
 // The "More" button at the end of a row of buttons: its menu is filled each time it opens.
 inline QToolButton* moreButton(QLayout* row, std::function<QMenu*()> fill)
 {

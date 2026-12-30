@@ -532,7 +532,17 @@ AskDialog* routes(Tailnet& net, const core::ts::Machine& m, QWidget* parent)
         d->say(QStringLiteral("It offers no networks yet. To offer one, on that machine, with the network's own address:"), true);
         d->command(QStringLiteral("tailscale set --advertise-routes=192.168.1.0/24"));
     }
-    d->setReady(!all.isEmpty() || exit->isEnabled(), QStringLiteral("The machine offers nothing to allow."));
+    const auto chosen = [boxes, exit] {
+        QList<bool> on{exit->isChecked()};
+        for (const QCheckBox* b : boxes) on << b->isChecked();
+        return on;
+    };
+    const auto check = [d, exit, chosen, was = chosen(), some = !all.isEmpty()] {
+        const bool offers = some || exit->isEnabled();
+        d->setReady(offers && chosen() != was, offers ? QStringLiteral("Nothing was changed.") : QStringLiteral("The machine offers nothing to allow."));
+    };
+    for (const QCheckBox* b : boxes + QList<QCheckBox*>{exit}) QObject::connect(b, &QCheckBox::toggled, d, check);
+    check();
     d->setWork([&net, boxes, exit, m](Tailnet::Done done) {
         QStringList on;
         for (QCheckBox* b : boxes)

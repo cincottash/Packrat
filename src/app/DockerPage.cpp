@@ -157,6 +157,11 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     for (DockerTab* t : std::as_const(m_tabs)) {
         m_stack->addWidget(t);
         connect(t, &DockerTab::said, this, &DockerPage::say);
+        connect(t, &DockerTab::saidWith, this, [this](const QString& text, const QString& action, std::function<void()> run) {
+            m_wrong = text;
+            tell(text, QStringLiteral("err"), action, std::move(run));
+            showBottom();
+        });
         connect(t, &DockerTab::settingsChanged, this, &DockerPage::saveSettingsSoon);
         connect(t, &DockerTab::fileWanted, this, &DockerPage::editFile);
         connect(t, &DockerTab::checkWanted, this, [this] { if (m_check->isEnabled()) m_check->click(); });

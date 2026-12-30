@@ -150,20 +150,31 @@ Layout closed(const Layout& l, int columns, const QString& stays)
         }
         return c;
     };
+    // How high the card that was put down can be while c is there: none of the others closes up to a place over it that
+    // holds it down. It was put above them.
+    const auto putAt = [&](const Cell& c) {
+        const int at = indexOf(out, stays);
+        if (at < 0) return 0;
+        Layout with = out;
+        with[indexOf(with, c.id)] = c;
+        return tidy(with, columns).at(at).y;
+    };
     for (bool other = true; other;) {                   // (cards only go up, or left in their rows: this ends)
         other = false;
         Layout order = out;
         sortByPlace(order);
         for (const Cell& c : std::as_const(order)) {
             if (c.fixed || c.id == stays) continue;
+            const int put = putAt(c);
             Cell to = leftOf(c);
+            if (to != c && putAt(to) > put) to = c;
             bool found = false;
             for (int y = 0; y < c.y && !found; ++y)
                 for (int x = 0; x + c.w <= columns && !found; ++x) {
                     Cell up = c;
                     up.x = x;
                     up.y = y;
-                    if (!free(out, up)) continue;
+                    if (!free(out, up) || putAt(up) > put) continue;
                     to = up;
                     found = true;
                 }

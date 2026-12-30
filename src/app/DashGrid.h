@@ -53,6 +53,7 @@ public:
     DashGrid(Settings& s, const QString& key, QWidget* parent = nullptr);
     ~DashGrid() override;
     void add(const Kind& k);
+    void setWidens(bool on) { m_widens = on; }               // in a wide window the rows may get higher too, up to half as much again
     void setRowHeights(double least, double most, int folded = 1);   // of small cards; folded: how many rows a folded card has
     void start();                                        // after the last add(): the kept layout, or the usual one
 
@@ -158,6 +159,7 @@ private:
     core::grid::Layout m_layout;                         // as kept: a folded card with its own height
     core::grid::Layout m_now;                            // as shown
     int m_columns = kColumns;
+    bool m_widens = false;
     double m_rowHeight = 52, m_rowLeast = 44, m_rowMost = 104;
     int m_foldedRows = 1;
     bool m_locked = false, m_customizing = false, m_started = false;
