@@ -213,6 +213,18 @@ Stay stayForTests() { return {}; }
 void endStayForTests() {}
 void onStayEnded(std::function<void()> ended) { g_stayEnded = std::move(ended); }
 
+void letGoOfFile(const QString& address)
+{
+    const QJniObject a = activity();
+    if (!a.isValid() || !address.startsWith(QLatin1String("content:"))) return;
+    const QJniObject uri = QJniObject::callStaticObjectMethod("android/net/Uri", "parse", "(Ljava/lang/String;)Landroid/net/Uri;",
+                                                              QJniObject::fromString(address).object<jstring>());
+    const QJniObject resolver = a.callObjectMethod("getContentResolver", "()Landroid/content/ContentResolver;");
+    constexpr jint kRead = 1;   // Intent.FLAG_GRANT_READ_URI_PERMISSION
+    if (uri.isValid() && resolver.isValid()) resolver.callMethod<void>("releasePersistableUriPermission", "(Landroid/net/Uri;I)V", uri.object(), kRead);
+    failed();   // (there may have been none)
+}
+
 bool mayNotify()
 {
     const QJniObject a = activity();
@@ -353,6 +365,7 @@ void endStayForTests()
     if (g_stayEnded) g_stayEnded();
 }
 void onStayEnded(std::function<void()> ended) { g_stayEnded = std::move(ended); }
+void letGoOfFile(const QString&) {}
 bool mayNotify() { return true; }
 void askToNotify(bool) {}
 

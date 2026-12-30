@@ -13,6 +13,9 @@ accounts, no ads, no analytics and no tracking, and its developer receives none 
 - The app's own SSH key, and, if you enter them, your Tailscale key, your DuckDNS token and your Nginx Proxy Manager
   email and password. These are encrypted with a key that Android's Keystore holds and never gives out.
 - This phone's own address in your Tailscale network, to mark it in the list of your machines.
+- An upload that isn't finished: which server and folder it goes to, and the address, name and size of each of its files on
+  the phone, never what is in them. It is kept until the upload is done, you stop it or a file can't be read any more, so
+  that it can go on after Android has closed the app.
 - Your server's password is **not** kept. It is used once, to add the phone's key to the server.
 
 All of it is in the app's private storage, which other apps can't read, and it is left out of Android's backup. Removing
@@ -50,7 +53,8 @@ Packrat doesn't sell or share your information with anyone.
 - **Internet and network state:** to reach your server.
 - **Fingerprint or PIN:** only for the app's lock, when you turn it on. Android does the check; Packrat gets a yes or a
   no, never your fingerprint or PIN.
-- **Files:** you choose what to upload with Android's own file picker; Packrat sees only that. What you download goes into the
+- **Files:** you choose what to upload with Android's own file picker; Packrat sees only that, and may read it only until
+  the upload is done. What you download goes into the
   phone's Download folder, under Packrat, or where you choose.
 - **Running in the background and notifications (optional):** only when you turn on Stay Connected in the Background. The app then keeps
   its connection to your server while another app is in front, and Android shows a notification with the server's name

@@ -562,8 +562,9 @@ AppPage {
             Words {
                 id: workText
                 anchors { left: parent.left; leftMargin: 18; right: stop.left; rightMargin: 10; top: parent.top; topMargin: 14 }
-                text: page.files.work
-                elide: Text.ElideMiddle
+                text: page.files.waiting || page.files.work
+                elide: page.files.waiting ? Text.ElideNone : Text.ElideMiddle
+                wrapMode: page.files.waiting ? Text.Wrap : Text.NoWrap   // (a sentence, with large text)
             }
             ProgressBar {
                 id: workLine

@@ -335,7 +335,8 @@ void PhoneApp::setConsoleShown(bool on)
 void PhoneApp::updateKeepOn()
 {
     // Android holds an app's network back when the screen is off: an upload would stand still, unless the app stays connected.
-    android_system::keepScreenOn((m_consoleShown && keepOn()) || (!m_files.work().isEmpty() && !stay()));
+    // (While it waits for a connection there's nothing to send.)
+    android_system::keepScreenOn((m_consoleShown && keepOn()) || (!m_files.work().isEmpty() && m_files.waiting().isEmpty() && !stay()));
 }
 
 void PhoneApp::leave() { android_system::leaveApp(); }

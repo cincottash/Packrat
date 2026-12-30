@@ -9,6 +9,7 @@
 
 namespace {
 constexpr int kPauses[] = {5000, 15000, 60000};   // before the second, the third and the last try to connect again
+constexpr int kKeepPauses[] = {2000, 5000, 10000, 20000, 30000};   // while a transfer waits: the last one again and again
 constexpr int kGoneMs = 2500;
 const QString kNoNetwork = QStringLiteral("This phone has no network.");
 }
@@ -189,8 +190,13 @@ void PhoneServer::opened(const SshConnection::Opened& o, const QString& password
         return;
     }
     m_noAnswer = !o.refused && o.hostKey == HostKey::Known;
-    if (m_again && m_noAnswer && m_tried < int(std::size(kPauses))) m_retry.start(kPauses[m_tried++]);
-    else m_again = false;
+    if (m_noAnswer && m_keep) m_again = true;
+    if (m_again && m_noAnswer && (m_keep || m_tried < int(std::size(kPauses)))) {
+        m_retry.start(m_keep ? kKeepPauses[qMin(m_tried, int(std::size(kKeepPauses)) - 1)] : kPauses[m_tried]);
+        ++m_tried;
+    } else {
+        m_again = false;
+    }
     setState(State::Failed, o.error);
 }
 
@@ -240,6 +246,18 @@ void PhoneServer::fromTheStart()
     m_again = true;
     m_tried = 0;
     attempt(QString(), false, 0);
+}
+
+void PhoneServer::keepTrying(bool on)
+{
+    if (on == m_keep) return;
+    m_keep = on;
+    if (!on || m_state != State::Failed || !m_noAnswer) return;
+    // Given up already, or the next try is a minute away.
+    m_again = true;
+    m_tried = 0;
+    if (!m_offline && (!m_retry.isActive() || m_retry.remainingTime() > kKeepPauses[0])) m_retry.start(kKeepPauses[0]);
+    emit changed();
 }
 
 void PhoneServer::networkIs(bool there)

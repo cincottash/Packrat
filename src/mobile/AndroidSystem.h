@@ -38,6 +38,10 @@ void leaveApp();                                       // to the phone's home sc
 QByteArray seal(const QByteArray& plain);
 QByteArray unseal(const QByteArray& sealed);
 
+// A file chosen in Android's file picker may be read from then on, also after the app was ended (Qt asks for that). This
+// gives it back, when the file isn't needed any more.
+void letGoOfFile(const QString& address);
+
 // The phone's own unlock (fingerprint, face or PIN).
 bool hasScreenLock();
 void askToUnlock(const QString& title, const QString& text, std::function<void(bool)> done);
