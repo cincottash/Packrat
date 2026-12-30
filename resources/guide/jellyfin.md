@@ -16,8 +16,11 @@ open: jellyfin
 Type your Jellyfin user name and password. **Use Quick Connect** does it without a password: type the code it shows into an app where you're signed in already.
 note: The password goes only to your server. Packrat keeps the sign-in, not the password.
 ### Play something
-Click a film, then **Play**. The arrow beside it chooses where: in VLC on this computer, on a device where Jellyfin is open, or in the browser.
-tip: In VLC Jellyfin doesn't learn how far you watched.
+Click a film, then **Play**. It plays right there, and goes on in a small player in the corner while you look at other pages. The first time, Packrat fetches its player: 50 MB, only once.
+tip: Space pauses, the arrow keys go back and forward, and F fills the screen.
+### Play it somewhere else
+The arrow beside **Play** opens the film once in VLC, in the browser, or on a device where Jellyfin is open. **Settings**, **Playing** changes what **Play** does every time.
+note: In VLC, Jellyfin doesn't learn how far you watched. Everywhere else it does.
 
 ## The Admin Panel
 As an administrator you also have **Dashboard**, **Users**, **Libraries** and the other pages Jellyfin has in the browser. After sending new films, **Libraries** and **Scan All Libraries** makes them appear.
