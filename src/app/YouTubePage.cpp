@@ -2087,7 +2087,7 @@ void YouTubePage::updateIncludeButton()
 {
     // Wide enough for its text plus the menu arrow and the style's padding (its own size hint leaves the arrow out,
     // and the text was cut short: "Include…Streams", 2026-12-20).
-    auto fit = [this] { m_includeBtn->setMinimumWidth(QFontMetrics(m_includeBtn->font()).horizontalAdvance(m_includeBtn->text()) + 37); };
+    auto fit = [this] { m_includeBtn->setMinimumWidth(QFontMetrics(m_includeBtn->font()).horizontalAdvance(m_includeBtn->text()) + 40); };
     const Channel* c = current();
     m_includeBtn->setEnabled(c != nullptr);
     if (!c) {
