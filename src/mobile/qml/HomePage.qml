@@ -7,6 +7,12 @@ AppPage {
     title: App.server.name || Qt.application.name
     showBack: false
     onShown: if (App.server.on) App.server.refreshStatus()
+    Timer {      // its numbers stay true while it's looked at
+        interval: 60000
+        repeat: true
+        running: page.StackView.status === StackView.Active && Qt.application.state === Qt.ApplicationActive && App.server.on
+        onTriggered: if (!App.server.busy) App.server.refreshStatus()
+    }
 
     actions: [
         IconButton {
@@ -23,6 +29,58 @@ AppPage {
 
     readonly property string state_: App.server.state
     readonly property var status: App.server.status
+    // Connecting: what was known the last time, faint, until the server has answered. Nothing jumps then.
+    readonly property bool telling: state_ === "on" || state_ === "connecting"
+    readonly property real sure: App.server.statusOld ? 0.45 : 1
+
+    // One drive of the server and how full it is; a tap opens it in Files.
+    component Drive: AbstractButton {
+        id: drive
+        property var d: ({})
+        width: parent ? parent.width : 0
+        implicitHeight: Math.max(Theme.touch, inside.implicitHeight + 18)
+        text: d.name || ""
+        Accessible.name: text + ", " + d.space + ", " + d.used + "% in use"
+        onClicked: { App.files.open(d.path); page.win.go("FilesPage") }
+        background: Item {
+            Rectangle { anchors { fill: parent; leftMargin: -8; rightMargin: -8 } radius: 10; color: drive.pressed ? Qt.alpha(Theme.text, 0.07) : "transparent" }
+        }
+        contentItem: Item {
+            Column {
+                id: inside
+                anchors { left: parent.left; right: arrow.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                spacing: 7
+                Item {
+                    width: parent.width
+                    height: Math.max(driveName.implicitHeight, space.implicitHeight)
+                    Words { id: driveName; width: Math.min(implicitWidth, parent.width * 0.5); text: drive.text; elide: Text.ElideMiddle }
+                    Muted {
+                        id: space
+                        anchors { right: parent.right; left: driveName.right; leftMargin: 10; baseline: driveName.baseline }
+                        horizontalAlignment: Text.AlignRight
+                        text: drive.d.space || ""
+                        font.pixelSize: Theme.sp(14)
+                        fontSizeMode: Text.HorizontalFit
+                        minimumPixelSize: 11
+                        elide: Text.ElideRight
+                    }
+                }
+                Rectangle {
+                    width: parent.width
+                    height: 6
+                    radius: 3
+                    color: Theme.track
+                    Rectangle {
+                        width: Math.max(height, parent.width * Math.min(100, drive.d.used || 0) / 100)
+                        height: parent.height
+                        radius: 3
+                        color: drive.d.full ? Theme.err : drive.d.used > 85 ? Theme.warn : Theme.accent
+                    }
+                }
+            }
+            Icon { id: arrow; anchors { right: parent.right; rightMargin: -4; verticalCenter: parent.verticalCenter } width: 18; height: 18; name: "next"; color: Theme.muted }
+        }
+    }
 
     Scroller {
         gap: 12
@@ -33,7 +91,7 @@ AppPage {
             visible: page.state_ !== "none"
             Item {
                 width: parent.width
-                height: Math.max(pill.height, again.visible ? again.height : 0)
+                height: Math.max(pill.height, 36)
                 Rectangle {
                     id: pill
                     anchors.verticalCenter: parent.verticalCenter
@@ -44,7 +102,7 @@ AppPage {
                     Words {
                         id: pillText
                         anchors.centerIn: parent
-                        text: ({ on: "Connected", connecting: "Connecting...", failed: "Not Connected", off: "Disconnected" })[page.state_] || ""
+                        text: ({ on: "Connected", connecting: "Connecting…", failed: "Not Connected", off: "Disconnected" })[page.state_] || ""
                         color: page.state_ === "on" ? Theme.ok : page.state_ === "failed" ? Theme.err : Theme.text
                         font.pixelSize: Theme.sp(14)
                         font.weight: Font.DemiBold
@@ -60,10 +118,9 @@ AppPage {
                 }
                 IconButton {
                     id: again
-                    anchors { right: parent.right; rightMargin: -10; verticalCenter: parent.verticalCenter }
+                    anchors { right: parent.right; rightMargin: -14; verticalCenter: parent.verticalCenter }
                     visible: page.state_ === "on"
-                    width: visible ? 40 : 0
-                    height: 36
+                    width: visible ? implicitWidth : 0      // larger than the line it's in: only its touch goes over the edge
                     iconSize: 20
                     iconName: "refresh"
                     iconColor: Theme.muted
@@ -79,42 +136,11 @@ AppPage {
                 color: Theme.muted
             }
 
-            Column {
-                width: parent.width
-                spacing: 10
-                visible: page.state_ === "on" && page.status.used !== undefined
-                Item {
-                    width: parent.width
-                    height: Math.max(driveName.implicitHeight, space.implicitHeight)
-                    Words { id: driveName; text: page.status.drive || "" }
-                    Muted {
-                        id: space
-                        anchors { right: parent.right; left: driveName.right; leftMargin: 10; baseline: driveName.baseline }
-                        horizontalAlignment: Text.AlignRight
-                        text: page.status.space || ""
-                        font.pixelSize: Theme.sp(14)
-                        fontSizeMode: Text.HorizontalFit
-                        minimumPixelSize: 11
-                        elide: Text.ElideRight
-                    }
-                }
-                Rectangle {
-                    width: parent.width
-                    height: 8
-                    radius: 4
-                    color: Theme.track
-                    Rectangle {
-                        width: parent.width * Math.min(100, page.status.used || 0) / 100
-                        height: 8
-                        radius: 4
-                        color: (page.status.used || 0) >= 90 ? Theme.err : Theme.accent
-                    }
-                }
-            }
             Item {
                 width: parent.width
                 height: jelly.implicitHeight
-                visible: page.state_ === "on" && page.status.jellyfin !== undefined
+                visible: page.telling && page.status.jellyfin !== undefined
+                opacity: page.sure
                 Words { id: jelly; text: "Jellyfin" }
                 Words {
                     anchors.right: parent.right
@@ -125,7 +151,8 @@ AppPage {
             Item {
                 width: parent.width
                 height: upName.implicitHeight
-                visible: page.state_ === "on" && page.status.up !== undefined
+                visible: page.telling && page.status.up !== undefined
+                opacity: page.sure
                 Words { id: upName; text: "Running For" }
                 Muted {
                     anchors { right: parent.right; left: upName.right; leftMargin: 10; baseline: upName.baseline }
@@ -135,6 +162,17 @@ AppPage {
                     minimumPixelSize: 11
                     text: page.status.up || ""
                     elide: Text.ElideRight
+                }
+            }
+            Column {
+                width: parent.width
+                height: implicitHeight - 9        // the last one's own room is part of the card's edge
+                visible: page.telling && (page.status.drives || []).length > 0
+                opacity: page.sure
+                Rectangle { width: parent.width; height: 1; color: Theme.border; visible: page.status.up !== undefined || page.status.jellyfin !== undefined }
+                Repeater {
+                    model: page.status.drives || []
+                    Drive { required property var modelData; d: modelData }
                 }
             }
 
@@ -150,7 +188,7 @@ AppPage {
                 PillButton {
                     visible: App.network.tailscaleInstalled && !App.network.tailscaleOn && App.network.hasTailscaleAddress
                     enabled: !App.network.tailscaleBusy
-                    text: App.network.tailscaleBusy ? "Turning On..." : "Turn On Tailscale"
+                    text: App.network.tailscaleBusy ? "Turning On…" : "Turn On Tailscale"
                     onClicked: App.network.turnTailscale(true)
                 }
                 PillButton {
@@ -192,7 +230,7 @@ AppPage {
                     { text: "Console", icon: "console", page: "ConsolePage" },
                     { text: "Network", icon: "network", page: "NetworkPage" },
                     { text: "Docker", icon: "docker", page: "DockerPage" },
-                    { text: "Services", icon: "refresh", page: "ServicesPage" },
+                    { text: "Services", icon: "activity", page: "ServicesPage" },
                     { text: "Tailscale", icon: "devices", page: "TailscalePage" },
                     { text: "Servers", icon: "servers", page: "ServersPage" }
                 ]
@@ -200,7 +238,7 @@ AppPage {
                     id: tile
                     required property var modelData
                     width: (grid.width - grid.spacing * (grid.columns - 1)) / grid.columns
-                    height: Math.max(116, name.implicitHeight + 76)
+                    height: Math.max(94, name.implicitHeight + 68)
                     text: modelData.text
                     onClicked: page.win.go(modelData.page)
                     background: Rectangle {
@@ -209,7 +247,7 @@ AppPage {
                         border.color: Theme.border
                     }
                     contentItem: Item {
-                        Icon { x: 16; y: 16; width: 28; height: 28; name: tile.modelData.icon; color: Theme.link }
+                        Icon { x: 15; y: 14; width: 28; height: 28; name: tile.modelData.icon; color: Theme.link }
                         Words {
                             id: name
                             anchors { left: parent.left; right: parent.right; bottom: parent.bottom; leftMargin: 16; rightMargin: 8; bottomMargin: 14 }

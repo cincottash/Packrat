@@ -45,6 +45,9 @@ AbstractButton {
             }
         }
     }
+    property int slim: 0                      // how much lower than its touch it looks, for one in a bar
+    topInset: slim / 2
+    bottomInset: slim / 2
     background: Rectangle {
         radius: Math.min(height / 2, 26)
         color: b.pressed ? Qt.tint(b.fill, Qt.alpha(b.ink, 0.18)) : b.fill

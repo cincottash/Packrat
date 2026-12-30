@@ -6,6 +6,7 @@
 
 #include "app/SshConnection.h"
 #include "core/ServerCare.h"
+#include "core/ServerFacts.h"
 
 #include <QTimer>
 #include <QVariantMap>
@@ -19,6 +20,8 @@ struct Question {
     QString typed;                // what the input starts with
     QStringList buttons;          // the first one is the plain "yes"
     bool danger = false;          // the first button is red
+    std::function<QString(const QString& typed)> wrong = {};   // what's wrong with what was typed, or nothing: it's said under the box, and the question stays
+    QString trouble = {};         // what was wrong with it the last time: under the box from the start
 };
 using Answer = std::function<void(int button, const QString& typed)>;   // -1: closed without an answer
 
@@ -32,7 +35,10 @@ class PhoneServer : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QString through READ through NOTIFY changed)          // "Through Tailscale", "On the Home Network"
     Q_PROPERTY(bool tailscale READ throughTailscale NOTIFY changed)
+    // drives (each: name, path, space, used in %, full), jellyfin, jellyfinRuns, up. After connecting it's the one of the
+    // last time (statusOld) until the server has answered, so that the screen has its shape from the start.
     Q_PROPERTY(QVariantMap status READ status NOTIFY statusChanged)
+    Q_PROPERTY(bool statusOld READ statusOld NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
 public:
     enum class State { None, Off, Connecting, On, Failed };
@@ -48,6 +54,8 @@ public:
     bool throughTailscale() const { return isOn() && m_conn.route().tailscale; }
     QString address() const { return isOn() ? m_conn.route().host : QString(); }
     QVariantMap status() const { return m_status; }
+    bool statusOld() const { return m_statusOld; }
+    QVariantList drives() const { return m_status.value(QStringLiteral("drives")).toList(); }   // all it has, found by themselves
     bool busy() const { return m_busy > 0; }
     QString homeFolder() const { return m_home; }
     core::SshProfile profile() const { return m_store.server(m_store.current()); }
@@ -88,6 +96,7 @@ public:
 signals:
     void changed();
     void statusChanged();
+    void drivesChanged();
     void busyChanged();
     void connected();
     void disconnected();        // by the user: what uses its own connection ends too
@@ -101,6 +110,8 @@ private:
     void lostIt();
     void setState(State s, const QString& error = QString());
     void setBusy(int d);
+    void takeStatus(const QVariantMap& status, bool old);
+    QVariantMap lastStatus() const;
 
     PhoneStore& m_store;
     std::function<void(const Question&, Answer)> m_ask;
@@ -108,6 +119,7 @@ private:
     State m_state = State::None;
     QString m_error, m_home;
     QVariantMap m_status;
+    bool m_statusOld = true;
     int m_round = 0;                  // counts connections: an answer that belongs to an earlier one is left alone
     int m_busy = 0;
     bool m_again = false;             // connecting again by itself after the connection broke

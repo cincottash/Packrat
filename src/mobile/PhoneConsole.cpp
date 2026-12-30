@@ -100,7 +100,7 @@ void PhoneConsole::begin(const QString& folder, const QString& command)
     core::SshProfile p = m_server.signInProfile();
     if (m_server.throughTailscale()) p.host.clear();   // the way that works now
     m_term.feed(m_state == QLatin1String("closed") ? QByteArrayLiteral("\x1b[3J\x1b[2J\x1b[H") : QByteArrayLiteral("\r\n"));
-    m_term.feed(QStringLiteral("Connecting to %1...\r\n").arg(p.name).toUtf8());
+    m_term.feed(QStringLiteral("Connecting to %1…\r\n").arg(p.name).toUtf8());
     m_term.scrollToBottom();
     m_cut = false;
     m_openSince = 0;
@@ -290,7 +290,8 @@ void PhoneConsole::typeLater(const QString& command)
 void PhoneConsole::addCommand()
 {
     m_ask(Question{QStringLiteral("Save a Command"), QStringLiteral("Tapping it later types it in; it runs when you press Enter."), QStringLiteral("text"), {},
-                   {QStringLiteral("Save"), QStringLiteral("Cancel")}},
+                   {QStringLiteral("Save"), QStringLiteral("Cancel")}, false,
+                   [](const QString& typed) { return typed.trimmed().isEmpty() ? QStringLiteral("Type a command.") : QString(); }, {}},
           [this](int button, const QString& typed) {
               const QString c = typed.trimmed();
               if (button != 0 || c.isEmpty()) return;

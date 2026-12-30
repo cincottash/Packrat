@@ -4,10 +4,10 @@ import QtQuick.Controls.Basic
 
 Popup {
     id: dialog
-    property var facts: ({})                  // name, rows: [{a, b}] (without rows: still being counted)
+    property var facts: ({})                  // name, rows: [{a, b}], counting: the server's answer is still on its way
     function show(p) {
         facts = p
-        if (!opened && !p.rows) open()        // the numbers of a dialog that was closed meanwhile don't bring it back
+        if (!opened && p.counting) open()     // the numbers of a dialog that was closed meanwhile don't bring it back
     }
     closePolicy: Popup.CloseOnReleaseOutside  // as SheetMenu.qml; Back: AppPage.qml calls stepBack()
     function stepBack() { close() }
@@ -33,19 +33,13 @@ Popup {
                 width: parent.width
                 spacing: 10
                 Words { width: parent.width; text: dialog.facts.name || ""; font.pixelSize: Theme.sp(18); font.weight: Font.DemiBold; wrapMode: Text.WrapAnywhere }
-                Row {
-                    spacing: 12
-                    visible: !dialog.facts.rows
-                    BusyIndicator { width: 28; height: 28; running: parent.visible; palette.dark: Theme.accent }
-                    Muted { anchors.verticalCenter: parent.verticalCenter; text: "Counting..." }
-                }
                 Repeater {
                     model: dialog.facts.rows || []
                     Column {
                         required property var modelData
                         width: column.width
                         Muted { width: parent.width; text: modelData.a }
-                        Words { width: parent.width; text: modelData.b; wrapMode: Text.WrapAnywhere }
+                        Words { width: parent.width; text: modelData.b; wrapMode: Text.WrapAnywhere; color: modelData.b.endsWith("…") && dialog.facts.counting ? Theme.muted : Theme.text }
                     }
                 }
             }

@@ -25,7 +25,7 @@ QVariantList PhoneServices::list() const
 {
     QVariantList l;
     for (const care::Service& s : m_list)
-        l << QVariantMap{{QStringLiteral("name"), s.title()}, {QStringLiteral("state"), s.name == m_working ? QStringLiteral("Working...") : s.state},
+        l << QVariantMap{{QStringLiteral("name"), s.title()}, {QStringLiteral("state"), s.name == m_working ? QStringLiteral("Working…") : s.state},
                          {QStringLiteral("running"), s.running}, {QStringLiteral("docker"), s.docker}, {QStringLiteral("working"), s.name == m_working},
                          {QStringLiteral("what"), s.docker ? s.image : QStringLiteral("System Service")}};
     return l;

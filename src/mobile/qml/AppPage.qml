@@ -9,6 +9,7 @@ Rectangle {
     property string title
     property string subtitle
     property bool elidePath: false            // the subtitle is a path: its end matters most
+    property bool titleIsFile: false          // its ending stays in view
     property string titleDoes                 // what a tap on the title does, for a screen reader; empty: nothing
     signal titleClicked()
     property bool barLine: true               // a line under the bar
@@ -68,7 +69,7 @@ Rectangle {
                 fontSizeMode: Text.HorizontalFit      // "docker-compose.yml" whole, beside the editor's three buttons
                 minimumPixelSize: Math.round(Theme.title * 0.72)
                 verticalAlignment: Text.AlignVCenter
-                elide: Text.ElideRight
+                elide: screen.titleIsFile ? Text.ElideMiddle : Text.ElideRight
                 Accessible.role: Accessible.Heading
             }
             Muted {
@@ -121,7 +122,7 @@ Rectangle {
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
             wrapMode: Text.Wrap
-            text: App.server.state === "connecting" ? "Connecting to " + App.server.name + "..."
+            text: App.server.state === "connecting" ? "Connecting to " + App.server.name + "…"
                 : App.server.state === "none" ? "There is no server yet." : App.server.error || "Not connected to " + App.server.name + "."
         }
         PillButton {

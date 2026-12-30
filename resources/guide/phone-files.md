@@ -19,7 +19,7 @@ tip: Films are large. On mobile data, Packrat asks before it downloads more than
 ## Put files on the server
 Open the folder they belong in, tap the plus and choose **Upload Files From This Phone**.
 ## Delete
-Off at first, so that nothing is lost by a wrong tap. **Settings**, **Allow Deleting From This Phone** turns it on. Deleted items go to the server's Trash.
+Off at first, so that nothing is lost by a wrong tap. **Settings**, **Allow Deleting From This Phone** turns it on. Deleted items go to the server's Trash. Each drive has its own; an item on a drive that can't have one stays where it is, and the phone says so.
 
 ## Next Steps
 - config-files

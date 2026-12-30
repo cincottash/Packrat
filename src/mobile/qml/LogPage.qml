@@ -7,7 +7,7 @@ AppPage {
     property var source: App.services
     readonly property var lines: source.log.length ? source.log.split("\n") : []
     title: source.logTitle || "Log"
-    subtitle: source.logLoading ? "Loading..." : lines.length ? "The last " + lines.length + " lines" : ""
+    subtitle: source.logLoading ? "Loading…" : lines.length > 1 ? "The last " + lines.length + " lines" : lines.length ? "One line" : ""
 
     actions: [
         IconButton { iconName: "copy"; text: "Copy the Log"; enabled: page.lines.length > 0; onClicked: page.source.copyLog() },

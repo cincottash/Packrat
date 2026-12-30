@@ -74,6 +74,8 @@ public:
 
     Q_INVOKABLE void measure();                               // how long each address takes to answer
     Q_INVOKABLE void look();                                  // Tailscale here and on the server
+    void lookHere();
+    void lookAtServer();
     Q_INVOKABLE void turnTailscale(bool on);
     Q_INVOKABLE void openTailscale();
     Q_INVOKABLE void useOffer();                              // the server's Tailscale name becomes its second address
@@ -95,8 +97,6 @@ private:
         bool tailscale = false;
         int ms = -2;                                          // -2: not measured, -1: no answer
     };
-    void lookHere();
-    void lookAtServer();
     void setDuck(const QString& text, int state, bool busy);
     void duckPublicAddress(std::function<void(const QString&)> then);
     void setNpm(const QString& text, bool busy);

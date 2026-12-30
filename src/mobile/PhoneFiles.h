@@ -121,6 +121,7 @@ public:
     Q_INVOKABLE void download();                              // what's selected, folders too, into the phone's Download folder
     Q_INVOKABLE void saveToPhone(const QUrl& to);             // the one file selected, where the user said
     Q_INVOKABLE void stopWork();
+    static QString whyItStayed(const QStringList& paths, const QString& why);      // what couldn't go to a Trash (moveToTrash), in a sentence
 
 signals:
     void folderChanged();
@@ -138,6 +139,14 @@ signals:
     void propertiesReady(const QVariantMap& p);
 
 private:
+    QString folderName(const QString& path) const;                       // "/": the system's drive, or "Everything"
+    // A name asked for something in a folder, new or (old) there already. What's wrong with it stands under the box, also
+    // what only the server knew: then it's asked again, with what was typed.
+    struct Naming {
+        QString title, text, yes, folder, old;
+        std::function<QString(core::SshSession& s, const QString& path)> make;   // what went wrong, or nothing
+    };
+    void askName(const Naming& n, const QString& typed, const QString& trouble = QString());
     struct Item {
         core::RemoteEntry entry;
         QString path;
@@ -153,6 +162,7 @@ private:
     void lookForSpace();
     void weighChosen();                                       // how much is in the chosen folders
     QList<Item> chosen() const;
+    void moveToTrash(const QStringList& paths);
     void job(const QString& text, const QString& command, const QString& done, std::function<void()> worked = {});   // worked: when all of it did
     void setWork(const QString& text, double progress = -1);
     // A connection of its own for uploads and downloads, so the folders go on answering.

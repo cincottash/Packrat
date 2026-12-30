@@ -69,7 +69,7 @@ AppPage {
             Words {
                 width: parent.width
                 wrapMode: Text.Wrap
-                text: App.server.state === "connecting" ? "Connecting to " + App.server.name + "..." : App.server.error
+                text: App.server.state === "connecting" ? "Connecting to " + App.server.name + "…" : App.server.error
                 color: App.server.state === "connecting" ? Theme.text : Theme.err
             }
             PillButton {
@@ -159,7 +159,7 @@ AppPage {
                 spacing: 10
                 PillButton {
                     id: duckCheck
-                    text: page.net.duckBusy ? "Checking..." : "Check"
+                    text: page.net.duckBusy ? "Checking…" : "Check"
                     enabled: !page.net.duckBusy && duckDomain.text.trim().length > 0
                     onClicked: { Qt.inputMethod.hide(); page.net.duckDomain = duckDomain.text; page.net.duckCheck() }
                 }
@@ -216,7 +216,7 @@ AppPage {
             }
             PillButton {
                 id: npmShow
-                text: page.net.npmBusy ? "Loading..." : "Show the Proxy Hosts"
+                text: page.net.npmBusy ? "Loading…" : "Show the Proxy Hosts"
                 enabled: !page.net.npmBusy && npmUrl.text.trim().length > 0 && npmEmail.text.trim().length > 0 && (page.net.npmHasPassword || npmPassword.text.length > 0)
                 onClicked: { Qt.inputMethod.hide(); page.net.npmLoad(npmUrl.text, npmEmail.text, npmPassword.text); npmPassword.text = "" }
             }

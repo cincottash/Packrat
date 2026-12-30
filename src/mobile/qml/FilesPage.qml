@@ -20,10 +20,12 @@ AppPage {
     backText: choosing ? "Choose Nothing" : "Back"
     covered: bottomBars.height + (newButton.visible ? newButton.height + Theme.margin : 0) + (bottomBars.height > 0 ? 12 : 0)
 
-    onShown: if (App.server.on && !files.folder) files.start()
+    // (A drive on Home is on its way already.)
+    function startOnce() { if (App.server.on && !files.folder && !files.loading) files.start() }
+    onShown: startOnce()
     Connections {
         target: App.server
-        function onChanged() { if (App.server.on && !page.files.folder) page.files.start() }
+        function onChanged() { page.startOnce() }
     }
 
     Component.onDestruction: {
@@ -70,7 +72,7 @@ AppPage {
 
     // ---- Menus ----
     function showAbove() {
-        win.openSheet("Folders Above", files.folder, files.above.map(a => ({ text: a.name, icon: a.path === "/" ? "drive" : "folder", run: () => files.open(a.path) })))
+        win.openSheet("Folders Above", files.folder, files.above.map(a => ({ text: a.name, icon: a.kind, run: () => files.open(a.path) })))
     }
     function showFolder() {
         win.openSheet(files.title, files.folder, [
@@ -91,7 +93,7 @@ AppPage {
         win.openSheet(files.selected + (files.selected === 1 ? " Item Chosen" : " Items Chosen"), files.selectedInfo, [
             { text: "Duplicate", icon: "plus", run: () => { files.duplicate(); files.clearSelection() } },
             { text: "Properties", icon: "info", run: () => files.properties() },
-            { text: "Copy the Path", icon: "text", run: () => files.copyPath() },
+            { text: files.selected === 1 ? "Copy the Path" : "Copy the Paths", icon: "text", run: () => files.copyPath() },
             { text: "Choose Nothing", icon: "close", run: () => files.clearSelection() }
         ])
     }
@@ -102,10 +104,10 @@ AppPage {
             isDir ? { text: "Open", icon: "folder", run: () => files.open(path) } : null,
             editable ? { text: "Edit", icon: "edit", run: () => page.edit(path) } : null,
             { text: "Download to This Phone", icon: "download", run: () => files.download() },
-            isDir ? null : { text: "Save Somewhere Else", icon: "phone", run: () => { saveDialog.selectedFile = "file:///" + encodeURIComponent(name); saveDialog.open() } },
+            isDir ? null : { text: "Save Somewhere Else…", icon: "phone", run: () => { saveDialog.selectedFile = "file:///" + encodeURIComponent(name); saveDialog.open() } },
             { text: "Copy", icon: "copy", run: () => files.copy(false) },
             { text: "Move", icon: "cut", run: () => files.copy(true) },
-            { text: "Rename", icon: "edit", run: () => files.rename() },
+            { text: "Rename…", icon: "edit", run: () => files.rename() },
             { text: "Duplicate", icon: "plus", run: () => files.duplicate() },
             { text: "Copy the Path", icon: "text", run: () => files.copyPath() },
             { text: "Properties", icon: "info", run: () => files.properties() },
@@ -122,9 +124,9 @@ AppPage {
     }
     function showNew() {
         win.openSheet("New or Upload", "In " + files.folder, [
-            { text: "Upload Files From This Phone", icon: "upload", run: () => uploadDialog.open() },
-            { text: "New Folder", icon: "folder", run: () => files.newFolder() },
-            { text: "New File", icon: "file", run: () => files.newFile() }
+            { text: "Upload Files From This Phone…", icon: "upload", run: () => uploadDialog.open() },
+            { text: "New Folder…", icon: "folder", run: () => files.newFolder() },
+            { text: "New File…", icon: "file", run: () => files.newFile() }
         ])
     }
     function tapped(row, name, info, path, isDir, editable) {
@@ -177,13 +179,16 @@ AppPage {
     Column {
         id: top
         width: parent.width
-        visible: !page.choosing && !page.tight
+        visible: !page.tight || findBox.activeFocus     // held sideways, too: what is typed is seen
+        // While files are chosen it keeps its place, or the list would jump away from under the finger.
+        enabled: !page.choosing
+        opacity: enabled ? 1 : 0.35
         height: visible ? implicitHeight : 0
         bottomPadding: 4
         Rectangle {
             x: Theme.margin
             width: parent.width - 2 * Theme.margin
-            height: Math.max(46, findBox.contentHeight + 22)
+            height: Math.max(Theme.touch, findBox.contentHeight + 22)
             radius: height / 2
             color: Theme.card
             border.width: findBox.activeFocus ? 2 : 0
@@ -215,10 +220,9 @@ AppPage {
             }
             Row {
                 id: boxButtons
-                anchors { right: parent.right; rightMargin: 5; verticalCenter: parent.verticalCenter }
+                anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter }
                 IconButton {
                     visible: findBox.text.length > 0
-                    implicitWidth: 42
                     iconSize: 20
                     iconName: "close"
                     iconColor: Theme.muted
@@ -227,7 +231,6 @@ AppPage {
                 }
                 IconButton {
                     visible: !findBox.text.length
-                    implicitWidth: 40
                     iconSize: 20
                     iconName: "sort"
                     text: "Sort"
@@ -235,7 +238,6 @@ AppPage {
                 }
                 IconButton {
                     visible: !findBox.text.length
-                    implicitWidth: 40
                     iconSize: 20
                     iconName: page.files.grid ? "list" : "grid"
                     text: page.files.grid ? "Show as a List" : "Show as Pictures"
@@ -245,7 +247,7 @@ AppPage {
         }
         AbstractButton {
             id: below
-            visible: findBox.text.trim().length > 0 && !page.files.searching
+            visible: findBox.text.trim().length > 0 && !page.files.searching && !page.tight    // (the keyboard's Search does the same)
             width: parent.width
             height: visible ? Math.max(Theme.touch, belowText.implicitHeight + 18) : 0
             text: "Look in the Folders Below"
@@ -272,7 +274,7 @@ AppPage {
                 required property var modelData
                 readonly property bool on: modelData.path === page.files.folder
                 height: chips.height
-                width: chipRow.width + (modelData.up ? 24 : 30)
+                width: Math.max(Theme.touch, chipRow.width + (modelData.up ? 24 : 30))
                 text: modelData.up ? "The Folder Above" : modelData.name
                 Accessible.selected: on
                 onClicked: modelData.up ? page.files.up() : page.files.open(modelData.path)
@@ -426,8 +428,12 @@ AppPage {
             if (!view.item || (f.folder === folder && !f.searching)) return
             folder = f.searching ? "" : f.folder
             const row = f.rowOf(f.cameFrom)
-            if (row > 0 && !f.searching) view.item.positionViewAtIndex(row, ListView.Center)
-            else view.item.positionViewAtBeginning()
+            if (row > 0 && !f.searching) {
+                view.item.positionViewAtIndex(row, ListView.Center)
+            } else {
+                view.item.positionViewAtBeginning()
+                view.item.contentY = view.item.originY - view.item.topMargin      // with its first gap
+            }
         }
     }
     BusyIndicator {
@@ -477,6 +483,14 @@ AppPage {
         onClicked: page.showNew()
         background: Rectangle { radius: 18; color: newButton.pressed ? Qt.tint(Theme.accent, Qt.alpha(Theme.accentText, 0.18)) : Theme.accent }
         contentItem: Item { Icon { anchors.centerIn: parent; width: 26; height: 26; name: "plus"; color: Theme.accentText } }
+    }
+
+    // Between a bar at the bottom and the screen's edge no slice of a file shows.
+    Rectangle {
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+        visible: bottomBars.visible && bottomBars.any
+        height: bottomBars.anchors.bottomMargin + 24
+        color: Theme.bg
     }
 
     Column {
@@ -557,7 +571,7 @@ AppPage {
                 BarButton { width: chosenRow.each; iconName: "download"; text: "Download"; onClicked: page.files.download() }
                 BarButton { width: chosenRow.each; iconName: "copy"; text: "Copy"; onClicked: page.files.copy(false) }
                 BarButton { width: chosenRow.each; iconName: "cut"; text: "Move"; onClicked: page.files.copy(true) }
-                BarButton { width: chosenRow.each; iconName: "edit"; text: "Rename"; enabled: page.files.selected === 1; onClicked: page.files.rename() }
+                BarButton { width: chosenRow.each; iconName: "edit"; text: "Rename…"; enabled: page.files.selected === 1; onClicked: page.files.rename() }
                 BarButton { width: chosenRow.each; visible: App.allowDelete; iconName: "trash"; text: "Trash"; ink: Theme.err; onClicked: page.files.trash() }
             }
         }

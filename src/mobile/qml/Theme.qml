@@ -11,7 +11,7 @@ QtObject {
     readonly property color muted: c.muted
     readonly property color soft: Qt.tint(text, Qt.alpha(bg, 0.16))         // a long text, beside bold names and headings
     readonly property color accent: c.accent
-    readonly property color link: c.accent_hover
+    readonly property color link: c.link                                    // the accent, as easy to read as the text (PhoneApp.cpp)
     readonly property color accentText: c.accent_text
     readonly property color input: c.input
     readonly property color track: c.track

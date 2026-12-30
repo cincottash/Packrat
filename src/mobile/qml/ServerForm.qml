@@ -37,10 +37,20 @@ AppPage {
     }
 
     function save() {
-        trouble = App.saveServer({
+        const f = {
             name: nameBox.text, host: host.text, tailscale: tailscale.text, user: user.text, port: port.text, media: media.text,
             password: password.text, trusted: old ? "" : (fields.trusted || "")
-        }, old)
+        }
+        // Each box says what's wrong with it; the first one is gone to.
+        const wrong = App.checkServer(f)
+        const boxes = { host: host, tailscale: tailscale, user: user, port: port, media: media }
+        let first = null
+        for (const k in boxes) {
+            boxes[k].wrong = wrong[k] || ""
+            if (wrong[k] && !first) first = boxes[k]
+        }
+        if (first) return first.focusBox()
+        trouble = App.saveServer(f, old)
         if (trouble) return
         password.text = ""
         if (old) win.goBack()
@@ -95,7 +105,7 @@ AppPage {
             placeholder: "/srv/media"
             hints: page.plain
             enterKey: Qt.EnterKeyDone
-            info: "Files opens there, and Home shows its drive's free space."
+            info: "Files opens there."
             onAccepted: page.save()
         }
 
@@ -104,8 +114,8 @@ AppPage {
             width: parent.width
             spacing: 10
             PillButton { primary: true; text: page.old ? "Save" : "Connect"; onClicked: page.save() }
-            PillButton { text: "Cancel"; onClicked: page.win.goBack() }
-            PillButton { visible: page.old.length > 0; text: "Remove From This Phone"; onClicked: App.removeServer(page.old) }
+            PillButton { text: "Cancel"; onClicked: page.backClicked() }
+            PillButton { visible: page.old.length > 0; text: "Remove From This Phone…"; onClicked: App.removeServer(page.old) }
         }
     }
     Connections {

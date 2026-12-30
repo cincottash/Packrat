@@ -108,7 +108,7 @@ AppPage {
                     spacing: 12
                     visible: !page.docker.problem.length
                     BusyIndicator { width: 32; height: 32; running: parent.visible; palette.dark: Theme.accent }
-                    Muted { anchors.verticalCenter: parent.verticalCenter; text: "Asking Docker..." }
+                    Muted { anchors.verticalCenter: parent.verticalCenter; text: "Asking Docker…" }
                 }
                 Words { width: parent.width; visible: text.length > 0; wrapMode: Text.Wrap; lineHeight: 1.1; text: page.docker.problem }
                 Flow {
@@ -167,7 +167,7 @@ AppPage {
                 Words { width: parent.width; text: page.docker.facts; wrapMode: Text.Wrap }
                 Muted { width: parent.width; visible: text.length > 0; text: page.docker.updates; wrapMode: Text.Wrap }
                 PillButton {
-                    text: page.docker.checking ? "Checking for Updates..." : "Check for Updates"
+                    text: page.docker.checking ? "Checking for Updates…" : "Check for Updates"
                     enabled: !page.docker.checking
                     onClicked: page.docker.act("page", "", "updates")
                 }
@@ -210,7 +210,7 @@ AppPage {
                 }
             }
             NoneYet { visible: page.docker.stacks.length === 0; text: page.docker.search ? "Nothing found." : "No stacks yet. A stack is a compose file and the containers it describes." }
-            NewButton { visible: !page.searching; what: "newStack"; text: "New Stack" }
+            NewButton { visible: !page.searching; what: "newStack"; text: "New Stack…" }
         }
     }
     Component {
@@ -219,7 +219,7 @@ AppPage {
             Trouble {}
             Things { list: page.docker.images; kind: "image" }
             NoneYet { visible: page.docker.images.length === 0; text: page.docker.search ? "Nothing found." : "No images yet." }
-            NewButton { visible: !page.searching; what: "download"; iconName: "down"; text: "Download an Image" }
+            NewButton { visible: !page.searching; what: "download"; iconName: "down"; text: "Download an Image…" }
         }
     }
     Component {
@@ -233,8 +233,8 @@ AppPage {
                 width: parent.width
                 spacing: 10
                 visible: !page.searching
-                NewButton { what: "newVolume"; text: "New Volume" }
-                PillButton { text: page.docker.measuring ? "Measuring..." : "Measure Sizes"; enabled: !page.docker.measuring; onClicked: page.docker.act("page", "", "measure") }
+                NewButton { what: "newVolume"; text: "New Volume…" }
+                PillButton { text: page.docker.measuring ? "Measuring…" : "Measure Sizes"; enabled: !page.docker.measuring; onClicked: page.docker.act("page", "", "measure") }
             }
         }
     }
@@ -245,7 +245,7 @@ AppPage {
             Muted { width: parent.width; wrapMode: Text.Wrap; text: "Containers in the same network reach each other by name." }
             Things { list: page.docker.networks; kind: "network" }
             NoneYet { visible: page.docker.networks.length === 0; text: page.docker.search ? "Nothing found." : "No networks yet." }
-            NewButton { visible: !page.searching; what: "newNetwork"; text: "New Network" }
+            NewButton { visible: !page.searching; what: "newNetwork"; text: "New Network…" }
         }
     }
 }

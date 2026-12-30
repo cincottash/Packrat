@@ -27,7 +27,7 @@ Rectangle {
             id: k
             required property var modelData
             readonly property bool repeats: ["up", "down", "left", "right", "backspace"].includes(modelData.key)
-            width: Math.max(44, label.implicitWidth + 20, list.room)
+            width: Math.max(Theme.touch, label.implicitWidth + 20, list.room)
             height: list.height
             focusPolicy: Qt.NoFocus
             autoRepeat: repeats

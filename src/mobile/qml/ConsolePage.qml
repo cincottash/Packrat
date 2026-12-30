@@ -6,7 +6,7 @@ AppPage {
     id: page
     readonly property PhoneConsole session: App.console
     title: "Console"
-    subtitle: ({ connecting: "Connecting...", open: App.server.name, ended: "The session ended", closed: App.server.name })[session.state] || ""
+    subtitle: ({ connecting: "Connecting…", open: App.server.name, ended: "The session ended", closed: App.server.name })[session.state] || ""
     needsServer: session.state === "closed"
 
     onShown: {
@@ -52,8 +52,8 @@ AppPage {
         // Then the keyboard, for Enter.
         let used = false
         const list = c.map((x, i) => ({ text: x.name, info: x.command, icon: "console", off: session.state !== "open", run: () => { session.useCommand(i); used = true } }))
-        list.push({ text: "Save a Command", icon: "plus", run: () => session.addCommand() })
-        if (c.length) list.push({ text: "Remove a Command", icon: "trash", run: () => Qt.callLater(showRemove) })
+        list.push({ text: "Save a Command…", icon: "plus", run: () => session.addCommand() })
+        if (c.length) list.push({ text: "Remove a Command…", icon: "trash", run: () => Qt.callLater(showRemove) })
         win.openSheet("Saved Commands", "They're typed in for you; Enter runs them.", list, () => {
             if (!used) return
             term.forceActiveFocus()

@@ -40,6 +40,7 @@ qt_add_executable(phone
     ../core/Guide.cpp
     ../core/RemoteOps.cpp
     ../core/ServerCare.cpp
+    ../core/ServerFacts.cpp
     ../core/ServerJob.cpp
     ../core/Services.cpp
     ../core/Ssh.cpp

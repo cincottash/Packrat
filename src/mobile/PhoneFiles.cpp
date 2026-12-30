@@ -49,6 +49,20 @@ QString pictureFolder(const PhoneStore& store)
 
 QString items(int n) { return core::fmt::countOf(n, QStringLiteral("item"), QStringLiteral("items")); }
 
+// What a command of RemoteOps couldn't do: the names in its FAIL lines, and a sentence about them.
+QStringList failedOnes(const QString& output)
+{
+    QStringList l;
+    for (const QString& line : output.split(QLatin1Char('\n')))
+        if (line.startsWith(QLatin1String("FAIL"))) l << line.section(QLatin1Char('\t'), 1).section(QLatin1Char('/'), -1);
+    return l;
+}
+QString notDone(const QStringList& names, const QString& why)
+{
+    const QString what = names.size() > 3 ? items(int(names.size())) : names.join(QStringLiteral(", "));
+    return QStringLiteral("%1 didn't work%2").arg(what, why.isEmpty() ? QStringLiteral(".") : QStringLiteral(": ") + why);
+}
+
 // The name of a file chosen on the phone (Android gives a content:// address, whose name Qt asks Android for).
 QString nameOf(const QUrl& u)
 {
@@ -59,6 +73,8 @@ QString nameOf(const QUrl& u)
     // Android didn't say: the end of the address.
     return QUrl::fromPercentEncoding(u.path().section(QLatin1Char('/'), -1).toUtf8()).section(QLatin1Char('/'), -1).section(QLatin1Char(':'), -1);
 }
+
+const QString kThere = QStringLiteral("Something with that name is already there.");
 
 QString whyNot(const QString& name)
 {
@@ -85,6 +101,10 @@ PhoneFiles::PhoneFiles(PhoneStore& store, PhoneServer& server, std::function<voi
         emit placeTextChanged();
     });
     connect(&server, &PhoneServer::disconnected, this, &PhoneFiles::stopWork);
+    connect(&server, &PhoneServer::drivesChanged, this, [this] {
+        emit placesChanged();
+        if (m_folder == QLatin1String("/")) emit folderChanged();   // its name
+    });
     m_weigh.setSingleShot(true);
     m_weigh.setInterval(500);
     connect(&m_weigh, &QTimer::timeout, this, &PhoneFiles::weighChosen);
@@ -163,8 +183,15 @@ QVariant PhoneFiles::data(const QModelIndex& index, int role) const
 QString PhoneFiles::title() const
 {
     if (m_folder.isEmpty()) return QStringLiteral("Files");
-    if (searching()) return QStringLiteral("Found in %1").arg(m_folder == QLatin1String("/") ? m_folder : m_folder.section(QLatin1Char('/'), -1));
-    return m_folder == QLatin1String("/") ? QStringLiteral("/") : m_folder.section(QLatin1Char('/'), -1);
+    return searching() ? QStringLiteral("Found in %1").arg(folderName(m_folder)) : folderName(m_folder);
+}
+
+QString PhoneFiles::folderName(const QString& path) const
+{
+    if (path != QLatin1String("/")) return path.section(QLatin1Char('/'), -1);
+    for (const QVariant& d : m_server.drives())
+        if (d.toMap().value(QStringLiteral("path")).toString() == path) return d.toMap().value(QStringLiteral("name")).toString();
+    return QStringLiteral("Everything");
 }
 
 QString PhoneFiles::placeText() const
@@ -177,10 +204,11 @@ QString PhoneFiles::placeText() const
 QVariantList PhoneFiles::above() const
 {
     QVariantList l;
+    const QVariantList drives = m_server.drives();
     for (QString p = m_folder; !p.isEmpty() && p != QLatin1String("/");) {
         p = core::parentRemote(p);
-        l << QVariantMap{{QStringLiteral("name"), p == QLatin1String("/") ? QStringLiteral("Everything") : p.section(QLatin1Char('/'), -1)},
-                         {QStringLiteral("path"), p}};
+        const bool drive = p == QLatin1String("/") || std::any_of(drives.cbegin(), drives.cend(), [&p](const QVariant& d) { return d.toMap().value(QStringLiteral("path")) == p; });
+        l << QVariantMap{{QStringLiteral("name"), folderName(p)}, {QStringLiteral("path"), p}, {QStringLiteral("kind"), drive ? QStringLiteral("drive") : QStringLiteral("folder")}};
     }
     return l;
 }
@@ -196,10 +224,16 @@ QVariantList PhoneFiles::places() const
             if (v.toMap().value(QStringLiteral("path")) == path) return;
         if (!path.isEmpty()) l << QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("path"), path}, {QStringLiteral("kind"), kind}};
     };
-    for (const QString& f : p.pinned) add(f.section(QLatin1Char('/'), -1), f, QStringLiteral("folder"));
+    for (const QString& f : p.pinned) add(folderName(f), f, QStringLiteral("folder"));
     add(QStringLiteral("Media"), p.mediaFolder, QStringLiteral("video"));
+    // Every drive the server has now, by itself; the system's own (the folder with everything in it) comes last.
+    for (const QVariant& v : m_server.drives()) {
+        const QVariantMap d = v.toMap();
+        const QString path = d.value(QStringLiteral("path")).toString();
+        if (path != QLatin1String("/")) add(d.value(QStringLiteral("name")).toString(), path, QStringLiteral("drive"));
+    }
     add(QStringLiteral("Home Folder"), m_server.homeFolder(), QStringLiteral("home"));
-    add(QStringLiteral("Everything"), QStringLiteral("/"), QStringLiteral("drive"));
+    add(folderName(QStringLiteral("/")), QStringLiteral("/"), QStringLiteral("drive"));
     return l;
 }
 
@@ -289,7 +323,10 @@ void PhoneFiles::load(const QString& path, How how)
                 if (e.name != QLatin1String(".") && e.name != QLatin1String("..")) m_all << Item{e, core::joinRemote(path, e.name), {}};
             m_weights.clear();
             if (!m_thumbs.on()) startPictures();
-            if (other) m_tall = false;
+            if (other && m_tall) {
+                m_tall = false;
+                emit tallChanged();   // said, or rows kept from a folder of films stay in a poster's shape
+            }
             lookForPictures();   // what this folder's own list tells is known at once, so the rows start in their right shape
             show();
             emit folderChanged();
@@ -643,12 +680,10 @@ void PhoneFiles::job(const QString& text, const QString& command, const QString&
         QString error;
         if (!s.exec(remote::stoppable(command), &out, &err, &code, &error, [stop] { return stop->load(); })) return error;
         if (code == 0) return {};
-        QStringList failed;
-        for (const QString& l : QString::fromUtf8(out).split(QLatin1Char('\n')))
-            if (l.startsWith(QLatin1String("FAIL"))) failed << l.section(QLatin1Char('\t'), 1).section(QLatin1Char('/'), -1);
-        const QString why = QString::fromUtf8(err).trimmed().section(QLatin1Char('\n'), 0, 0);
-        return failed.isEmpty() ? (why.isEmpty() ? QStringLiteral("The server gave no reason.") : why)
-                                : QStringLiteral("%1 didn't work%2").arg(failed.join(QStringLiteral(", ")), why.isEmpty() ? QStringLiteral(".") : QStringLiteral(": ") + why);
+        const QStringList failed = failedOnes(QString::fromUtf8(out));
+        QString why = QString::fromUtf8(err).trimmed().section(QLatin1Char('\n'), 0, 0);
+        if (!why.isEmpty()) why = remote::plainWhy(why);
+        return failed.isEmpty() ? (why.isEmpty() ? QStringLiteral("The server gave no reason.") : why) : notDone(failed, why);
     }, done, !worked ? std::function<void()>() : [this, done, worked] {
         worked();
         emit said(done);
@@ -692,7 +727,7 @@ void PhoneFiles::stopWork()
 {
     if (m_work.isEmpty()) return;
     *m_stop = true;
-    setWork(QStringLiteral("Stopping..."));
+    setWork(QStringLiteral("Stopping…"));
 }
 
 void PhoneFiles::copy(bool cut)
@@ -745,7 +780,7 @@ void PhoneFiles::paste()
         return;
     }
     const QString n = items(int(pairs.size()));
-    job(cut ? QStringLiteral("Moving %1...").arg(n) : QStringLiteral("Copying %1...").arg(n),
+    job(cut ? QStringLiteral("Moving %1…").arg(n) : QStringLiteral("Copying %1…").arg(n),
         cut ? remote::movePairsCommand(pairs) : remote::copyPairsCommand(pairs), cut ? QStringLiteral("Moved %1.").arg(n) : QStringLiteral("Copied %1.").arg(n),
         // What was cut is forgotten once it's moved; else it can be put somewhere again.
         [this, cut, clip = m_clip] { if (cut && m_clip == clip) forgetClipboard(); });
@@ -762,7 +797,30 @@ void PhoneFiles::duplicate()
         pairs << qMakePair(i.path, core::joinRemote(core::parentRemote(i.path), name));
     }
     clearSelection();
-    if (!pairs.isEmpty()) job(QStringLiteral("Copying %1...").arg(items(int(pairs.size()))), remote::copyPairsCommand(pairs), QStringLiteral("Copied."));
+    if (!pairs.isEmpty()) job(QStringLiteral("Copying %1…").arg(items(int(pairs.size()))), remote::copyPairsCommand(pairs), QStringLiteral("Copied."));
+}
+
+void PhoneFiles::askName(const Naming& n, const QString& typed, const QString& trouble)
+{
+    QStringList there;
+    if (n.folder == m_folder && !searching())
+        for (const Item& i : std::as_const(m_all)) there << i.entry.name;
+    m_ask(Question{n.title, n.text, QStringLiteral("text"), typed, {n.yes, QStringLiteral("Cancel")}, false,
+                   [there, old = n.old](const QString& now) {
+                       const QString name = now.trimmed();
+                       if (!old.isEmpty() && name == old) return QString();
+                       return there.contains(name) ? kThere : whyNot(name);
+                   }, trouble},
+          [this, n](int button, const QString& now) {
+              const QString name = now.trimmed();
+              if (button != 0 || name == n.old) return;
+              const QString path = core::joinRemote(n.folder, name);
+              m_server.run<QString>([make = n.make, path](core::SshSession& s) { return make(s, path); }, [this, n, name](QString error) {
+                  if (!error.isEmpty()) return askName(n, name, error);
+                  clearSelection();
+                  refresh();
+              });
+          });
 }
 
 void PhoneFiles::rename()
@@ -770,24 +828,12 @@ void PhoneFiles::rename()
     const QList<Item> l = chosen();
     if (l.size() != 1) return;
     const Item i = l.first();
-    m_ask(Question{QStringLiteral("Rename"), {}, QStringLiteral("text"), i.entry.name, {QStringLiteral("Rename"), QStringLiteral("Cancel")}},
-          [this, i](int button, const QString& typed) {
-              const QString name = typed.trimmed();
-              if (button != 0 || name == i.entry.name) return;
-              if (const QString e = whyNot(name); !e.isEmpty()) {
-                  emit said(e);
-                  return;
-              }
-              const QString to = core::joinRemote(core::parentRemote(i.path), name);
-              m_server.run<QString>([i, to](core::SshSession& s) {
-                  QString error;
-                  return s.rename(i.path, to, &error) ? QString() : error;
-              }, [this](QString error) {
-                  if (!error.isEmpty()) emit said(error);
-                  clearSelection();
-                  refresh();
-              });
-          });
+    askName({QStringLiteral("Rename"), {}, QStringLiteral("Rename"), core::parentRemote(i.path), i.entry.name, [from = i.path](core::SshSession& s, const QString& to) {
+        QString error;
+        core::RemoteEntry there;
+        if (to.compare(from, Qt::CaseInsensitive) != 0 && s.stat(to, &there, nullptr)) return kThere;
+        return s.rename(from, to, &error) ? QString() : error;
+    }}, i.entry.name);
 }
 
 void PhoneFiles::trash()
@@ -804,24 +850,85 @@ void PhoneFiles::trash()
           [this, paths](int button, const QString&) {
               if (button != 0) return;
               clearSelection();
-              job(QStringLiteral("Moving to the Trash..."), remote::trashCommand(paths), QStringLiteral("In the Trash: %1.").arg(items(int(paths.size()))));
+              moveToTrash(paths);
           });
+}
+
+// Each drive has its own Trash. An item on a drive that has none, and gets none, stays where it is: copying it to another
+// drive first is a longer matter, which the PC app asks about.
+void PhoneFiles::moveToTrash(const QStringList& paths)
+{
+    struct Outcome {
+        remote::Trashed trashed;
+        QStringList failed;
+        QString why;
+    };
+    auto o = std::make_shared<Outcome>();
+    transfer(QStringLiteral("Moving to the Trash…"), [paths, o](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
+        QByteArray out, err;
+        int code = -1;
+        QString error;
+        if (!s.exec(remote::stoppable(remote::trashCommand(paths)), &out, &err, &code, &error, [stop] { return stop->load(); })) return error;
+        const QString text = QString::fromUtf8(out);
+        o->trashed = remote::parseTrashed(text);
+        o->failed = failedOnes(text);
+        const QString why = QString::fromUtf8(err).trimmed().section(QLatin1Char('\n'), 0, 0);
+        o->why = why.isEmpty() ? QString() : remote::plainWhy(why);
+        if (code != 0 && code != remote::NoTrash && o->failed.isEmpty()) return o->why.isEmpty() ? QStringLiteral("The server gave no reason.") : o->why;
+        return {};
+    }, {}, [this, o] {
+        refresh();
+        const int moved = int(o->trashed.moved.size());
+        const QStringList& stayed = o->trashed.stayed;
+        const QString there = moved ? QStringLiteral("In the Trash: %1.").arg(items(moved)) : QString();
+        const QString failed = o->failed.isEmpty() ? QString() : notDone(o->failed, o->why);
+        if (stayed.isEmpty()) {
+            emit said(QStringList{failed, there}.join(QLatin1Char(' ')).trimmed());
+            return;
+        }
+        QStringList text{whyItStayed(stayed, o->trashed.why)};
+        if (moved || !failed.isEmpty()) text << QStringList{failed, there}.join(QLatin1Char(' ')).trimmed();
+        text << (stayed.size() == 1 ? QStringLiteral("The PC app can copy it to another drive's Trash, or delete it for good.")
+                                    : QStringLiteral("The PC app can copy them to another drive's Trash, or delete them for good."));
+        m_ask(Question{QStringLiteral("No Trash on That Drive"), text.join(QStringLiteral("\n\n")), {}, {}, {QStringLiteral("Close")}}, {});
+    });
+}
+
+QString PhoneFiles::whyItStayed(const QStringList& paths, const QString& why)
+{
+    const QString none = why.contains(QLatin1String("No space")) ? QStringLiteral(": the drive is full")
+                         : why.contains(QLatin1String("denied")) ? QStringLiteral(": this user may not make folders at its top") : QString();
+    if (paths.size() == 1)
+        return QStringLiteral("%1 wasn't deleted. Its drive has no Trash, and none could be made there%2.").arg(paths.first().section(QLatin1Char('/'), -1), none);
+    return QStringLiteral("%1 weren't deleted. Their drive has no Trash, and none could be made there%2.").arg(items(int(paths.size())), none);
 }
 
 void PhoneFiles::properties()
 {
+    const QList<Item> l = chosen();
     QStringList paths;
-    for (const Item& i : chosen()) paths << i.path;
+    for (const Item& i : l) paths << i.path;
+    const bool folder = l.isEmpty() || (l.size() == 1 && l.first().entry.isDir);
+    const bool anyFolder = folder || std::any_of(l.cbegin(), l.cend(), [](const Item& i) { return i.entry.isDir; });
     if (paths.isEmpty() && !m_folder.isEmpty()) paths << m_folder;
     if (paths.isEmpty()) return;
     if (paths.size() > 50) paths = paths.mid(0, 50);
-    emit propertiesReady({{QStringLiteral("name"), paths.size() == 1 ? paths.first().section(QLatin1Char('/'), -1) : items(int(paths.size()))}});
+    // At once what's known, and the lines that come: the window has its size from the start.
+    {
+        const auto row = [](const char* a, const QString& b = QStringLiteral("…")) { return QVariantMap{{QStringLiteral("a"), QString::fromLatin1(a)}, {QStringLiteral("b"), b}}; };
+        QVariantList rows{row("Where", core::parentRemote(paths.first())), row("Size", QStringLiteral("Counting…")), row("On the Drive")};
+        if (anyFolder) rows << row("Inside");
+        if (paths.size() == 1) rows << row("Changed") << row("Owner") << row("Permissions");
+        rows << row("Free There");
+        emit propertiesReady({{QStringLiteral("name"), paths.size() == 1 ? folderName(paths.first()) : items(int(paths.size()))}, {QStringLiteral("rows"), rows},
+                              {QStringLiteral("counting"), true}});
+    }
     m_server.run<QByteArray>([paths](core::SshSession& s) {
         QByteArray out;
         QString e;
         s.exec(remote::propsCommand(paths), &out, nullptr, nullptr, &e);
         return out;
-    }, [this, paths](QByteArray out) {
+    }, [this, paths, folder](QByteArray out) {
         const QList<remote::Props> all = remote::parseProps(QString::fromUtf8(out));
         qint64 bytes = 0, disk = 0, files = 0, folders = 0;
         for (const remote::Props& p : all) {
@@ -830,7 +937,7 @@ void PhoneFiles::properties()
             files += p.files;
             folders += p.folders;
         }
-        QVariantMap m{{QStringLiteral("name"), paths.size() == 1 ? paths.first().section(QLatin1Char('/'), -1) : items(int(paths.size()))}};
+        QVariantMap m{{QStringLiteral("name"), paths.size() == 1 ? folderName(paths.first()) : items(int(paths.size()))}};
         QVariantList rows;
         auto row = [&rows](const QString& a, const QString& b) {
             if (!b.isEmpty()) rows << QVariantMap{{QStringLiteral("a"), a}, {QStringLiteral("b"), b}};
@@ -842,9 +949,11 @@ void PhoneFiles::properties()
             row(QStringLiteral("Where"), core::parentRemote(paths.first()));
             row(QStringLiteral("Size"), core::fmt::size(bytes));
             row(QStringLiteral("On the Drive"), core::fmt::size(disk));
-            if (files + folders > 0)
-                row(QStringLiteral("Inside"), core::fmt::countOf(files, QStringLiteral("file"), QStringLiteral("files")) + QStringLiteral(", ") +
-                                                  core::fmt::countOf(folders, QStringLiteral("folder"), QStringLiteral("folders")));
+            QStringList inside;
+            if (files > 0) inside << core::fmt::countOf(files, QStringLiteral("file"), QStringLiteral("files"));
+            if (folders > 0) inside << core::fmt::countOf(folders, QStringLiteral("folder"), QStringLiteral("folders"));
+            if (inside.isEmpty() && folder) inside << QStringLiteral("Nothing");
+            row(QStringLiteral("Inside"), inside.join(QStringLiteral(", ")));
             if (all.size() == 1) {
                 if (p.modified.isValid()) row(QStringLiteral("Changed"), QLocale::system().toString(p.modified, QLocale::ShortFormat));
                 row(QStringLiteral("Owner"), p.group.isEmpty() ? p.owner : QStringLiteral("%1 (group %2)").arg(p.owner, p.group));
@@ -860,52 +969,25 @@ void PhoneFiles::properties()
 
 void PhoneFiles::newFolder()
 {
-    m_ask(Question{QStringLiteral("New Folder"), {}, QStringLiteral("text"), {}, {QStringLiteral("Create"), QStringLiteral("Cancel")}},
-          [this, folder = m_folder](int button, const QString& typed) {
-              if (button != 0) return;
-              const QString name = typed.trimmed();
-              if (const QString e = whyNot(name); !e.isEmpty()) {
-                  emit said(e);
-                  return;
-              }
-              const QString path = core::joinRemote(folder, name);
-              m_server.run<QString>([path](core::SshSession& s) {
-                  QString error;
-                  core::RemoteEntry there;
-                  if (s.stat(path, &there, nullptr)) return QStringLiteral("Something with that name is already there.");
-                  return s.makeFolder(path, &error) ? QString() : error;
-              }, [this](QString error) {
-                  if (!error.isEmpty()) emit said(error);
-                  refresh();
-              });
-          });
+    askName({QStringLiteral("New Folder"), {}, QStringLiteral("Create"), m_folder, {}, [](core::SshSession& s, const QString& path) {
+        QString error;
+        core::RemoteEntry there;
+        if (s.stat(path, &there, nullptr)) return kThere;
+        return s.makeFolder(path, &error) ? QString() : error;
+    }}, {});
 }
 
 void PhoneFiles::newFile()
 {
-    m_ask(Question{QStringLiteral("New File"), QStringLiteral("An empty text file, to be filled in the editor."), QStringLiteral("text"), {},
-                   {QStringLiteral("Create"), QStringLiteral("Cancel")}},
-          [this, folder = m_folder](int button, const QString& typed) {
-              if (button != 0) return;
-              const QString name = typed.trimmed();
-              if (const QString e = whyNot(name); !e.isEmpty()) {
-                  emit said(e);
-                  return;
-              }
-              const QString path = core::joinRemote(folder, name);
-              m_server.run<QString>([path](core::SshSession& s) {
-                  // As the shell would make it (the user's own permissions for new files), and never over an existing one.
-                  QByteArray out, err;
-                  int code = -1;
-                  QString error;
-                  if (!s.exec(QStringLiteral("set -C; : > %1").arg(core::shellQuote(path)), &out, &err, &code, &error)) return error;
-                  return code == 0 ? QString() : err.contains("xist") || err.contains("overwrite") ? QStringLiteral("Something with that name is already there.")
-                                                                                                  : QString::fromUtf8(err).trimmed();
-              }, [this](QString error) {
-                  if (!error.isEmpty()) emit said(error);
-                  refresh();
-              });
-          });
+    askName({QStringLiteral("New File"), QStringLiteral("An empty text file, to be filled in the editor."), QStringLiteral("Create"), m_folder, {},
+             [](core::SshSession& s, const QString& path) {
+        // As the shell would make it (the user's own permissions for new files), and never over an existing one.
+        QByteArray out, err;
+        int code = -1;
+        QString error;
+        if (!s.exec(QStringLiteral("set -C; : > %1").arg(core::shellQuote(path)), &out, &err, &code, &error)) return error;
+        return code == 0 ? QString() : err.contains("xist") || err.contains("overwrite") ? kThere : QString::fromUtf8(err).trimmed();
+    }}, {});
 }
 
 // ---------------------------------------------------------------------------------------------------------------

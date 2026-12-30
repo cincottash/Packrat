@@ -59,6 +59,7 @@ signals:
     void openFailed();
 
 private:
+    void askPath(const QString& typed, const QString& trouble);
     void saveNow(const QString& text, bool force);
     void offerToApply(const QString& otherwise);                     // the text to say when nothing uses the file
     QVariantMap row(const core::config::ConfigFile& f, bool known) const;

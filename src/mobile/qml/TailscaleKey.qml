@@ -14,6 +14,18 @@ AppPage {
         target: page.ts
         function onKeyTaken() { page.win.goBack() }
     }
+    // The website shows a key only once: a pasted one isn't lost by a wrong tap.
+    function handleBack() {
+        if (!keyBox.text.trim().length || ts.keyBusy) return false
+        leaving.ask({ title: "Leave Without Connecting?", text: "The key isn't kept, and the website shows it only once.", buttons: ["Leave", "Stay"] })
+        return true
+    }
+    function backClicked() { if (!handleBack()) win.goBack() }
+    dialogs: [leaving]
+    QuestionDialog {
+        id: leaving
+        onAnswered: (button) => { if (button === 0) page.win.goBack() }
+    }
     function connect() {
         Qt.inputMethod.commit()
         Qt.inputMethod.hide()
@@ -91,7 +103,7 @@ AppPage {
                 width: parent.width
                 echo: TextInput.Password
                 hints: Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-                placeholder: "tskey-..."
+                placeholder: "tskey-…"
                 info: "Android locks it away on this phone, and it's sent only to api.tailscale.com. You can take it back on the same page of the website at any time."
                 enterKey: Qt.EnterKeyDone
                 onAccepted: if (connectButton.enabled) page.connect()
@@ -100,7 +112,7 @@ AppPage {
                 width: parent.width
                 visible: text.length > 0
                 wrapMode: Text.Wrap
-                text: page.ts.keyBusy ? "Asking Tailscale..." : page.ts.keyError
+                text: page.ts.keyBusy ? "Asking Tailscale…" : page.ts.keyError
                 color: page.ts.keyBusy ? Theme.muted : Theme.err
             }
             Flow {

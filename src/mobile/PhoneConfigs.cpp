@@ -88,27 +88,27 @@ void PhoneConfigs::togglePin(const QString& path)
     m_store.setPinnedConfigs(m_store.current(), pins);
 }
 
-void PhoneConfigs::addFile()
+void PhoneConfigs::addFile() { askPath(QStringLiteral("/"), QString()); }
+
+void PhoneConfigs::askPath(const QString& typed, const QString& trouble)
 {
     m_ask(Question{QStringLiteral("Add a File"), QStringLiteral("The file's full path on the server. (Files can also be pinned from the editor.)"),
-                   QStringLiteral("text"), QStringLiteral("/"), {QStringLiteral("Add"), QStringLiteral("Cancel")}},
-          [this](int button, const QString& typed) {
-              const QString path = typed.trimmed();
-              if (button != 0 || path.isEmpty() || path == QLatin1String("/")) return;
-              if (!path.startsWith(QLatin1Char('/'))) {
-                  emit said(QStringLiteral("Type the full path, starting with a slash."));
-                  return;
-              }
+                   QStringLiteral("text"), typed, {QStringLiteral("Add"), QStringLiteral("Cancel")}, false,
+                   [](const QString& now) {
+                       const QString path = now.trimmed();
+                       return path.startsWith(QLatin1Char('/')) && !path.endsWith(QLatin1Char('/')) ? QString()
+                                                                                                    : QStringLiteral("Type the file's full path, starting with a slash.");
+                   }, trouble},
+          [this](int button, const QString& now) {
+              const QString path = now.trimmed();
+              if (button != 0) return;
               m_server.run<QString>([path](core::SshSession& s) {
                   QString error;
                   core::RemoteEntry e;
                   if (!s.stat(path, &e, &error)) return error;
                   return e.isDir ? QStringLiteral("That's a folder.") : QString();
               }, [this, path](QString error) {
-                  if (!error.isEmpty()) {
-                      emit said(error);
-                      return;
-                  }
+                  if (!error.isEmpty()) return askPath(path, error);
                   if (!m_store.pinnedConfigs(m_store.current()).contains(path)) togglePin(path);
                   look();
               });
@@ -262,7 +262,7 @@ void PhoneConfigs::offerToApply(const QString& otherwise)
               [this, path](int button, const QString&) {
                   if (button != 0) return;
                   if (m_apply && m_apply(path)) return;
-                  emit said(QStringLiteral("Applying..."));
+                  emit said(QStringLiteral("Applying…"));
                   m_server.run<QString>([path](core::SshSession& s) {
                       QByteArray out;
                       QString error;
@@ -291,7 +291,7 @@ void PhoneConfigs::offerToApply(const QString& otherwise)
                        {QStringLiteral("Restart Now"), QStringLiteral("Later")}},
               [this, sv](int button, const QString&) {
                   if (button != 0) return;
-                  emit said(QStringLiteral("Restarting %1...").arg(sv.title()));
+                  emit said(QStringLiteral("Restarting %1…").arg(sv.title()));
                   m_server.run<QString>([sv](core::SshSession& s) {
                       QByteArray out, err;
                       QString error;

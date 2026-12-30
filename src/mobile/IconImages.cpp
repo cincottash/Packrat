@@ -45,6 +45,8 @@ const QHash<QString, QString>& paths()
         {QStringLiteral("servers"), QStringLiteral("M5 4h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"
                                                    "M5 13h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM7 7.5h.01M7 16.5h.01")},
         {QStringLiteral("drive"), QStringLiteral("M5 13h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM5 13l2-8h10l2 8M7 16.5h.01")},
+        {QStringLiteral("activity"), QStringLiteral("M3 12h4l2.500-7 4 14 2.500-7h5")},   // the PC app's for Services
+        {QStringLiteral("redo"), QStringLiteral("M15 5l5 5-5 5M20 10H10a5 5 0 0 0 0 10h3")},
         {QStringLiteral("undo"), QStringLiteral("M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3")},
         {QStringLiteral("up"), QStringLiteral("M12 19V5M6 11l6-6 6 6")},
         {QStringLiteral("down"), QStringLiteral("M12 5v14M6 13l6 6 6-6")},

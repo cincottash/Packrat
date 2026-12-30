@@ -1,13 +1,17 @@
 #include "PhoneServer.h"
 
+#include "core/Format.h"
 #include "core/SshKeys.h"
 
 #include <QDateTime>
+#include <QJsonObject>
+#include <algorithm>
 
 PhoneServer::PhoneServer(PhoneStore& store, std::function<void(const Question&, Answer)> ask, QObject* parent)
     : QObject(parent), m_store(store), m_ask(std::move(ask))
 {
     m_state = store.current().isEmpty() ? State::None : State::Off;
+    m_status = lastStatus();
     m_check.setSingleShot(true);
     m_check.setInterval(5000);
     // The connection didn't answer in time: cut, so what waits on it ends, and it's opened again.
@@ -71,8 +75,7 @@ void PhoneServer::connectNow()
 void PhoneServer::connectWith(const QString& name, const QString& password)
 {
     m_store.setCurrent(name);
-    m_status.clear();
-    emit statusChanged();
+    takeStatus(lastStatus(), true);
     attempt(password, false, 0);
 }
 
@@ -94,10 +97,9 @@ void PhoneServer::disconnectNow()
     m_check.stop();
     if (m_state == State::Connecting) m_conn.cut();
     m_conn.close();
-    m_status.clear();
     m_again = false;
     setState(m_store.current().isEmpty() ? State::None : State::Off);
-    emit statusChanged();
+    takeStatus(lastStatus(), true);
     emit disconnected();
 }
 
@@ -235,29 +237,67 @@ QString inWords(QString s)
 }
 }
 
+QVariantMap PhoneServer::lastStatus() const
+{
+    const QJsonObject last = m_store.object(QStringLiteral("last_status"));
+    if (m_store.current().isEmpty() || last.value(QLatin1String("server")).toString() != m_store.current()) return {};
+    return last.value(QLatin1String("status")).toObject().toVariantMap();
+}
+
+void PhoneServer::takeStatus(const QVariantMap& status, bool old)
+{
+    const auto places = [this] {
+        QStringList l;
+        for (const QVariant& d : drives()) l << d.toMap().value(QStringLiteral("path")).toString() << d.toMap().value(QStringLiteral("name")).toString();
+        return l;
+    };
+    const QStringList before = places();
+    m_status = status;
+    m_statusOld = old;
+    if (!old) m_store.set(QStringLiteral("last_status"), QJsonObject{{QStringLiteral("server"), m_store.current()}, {QStringLiteral("status"), QJsonObject::fromVariantMap(status)}});
+    emit statusChanged();
+    if (places() != before) emit drivesChanged();
+}
+
 void PhoneServer::refreshStatus()
 {
     if (!isOn()) return;
+    struct Answer {
+        core::care::Status status;
+        QList<core::facts::Drive> drives;
+    };
     const QString media = profile().mediaFolder;
-    run<core::care::Status>([media](core::SshSession& s) {
+    run<Answer>([media](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(core::care::statusCommand(media), &out, nullptr, nullptr, &e);
-        return core::care::parseStatus(QString::fromUtf8(out));
-    }, [this, media](core::care::Status st) {
+        s.exec(core::facts::drivesCommand() + QStringLiteral("; echo '@@status'; ") + core::care::statusCommand(media), &out, nullptr, nullptr, &e);
+        const QString all = QString::fromUtf8(out);
+        return Answer{core::care::parseStatus(all), core::facts::parseDrives(all)};
+    }, [this, media](Answer a) {
         if (!isOn()) return;
+        const core::care::Status& st = a.status;
         QVariantMap m;
-        if (st.usedPercent >= 0) {
-            m[QStringLiteral("drive")] = media.isEmpty() ? QStringLiteral("Main Drive") : QStringLiteral("Media Drive");
-            m[QStringLiteral("space")] = QStringLiteral("%1 free of %2").arg(inWords(st.diskFree), inWords(st.diskSize));
-            m[QStringLiteral("used")] = st.usedPercent;
+        QVariantList drives;
+        const auto add = [&drives](const QString& name, const QString& path, const QString& space, int used, bool full) {
+            drives << QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("path"), path}, {QStringLiteral("space"), space},
+                                  {QStringLiteral("used"), used}, {QStringLiteral("full"), full}};
+        };
+        for (const core::facts::Drive& d : std::as_const(a.drives)) {
+            // Two of one name: their whole paths tell them apart.
+            const auto same = std::count_if(a.drives.cbegin(), a.drives.cend(), [&d](const core::facts::Drive& o) { return o.title() == d.title(); });
+            add(same > 1 ? d.mount : d.title(), d.mount, QStringLiteral("%1 free of %2").arg(core::fmt::size(d.free), core::fmt::size(d.total)), qRound(d.used() * 100),
+                d.nearlyFull());
         }
+        // A server that lists none (inside a container, say): the one with the media folder.
+        if (drives.isEmpty() && st.usedPercent >= 0)
+            add(media.isEmpty() ? QStringLiteral("System Drive") : QStringLiteral("Media Drive"), media.isEmpty() ? QStringLiteral("/") : media,
+                QStringLiteral("%1 free of %2").arg(inWords(st.diskFree), inWords(st.diskSize)), st.usedPercent, st.usedPercent > 93);
+        if (!drives.isEmpty()) m[QStringLiteral("drives")] = drives;
         if (!st.up.isEmpty()) m[QStringLiteral("up")] = QString(st.up).replace(QLatin1String("up "), QString());
         if (!st.jellyfin.isEmpty()) {
             m[QStringLiteral("jellyfin")] = st.jellyfinRuns ? QStringLiteral("Running") : QStringLiteral("Stopped");
             m[QStringLiteral("jellyfinRuns")] = st.jellyfinRuns;
         }
-        m_status = m;
-        emit statusChanged();
+        takeStatus(m, false);
     });
 }

@@ -79,7 +79,7 @@ AppPage {
             spacing: 12
             visible: page.configs.loading
             BusyIndicator { width: 32; height: 32; running: parent.visible; palette.dark: Theme.accent }
-            Muted { anchors.verticalCenter: parent.verticalCenter; text: "Looking through the server..." }
+            Muted { anchors.verticalCenter: parent.verticalCenter; text: "Looking through the server…" }
         }
         Words {
             width: parent.width
@@ -90,7 +90,7 @@ AppPage {
         }
         PillButton {
             iconName: "plus"
-            text: "Add a File"
+            text: "Add a File…"
             onClicked: page.configs.addFile()
         }
         Muted {

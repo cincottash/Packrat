@@ -26,7 +26,7 @@ AppPage {
             spacing: 12
             visible: page.services.loading && page.services.list.length === 0
             BusyIndicator { width: 32; height: 32; running: parent.visible; palette.dark: Theme.accent }
-            Muted { anchors.verticalCenter: parent.verticalCenter; text: "Asking the server..." }
+            Muted { anchors.verticalCenter: parent.verticalCenter; text: "Asking the server…" }
         }
         Words {
             width: parent.width
@@ -77,7 +77,7 @@ AppPage {
                         text: card.modelData.state
                         font.pixelSize: Theme.sp(14)
                         wrapMode: Text.Wrap
-                        color: card.modelData.working ? Theme.muted : card.modelData.running ? Theme.ok : Theme.err
+                        color: card.modelData.working ? Theme.muted : !card.modelData.running ? Theme.err : card.modelData.state.includes("not healthy") ? Theme.warn : Theme.ok
                     }
                 }
                 Flow {
