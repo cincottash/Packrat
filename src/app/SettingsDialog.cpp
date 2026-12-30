@@ -777,6 +777,7 @@ void SettingsDialog::fillShortcuts()
             f.setWeight(QFont::DemiBold);
             f.setLetterSpacing(QFont::AbsoluteSpacing, 1);
             head->setFont(0, f);
+            head->setSizeHint(0, QSize(0, QFontMetrics(f).height() + 16));   // (the first one would touch the line above it)
             head->setForeground(0, palette().color(QPalette::PlaceholderText));
         }
         auto* it = new QTreeWidgetItem(m_keyList, {c->label});

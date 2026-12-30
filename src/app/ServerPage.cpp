@@ -51,6 +51,7 @@
 #include <QVBoxLayout>
 #include <QWheelEvent>
 #include <QWidgetAction>
+#include <algorithm>
 
 using core::RemoteEntry;
 
@@ -2339,8 +2340,7 @@ void ServerPage::listColumn(const QString& folder)
 {
     if (m_sample || !m_conn->isOpen()) return;
     if (!m_columnsLeft.contains(folder)) m_columnsLeft << folder;
-    if (m_columnStop && !m_columnNow.isEmpty() && !m_columns->shows(m_columnNow)) *m_columnStop = true;
-    nextColumn();
+    QTimer::singleShot(0, this, &ServerPage::nextColumn);   // (asked for while its column is being made: it isn't shown yet)
 }
 
 // One after the other, and only while nobody waits for a folder: a large one above it held a click up for as long as
@@ -2348,9 +2348,12 @@ void ServerPage::listColumn(const QString& folder)
 void ServerPage::nextColumn()
 {
     if (!m_conn->isOpen()) m_columnsLeft.clear();
+    if (m_columnStop && !m_columnNow.isEmpty() && !m_columns->shows(m_columnNow)) *m_columnStop = true;
     m_columnsLeft.removeIf([this](const QString& f) { return !m_columns->shows(f); });
     if (!m_columnNow.isEmpty() || m_opening != 0 || m_columnsLeft.isEmpty()) return;
-    m_columnNow = m_columnsLeft.takeFirst();
+    // The nearest one first: it is the one in view.
+    m_columnNow = *std::max_element(m_columnsLeft.cbegin(), m_columnsLeft.cend(), [](const QString& a, const QString& b) { return a.size() < b.size(); });
+    m_columnsLeft.removeAll(m_columnNow);
     m_columnStop = std::make_shared<std::atomic_bool>(false);
     struct Column {
         bool stopped = false;
