@@ -403,7 +403,7 @@ void TerminalScreen::paint(QPainter& p, const QRectF& area, bool focused) const
                 else
                     for (int k = 0; k < VTERM_MAX_CHARS_PER_CELL && c.chars[k]; ++k) cell += QString::fromUcs4(reinterpret_cast<const char32_t*>(&c.chars[k]), 1);
                 const int wide = qMax(1, int(c.width));
-                const bool own = wide > 1 || !ownLetter(c.chars[0]);
+                const bool own = wide > 1 || (c.chars[0] >= 0x2591 && c.chars[0] <= 0x2593) || !ownLetter(c.chars[0]);
                 if (own || pieces.isEmpty() || pieces.last().own) pieces << Piece{col, wide, cell, own};
                 else pieces.last().text += cell;
                 text += cell;

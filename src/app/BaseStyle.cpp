@@ -168,7 +168,7 @@ private:
         if (!bar || bar->orientation() != Qt::Vertical || bar->isSliderDown() || !bar->parentWidget()) return false;
         const auto* area = qobject_cast<QAbstractScrollArea*>(bar->parentWidget()->parentWidget());
         if (!area || area->verticalScrollBar() != bar || area->underMouse()) return false;
-        for (const QWidget* p = area->parentWidget(); p && !p->isWindow(); p = p->parentWidget()) {
+        for (const QWidget* p = area->parentWidget(); p; p = p->isWindow() ? nullptr : p->parentWidget()) {
             const auto* page = qobject_cast<const QScrollArea*>(p);
             if (!page || !page->verticalScrollBar()->isVisible()) continue;
             const int from = bar->mapTo(page, QPoint(bar->width(), 0)).x(), to = page->verticalScrollBar()->mapTo(page, QPoint()).x();

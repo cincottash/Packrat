@@ -660,6 +660,7 @@ public:
         m_title->setTextFormat(Qt::PlainText);
         m_who = new QLabel;
         m_who->setObjectName(QStringLiteral("muted"));
+        m_who->setContentsMargins(0, 2, 0, 0);            // on the line of the larger title before it
         m_who->setTextFormat(Qt::PlainText);
         one->addWidget(m_title, 0);
         one->addWidget(m_who, 0);
