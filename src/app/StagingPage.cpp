@@ -832,6 +832,12 @@ void StagingPage::updateButtons()
     emit badgeChanged();
 }
 
+QList<Page::Doing> StagingPage::doing() const
+{
+    if (!m_working) return {};
+    return {{QStringLiteral("Staging"), QStringLiteral("Adding to the Ready folder"), m_progress->value() / 1000.0, 0}};
+}
+
 QString StagingPage::badge() const
 {
     int ready = 0;

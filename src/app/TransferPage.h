@@ -46,6 +46,7 @@ public:
     void selectAll() override;
     bool canClose() override;
     void saveState() override;
+    QList<Doing> doing() const override;
     void log(const QString& text, bool detailed = false) override;
 
     QString source() const;                 // the folder sent
@@ -99,6 +100,8 @@ private:
     QStringList m_wouldSend;
     QStringList m_leftOut;                  // taken out of the list: rsync leaves them out too
     qint64 m_total = 0;
+    QString m_sending;                      // the file on its way, and how fast it all goes (doing())
+    double m_speed = 0;
 
     QScrollArea* m_leftScroll = nullptr;
     QLineEdit* m_from = nullptr;

@@ -21,6 +21,7 @@ const QHash<QString, QString>& all()
         {QStringLiteral("staging"), QStringLiteral("M4 4h8l8 8-8 8-8-8zM8 8h.01")},
         {QStringLiteral("transfer"), QStringLiteral("M4 8h14l-4-4M20 16H6l4 4")},
         {QStringLiteral("server"), QStringLiteral("M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z")},
+        {QStringLiteral("overview"), QStringLiteral("M3 14.5a9 9 0 0 1 18 0M12 14.5l4-5.5M5.5 19.5h13")},
         {QStringLiteral("console"), QStringLiteral("M4 6l5 5-5 5M12 18h8")},
         {QStringLiteral("network"), QStringLiteral("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18")},
         {QStringLiteral("tailscale"), QStringLiteral("M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z")},

@@ -540,6 +540,13 @@ void DockerPage::hideEvent(QHideEvent* e)
     m_loadTimer.stop();
 }
 
+QList<Page::Doing> DockerPage::doing() const
+{
+    const QString now = m_docker->doingNow();
+    if (now.isEmpty()) return {};
+    return {Doing{QStringLiteral("Docker"), now, -1, 0}};
+}
+
 QString DockerPage::badge() const
 {
     const QList<Container>& all = m_docker->host().containers;

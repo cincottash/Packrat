@@ -118,6 +118,10 @@ struct Settings {
 
     std::map<QString, QStringList> boardCards;   // the cards of tabs (CardBoard): "docker_containers/left"...
 
+    // Overview (its own page)
+    QString overviewServer;              // by name; empty: the Files page's
+    bool overviewConnects = true;        // it connects by itself when it's opened (until it was disconnected by hand)
+
     // Docker (its own page)
     QString dockerServer;                // by name; empty: the Files page's
     bool dockerConnects = false;         // the page connects by itself when it's opened (after the first time)

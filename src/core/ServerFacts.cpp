@@ -264,6 +264,14 @@ QString factsCommand()
                "echo '@@end'");
 }
 
+int memoryBuiltIn(qint64 total)
+{
+    const double gb = double(total) / 1073741824.0;
+    for (int size : {1, 2, 3, 4, 6, 8, 12, 16, 20, 24, 32, 40, 48, 64, 80, 96, 128, 160, 192, 256, 384, 512, 768, 1024})
+        if (gb <= size && gb > size * 0.9) return size;
+    return qMax(1, qRound(gb + 0.4));                         // a virtual one with any number
+}
+
 Facts parseFacts(const QString& output)
 {
     const QHash<QString, QStringList> s = sections(output);
@@ -333,7 +341,10 @@ Facts parseFacts(const QString& output)
         p.name = w.first();
         static const QRegularExpression where(QStringLiteral("\\(([^)]*)\\)\\s*$")), when(QStringLiteral("(\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d|[A-Z][a-z]{2} +\\d+ \\d\\d:\\d\\d)"));
         if (const auto m = where.match(l); m.hasMatch()) p.from = m.captured(1);
-        if (const auto m = when.match(l); m.hasMatch()) p.since = m.captured(1);
+        if (const auto m = when.match(l); m.hasMatch()) p.since = m.captured(1).simplified();
+        // Its own screen: "seat0 (login screen)" and ":0 (:0)" are the same person at the desk.
+        if (p.from.startsWith(QLatin1Char(':')) || p.from == QLatin1String("login screen") || w.at(1).startsWith(QLatin1String("tty")) || w.at(1).startsWith(QLatin1String("seat"))) p.from.clear();
+        if (p.from.isEmpty() && std::any_of(f.people.begin(), f.people.end(), [&p](const Person& o) { return o.name == p.name && o.from.isEmpty(); })) continue;
         f.people << p;
     }
     for (const QString& l : s.value(QStringLiteral("ping"))) {

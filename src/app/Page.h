@@ -3,6 +3,7 @@
 // buttons act on that page only.
 #pragma once
 
+#include <QList>
 #include <QString>
 #include <QWidget>
 
@@ -26,7 +27,7 @@ public:
     virtual void setCardsLocked(bool locked);      // Lock Cards: every card of the page, on its tabs too
     // The width the page needs for its cards (-1: it has none), at least or with the names in its lists whole.
     virtual int cardsNeed(bool good) const;
-    virtual bool hasCards() const { return cardsNeed(false) >= 0; }
+    virtual bool hasCards() const;
     virtual void setActivityShown(bool) {}
     virtual bool activityShown() const { return true; }
     virtual void resetView() {}                    // its part of View > Reset View Options
@@ -35,6 +36,13 @@ public:
     virtual void selectAll() {}
     virtual bool canClose() { return true; }       // false: something would be lost; the page has asked
     virtual void saveState() {}                    // before the app closes
+    // What the page is doing right now, for the Overview page: a download, a copy ...
+    struct Doing {
+        QString what, name;                        // "Torrent", "Night of the Living Dead"
+        double share = -1;                         // how far: 0 to 1; below 0: not known
+        double speed = 0;                          // bytes a second; 0: not known
+    };
+    virtual QList<Doing> doing() const { return {}; }
     virtual void log(const QString& text, bool detailed = false) = 0;
 
 signals:

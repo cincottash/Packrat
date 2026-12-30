@@ -1,6 +1,7 @@
 ﻿#include "Page.h"
 
 #include "Cards.h"
+#include "DashGrid.h"
 
 #include <QAbstractItemView>
 #include <QLayout>
@@ -16,7 +17,10 @@ void Page::unitsChanged()
 void Page::setCardsLocked(bool locked)
 {
     for (Cards* c : findChildren<Cards*>()) c->setLocked(locked);
+    for (DashGrid* g : findChildren<DashGrid*>()) g->setLocked(locked);
 }
+
+bool Page::hasCards() const { return cardsNeed(false) >= 0 || findChild<DashGrid*>(); }
 
 int Page::cardsNeed(bool good) const
 {

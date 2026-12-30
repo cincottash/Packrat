@@ -3,6 +3,7 @@
 #include "AppData.h"
 #include "Choices.h"
 #include "FileDialogs.h"
+#include "LimitCombo.h"
 #include "Net.h"
 #include "Shortcuts.h"
 #include "Tools.h"
@@ -378,9 +379,14 @@ QWidget* SettingsDialog::downloadsPage()
     };
     form->addRow(QStringLiteral("Parallel Downloads"),
                  spin(1, 4, m_s.parallel, {}, {}, QStringLiteral("Videos downloaded at once. Changes apply during a download too.")));
-    form->addRow(QStringLiteral("Download Limit"),
-                 spin(0, 1000, m_s.limitMBps, QStringLiteral(" MB/s"), QStringLiteral("No Limit"),
-                      QStringLiteral("The most the downloads may use together, to leave room for others on the network.")));
+    auto* limit = new LimitCombo(QStringLiteral("Download Limit"), m_s.limitMBps * 1024, true);
+    limit->setMinimumWidth(110);
+    limit->setToolTip(QStringLiteral("The most the downloads may use together, to leave room for others on the network."));
+    connect(limit, &LimitCombo::picked, this, [this](int kib) {
+        m_s.limitMBps = kib / 1024;
+        changed();
+    });
+    form->addRow(QStringLiteral("Download Limit"), limit);
     form->addRow(QStringLiteral("Pause Between Videos"),
                  spin(0, 600, m_s.pauseSeconds, QStringLiteral(" s"), {},
                       QStringLiteral("A short wait between two videos makes YouTube less likely to slow the downloads down.")));

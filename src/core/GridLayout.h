@@ -1,0 +1,37 @@
+// Where the cards of a dashboard are (DashGrid shows them): each has its cells in a grid of 12 columns, moves up as far
+// as nothing is in its way, and makes room for one that is dragged or made larger. A fixed card (locked) stays at its
+// cells and the others move around it.
+#pragma once
+
+#include <QList>
+#include <QString>
+#include <QStringList>
+
+namespace core::grid {
+
+struct Cell {
+    QString id;
+    int x = 0, y = 0, w = 1, h = 1;
+    bool fixed = false;
+    bool operator==(const Cell&) const = default;
+    bool meets(const Cell& o) const { return x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h; }
+};
+using Layout = QList<Cell>;
+
+int indexOf(const Layout& l, const QString& id);                    // -1: not in it
+int rows(const Layout& l);
+// Every card up as far as it goes, none over another; one that is over a card above it goes below that one.
+Layout tidy(Layout l, int columns);
+// The card held over a place: the others make room, then everything moves up. from: the layout before the drag.
+Layout moved(const Layout& from, const QString& id, int x, int y, int columns);
+Layout resized(const Layout& from, const QString& id, int w, int h, int columns);
+// A new card at the first place that has room for it, from the top.
+Layout added(const Layout& l, Cell c, int columns);
+Layout removed(const Layout& l, const QString& id, int columns);
+// The same cards in fewer columns (a narrow window).
+Layout narrowed(const Layout& l, int from, int to);
+
+QStringList toText(const Layout& l);                             // "drives=0,0,7,3"
+Layout fromText(const QStringList& text, int columns);           // without what can't be read
+
+}  // namespace core::grid

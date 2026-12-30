@@ -352,6 +352,18 @@ YouTubePage::YouTubePage(Settings& s, core::Engine* engine, Tools* tools, QWidge
 
 YouTubePage::~YouTubePage() = default;
 
+QList<Page::Doing> YouTubePage::doing() const
+{
+    QList<Doing> l;
+    if (m_queue->state() == core::DownloadQueue::State::Idle) return l;
+    const bool paused = m_queue->state() == core::DownloadQueue::State::Paused;
+    const auto& active = m_queue->active();
+    if (active.isEmpty()) return {{QStringLiteral("YouTube"), paused ? QStringLiteral("Paused, %1 left").arg(m_queue->remaining()) : QStringLiteral("Starting"), -1, 0}};
+    for (const auto& a : active)   // (the speed is all downloads' together)
+        l << Doing{QStringLiteral("YouTube"), a.job.title, a.total > 0 ? double(a.done) / double(a.total) : -1, active.size() == 1 && !paused ? m_queue->speed() : 0};
+    return l;
+}
+
 QString YouTubePage::statusText() const
 {
     switch (m_queue->state()) {

@@ -103,6 +103,8 @@ void fields(Settings& s, F&& f)
     f("docker_images_table_state", s.dockerImagesTableState);
     f("docker_volumes_table_state", s.dockerVolumesTableState);
     f("docker_networks_table_state", s.dockerNetworksTableState);
+    f("overview_server", s.overviewServer);
+    f("overview_connects", s.overviewConnects);
     f("docker_server", s.dockerServer);
     f("docker_connects", s.dockerConnects);
     f("docker_stacks", s.dockerStacks);

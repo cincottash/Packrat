@@ -4,6 +4,8 @@
 #include "GuidePage.h"
 #include "MainWindow.h"
 #include "NetworkPage.h"
+#include "Dashboard.h"
+#include "OverviewPage.h"
 #include "TorrentsPage.h"
 #include "ServerPage.h"
 #include "TransferPage.h"
@@ -36,6 +38,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 
+#include <algorithm>
 #include <cstdio>
 
 namespace {
@@ -87,7 +90,7 @@ QString guideState(const QString& name, bool open, const Settings& s, ServerPage
 
 // The pages that work with servers, made and connected to each other: the Files page's servers feed Transfer and
 // Console, and its Open Console Here opens a Console tab.
-QList<Page*> serverPages(Settings& s, MainWindow** window, StagingPage* staging)
+QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube, StagingPage* staging)
 {
     auto* torrents = new TorrentsPage(s);
     auto* network = new NetworkPage(s);
@@ -131,23 +134,50 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, StagingPage* staging)
         console->openCommand(p, container, command);
         if (*window) (*window)->showPage(QStringLiteral("console"));
     });
+    auto* overview = new OverviewPage(s);
+    QObject::connect(server, &ServerPage::serversChanged, overview, &OverviewPage::serversChanged);
+    QObject::connect(network, &NetworkPage::serverEdited, overview, &OverviewPage::serversChanged);
+    QObject::connect(tailscale, &TailscalePage::serverEdited, overview, &OverviewPage::serversChanged);
+    QObject::connect(docker, &DockerPage::serverEdited, overview, &OverviewPage::serversChanged);
+    QObject::connect(overview, &OverviewPage::serverEdited, server, &ServerPage::serversEdited);
+    QObject::connect(overview, &OverviewPage::serversWanted, server, [window] {
+        if (*window) (*window)->showPage(QStringLiteral("server"));
+    });
+    QObject::connect(overview, &OverviewPage::pageWanted, overview, [window](const QString& key) {
+        if (*window) (*window)->showPage(key);
+    });
+    overview->setTailscale([tailscale] {
+        OverviewPage::Side side;
+        const core::TailscaleStatus& now = tailscale->net().here();
+        side.known = now.ok;
+        side.on = now.state == QLatin1String("Running");
+        side.state = side.on ? QStringLiteral("On") : now.state == QLatin1String("NeedsLogin") ? QStringLiteral("Not Signed In") : QStringLiteral("Off");
+        const auto online = std::count_if(now.peers.cbegin(), now.peers.cend(), [](const core::TailscaleDevice& d) { return d.online; });
+        if (side.on) side.detail = QStringLiteral("%1 of %2 online").arg(online + 1).arg(now.peers.size() + 1);   // (this PC is one)
+        return side;
+    });
     auto* guide = new GuidePage(s);
     guide->setState([&s, guide, server, torrents, tailscale, docker](const QString& name) { return guideState(name, guide->isVisible(), s, server, torrents, tailscale, docker); });
     QObject::connect(guide, &GuidePage::pageWanted, guide, [window](const QString& key) {
         if (*window) (*window)->showPage(key);
     });
-    QObject::connect(guide, &GuidePage::consoleWanted, console, [&s, console, window](const QString& command) {
+    const auto typed = [&s, console, window](const QString& name, const QString& command) {
         const core::SshProfile* p = nullptr;
         for (const core::SshProfile& x : s.servers)
-            if (!p || x.name == s.currentServer) p = &x;
+            if (!p || x.name == name) p = &x;
         if (*window) (*window)->showPage(QStringLiteral("console"));     // without a server, the page says to add one
         if (p) console->openTyped(*p, command);
+    };
+    QObject::connect(guide, &GuidePage::consoleWanted, console, [&s, typed](const QString& command) { typed(s.currentServer, command); });
+    QObject::connect(overview, &OverviewPage::consoleWanted, console, [&s, typed](const QString& command) {
+        typed(s.overviewServer.isEmpty() ? s.currentServer : s.overviewServer, command);
     });
     QObject::connect(server, &ServerPage::guideWanted, guide, [guide, window](const QString& topic) {
         guide->showArticle(topic);
         if (*window) (*window)->showPage(QStringLiteral("guide"));
     });
-    return {torrents, transfer, server, console, network, tailscale, docker, guide};
+    overview->setPages({youtube, torrents, server, transfer, staging, docker});
+    return {torrents, transfer, server, overview, console, network, tailscale, docker, guide};
 }
 
 // The made-up channels are saved to the library folder of the settings, or to the system's Videos folder.
@@ -235,7 +265,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
     s.currentServer = example.name;
     s.transferServer = example.name;
     MainWindow* wp = nullptr;
-    const QList<Page*> more = serverPages(s, &wp, stagingPage);
+    const QList<Page*> more = serverPages(s, &wp, youtube, stagingPage);
     MainWindow w(s, youtube, stagingPage, more);
     wp = &w;
     w.setAttribute(Qt::WA_DontShowOnScreen);
@@ -254,6 +284,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
     for (Page* p : more) {
         if (auto* tp = qobject_cast<TailscalePage*>(p)) tp->showSampleForScreenshot(cli.value(QStringLiteral("tailscale-tab")).toInt());
         if (auto* dp = qobject_cast<DockerPage*>(p)) dp->showSampleForScreenshot(cli.value(QStringLiteral("docker-tab")).toInt());
+        if (auto* op = qobject_cast<OverviewPage*>(p)) op->showSampleForScreenshot();
         if (auto* gp = qobject_cast<GuidePage*>(p); gp && cli.isSet(QStringLiteral("guide-article"))) gp->showArticle(cli.value(QStringLiteral("guide-article")));
     }
     w.show();
@@ -265,6 +296,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
         for (Page* p : more) {
             if (auto* sp = qobject_cast<ServerPage*>(p); sp && cli.isSet(QStringLiteral("server-sample"))) sp->showSampleForScreenshot();
             if (auto* tp = qobject_cast<TorrentsPage*>(p); tp && cli.isSet(QStringLiteral("search-sample"))) tp->showSearchSampleForScreenshot();
+            if (auto* op = qobject_cast<OverviewPage*>(p); op && cli.isSet(QStringLiteral("customize"))) op->board()->setCustomizing(true);
         }
         QWidget* target = &w;
         SettingsDialog* dlg = nullptr;
@@ -400,6 +432,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("files-quiet"), QStringLiteral("With --server-sample: the look without tabs and commands.")});
     cli.addOption({QStringLiteral("server-sample"), QStringLiteral("With --screenshot: the Files page with made-up folders.")});
     cli.addOption({QStringLiteral("search-sample"), QStringLiteral("With --screenshot: the Torrents page's search with made-up results.")});
+    cli.addOption({QStringLiteral("customize"), QStringLiteral("With --screenshot: the Overview page while its cards are customized.")});
     cli.addOption({QStringLiteral("docker-tab"), QStringLiteral("With --screenshot: the Docker page's tab (0: Containers ... 4: Networks)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("tailscale-tab"), QStringLiteral("With --screenshot: the Tailscale page's tab (0: Machines ... 6: Settings)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("guide-article"), QStringLiteral("With --screenshot --page guide: the article shown (server, anywhere ...)."), QStringLiteral("id")});
@@ -463,7 +496,7 @@ int main(int argc, char* argv[])
     auto* youtube = new YouTubePage(settings, engine, sample ? nullptr : &tools);
     auto* staging = new StagingPage(settings);
     MainWindow* wp = nullptr;
-    const QList<Page*> more = serverPages(settings, &wp, staging);
+    const QList<Page*> more = serverPages(settings, &wp, youtube, staging);
     MainWindow w(settings, youtube, staging, more);
     wp = &w;
     if (sample) youtube->setChannels(core::sampleChannels(sampleDefaults(settings)));

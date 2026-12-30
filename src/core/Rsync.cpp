@@ -67,6 +67,18 @@ bool parseProgress(const QString& line, Progress* p)
     return true;
 }
 
+double speedOf(const QString& text)
+{
+    static const QRegularExpression re(QStringLiteral("^\\s*([\\d.,]+)\\s*([kMGT]?)B/s"));
+    const auto m = re.match(text);
+    if (!m.hasMatch()) return 0;
+    QString n = m.captured(1);
+    n.replace(QLatin1Char(','), QLatin1Char('.'));       // (as some languages write it)
+    double v = n.toDouble();
+    for (qsizetype i = m.captured(2).isEmpty() ? 0 : QStringLiteral("kMGT").indexOf(m.captured(2)) + 1; i > 0; --i) v *= 1024;
+    return v;
+}
+
 QString explain(int exitCode, const QString& last)
 {
     if (last.contains(QLatin1String("Permission denied (publickey"), Qt::CaseInsensitive) ||

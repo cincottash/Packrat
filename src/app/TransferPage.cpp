@@ -574,6 +574,8 @@ void TransferPage::start(bool dryRun, bool ask)
     m_dryRun = dryRun;
     m_lastError.clear();
     m_wouldSend.clear();
+    m_sending.clear();
+    m_speed = 0;
     m_bar->setValue(0);
     m_current->setText(dryRun ? QStringLiteral("Asking rsync what it would send…") : QStringLiteral("Starting…"));
     m_stats->clear();
@@ -682,6 +684,7 @@ void TransferPage::onRsyncOutput()
         core::rsync::Progress pr;
         if (core::rsync::parseProgress(line, &pr)) {
             m_bar->setValue(pr.percent);
+            m_speed = core::rsync::speedOf(pr.speed);
             m_stats->setText(QStringLiteral("%1 sent · %2 · Time Left %3").arg(core::fmt::size(pr.bytes), pr.speed, pr.timeLeft));
             continue;
         }
@@ -691,6 +694,7 @@ void TransferPage::onRsyncOutput()
             continue;
         if (m_dryRun) m_wouldSend << name;
         else {
+            m_sending = name;
             m_current->setText(QStringLiteral("Sending %1").arg(core::fmt::breakable(name)));
             markSent(name);
         }
@@ -738,6 +742,7 @@ void TransferPage::startSftp()
                 QMetaObject::invokeMethod(qApp, [self, i, rel] {
                     if (!self) return;
                     self->setStatus(i, QStringLiteral("Sending"));
+                    self->m_sending = rel;
                     self->m_current->setText(QStringLiteral("Sending %1").arg(core::fmt::breakable(rel)));
                 }, Qt::QueuedConnection);
                 QString err;
@@ -752,9 +757,10 @@ void TransferPage::startSftp()
                     const QString text = QStringLiteral("%1 sent · %2 · Time Left %3")
                                              .arg(core::fmt::size(done), core::fmt::speed(done / secs),
                                                   core::fmt::timeLeft(qint64((total - done) / qMax(1.0, done / secs))));
-                    QMetaObject::invokeMethod(qApp, [self, pct, text] {
+                    QMetaObject::invokeMethod(qApp, [self, pct, text, speed = done / secs] {
                         if (!self) return;
                         self->m_bar->setValue(pct);
+                        self->m_speed = speed;
                         self->m_stats->setText(text);
                     }, Qt::QueuedConnection);
                     return !*stop;
@@ -817,6 +823,12 @@ void TransferPage::done(bool ok, const QString& message, bool dryRun)
     }
     updateButtons();
     emit finished(ok);
+}
+
+QList<Page::Doing> TransferPage::doing() const
+{
+    if (!m_running || m_dryRun) return {};
+    return {{QStringLiteral("Transfer"), m_sending.isEmpty() ? QStringLiteral("Starting") : m_sending.section(QLatin1Char('/'), -1), m_bar->value() / 100.0, m_speed}};
 }
 
 QString TransferPage::badge() const { return m_fileModel->rowCount() > 0 ? core::fmt::count(m_fileModel->rowCount()) : QString(); }

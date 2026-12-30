@@ -57,26 +57,6 @@ protected:
 };
 
 constexpr int kSideLeast = 260;   // the side column: at least (or what its cards need) ...
-// Shortened in a card too narrow for it (a container's or a machine's name), without a say in how narrow that is.
-class CardTitle : public QLabel {
-public:
-    using QLabel::QLabel;
-    QSize minimumSizeHint() const override { return QSize(qMin(60, QLabel::minimumSizeHint().width()), QLabel::minimumSizeHint().height()); }
-
-protected:
-    void paintEvent(QPaintEvent* e) override
-    {
-        const QString shown = fontMetrics().elidedText(text(), Qt::ElideMiddle, contentsRect().width());
-        if (shown == text()) {
-            QLabel::paintEvent(e);
-            return;
-        }
-        QPainter p(this);
-        p.setPen(palette().color(foregroundRole()));
-        p.drawText(contentsRect(), int(alignment()), shown);
-    }
-};
-
 constexpr int kSideMost = 900;    // ... and at most (and the main column keeps kMainLeast, or what its cards need)
 constexpr int kMainLeast = 560;   // the page's list with all of its columns
 constexpr int kMainGood = 720;    // ... and with its names whole, as a rule
@@ -89,6 +69,43 @@ int gapOf(QWidget* panel)
 }
 
 }  // namespace
+
+QSize CardTitle::minimumSizeHint() const { return QSize(qMin(60, QLabel::minimumSizeHint().width()), QLabel::minimumSizeHint().height()); }
+
+void CardTitle::paintEvent(QPaintEvent* e)
+{
+    const QString shown = fontMetrics().elidedText(text(), cut, contentsRect().width());
+    if (shown == text()) {
+        QLabel::paintEvent(e);
+        return;
+    }
+    QPainter p(this);
+    p.setPen(palette().color(foregroundRole()));
+    p.drawText(contentsRect(), int(alignment()), shown);
+}
+
+QAbstractButton* cardlock::make() { return new CardLock; }
+
+void cardlock::show(QAbstractButton* button, bool own, bool all)
+{
+    auto* lock = static_cast<CardLock*>(button);
+    lock->all = all;
+    lock->setChecked(own);
+    lock->setEnabled(!all);   // Lock Cards wins while it is on; each card's own lock comes back after
+    if (all) {
+        lock->setToolTip(QStringLiteral("Lock Cards is on: every card stays where it is (View > Lock Cards, or the box at "
+                                        "the top of the window)."));
+        lock->setAccessibleName(QStringLiteral("Card Locked"));
+    } else if (own) {
+        lock->setToolTip(QStringLiteral("Locked in place: this card can't be dragged, and the other cards move around it. "
+                                        "Click to unlock it."));
+        lock->setAccessibleName(QStringLiteral("Unlock Card"));
+    } else {
+        lock->setToolTip(QStringLiteral("Lock this card in place: it can't be dragged, and the other cards move around it."));
+        lock->setAccessibleName(QStringLiteral("Lock Card"));
+    }
+    lock->update();
+}
 
 QList<int> CardStack::leastHeights(int w) const
 {
@@ -336,26 +353,8 @@ void Cards::setCardLocked(const QString& title, bool locked, bool save)
 
 void Cards::updateLock(const QString& title)
 {
-    auto* lock = static_cast<CardLock*>(m_cards.value(title).lock);
-    if (!lock) return;
-    const bool all = m_mover ? m_mover->locked() : m_s.lockCards;
-    const bool own = isCardLocked(title);
-    lock->all = all;
-    lock->setChecked(own);
-    lock->setEnabled(!all);   // Lock Cards wins while it is on; each card's own lock comes back after
-    if (all) {
-        lock->setToolTip(QStringLiteral("Lock Cards is on: every card stays where it is (View > Lock Cards, or the box at "
-                                        "the top of the window)."));
-        lock->setAccessibleName(QStringLiteral("Card Locked"));
-    } else if (own) {
-        lock->setToolTip(QStringLiteral("Locked in place: this card can't be dragged, and the other cards move around it. "
-                                        "Click to unlock it."));
-        lock->setAccessibleName(QStringLiteral("Unlock Card"));
-    } else {
-        lock->setToolTip(QStringLiteral("Lock this card in place: it can't be dragged, and the other cards move around it."));
-        lock->setAccessibleName(QStringLiteral("Lock Card"));
-    }
-    lock->update();
+    QAbstractButton* lock = m_cards.value(title).lock;
+    if (lock) cardlock::show(lock, isCardLocked(title), m_mover ? m_mover->locked() : m_s.lockCards);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

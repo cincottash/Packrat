@@ -1,0 +1,136 @@
+// A dashboard of cards on a grid (Overview, and the VPN page): each card is dragged by its title or any empty part of it
+// to another place, made larger or smaller at its corner, folded, locked with its padlock (or all of them with Lock
+// Cards), taken away and added again. The others slide aside while one is held. The layout is kept in the settings
+// under the grid's key; in a narrow window the cards are placed in half as many columns, with a layout of its own.
+#pragma once
+
+#include "Settings.h"
+#include "core/GridLayout.h"
+
+#include <QFrame>
+#include <QHash>
+#include <QPointer>
+#include <QTimer>
+#include <QVariantAnimation>
+
+#include <functional>
+
+class QAbstractButton;
+class QLabel;
+class QMenu;
+class QToolButton;
+class QVBoxLayout;
+
+class DashGrid : public QWidget {
+    Q_OBJECT
+public:
+    static constexpr int kColumns = 12;
+    static constexpr int kGap = 12;
+
+    struct Kind {
+        QString id;                                      // in the settings: "drives"
+        QString name;                                    // "Drives"
+        QString group;                                   // in the list of cards: "Server"
+        QRect usual;                                     // its cells in the layout at the start
+        bool atStart = true;                             // among the cards at the start
+        QSize least = QSize(2, 2);                       // cells
+        std::function<void(QVBoxLayout*)> fill;          // puts its content in, when it is first shown
+        QList<QPair<QString, QString>> parts = {};       // What It Shows: name in the settings, text
+        QStringList partsOff = {};                       // ... not shown until ticked
+        QString tip = {};                                // in the list of cards
+        bool plain = false;                              // no title of its own: the padlock comes with the pointer
+    };
+
+    DashGrid(Settings& s, const QString& key, QWidget* parent = nullptr);
+    ~DashGrid() override;
+    void add(const Kind& k);
+    void start();                                        // after the last add(): the kept layout, or the usual one
+
+    const QList<Kind>& kinds() const { return m_kinds; }
+    bool isShown(const QString& id) const;
+    void setShown(const QString& id, bool shown);        // ticked in the list of cards
+    bool partShown(const QString& id, const QString& part) const;
+    void setPartShown(const QString& id, const QString& part, bool shown);
+    bool isFolded(const QString& id) const;
+    void setFolded(const QString& id, bool folded);
+    bool isCardLocked(const QString& id) const;
+    void setCardLocked(const QString& id, bool locked);
+    void setLocked(bool locked);                         // Lock Cards
+    bool canMove(const QString& id) const;
+    void setCustomizing(bool on);                        // the corners are there without the pointer
+    bool isUsual() const;                                // nothing was changed
+    void reset();                                        // View > Reset View Options, Reset Layout
+    QMenu* menuFor(const QString& id, QWidget* parent);  // a card's right click and its three dots
+    QMenu* partsMenu(const QString& id, QWidget* parent);   // What It Shows
+    void setParts(const QString& id, const QList<QPair<QString, QString>>& parts);   // known only now: the drives there are
+
+    QFrame* card(const QString& id) const { return m_cards.value(id).frame; }
+    QAbstractButton* lockButton(const QString& id) const { return m_cards.value(id).lock; }
+    QWidget* corner(const QString& id) const { return m_cards.value(id).corner; }
+    core::grid::Layout layoutNow() const { return m_now; }
+    int columns() const { return m_columns; }
+    void setSlideMs(int ms) { m_slideMs = ms; }          // tests: 0
+    void setTitle(const QString& id, const QString& text);   // beside its name: "Drives" -> "DRIVES", or a count after it
+    QSize sizeHint() const override { return {600, 400}; }
+
+signals:
+    void changed();                                      // something to save
+    void shownChanged(const QString& id);
+    void partsChanged(const QString& id);                // one was ticked or unticked
+    void partsKnown(const QString& id);                  // setParts()
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override;
+    void resizeEvent(QResizeEvent* e) override;
+    void paintEvent(QPaintEvent* e) override;
+
+private:
+    struct Card {
+        QFrame* frame = nullptr;
+        QWidget *head = nullptr, *body = nullptr, *corner = nullptr;
+        QLabel* title = nullptr;
+        QToolButton *more = nullptr, *show = nullptr;
+        QAbstractButton* lock = nullptr;
+    };
+    const Kind* kind(const QString& id) const;
+    QString key(const QString& id) const { return m_key + QLatin1Char('/') + id; }
+    QStringList& kept();                                 // the layout in the settings, of this width
+    void make(const QString& id);
+    void take(const core::grid::Layout& l, bool slide);  // shows a layout
+    core::grid::Layout withLocks(core::grid::Layout l) const;
+    core::grid::Layout asShown(core::grid::Layout l) const;   // folded cards one row high
+    void keep();
+    void addParts(QMenu* m, const QString& id);
+    int fitting() const;                                 // columns, for the width there is
+    void shape();                                        // columns and row height for the room there is
+    QRect place(const core::grid::Cell& c) const;
+    QPoint cellAt(const QPointF& topLeft) const;
+    void updateCard(const QString& id);
+    void press(const QString& id, const QPointF& global, bool corner);
+    void move(const QPointF& global);
+    void release(bool back);
+    void scroll();
+    void grow();
+    QWidget* view() const { return parentWidget(); }     // the scroll area's viewport
+
+    Settings& m_s;
+    QString m_key;
+    QList<Kind> m_kinds;
+    QHash<QString, Card> m_cards;
+    core::grid::Layout m_layout;                         // as kept: a folded card with its own height
+    core::grid::Layout m_now;                            // as shown
+    int m_columns = kColumns;
+    double m_rowHeight = 52;
+    bool m_locked = false, m_customizing = false, m_started = false;
+    int m_slideMs = 180;
+    QVariantAnimation m_slide;
+    QHash<QString, QPair<QRect, QRect>> m_way;           // from, to
+
+    QString m_pressed, m_held;                           // the card under the pressed button; dragged or resized
+    bool m_corner = false;
+    QPointF m_pressAt, m_last;
+    QRect m_startRect;
+    core::grid::Layout m_before;                         // the layout when it was picked up
+    QRect m_spot;                                        // where it lands
+    QTimer m_scrollTimer;
+};

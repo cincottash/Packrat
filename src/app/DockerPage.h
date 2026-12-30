@@ -37,6 +37,7 @@ public:
     void applyLook() override;
     void resetView() override;
     void saveState() override;
+    QList<Doing> doing() const override;
     void focusSearch() override;
     void unitsChanged() override;
     bool canClose() override;

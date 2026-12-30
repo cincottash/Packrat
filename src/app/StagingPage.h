@@ -108,6 +108,7 @@ public:
     void selectAll() override;
     bool canClose() override;
     void saveState() override;
+    QList<Doing> doing() const override;
     void log(const QString& text, bool detailed = false) override;
 
     QString stagingFolder() const;

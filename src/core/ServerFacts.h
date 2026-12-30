@@ -39,6 +39,9 @@ struct Service {
 struct Container {
     QString name, state, status, image;
 };
+// What is built in, in GB: the system says a little less, because the kernel and a graphics chip in the processor keep some.
+int memoryBuiltIn(qint64 total);
+
 struct Person {
     QString name, from, since;   // signed in on the server
 };

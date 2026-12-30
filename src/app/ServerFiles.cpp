@@ -86,6 +86,12 @@ QStringList namesIn(const QString& folder, const QStringList& paths)
 // ---------------------------------------------------------------------------------------------------------------
 // Jobs on the server
 
+QList<Page::Doing> ServerPage::doing() const
+{
+    if (!m_transferring) return {};
+    return {{QStringLiteral("Files"), m_workText->text(), m_progress->maximum() > 0 ? m_progress->value() / 1000.0 : -1, m_workSpeed}};
+}
+
 void ServerPage::workStarted(const QString& what, const QString& icon, bool known)
 {
     m_transferring = true;

@@ -12,6 +12,7 @@
 #include "Settings.h"
 
 #include <QHash>
+#include <QLabel>
 #include <QList>
 #include <QObject>
 #include <QSize>
@@ -22,7 +23,6 @@
 
 class QAbstractButton;
 class QFrame;
-class QLabel;
 class QToolButton;
 class CardMover;
 class PanelEdge;
@@ -49,6 +49,24 @@ public:
     using QWidget::QWidget;
     int heightForWidth(int w) const override { return layout() ? layout()->totalMinimumHeightForWidth(w) : QWidget::heightForWidth(w); }
 };
+
+// A card's title: shortened in a card too narrow for it (a container's or a machine's name), without a say in how narrow
+// that is.
+class CardTitle : public QLabel {
+public:
+    using QLabel::QLabel;
+    Qt::TextElideMode cut = Qt::ElideMiddle;   // where it is shortened
+    QSize minimumSizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent* e) override;
+};
+
+// A card's padlock, also for the cards of a dashboard (DashGrid). own: this card is locked; all: Lock Cards is on.
+namespace cardlock {
+QAbstractButton* make();
+void show(QAbstractButton* lock, bool own, bool all);
+}  // namespace cardlock
 
 class Cards : public QObject {
     Q_OBJECT

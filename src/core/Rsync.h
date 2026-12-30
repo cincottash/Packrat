@@ -34,6 +34,7 @@ struct Progress {
 };
 // One line of --info=progress2: "  1,234,567  45%   11.23MB/s    0:00:12 (xfr#2, to-chk=5/9)".
 bool parseProgress(const QString& line, Progress* p);
+double speedOf(const QString& text);       // "11.23MB/s" -> bytes a second (rsync counts in 1024s); 0: not a speed
 // A plain-words reason for rsync's exit code (and its last error line).
 QString explain(int exitCode, const QString& lastErrorLine);
 
