@@ -208,6 +208,12 @@ SwitchLine::SwitchLine(const QString& title, const QString& note, QWidget* paren
     connect(m_switch, &QAbstractButton::clicked, this, &SwitchLine::switched);
 }
 
+void SwitchLine::dropTitle()
+{
+    m_title->hide();
+    m_note->setObjectName(QString());
+}
+
 void SwitchLine::setOn(bool on, bool known)
 {
     m_switch->setChecked(on);
@@ -952,6 +958,24 @@ void WorldMap::resizeEvent(QResizeEvent* e)
     m_hover = -1;
 }
 
+// The dot with the location in it; else (one that isn't in the list) the nearest one of its country.
+int WorldMap::hereDot() const
+{
+    int own = -1;
+    if (!m_here.located) return own;
+    double nearest = 1e9;
+    for (int i = 0; i < dots().size(); ++i) {
+        const Dot& d = m_dots.at(i);
+        if (d.ids.contains(m_here.id)) return i;
+        const QPointF by = d.at - at(m_here.lat, m_here.lon);
+        if (const double away = std::hypot(by.x(), by.y()); d.countries.contains(m_here.code) && away < nearest) {
+            own = i;
+            nearest = away;
+        }
+    }
+    return own;
+}
+
 void WorldMap::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
@@ -977,12 +1001,8 @@ void WorldMap::paintEvent(QPaintEvent*)
     }
     p.drawPixmap(0, 0, m_land);
     const QColor accent = palette().color(QPalette::Highlight), green = dash::tone(palette(), QStringLiteral("ok"));
-    // On a dot of its country's (or nearly): that dot is green. Else a small one of its own.
-    int own = -1;
-    if (m_here.located)
-        for (int i = 0; i < dots().size(); ++i)
-            if (m_dots.at(i).ids.contains(m_here.id) || m_dots.at(i).countries.contains(m_here.code))
-                if (const QPointF d = m_dots.at(i).at - at(m_here.lat, m_here.lon); std::hypot(d.x(), d.y()) < 9) own = i;
+    // The dot of its country is green. Only where there is none: a small one of its own.
+    const int own = hereDot();
     p.setFont(sized(font(), qMax(8.0, pointsOf(this) - 1.7), QFont::Bold));
     for (int i = 0; i < dots().size(); ++i) {
         const Dot& d = m_dots.at(i);

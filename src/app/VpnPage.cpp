@@ -44,13 +44,22 @@ QString q(const char* s) { return QString::fromUtf8(s); }
 // Add a VPN: where it comes from.
 class AddDialog : public QDialog {
 public:
-    explicit AddDialog(QWidget* parent) : QDialog(parent)
+    // files: known already, one or more.
+    explicit AddDialog(QWidget* parent, const QStringList& files = {}) : QDialog(parent)
     {
         setWindowTitle(q("Add a VPN"));
+        setObjectName(q("ask"));
         auto* v = new QVBoxLayout(this);
         v->setContentsMargins(20, 18, 20, 16);
         v->setSpacing(16);
-        file = line(v, q("From a File"), q("A WireGuard (.conf) or OpenVPN (.ovpn) file, as most VPN services and routers make them."), q("Choose the File…"));
+        QStringList names;
+        for (const QString& f : files) names << QFileInfo(f).fileName();
+        if (files.isEmpty())
+            file = line(v, q("From a File"), q("A WireGuard (.conf) or OpenVPN (.ovpn) file, as most VPN services and routers make them."), q("Choose the File…"));
+        else if (files.size() == 1)
+            file = line(v, names.first(), QStringLiteral("A file for %1. It is in the list as “%2” then, and can be renamed there.").arg(OwnVpns::kindName(files.first().endsWith(QLatin1String(".conf"), Qt::CaseInsensitive) ? q("wireguard") : q("openvpn")), QFileInfo(files.first()).completeBaseName()), q("Add"));
+        else
+            file = line(v, QStringLiteral("%1 Files").arg(files.size()), names.join(QStringLiteral(", ")), q("Add All"));
         file->setObjectName(q("primary"));
 #ifdef Q_OS_WIN
         system = line(v, q("Set Up in Windows"), q("With an address, a name and a password, in Windows' own settings. It shows up in the list by itself."), q("Open Windows' Settings"));
@@ -140,10 +149,8 @@ VpnPage::VpnPage(Settings& s, QWidget* parent)
     v->addWidget(m_stack, 1);
 
     connect(m_which, &QComboBox::activated, this, [this] { choose(m_which->currentData().toString()); });
-    connect(add, &QPushButton::clicked, this, &VpnPage::addVpn);
-    connect(m_customize, &QPushButton::clicked, this, [this] {
-        if (chosen() != kOwn) view(chosen())->board()->setCustomizing(!view(chosen())->board()->customizing());
-    });
+    connect(add, &QPushButton::clicked, this, [this] { addVpn(); });
+    connect(m_customize, &QPushButton::clicked, this, [this] { board()->setCustomizing(!board()->customizing()); });
 
     for (VpnClient* c : {static_cast<VpnClient*>(m_express), static_cast<VpnClient*>(m_windscribe)}) {
         connect(c, &VpnClient::changed, this, &VpnPage::showTop);
@@ -163,13 +170,10 @@ VpnPage::VpnPage(Settings& s, QWidget* parent)
     m_menu->addAction(q("&Connect"), this, [this] { power(true); });
     m_menu->addAction(q("&Disconnect"), this, [this] { power(false); });
     m_menu->addSeparator();
-    m_menu->addAction(q("&Add a VPN…"), this, &VpnPage::addVpn);
+    m_menu->addAction(q("&Add a VPN…"), this, [this] { addVpn(); });
     m_menu->addSeparator();
     m_menu->addAction(q("C&ustomize Cards"), this, [this] { if (m_customize->isEnabled()) m_customize->click(); });
-    m_menu->addAction(q("Reset &Layout"), this, [this] {
-        if (chosen() == kOwn) ownView()->resetView();
-        else view(chosen())->board()->grid()->reset();
-    });
+    m_menu->addAction(q("Reset &Layout"), this, [this] { board()->grid()->reset(); });
     connect(m_menu, &QMenu::aboutToShow, this, [this] {
         const QList<QAction*> a = m_menu->actions();
         const VpnClient* c = client(chosen());
@@ -189,11 +193,12 @@ VpnPage::VpnPage(Settings& s, QWidget* parent)
         }
         menus::setAvailable(a.at(2), why.isEmpty(), why);
         menus::setAvailable(a.at(3), notOff.isEmpty(), notOff);
-        const bool on = v && v->board()->customizing();
+        const Dashboard* cards = v ? v->board() : !c && m_ownView ? m_ownView->board() : nullptr;   // (nullptr: as at the start)
+        const bool on = cards && cards->customizing(), any = !c || (v ? v->hasCards() : c->state().installed);
+        const QString none = QStringLiteral("There are no cards here until %1 is installed.").arg(name);
         a.at(7)->setText(on ? q("Done C&ustomizing") : q("C&ustomize Cards"));
-        const bool cards = c && (v ? v->hasCards() : c->state().installed);
-        menus::setAvailable(a.at(7), cards, c ? QStringLiteral("There are no cards here until %1 is installed.").arg(name) : q("Its cards are dragged and folded, but there are no others."));
-        menus::setAvailable(a.at(8), !c || (cards && (!v || !v->board()->grid()->isUsual())), c && !cards ? QStringLiteral("There are no cards here until %1 is installed.").arg(name) : q("The cards are as they were at the start."));
+        menus::setAvailable(a.at(7), any, none);
+        menus::setAvailable(a.at(8), any && (!cards || !cards->grid()->isUsual()), !any ? none : q("The cards are as they were at the start."));
     });
     menus::releaseOnHide(m_menu);
 
@@ -250,6 +255,8 @@ OwnVpnView* VpnPage::ownView()
     m_ownView = new OwnVpnView(m_s, *m_own);
     m_stack->addWidget(m_ownView);
     connect(m_ownView, &OwnVpnView::settingsChanged, this, &VpnPage::saveSettingsSoon);
+    connect(m_ownView, &OwnVpnView::filesDropped, this, &VpnPage::addVpn);
+    connect(m_ownView->board(), &Dashboard::customizingChanged, this, &VpnPage::showTop);
     connect(m_ownView, &OwnVpnView::told, this, [this](const QString& text, const QString& tone, const QString& action, std::function<void()> run) { tell(text, tone, action, std::move(run)); });
     connect(m_ownView, &OwnVpnView::activityToggled, this, [this](bool on) {
         if (chosen() == kOwn) emit activityToggled(on);
@@ -259,10 +266,12 @@ OwnVpnView* VpnPage::ownView()
     return m_ownView;
 }
 
+Dashboard* VpnPage::board() { return chosen() == kOwn ? ownView()->board() : view(chosen())->board(); }
+
 void VpnPage::choose(const QString& which)
 {
     if (which != chosen()) {
-        if (chosen() != kOwn) view(chosen())->board()->setCustomizing(false);
+        board()->setCustomizing(false);
         m_s.vpn = which;
         saveSettingsSoon();
     }
@@ -427,10 +436,10 @@ void VpnPage::showTop()
         one->setOthers(next ? m_switchFrom : namesOf(others(one->client()->key())), next);
     }
     const VpnView* v = own ? nullptr : chosen() == kExpress ? m_expressView : m_windscribeView;
-    m_customize->setVisible(!own);
+    const Dashboard* cards = own ? (m_ownView ? m_ownView->board() : nullptr) : v ? v->board() : nullptr;
+    const bool customizing = cards && cards->customizing();
     m_customize->setEnabled(!v || v->hasCards());
-    m_customize->setToolTip(m_customize->isEnabled() ? q("Choose which cards there are, and move and size them.") : q("There are no cards here yet."));
-    const bool customizing = v && v->board() && v->board()->customizing();
+    m_customize->setToolTip(!m_customize->isEnabled() ? q("There are no cards here yet.") : customizing ? q("Puts the list of cards away. The cards stay as they are now.") : q("Choose which cards there are, and move and size them."));
     m_customize->setText(customizing ? q("Done") : q("Customize"));
     const QString look = customizing ? q("primary") : QString();
     if (m_customize->objectName() != look) {
@@ -539,7 +548,7 @@ QString VpnPage::statusText() const
 QString VpnPage::statusTone() const
 {
     const Now n = now();
-    return n.busy ? q("busy") : n.on ? q("ok") : q("idle");
+    return n.busy ? q("busy") : n.state == q("Not Protected") ? q("warn") : n.on ? q("ok") : q("idle");   // (as in the page)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -613,12 +622,21 @@ QString VpnPage::addFile(const QString& file)
     return {};
 }
 
-void VpnPage::addVpn()
+void VpnPage::addVpn(const QStringList& files)
 {
-    auto* d = new AddDialog(this);
+    auto* d = new AddDialog(this, files);
     d->setAttribute(Qt::WA_DeleteOnClose);
-    connect(d->file, &QPushButton::clicked, this, [this, d] {
+    connect(d->file, &QPushButton::clicked, this, [this, d, files] {
         d->accept();
+        if (!files.isEmpty()) {
+            QStringList problems;
+            for (const QString& one : files)
+                if (const QString why = addFile(one); !why.isEmpty()) problems << why;
+            if (!problems.isEmpty()) fail(problems.join(QLatin1Char('\n')));
+            else if (files.size() == 1) tell(QStringLiteral("%1 is in the list.").arg(QFileInfo(files.first()).completeBaseName()), q("ok"));
+            else tell(QStringLiteral("%1 VPNs are in the list.").arg(files.size()), q("ok"));
+            return;
+        }
         auto* f = new QFileDialog(window(), q("Add a VPN"), QStandardPaths::writableLocation(QStandardPaths::DownloadLocation), q("VPN Files (*.conf *.ovpn);;All Files (*)"));
         f->setAttribute(Qt::WA_DeleteOnClose);
         f->setFileMode(QFileDialog::ExistingFile);

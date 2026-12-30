@@ -228,7 +228,7 @@ void VpnView::addMain()
                 l->addWidget(m_map, 1);
                 auto* facts = new QHBoxLayout;
                 facts->setSpacing(16);
-                m_address = new PlaceCard(q("Your Address"));
+                m_address = new PlaceCard(q("Address"));
                 m_protocol = new PlaceCard(q("Protocol"));
                 facts->addWidget(m_address, 3);
                 facts->addWidget(m_protocol, 2);
@@ -311,7 +311,7 @@ void VpnView::connectTo(const QString& id)
             }
         tell(QStringLiteral("Sign in to %1 first.").arg(name), q("warn"));
     } else if (s.expired) {
-        tell(QStringLiteral("Your %1 subscription has ended.").arg(name), q("warn"), q("Open My Account"), [this] { act(); });
+        tell(QStringLiteral("The %1 subscription has ended.").arg(name), q("warn"), q("Open the Account Page"), [this] { act(); });
     } else {
         pass([this, id, name] {
             m_c->connectTo(id);
@@ -391,7 +391,7 @@ void VpnView::addLocations()
         connect(l, &PlaceList::disconnectWanted, m_c, &VpnClient::disconnectNow);
         connect(l, &PlaceList::copied, this, [this] { tell(q("The name is copied."), q("ok")); });
         connect(l, &PlaceList::refused, this, [this](const QString& why, bool paid) {
-            if (paid) tell(why, q("warn"), q("Open My Account"), [this] { QDesktopServices::openUrl(QUrl(m_c->account())); });
+            if (paid) tell(why, q("warn"), q("Open the Account Page"), [this] { QDesktopServices::openUrl(QUrl(m_c->account())); });
             else tell(why, q("warn"));
         });
     };
@@ -624,8 +624,8 @@ void VpnView::addProtection()
     Dashboard* d = addTab(q("protection"), q("shield"), q("Protection"));
     d->add({.id = q("lock"), .name = q("Network Lock"), .usual = QRect(0, 0, 6, 3), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
                 l->setSpacing(12);
-                option(l, q("networklock"), q("Network Lock"), q("No internet if the VPN drops, so that nothing goes out without it."));
-                option(l, q("allowlan"), q("Allow My Own Network"), q("Your server, printers and other devices at home stay reachable."));
+                option(l, q("networklock"), q("Network Lock"), q("No internet if the VPN drops, so that nothing goes out without it."))->dropTitle();
+                option(l, q("allowlan"), q("Allow the Home Network"), q("The server, printers and other devices at home stay reachable."));
                 l->addStretch(1);
             }});
     d->add({.id = q("block"), .name = q("Blocking"), .usual = QRect(6, 0, 6, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
@@ -639,7 +639,7 @@ void VpnView::addProtection()
             }});
     d->add({.id = q("split"), .name = q("Split Tunnel"), .usual = QRect(0, 3, 6, 5), .least = QSize(3, 3), .fill = [this, ex](QVBoxLayout* l) {
                 l->setSpacing(10);
-                option(l, q("splittunnel"), q("Split Tunnel"), q("The programs in this list go around the VPN."));
+                option(l, q("splittunnel"), q("Split Tunnel"), q("The programs in this list go around the VPN."))->dropTitle();
                 m_apps = new QListWidget;
                 m_apps->setMinimumHeight(40);
                 m_apps->setAccessibleName(q("Programs That Go Around the VPN"));
@@ -713,7 +713,7 @@ void VpnView::addAccount()
 {
     const bool ex = express();
     Dashboard* d = addTab(q("account"), q("person"), q("Account"));
-    d->add({.id = q("account"), .name = q("Account"), .usual = QRect(0, 0, 6, 5), .least = QSize(3, 3), .fill = [this, ex](QVBoxLayout* l) {
+    d->add({.id = q("account"), .name = q("Account"), .usual = QRect(0, 0, 6, 3), .least = QSize(3, 3), .fill = [this, ex](QVBoxLayout* l) {
                 l->setSpacing(6);
                 m_accountText = new QLabel;
                 m_accountText->setObjectName(q("value"));
@@ -796,15 +796,15 @@ void VpnView::addAccount()
                         m_c->signOut();
                 });
             }});
-    d->add({.id = q("about"), .name = QStringLiteral("About %1").arg(m_c->name()), .usual = QRect(6, 0, 6, 5), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
+    d->add({.id = q("about"), .name = QStringLiteral("About %1").arg(m_c->name()), .usual = QRect(6, 0, 6, 3), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
                 m_about = new Rows(Rows::Facts);
                 l->addWidget(m_about);
                 l->addSpacing(8);
                 auto* row = new QHBoxLayout;
                 row->setSpacing(8);
                 m_openApp = new QPushButton;
-                auto* site = new QPushButton(q("My Account"));
-                site->setToolTip(q("Opens your account in the browser."));
+                auto* site = new QPushButton(q("Account Page"));
+                site->setToolTip(q("Opens the account in the browser."));
                 row->addWidget(m_openApp);
                 row->addWidget(site);
                 row->addStretch(1);
@@ -842,17 +842,22 @@ void VpnView::showAccount()
                                : s.signingIn   ? q("Signing in…")
                                : !s.running    ? QStringLiteral("The %1 app isn't running.").arg(m_c->name())
                                : !s.known      ? QStringLiteral("Asking %1…").arg(m_c->name())
-                               : s.expired     ? q("Your subscription has ended.")
+                               : s.expired     ? q("The subscription has ended.")
                                : in            ? QStringLiteral("Signed in to %1.").arg(m_c->name())
                                                : QStringLiteral("Not signed in to %1.").arg(m_c->name()));
         const QString note = !s.installed ? QStringLiteral("Its own app does the connecting. Install it and sign in, and this page controls it.")
                              : !s.running ? q("It does the connecting, and it tells who is signed in.")
-                             : in         ? s.unlimited ? q("Your plan has no data limit.") : s.dataMost > 0 ? q("The free plan: 10 countries, and an amount of data each month.") : QString()
+                             : in         ? s.unlimited ? q("The plan has no data limit.") : s.dataMost > 0 ? q("The free plan: 10 countries, and an amount of data each month.") : QString()
                                           : QStringLiteral("What you type goes to %1's own program. " APP_NAME " doesn't keep it.").arg(m_c->name());
         m_accountNote->setText(note);
         m_accountNote->setVisible(!note.isEmpty());
         m_signIn->setVisible(s.installed && s.running && s.known && !s.signedIn);
         m_signIn->setEnabled(!s.signingIn);
+        // The form needs more room than "Signed in".
+        const int rows = s.installed && s.running && s.known && !s.signedIn ? 5 : 3;
+        DashGrid* g = m_boards.at(int(m_tabs.indexOf(q("account"))))->grid();
+        g->setUsual(q("account"), QRect(0, 0, 6, rows));
+        g->setUsual(q("about"), QRect(6, 0, 6, rows));
         m_signInButton->setText(s.signingIn ? q("Signing In…") : q("Sign In"));
         m_signOut->setVisible(in);
         if (s.signingIn) {
@@ -935,15 +940,15 @@ void VpnView::addSettings()
             }});
     if (ex) {
         d->add({.id = q("turbo"), .name = q("Lightway Turbo"), .usual = QRect(7, 0, 5, 2), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
-                    option(l, q("lightwayTurbo"), q("Lightway Turbo"), q("Faster downloads, through two tunnels at once."));
+                    option(l, q("lightwayTurbo"), q("Lightway Turbo"), q("Faster downloads, through two tunnels at once."))->dropTitle();
                     l->addStretch(1);
                 }});
         d->add({.id = q("start"), .name = q("With Windows"), .usual = QRect(7, 2, 5, 2), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
-                    option(l, q("autoconnect"), q("Connect When the Computer Starts"), q("Needs “Connect Without Its App” too."));
+                    option(l, q("autoconnect"), q("Connect When the Computer Starts"), q("Needs the card “Without Its App” too."));
                     l->addStretch(1);
                 }});
         d->add({.id = q("background"), .name = q("Without Its App"), .usual = QRect(7, 4, 5, 2), .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
-                    option(l, ExpressVpn::backgroundKey(), q("Connect Without Its App"), q("Lets ExpressVPN connect, and stay connected, while its app is closed."));
+                    option(l, ExpressVpn::backgroundKey(), q("Connect Without Its App"), q("Lets ExpressVPN connect, and stay connected, while its app is closed."))->dropTitle();
                     l->addStretch(1);
                 }});
     } else {
@@ -988,8 +993,8 @@ void VpnView::refresh()
     } else if (!s.signedIn) {
         top = {.text = q("Not Signed In"), .hint = QStringLiteral("%1 connects once you're signed in.").arg(name), .action = q("Sign In…")};
     } else if (s.expired) {
-        top.hint = QStringLiteral("Your %1 subscription has ended.").arg(name);
-        top.action = q("Open My Account");
+        top.hint = QStringLiteral("The %1 subscription has ended.").arg(name);
+        top.action = q("Open the Account Page");
     } else {
         top.phase = s.phase;
         top.open = s.phase == Phase::Off;
@@ -1062,7 +1067,7 @@ void VpnView::refresh()
     if (m_address) {
         const QHostAddress a(s.address);
         const bool inside = a.isPrivateUse() || a.isInSubnet(QHostAddress(q("100.64.0.0")), 10);   // the VPN's own network, not what the internet sees
-        m_address->setLabel(s.addressIsVpn && inside ? q("Address in the VPN") : s.addressIsVpn || s.address.isEmpty() ? q("Your Address") : q("Your Address, Without a VPN"));
+        m_address->setLabel(s.addressIsVpn && inside ? q("Address in the VPN") : s.addressIsVpn || s.address.isEmpty() ? q("Address") : m_others.isEmpty() ? q("Address Without a VPN") : QStringLiteral("Address With %1 On").arg(m_others));
         m_address->set(s.address.isEmpty() ? q("–") : s.address);
         m_protocol->set(s.protocol.isEmpty() ? q("Automatic") : s.protocol);
     }
@@ -1120,7 +1125,7 @@ void VpnView::refresh()
                 i->setToolTip(path);
             }
         }
-        m_noApps->show(q("No Programs Yet\n\nThose you add here go around the VPN."), s.apps.isEmpty());
+        m_noApps->show(q("No Programs Yet\n\n“Add a Program…” puts one here."), s.apps.isEmpty());
     }
     if (!m_protocols.isEmpty()) {
         const QString now = s.values.value(q("protocol"));

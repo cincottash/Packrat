@@ -36,6 +36,7 @@ public:
     SwitchLine(const QString& title, const QString& note, QWidget* parent = nullptr);
     void setOn(bool on, bool known = true);         // not known: greyed out
     bool isOn() const { return m_switch->isChecked(); }
+    void dropTitle();                               // the card it is in has the same one: the note alone says what it does
     void setWhyNot(const QString& why);             // can't be changed now (said in place of the note); empty: it can
     QString note() const { return m_note->text(); }
     Switch* button() const { return m_switch; }
@@ -240,6 +241,7 @@ public:
         QStringList countries;                      // their codes
     };
     const QList<Dot>& dots() const;                 // for the size it has now
+    int hereDot() const;                            // the green one, -1: none
     QSize sizeHint() const override { return {360, 200}; }
     QSize minimumSizeHint() const override { return {120, 60}; }
 

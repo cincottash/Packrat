@@ -129,7 +129,7 @@ NetworkPage::NetworkPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
                    {kDevices, kHosts, kActivity}, &m_s.networkRightCards, {kDevices, kHosts, kActivity});
 
     m_menu = new QMenu(QStringLiteral("&Network"), this);
-    m_menu->addAction(QStringLiteral("&Refresh All"), this, [this] { refreshAll(true); })->setShortcut(QKeySequence(Qt::Key_F5));
+    m_menu->addAction(QStringLiteral("&Refresh"), this, [this] { refreshAll(true); })->setShortcut(QKeySequence(Qt::Key_F5));
     m_menu->addSeparator();
     m_menu->addAction(QStringLiteral("&Update DuckDNS Now"), this, &NetworkPage::duckUpdate);
     // Greyed-out commands say why (hovered); they work again when the menu closes.
@@ -176,7 +176,7 @@ QWidget* NetworkPage::buildLeft()
     m_tsServer = note(QString());
     b->addWidget(m_tsServer);
     m_tsUse = new QPushButton(QStringLiteral("Use for Server…"));
-    m_tsUse->setToolTip(QStringLiteral("Says which of your Tailscale devices is the server. Its Tailscale address is then used whenever the "
+    m_tsUse->setToolTip(QStringLiteral("Says which of the Tailscale machines is the server. Its Tailscale address is then used whenever the "
                                        "home address doesn't answer: by the Files page, the Console, Transfer and the phone app."));
     auto* r3b = new QHBoxLayout;
     r3b->addWidget(m_tsUse);
@@ -402,8 +402,7 @@ QWidget* NetworkPage::buildBottom()
     bar->setObjectName(QStringLiteral("bottomBar"));
     auto* h = new QHBoxLayout(bar);
     h->setContentsMargins(14, 10, 14, 10);
-    m_refresh = new QPushButton(QStringLiteral("Refresh All"));
-    m_refresh->setObjectName(QStringLiteral("primary"));
+    m_refresh = new QPushButton(QStringLiteral("Refresh"));
     m_refresh->setToolTip(QStringLiteral("Asks Tailscale, DuckDNS and Nginx Proxy Manager again, those that are set up (F5)."));
     h->addStretch();
     h->addWidget(m_refresh);
@@ -438,7 +437,7 @@ void NetworkPage::showAsking()
         m_refreshing = false;
         if (std::exchange(m_refreshWanted, false) && isVisible()) tell(QStringLiteral("Everything is asked again."), QStringLiteral("ok"));
     }
-    m_refresh->setText(m_refreshing ? QStringLiteral("Refreshing…") : QStringLiteral("Refresh All"));
+    m_refresh->setText(m_refreshing ? QStringLiteral("Refreshing…") : QStringLiteral("Refresh"));
     m_refresh->setEnabled(!m_refreshing);
 }
 

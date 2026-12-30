@@ -1,6 +1,7 @@
 #include "TailscaleDialogs.h"
 
 #include "Asks.h"
+#include "Fields.h"
 #include "FilesChrome.h"
 #include "Net.h"
 #include "core/Format.h"
@@ -135,8 +136,10 @@ protected:
 AskDialog::AskDialog(const QString& title, const QString& okText, QWidget* parent, bool danger) : QDialog(parent)
 {
     setAttribute(Qt::WA_DeleteOnClose);
+    setObjectName(QStringLiteral("ask"));
     setWindowTitle(title);
     auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(18, 16, 18, 16);
     v->setSpacing(12);
     m_body = new QVBoxLayout;
     m_body->setSpacing(10);
@@ -185,6 +188,24 @@ QLabel* AskDialog::say(const QString& text, bool muted)
     return l;
 }
 
+void AskDialog::question(const QString& text, const QString& more)
+{
+    auto* h = new QHBoxLayout;
+    h->setSpacing(14);
+    auto* sign = new QLabel;
+    const auto kind = m_cancel->isDefault() ? QStyle::SP_MessageBoxWarning : QStyle::SP_MessageBoxQuestion;
+    sign->setPixmap(style()->standardIcon(kind, nullptr, this).pixmap(QSize(40, 40), devicePixelRatioF()));
+    h->addWidget(sign, 0, Qt::AlignTop);
+    auto* v = new QVBoxLayout;
+    v->setSpacing(10);
+    QLabel* first = words(text);
+    first->setProperty("heading", true);
+    v->addWidget(first);
+    v->addWidget(words(more));
+    h->addLayout(v, 1);
+    m_body->addLayout(h);
+}
+
 QFormLayout* AskDialog::form()
 {
     QFormLayout* f = newForm();
@@ -196,13 +217,32 @@ QLabel* AskDialog::row(QFormLayout* f, const QString& label, QWidget* field, con
 {
     auto* v = new QVBoxLayout;
     v->setContentsMargins(0, 0, 0, 0);
+    QLabel* l = under(v, field, hint, lines);
+    f->addRow(label, v);
+    return l;
+}
+
+QLabel* AskDialog::over(const QString& label, QLineEdit* field, const QString& hint)
+{
+    auto* v = new QVBoxLayout;
+    auto* l = new QLabel(label);
+    l->setBuddy(field);
+    v->addWidget(l);
+    v->addSpacing(4);
+    QLabel* line = under(v, field, hint, 1);
+    m_body->addLayout(v);
+    return line;
+}
+
+QLabel* AskDialog::under(QVBoxLayout* v, QWidget* field, const QString& hint, int lines)
+{
     v->setSpacing(4);
     v->addWidget(field);
     QLabel* l = words(hint, true);
     l->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     l->setMinimumHeight(l->fontMetrics().lineSpacing() * lines + 1);
+    l->setProperty("field", QVariant::fromValue<QObject*>(field));
     v->addWidget(l);
-    f->addRow(label, v);
     if (!m_under) m_under = l;
     return l;
 }
@@ -210,6 +250,7 @@ QLabel* AskDialog::row(QFormLayout* f, const QString& label, QWidget* field, con
 void AskDialog::setHint(QLabel* line, const QString& text, bool wrong)
 {
     line->setText(text);
+    fields::mark(qobject_cast<QLineEdit*>(line->property("field").value<QObject*>()), wrong);
     if (line->objectName().isEmpty() == wrong) return;
     line->setObjectName(wrong ? QString() : QStringLiteral("muted"));
     line->setProperty("tone", wrong ? QStringLiteral("err") : QString());
@@ -442,10 +483,10 @@ AskDialog* key(Tailnet& net, QWidget* parent)
 
 AskDialog* rename(Tailnet& net, const core::ts::Machine& m, QWidget* parent)
 {
-    auto* d = new AskDialog(QStringLiteral("Rename %1").arg(m.name), QStringLiteral("Rename"), parent);
+    auto* d = new AskDialog(QStringLiteral("Rename"), QStringLiteral("Rename"), parent);
     auto* e = new QLineEdit(m.name);
     e->setMaxLength(100);
-    QLabel* under = d->row(d->form(), QStringLiteral("Name"), e);
+    QLabel* under = d->over(QStringLiteral("New Name"), e);
     const QString end = m.dnsName.section(QLatin1Char('.'), 1);
     d->say(QStringLiteral("The name changes in the whole network at once. Links with the old name stop working; the address stays."), true);
     auto check = [=, &net] {
@@ -575,8 +616,8 @@ AskDialog* remove(Tailnet& net, const core::ts::Machine& m, const QString& serve
 
 AskDialog* sure(const core::ts::Ask& ask, std::function<void(Tailnet::Done)> work, QWidget* parent, bool danger)
 {
-    auto* d = new AskDialog(ask.title, ask.yes, parent, danger);
-    d->say(ask.text);
+    auto* d = new AskDialog(QStringLiteral("Tailscale"), ask.yes, parent, danger);
+    d->question(ask.title, ask.text);
     d->setWork(std::move(work));
     return d;
 }
@@ -587,7 +628,7 @@ AskDialog* line(const QString& title, const QString& label, const QString& place
     auto* d = new AskDialog(title, okText, parent);
     auto* e = new QLineEdit;
     e->setPlaceholderText(placeholder);
-    QLabel* under = d->row(d->form(), label, e, hint);
+    QLabel* under = d->over(label, e, hint);
     auto check = [=] {
         const QString t = e->text().trimmed(), bad = problem(t);
         d->setReady(bad.isEmpty(), bad);

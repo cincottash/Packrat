@@ -33,7 +33,7 @@ The VPN's own app doesn't tell whether it's still connected. Look at its window,
 ### No internet after the VPN dropped
 **Network Lock** (Windscribe calls it **Firewall**) does that on purpose: nothing goes out without the VPN. Connect again, or switch it off.
 ### The server can't be reached while the VPN is on
-Under **Protection**, turn on **Allow My Own Network**.
+Under **Protection**, turn on **Allow the Home Network**.
 
 ## Next Steps
 - vpn-only

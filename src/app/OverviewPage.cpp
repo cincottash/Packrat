@@ -155,13 +155,14 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     b->addWidget(m_notice, 1);
 
     m_board = new Dashboard(s, QStringLiteral("overview"));
-    m_board->grid()->setRowHeights(56, 104);   // three rows hold six lines: in a small window the page scrolls, not each card
+    m_board->grid()->setRowHeights(64, 96);   // two rows hold four lines: in a small window the page scrolls, not each card
     addCards();
     m_board->start();
     b->addWidget(m_board, 1);
     connect(m_board, &Dashboard::changed, this, &OverviewPage::saveSettingsSoon);
     connect(m_board, &Dashboard::customizingChanged, this, [this](bool on) {
         m_customize->setText(on ? QStringLiteral("Done") : QStringLiteral("Customize"));
+        m_customize->setToolTip(on ? QStringLiteral("Puts the list of cards away. The cards stay as they are now.") : QStringLiteral("Choose which cards there are, and move and size them."));
         m_customize->setObjectName(on ? QStringLiteral("primary") : QString());
         m_customize->style()->unpolish(m_customize);
         m_customize->style()->polish(m_customize);
@@ -252,10 +253,11 @@ void OverviewPage::addCards()
         return [this, r, look, empty](QVBoxLayout* l) { *r = rowsCard(l, look, QString::fromUtf8(empty)); };
     };
     const auto q = [](const char* t) { return QString::fromUtf8(t); };
+    const auto page = [this](const char* key) { return [this, key = QString::fromLatin1(key)] { emit pageWanted(key); }; };
 
     // Server
     m_board->add(Kind{.id = q("drives"), .name = q("Drives"), .group = server, .usual = QRect(0, 0, 7, 3), .least = QSize(3, 2), .fill = list(&m_drives, Rows::Bars),
-                      .tip = q("Every drive in the server with its free space. A new one shows up by itself.")});
+                      .tip = q("Every drive in the server with its free space. A new one shows up by itself."), .opens = page("server"), .page = q("Files")});
     m_board->add(Kind{.id = q("cpu"), .name = q("Processor"), .group = server, .usual = QRect(7, 0, 2, 3), .fill = [this](QVBoxLayout* l) {
                           l->addWidget(m_cpu = new Number, 1);
                           m_busiest = rowsCard(l, Rows::Facts);
@@ -273,10 +275,10 @@ void OverviewPage::addCards()
                           m_heatRows = rowsCard(l, Rows::Facts);
                       },
                       .parts = {{q("others"), q("Every Sensor")}}, .partsOff = {q("others")}, .tip = q("The processor's temperature, and the other sensors'.")});
-    m_board->add(Kind{.id = q("speed"), .name = q("Network Speed"), .group = server, .usual = QRect(0, 0, 5, 3), .atStart = false, .fill = number(&m_speed), .tip = q("What comes in and goes out, in one card.")});
+    m_board->add(Kind{.id = q("speed"), .name = q("Network Speed"), .group = server, .usual = QRect(0, 0, 4, 3), .atStart = false, .fill = number(&m_speed), .tip = q("What comes in and goes out, in one card.")});
     m_board->add(Kind{.id = q("in"), .name = q("Coming In"), .group = server, .usual = QRect(7, 3, 2, 2), .fill = number(&m_in), .tip = q("How fast data arrives at the server.")});
     m_board->add(Kind{.id = q("out"), .name = q("Going Out"), .group = server, .usual = QRect(9, 3, 3, 2), .fill = number(&m_out), .tip = q("How fast data leaves the server.")});
-    m_board->add(Kind{.id = q("hardware"), .name = q("Hardware"), .group = server, .usual = QRect(0, 7, 7, 3), .least = QSize(3, 2), .fill = list(&m_hardware, Rows::Facts),
+    m_board->add(Kind{.id = q("hardware"), .name = q("Hardware"), .group = server, .usual = QRect(0, 5, 4, 2), .least = QSize(3, 2), .fill = list(&m_hardware, Rows::Facts),
                       .parts = {{q("processor"), q("Processor")}, {q("graphics"), q("Graphics")}, {q("memory"), q("Memory")}, {q("board"), q("Board")}, {q("system"), q("System")}, {q("kernel"), q("Kernel")}},
                       .tip = q("What is built in, and the system it runs.")});
     m_board->add(Kind{.id = q("up"), .name = q("Up For"), .group = server, .usual = QRect(9, 5, 3, 2), .fill = number(&m_up), .tip = q("How long it has been running since its last restart.")});
@@ -291,37 +293,35 @@ void OverviewPage::addCards()
                       },
                       .tip = q("Updates that are waiting for the server's system.")});
     // Activity
-    m_board->add(Kind{.id = q("now"), .name = q("Happening Now"), .group = activity, .usual = QRect(0, 3, 7, 4), .least = QSize(3, 2),
+    m_board->add(Kind{.id = q("now"), .name = q("Happening Now"), .group = activity, .usual = QRect(0, 3, 7, 2), .least = QSize(3, 2),
                       .fill = list(&m_now, Rows::Table, "Nothing is being downloaded, copied, watched or updated right now."),
                       .parts = {{q("app"), q("What Packrat Does")}, {q("server"), q("Copies on the Server")}, {q("watching"), q("Who Is Watching")}, {q("upkeep"), q("Updates and Backups")}},
                       .tip = q("Downloads, uploads, copies, updates, and what is being watched.")});
     m_board->add(Kind{.id = q("transfers"), .name = q("Transfers"), .group = activity, .usual = QRect(0, 0, 6, 3), .atStart = false, .least = QSize(3, 2),
-                      .fill = list(&m_transfers, Rows::Table, "No files are on their way."), .tip = q("Files on their way to the server, from it, and inside it.")});
+                      .fill = list(&m_transfers, Rows::Table, "No files are on their way."), .tip = q("Files on their way to the server, from it, and inside it."), .opens = page("transfer"), .page = q("Transfer")});
     m_board->add(Kind{.id = q("torrents"), .name = q("Torrents"), .group = activity, .usual = QRect(0, 0, 6, 3), .atStart = false, .least = QSize(3, 2),
-                      .fill = list(&m_torrents, Rows::Table, "No torrent is downloading."), .tip = q("The torrents that are downloading.")});
+                      .fill = list(&m_torrents, Rows::Table, "No torrent is downloading."), .tip = q("The torrents that are downloading."), .opens = page("torrents"), .page = q("Torrents")});
     m_board->add(Kind{.id = q("watching"), .name = q("Who Is Watching"), .group = activity, .usual = QRect(0, 0, 6, 3), .atStart = false, .least = QSize(3, 2),
-                      .fill = list(&m_watching, Rows::Table, "Nobody is watching right now."), .tip = q("What Jellyfin is playing, and for whom.")});
+                      .fill = list(&m_watching, Rows::Table, "Nobody is watching right now."), .tip = q("What Jellyfin is playing, and for whom."), .opens = page("jellyfin"), .page = q("Jellyfin")});
     m_board->add(Kind{.id = q("people"), .name = q("Signed In"), .group = activity, .usual = QRect(0, 0, 4, 3), .atStart = false, .least = QSize(3, 2),
                       .fill = list(&m_people, Rows::Table, "Nobody is signed in on the server's console."), .tip = q("Who has a console open on the server, and from where.")});
     // Services
-    m_board->add(Kind{.id = q("connections"), .name = q("Connections"), .group = services, .usual = QRect(7, 7, 5, 3), .least = QSize(3, 2), .fill = list(&m_connections, Rows::Facts),
-                      .parts = {{q("way"), q("Connected Through")}, {q("tailscale"), q("Tailscale")}, {q("internet"), q("Internet")}, {q("jellyfin"), q("Jellyfin")}, {q("docker"), q("Docker")}, {q("sharing"), q("File Sharing")}},
+    m_board->add(Kind{.id = q("connections"), .name = q("Connections"), .group = services, .usual = QRect(4, 5, 3, 2), .least = QSize(3, 2), .fill = list(&m_connections, Rows::Facts),
+                      .parts = {{q("way"), q("Reached By")}, {q("tailscale"), q("Tailscale")}, {q("internet"), q("Internet")}, {q("jellyfin"), q("Jellyfin")}, {q("docker"), q("Docker")}, {q("sharing"), q("File Sharing")}},
                       .tip = q("How this PC reaches the server, and which of its services run.")});
-    m_board->add(Kind{.id = q("containers"), .name = q("Docker Containers"), .group = services, .usual = QRect(0, 0, 5, 4), .atStart = false, .least = QSize(3, 2),
-                      .fill = list(&m_containers, Rows::Table, "No containers."), .tip = q("Every container and whether it runs.")});
-    m_board->add(Kind{.id = q("jellyfin"), .name = q("Jellyfin"), .group = services, .usual = QRect(0, 0, 4, 3), .atStart = false, .least = QSize(3, 2), .fill = list(&m_jellyfinRows, Rows::Facts), .tip = q("The media server: whether it runs, and what it holds.")});
-    m_board->add(Kind{.id = q("tailscale"), .name = q("Tailscale"), .group = services, .usual = QRect(0, 0, 4, 3), .atStart = false, .least = QSize(3, 2), .fill = list(&m_tailscaleRows, Rows::Facts), .tip = q("Your private network, on this PC and on the server.")});
+    m_board->add(Kind{.id = q("containers"), .name = q("Docker Containers"), .group = services, .usual = QRect(0, 0, 6, 3), .atStart = false, .least = QSize(3, 2),
+                      .fill = list(&m_containers, Rows::Table, "No containers."), .tip = q("Every container and whether it runs."), .opens = page("docker"), .page = q("Docker")});
+    m_board->add(Kind{.id = q("jellyfin"), .name = q("Jellyfin"), .group = services, .usual = QRect(0, 0, 4, 3), .atStart = false, .least = QSize(3, 2), .fill = list(&m_jellyfinRows, Rows::Facts), .tip = q("The media server: whether it runs, and what it holds."), .opens = page("jellyfin"), .page = q("Jellyfin")});
+    m_board->add(Kind{.id = q("tailscale"), .name = q("Tailscale"), .group = services, .usual = QRect(0, 0, 4, 3), .atStart = false, .least = QSize(3, 2), .fill = list(&m_tailscaleRows, Rows::Facts), .tip = q("The private network, on this PC and on the server."), .opens = page("tailscale"), .page = q("Tailscale")});
     m_board->add(Kind{.id = q("vpn"), .name = q("VPN"), .group = services, .usual = QRect(0, 0, 4, 3), .atStart = false, .least = QSize(3, 2), .fill = [this](QVBoxLayout* l) {
                           l->addWidget(m_vpnState = new Number, 1);
                           m_vpnButton = new QPushButton;
                           connect(m_vpnButton, &QPushButton::clicked, this, [this] {
-                              const Side v = m_vpn ? m_vpn() : Side();
-                              if (v.known) emit vpnWanted(!v.on);
-                              else emit pageWanted(QStringLiteral("vpn"));
+                              if (const Side v = m_vpn ? m_vpn() : Side(); v.known) emit vpnWanted(!v.on);
                           });
                           l->addWidget(m_vpnButton, 0, Qt::AlignLeft);
                       },
-                      .tip = q("This PC's VPN, with its switch.")});
+                      .tip = q("This PC's VPN, with its switch."), .opens = page("vpn"), .page = q("VPN")});
 }
 
 void OverviewPage::showParts(const QString& id)
@@ -720,7 +720,7 @@ void OverviewPage::showCards()
         QList<Row> l;
         for (const Watcher& w : jf.watching) l << Row{.name = w.title, .text = w.who, .right = w.paused ? q("Paused") : QString(), .share = w.share, .key = q("jellyfin"), .tip = w.detail};
         if (jf.known) m_watching->setEmptyText(QStringLiteral("Nobody is watching right now."));
-        else m_watching->setEmptyText(jf.hint, QStringLiteral("Open the Jellyfin Page"), q("jellyfin"));
+        else m_watching->setEmptyText(jf.hint);
         m_watching->setRows(l);
     }
     if (m_people) {
@@ -737,7 +737,7 @@ void OverviewPage::showCards()
             if (part("connections", QString::fromLatin1(id)) && !text.isEmpty()) l << Row{.name = name, .text = text, .tone = tone, .key = key, .tip = tip};
         };
         const QString ok = q("ok"), warn = q("warn"), err = q("err");
-        add("way", q("Connected Through"), m_sample ? q("Home network") : m_conn->route().tailscale ? q("Tailscale") : q("Home network"), ok, {}, m_sample ? QString() : m_conn->route().host);
+        add("way", q("Reached By"), m_sample ? q("Home network") : m_conn->route().tailscale ? q("Tailscale") : q("Home network"), ok, {}, m_sample ? QString() : m_conn->route().host);
         add("tailscale", q("Tailscale"), m_facts.tailscale.isEmpty() ? QString() : m_facts.tailscale == QLatin1String("off") ? q("Off") : q("On"), m_facts.tailscale == QLatin1String("off") ? warn : ok, q("tailscale"));
         add("internet", q("Internet"), !m_facts.internetAsked ? QString() : m_facts.internet < 0 ? q("No answer") : QStringLiteral("%1 ms").arg(m_facts.internet, 0, 'f', m_facts.internet < 10 ? 1 : 0), m_facts.internet < 0 ? err : ok, {},
             QStringLiteral("From the server, not from this PC."));
@@ -777,13 +777,14 @@ void OverviewPage::showCards()
         QList<Row> l;
         l << Row{.name = q("This PC"), .text = !ts.known ? q("Not checked yet") : ts.state, .tone = ts.on ? q("ok") : QString(), .key = q("tailscale")};
         l << Row{.name = q("Server"), .text = m_facts.tailscale.isEmpty() ? q("Not installed") : m_facts.tailscale == QLatin1String("off") ? q("Off") : m_facts.tailscale, .tone = m_facts.tailscale.isEmpty() || m_facts.tailscale == QLatin1String("off") ? QString() : q("ok"), .key = q("tailscale")};
-        if (!ts.detail.isEmpty()) l << Row{.name = q("Devices"), .text = ts.detail, .key = q("tailscale")};
+        if (!ts.detail.isEmpty()) l << Row{.name = q("Machines"), .text = ts.detail, .key = q("tailscale")};
         m_tailscaleRows->setRows(l);
     }
     if (m_vpnState) {
         const Side v = m_vpn ? m_vpn() : Side();
         m_vpnState->setNumber(v.known ? v.state : q("Not Set Up"), v.detail, v.on ? q("ok") : QString());
-        m_vpnButton->setText(!v.known ? q("Open the VPN Page") : v.on ? q("Disconnect") : q("Connect"));
+        m_vpnButton->setText(v.on ? q("Disconnect") : q("Connect"));
+        m_vpnButton->setVisible(v.known);
         m_vpnButton->setEnabled(!v.busy);
     }
 }
@@ -895,7 +896,7 @@ void OverviewPage::showSampleForScreenshot()
     }
     m_lastSample.start();
     m_vpn = [] { return Side{true, false, false, QStringLiteral("Disconnected"), QStringLiteral("ExpressVPN")}; };
-    m_tailscale = [] { return Side{true, true, false, QStringLiteral("On"), QStringLiteral("4 of 6 online")}; };
+    m_tailscale = [] { return Side{true, true, false, QStringLiteral("On"), QStringLiteral("4 of 6 connected")}; };
     m_jellyfin = [] {
         Jellyfin j;
         j.known = true;

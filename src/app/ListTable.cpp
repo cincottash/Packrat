@@ -66,7 +66,7 @@ void HoverDelegate::paint(QPainter* p, const QStyleOptionViewItem& option, const
     // Shortened in the middle: names and paths only. A size or a status dragged narrow keeps its start ("1.4…").
     if (m_table->isNeverCut(i.column())) o.textElideMode = Qt::ElideRight;
     if (i.row() == m_table->hoverRow() && !m_table->selecting()) {
-        QColor c = o.palette.color(QPalette::Highlight);
+        QColor c = QApplication::palette().color(QPalette::Highlight);   // (a list's own may be a softer one)
         const bool selected = o.state & QStyle::State_Selected;
         if (!selected) {
             c.setAlphaF(0.22);
@@ -844,7 +844,7 @@ void ListTable::paintEvent(QPaintEvent* e)
     if (last < 0) last = model()->rowCount() - 1;
     QPainter p(vp);
     const QPalette& pal = palette();
-    QColor hover = pal.color(QPalette::Highlight);
+    QColor hover = QApplication::palette().color(QPalette::Highlight);
     hover.setAlphaF(0.22);
     for (int r = first; r <= last; ++r) {
         if (isRowHidden(r)) continue;

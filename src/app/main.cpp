@@ -165,7 +165,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         side.on = now.state == QLatin1String("Running");
         side.state = side.on ? QStringLiteral("On") : now.state == QLatin1String("NeedsLogin") ? QStringLiteral("Not Signed In") : QStringLiteral("Off");
         const auto online = std::count_if(now.peers.cbegin(), now.peers.cend(), [](const core::TailscaleDevice& d) { return d.online; });
-        if (side.on) side.detail = QStringLiteral("%1 of %2 online").arg(online + 1).arg(now.peers.size() + 1);   // (this PC is one)
+        if (side.on) side.detail = QStringLiteral("%1 of %2 connected").arg(online + 1).arg(now.peers.size() + 1);   // (this PC is one)
         return side;
     });
     overview->setVpn([vpn] {

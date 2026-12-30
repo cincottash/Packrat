@@ -1,17 +1,44 @@
 #include "Dashboard.h"
 
 #include "DashParts.h"
+#include "FileIcons.h"
 
 #include <QCheckBox>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
+#include <QPainter>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSignalBlocker>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+namespace {
+
+// The soft shadow of the list where it lies over the cards. Painted here and not by a graphics effect: that one draws
+// the whole list anew, through a picture, with every change in it.
+class Shade : public QWidget
+{
+public:
+    static constexpr int kWide = 16;
+    explicit Shade(QWidget* parent) : QWidget(parent) { setAttribute(Qt::WA_TransparentForMouseEvents); }
+
+protected:
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(0, 0, 0, 5));
+        const QRectF list = QRectF(rect()).adjusted(kWide, kWide, -kWide, -kWide);
+        for (int i = 1; i < kWide - 2; ++i) p.drawRoundedRect(list.adjusted(-i, 2 - i, i, 2 + i), 8 + i, 8 + i);
+    }
+};
+
+} // namespace
 
 Dashboard::Dashboard(Settings& s, const QString& key, QWidget* parent) : QWidget(parent)
 {
@@ -27,6 +54,8 @@ Dashboard::Dashboard(Settings& s, const QString& key, QWidget* parent) : QWidget
     m_area->setWidget(m_grid);
     h->addWidget(m_area, 1);
 
+    m_shade = new Shade(this);
+    m_shade->hide();
     m_list = new QFrame;
     m_list->setObjectName(QStringLiteral("card"));
     m_list->setFixedWidth(276);
@@ -36,10 +65,23 @@ Dashboard::Dashboard(Settings& s, const QString& key, QWidget* parent) : QWidget
     auto* title = new QLabel(QStringLiteral("CARDS"));
     title->setObjectName(QStringLiteral("cardTitle"));
     title->setFixedHeight(22);                            // (on one line with the cards' own titles)
-    v->addWidget(title);
-    m_held = new QLabel(QStringLiteral("Lock Cards is on, at the top of the window: no card comes, goes or moves until it is off."));
+    m_side = new QToolButton;
+    m_side->setObjectName(QStringLiteral("link"));
+    m_side->setCursor(Qt::PointingHandCursor);
+    m_side->hide();
+    connect(m_side, &QToolButton::clicked, this, [this] {
+        m_atLeft = !m_atLeft;
+        placeList();
+    });
+    auto* head = new QHBoxLayout;
+    head->setContentsMargins(0, 0, 6, 0);
+    head->addWidget(title, 1);
+    head->addWidget(m_side);
+    v->addLayout(head);
+    m_held = new QLabel(QStringLiteral("Cards are locked. Untick Lock Cards at the top to change them."));
     m_held->setObjectName(QStringLiteral("muted"));
     m_held->setWordWrap(true);
+    m_held->setContentsMargins(0, 0, 8, 8);
     m_held->hide();
     v->addWidget(m_held);
     auto* rows = new QWidget;
@@ -58,6 +100,10 @@ Dashboard::Dashboard(Settings& s, const QString& key, QWidget* parent) : QWidget
     m_list->hide();
     h->addWidget(m_list);
 
+    // The list isn't in the way of a card in the hand.
+    connect(m_grid, &DashGrid::heldChanged, this, [this](bool held) {
+        if (m_customizing && m_over) showList(!held);
+    });
     connect(m_undo, &QPushButton::clicked, m_grid, &DashGrid::undo);
     connect(m_reset, &QPushButton::clicked, m_grid, &DashGrid::reset);
     connect(m_grid, &DashGrid::partsKnown, this, &Dashboard::showTicks);
@@ -147,13 +193,41 @@ void Dashboard::setLocked(bool locked)
     showTicks();
 }
 
-// In a window with little room the cards keep their widths while the list is beside them, and can be scrolled sideways:
-// squeezed into what is left, their titles were cut to a letter.
+// In a window with little room the list lies over the cards, at their right or left: squeezed into what is left beside
+// it, their titles were cut to a letter.
 void Dashboard::giveRoom()
 {
-    const bool narrow = m_customizing && width() < 1180;
-    m_area->setHorizontalScrollBarPolicy(narrow ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
-    m_grid->setMinimumWidth(narrow ? qMin(width(), 900) : 0);
+    const bool over = m_customizing && width() < 1180;
+    if (over != m_over) {
+        m_over = over;
+        if (over) {
+            layout()->removeWidget(m_list);
+        } else {
+            static_cast<QHBoxLayout*>(layout())->addWidget(m_list);
+        }
+        m_side->setVisible(over);
+        m_shade->setVisible(over && !m_list->isHidden());
+    }
+    placeList();
+}
+
+void Dashboard::placeList()
+{
+    if (!m_over) return;
+    const QScrollBar* bar = m_area->verticalScrollBar();
+    const int beside = bar->maximum() > 0 ? bar->sizeHint().width() + 2 : 0;
+    m_list->setGeometry(m_atLeft ? 0 : width() - m_list->width() - beside, 0, m_list->width(), height());
+    m_shade->setGeometry(m_list->geometry().adjusted(-Shade::kWide, -Shade::kWide, Shade::kWide, Shade::kWide));
+    m_shade->raise();
+    m_list->raise();
+    m_side->setText(m_atLeft ? QStringLiteral("To the Right") : QStringLiteral("To the Left"));
+    m_side->setToolTip(QStringLiteral("Moves this list to the other side, to reach the cards under it."));
+}
+
+void Dashboard::showList(bool shown)
+{
+    m_list->setVisible(shown);
+    m_shade->setVisible(shown && m_over);
 }
 
 void Dashboard::resizeEvent(QResizeEvent* e)
@@ -168,7 +242,8 @@ void Dashboard::setCustomizing(bool on)
     m_customizing = on;
     giveRoom();
     m_grid->setCustomizing(on);
-    m_list->setVisible(on);
+    showList(on);
+    placeList();
     showTicks();
     emit customizingChanged(on);
 }

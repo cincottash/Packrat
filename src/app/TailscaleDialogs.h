@@ -21,11 +21,13 @@ public:
     AskDialog(const QString& title, const QString& okText, QWidget* parent, bool danger = false);
     QVBoxLayout* body() const { return m_body; }
     QLabel* say(const QString& text, bool muted = false);
+    void question(const QString& text, const QString& more);          // as asks::sure: a sign, the question, what it means
     QFormLayout* form();                                              // a form in the body, and its rows:
     // A field with a line under it, as wide as the field: a muted hint, and in its place, in red, what's wrong. The line has
     // its room from the start (so many lines), so nothing moves. Under the first field stands what the work came to nothing for.
     QLabel* row(QFormLayout* f, const QString& label, QWidget* field, const QString& hint = QString(), int lines = 1);
-    static void setHint(QLabel* line, const QString& text, bool wrong = false);
+    static void setHint(QLabel* line, const QString& text, bool wrong = false);   // wrong: its field gets a red border too
+    QLabel* over(const QString& label, QLineEdit* field, const QString& hint = QString());   // one field alone, its label over it, as in asks::name
     void command(const QString& text);                                // one to type elsewhere: on a line of its own, with Copy
     void setWork(std::function<void(Tailnet::Done)> work) { m_work = std::move(work); }
     void setBusyText(const QString& text) { m_busyText = text; }     // while the work goes on, beside the buttons
@@ -48,6 +50,7 @@ private:
     void showProblem(const QString& text);
     QVBoxLayout* m_body;
     QLabel *m_doing, *m_error;
+    QLabel* under(QVBoxLayout* v, QWidget* field, const QString& hint, int lines);
     QLabel* m_under = nullptr;                                        // the line of the first field
     QString m_why;
     QPushButton *m_ok, *m_cancel;

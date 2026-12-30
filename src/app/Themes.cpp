@@ -1,6 +1,7 @@
 #include "Themes.h"
 
 #include "BaseStyle.h"
+#include "FileViews.h"
 
 #include <QApplication>
 #include <QColor>
@@ -79,7 +80,8 @@ QMenu::indicator:exclusive:checked:selected { image: url(@tick); }
 QMenu::right-arrow { image: url(@right); width: 12px; height: 12px; right: 6px; }
 QMenu::right-arrow:selected { image: url(@open); }
 /* A question or a message: what it is about first, larger; then the rest. */
-QMessageBox, QInputDialog { background: @card; }
+QMessageBox, QInputDialog, QDialog#ask { background: @card; }
+QDialog#ask QLabel[heading="true"] { font-size: 12pt; font-weight: 600; }
 QMessageBox QLabel, QInputDialog QLabel { background: transparent; }
 QMessageBox QLabel#qt_msgbox_label, QMessageBox QLabel#qt_msgbox_informativelabel { min-width: 400px; }
 QMessageBox QLabel#qt_msgbox_label[heading="true"] { font-size: 12pt; font-weight: 600; }
@@ -155,6 +157,7 @@ QTextEdit#activity { background: @log_bg; border: 1px solid @border; border-radi
     font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; padding: 4px; }
 QTableView { background: @input; alternate-background-color: @log_bg; border: 1px solid @border; border-radius: 6px;
     gridline-color: @border; selection-background-color: @accent; selection-color: @accent_text; outline: none; }
+QTableView[soft="true"] { selection-background-color: @chosen; selection-color: @text; }   /* (as the Files page's rows) */
 QTableView::item { padding: 2px 6px; }
 QTreeView { background: @input; border: 1px solid @border; border-radius: 6px; outline: none; }
 QTreeView::item { padding: 2px 6px; }
@@ -342,6 +345,7 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     };
     s.replace(QStringLiteral("@soft"), over("accent", 0.28));
     s.replace(QStringLiteral("@faint_accent"), over("accent", 0.16));
+    s.replace(QStringLiteral("@chosen"), fileviews::chosenColor(palette(t)).name());
     s.replace(QStringLiteral("@faint"), over("text", 0.07));
     s.replace(QStringLiteral("@scroll"), over("text", flat ? 0.6 : 0.24));
     s.replace(QStringLiteral("@accent_hover"), accentHover(t));

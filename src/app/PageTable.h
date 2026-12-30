@@ -43,6 +43,7 @@ inline ListTable* table(QObject* owner, const QStringList& headers, QStandardIte
     sort->setSourceModel(m);
     sort->setSortRole(kSortRole);
     auto* t = new ListTable;
+    t->setProperty("soft", true);                   // its chosen rows (Themes.cpp)
     t->setModel(sort);
     t->setMinimumHeight(120);
     *model = m;

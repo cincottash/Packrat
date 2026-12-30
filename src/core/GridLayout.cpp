@@ -139,6 +139,31 @@ Layout removed(const Layout& l, const QString& id, int columns)
     return tidy(out, columns);
 }
 
+Layout closed(const Layout& l, int columns, const QString& stays)
+{
+    Layout out = tidy(l, columns);
+    for (bool other = true; other;) {                   // (cards only go up: this ends)
+        other = false;
+        Layout order = out;
+        sortByPlace(order);
+        for (const Cell& c : std::as_const(order)) {
+            if (c.fixed || c.id == stays) continue;
+            bool found = false;
+            for (int y = 0; y < c.y && !found; ++y)
+                for (int x = 0; x + c.w <= columns && !found; ++x) {
+                    Cell to = c;
+                    to.x = x;
+                    to.y = y;
+                    if (!free(out, to)) continue;
+                    out[indexOf(out, c.id)] = to;
+                    found = other = true;
+                }
+        }
+        out = tidy(out, columns);
+    }
+    return out;
+}
+
 Layout narrowed(const Layout& l, int from, int to)
 {
     // As they are read, each at the first place that has room. A card of half the width or more takes all of it, a
