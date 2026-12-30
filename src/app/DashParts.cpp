@@ -1,6 +1,7 @@
 #include "DashParts.h"
 
 #include "FileIcons.h"
+#include "Themes.h"
 
 #include <QHelpEvent>
 #include <QMouseEvent>
@@ -23,8 +24,17 @@ QColor thin(const QPalette& pal, double share)
     return c;
 }
 
+// The theme these colors are of; none while another one is only looked at in the menu.
+static const themes::Theme* themeOf(const QPalette& pal)
+{
+    const themes::Theme* t = themes::now();
+    return t && QColor(t->c(QStringLiteral("text"))).rgb() == pal.color(QPalette::WindowText).rgb() ? t : nullptr;
+}
+
 QColor tone(const QPalette& pal, const QString& name)
 {
+    if (name == QLatin1String("ok"))                      // one green in the whole app: the theme's own
+        if (const themes::Theme* t = themeOf(pal)) return QColor(t->c(name));
     // (from the text: in a scrolled area the background roles are see-through, which reads as black)
     const bool dark = pal.color(QPalette::WindowText).lightnessF() > 0.5;
     if (name == QLatin1String("ok")) return dark ? QColor(0x4a, 0xde, 0x80) : QColor(0x16, 0x80, 0x3d);

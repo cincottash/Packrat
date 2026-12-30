@@ -556,7 +556,7 @@ QList<LogEntry> parseLog(const QByteArray& json)
 
 // ---------------------------------------------------------------------------------------------------------------
 
-QString Key::shown() const { return description.isEmpty() ? kindText() : QStringLiteral("%1 \"%2\"").arg(kindText(), description); }
+QString Key::shown() const { return description.isEmpty() ? kindText() : QStringLiteral("%1 “%2”").arg(kindText(), description); }
 bool Key::over() const { return invalid || (expires.isValid() && expires < QDateTime::currentDateTimeUtc()); }
 
 QString LogEntry::detailText() const

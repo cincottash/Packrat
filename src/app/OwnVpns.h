@@ -37,6 +37,7 @@ public:
     void setWatched(bool on);                              // the page is shown: looked at every few seconds
     void look();
     QString add(const QString& file, QString* key = nullptr);   // empty; or why it can't be added
+    QString fileProblem(const QString& file, QString* kind = nullptr) const;   // likewise, without adding it; kind: "wireguard", "openvpn"
     QString rename(const QString& key, const QString& name);    // likewise
     QString nameProblem(const QString& key, const QString& name) const;   // why it can't be called so; empty: it can
     QString remove(const QString& key);                    // from the list; the file stays. What putBack() takes; empty: it wasn't

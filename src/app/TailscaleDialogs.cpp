@@ -449,7 +449,7 @@ QString suffixOf(const Tailnet& net)
 
 AskDialog* key(Tailnet& net, QWidget* parent)
 {
-    auto* d = new AskDialog(QStringLiteral("Connect to Tailscale"), QStringLiteral("Connect"), parent);
+    auto* d = new AskDialog(QStringLiteral("Connect With a Key"), QStringLiteral("Connect"), parent);
     d->say(QStringLiteral("With a key from Tailscale's website, this page shows and does what the website can. The key is made once."));
     QFormLayout* f = d->form();
     auto* choice = new QComboBox;
@@ -466,7 +466,7 @@ AskDialog* key(Tailnet& net, QWidget* parent)
     QLabel* under = d->row(f, QStringLiteral("Key"), e, QString(), 2);
     d->say(QStringLiteral("The key is kept in %1 and sent only to api.tailscale.com. It can be taken back at any time, on the page of the website where it was made.").arg(secrets::where()), true);
     auto check = [=] {
-        AskDialog::setHint(under, QStringLiteral("It starts with \"%1\".").arg(core::ts::keyKinds().at(choice->currentIndex()).begins));
+        AskDialog::setHint(under, QStringLiteral("It starts with “%1”.").arg(core::ts::keyKinds().at(choice->currentIndex()).begins));
         d->setReady(!e->text().trimmed().isEmpty(), QStringLiteral("Paste the key first."));
     };
     QObject::connect(choice, &QComboBox::currentIndexChanged, d, [=](int i) {

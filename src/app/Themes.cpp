@@ -91,6 +91,7 @@ QFrame#header { border-bottom: 1px solid @border; }
 QFrame#bottomBar { border-top: 1px solid @border; }
 QFrame#card { background: @card; border: 1px solid @border; border-radius: 8px; }
 QFrame#card[held="true"] { border: 1px solid @accent; }
+QFrame#card[over="true"] { border-color: @muted; }   /* the list of cards, lying over them */
 QFrame#card QLabel, QFrame#card QCheckBox, QFrame#card QRadioButton { background: transparent; }
 QLabel#appTitle { font-size: 13pt; font-weight: 600; }
 QLabel#cardTitle { color: @muted; font-size: 8.5pt; font-weight: 700; letter-spacing: 0.6px; }
@@ -263,6 +264,8 @@ QToolButton#fileTool[danger="true"] { color: @err; }
 QToolButton#primary { background: @accent; color: @accent_text; border: none; border-radius: 7px; font-weight: 600; padding: 7px 14px; }
 QToolButton#primary:hover { background: @accent_hover; }
 QToolButton#primary[popupMode="1"] { padding-right: 32px; }
+QToolButton#primary[popupMode="2"] { padding-right: 26px; }
+QToolButton#primary::menu-indicator { image: url(@menuarrow); }
 QToolButton#primary::menu-button { border: none; border-left: 1px solid @accent_hover; border-top-right-radius: 7px; border-bottom-right-radius: 7px; width: 22px; }
 QToolButton#primary::menu-button:hover { background: @accent_hover; }
 QToolButton#primary:disabled { background: @track; color: @muted; }
@@ -333,7 +336,15 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
 )");
     // Cards as dark as the page (High Contrast): the chosen tab is told by its outline.
     const bool flat = t.c(QStringLiteral("bg")) == t.c(QStringLiteral("card"));
-    if (flat) s += QStringLiteral("QTabBar#fileTabs::tab:selected { border: 1px solid @border; border-bottom: none; }\n");
+    if (flat) {
+        s += QStringLiteral("QTabBar#fileTabs::tab:selected { border: 1px solid @border; border-bottom: none; }\n");
+        // ... and what can't be used now by a dashed line and grey letters (7 to 1): white ones a little less white looked alike.
+        s += QStringLiteral("QPushButton:disabled, QToolButton#tool:disabled, QPushButton#primary:disabled, QPushButton#record:disabled, QToolButton#primary:disabled"
+                            " { background: transparent; color: #949494; border: 1px dashed #949494; }\n"
+                            "QToolButton#link:disabled, QToolButton#fileTool:disabled, QMenu::item:disabled, QCheckBox:disabled, QRadioButton:disabled,"
+                            " QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled { color: #949494; }\n"
+                            "QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled { border: 1px dashed #949494; }\n");
+    }
     else if (t.c(QStringLiteral("log_bg")) == t.c(QStringLiteral("card")))
         s += QStringLiteral("QTabBar#fileTabs[over=\"terminal\"]::tab:selected { border: 1px solid @border; border-bottom: none; }\n");
     // The accent and the text, faint, over the background: a chosen button, a tab under the pointer.
@@ -359,6 +370,7 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     s.replace(QStringLiteral("@size"), QString::number(QApplication::font().pointSizeF()));
     const bool darkTheme = !isLight(t.c("bg"));
     s.replace(QStringLiteral("@open"), isLight(t.c("accent_text")) ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));
+    s.replace(QStringLiteral("@menuarrow"), isLight(t.c("accent_text")) ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
     s.replace(QStringLiteral("@down"), darkTheme ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
     s.replace(QStringLiteral("@left"), darkTheme ? QStringLiteral(":/left_light.svg") : QStringLiteral(":/left_dark.svg"));
     s.replace(QStringLiteral("@right"), darkTheme ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));

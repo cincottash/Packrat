@@ -42,7 +42,7 @@ QString tagProblem(const QStringList& tags)
 {
     static const QRegularExpression ok(QStringLiteral("^tag:[A-Za-z][A-Za-z0-9-]*$"));
     for (const QString& t : tags)
-        if (!ok.match(t).hasMatch()) return QStringLiteral("\"%1\" isn't a tag: only letters, digits and dashes, a letter first.").arg(QString(t).remove(QLatin1String("tag:")));
+        if (!ok.match(t).hasMatch()) return QStringLiteral("“%1” isn't a tag: only letters, digits and dashes, a letter first.").arg(QString(t).remove(QLatin1String("tag:")));
     return {};
 }
 
@@ -63,7 +63,7 @@ QString portProblem(const QString& text)
     for (const QString& p : list) {
         bool ok = false;
         const int n = p.mid(4).toInt(&ok);
-        if (!ok || n < 1 || n > 65535) return QStringLiteral("\"%1\" isn't a port.").arg(p.mid(4));
+        if (!ok || n < 1 || n > 65535) return QStringLiteral("“%1” isn't a port.").arg(p.mid(4));
     }
     return {};
 }

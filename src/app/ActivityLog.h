@@ -13,8 +13,10 @@ public:
     void add(const QString& text, const QString& tone = {});   // now; tone "err": red, "warn": yellow
     void setLines(const QStringList& lines);                    // all of it anew: "3:05 AM  Connected."
     int count() const { return int(m_all.size()); }
+    static QString nothingYet();                                // what stands there while it is empty
 
 protected:
+    void paintEvent(QPaintEvent* e) override;
     void changeEvent(QEvent* e) override;                       // another theme: its colors
 
 private:

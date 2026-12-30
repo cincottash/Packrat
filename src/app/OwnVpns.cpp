@@ -359,39 +359,48 @@ void OwnVpns::put(QList<Vpn> now)
 
 void OwnVpns::keep() { m_s.save(appdata::settingsFile()); }
 
-QString OwnVpns::add(const QString& file, QString* key)
+QString OwnVpns::fileProblem(const QString& file, QString* kind) const
 {
     const QFileInfo info(file);
     if (!info.isFile()) return QStringLiteral("There is no file %1.").arg(QDir::toNativeSeparators(file));
     if (info.size() > 1024 * 1024) return QStringLiteral("%1 is too large for a VPN's file.").arg(info.fileName());
     const Config c = readConfig(file, readAll(file));
     if (!c.problem.isEmpty()) return c.problem;
+    if (kind) *kind = c.kind;
+    if (byNetworkManager()) return {};
+    // WireGuard names the connection after the file, and takes only some signs in it.
+    static const QRegularExpression takes(QStringLiteral("^[a-zA-Z0-9_=+.-]{1,32}$"));
+    if (c.kind == QLatin1String("wireguard") && !takes.match(info.completeBaseName()).hasMatch())
+        return QStringLiteral("WireGuard takes only letters, digits and _ = + . - in a file's name, 32 at most, and no spaces. Rename %1 first.").arg(info.fileName());
+    for (const QString& one : std::as_const(m_s.ownVpns))
+        if (const QStringList f = one.split(QLatin1Char('\t')); f.value(2).compare(info.absoluteFilePath(), Qt::CaseInsensitive) == 0)
+            return QStringLiteral("%1 is in the list already, as %2.").arg(info.fileName(), f.value(1));
+    return {};
+}
+
+QString OwnVpns::add(const QString& file, QString* key)
+{
+    const QFileInfo info(file);
+    QString kind;
+    if (const QString why = fileProblem(file, &kind); !why.isEmpty()) return why;
     if (byNetworkManager()) {
         const QString tool = nmcli();
         if (tool.isEmpty()) return QStringLiteral("NetworkManager's nmcli wasn't found: it does the connecting on Linux.");
-        runTool(this, tool, {QStringLiteral("connection"), QStringLiteral("import"), QStringLiteral("type"), c.kind, QStringLiteral("file"), info.absoluteFilePath()}, 20000,
+        runTool(this, tool, {QStringLiteral("connection"), QStringLiteral("import"), QStringLiteral("type"), kind, QStringLiteral("file"), info.absoluteFilePath()}, 20000,
                 [this, name = info.fileName()](int code, const QString& out, const QString& err) {
                     emit message(code == 0 ? QStringLiteral("%1 is added.").arg(name) : QStringLiteral("NetworkManager didn't take %1: %2").arg(name, (err + out).simplified().left(200)), false, code != 0);
                     look();
                 });
         return {};
     }
-    // WireGuard names the connection after the file, and takes only some signs in it.
-    static const QRegularExpression takes(QStringLiteral("^[a-zA-Z0-9_=+.-]{1,32}$"));
-    if (c.kind == QLatin1String("wireguard") && !takes.match(info.completeBaseName()).hasMatch())
-        return QStringLiteral("WireGuard takes only letters, digits and _ = + . - in a file's name, 32 at most, and no spaces. Rename %1 first.").arg(info.fileName());
-    const QString path = info.absoluteFilePath();
     QStringList names;
-    for (const QString& one : std::as_const(m_s.ownVpns)) {
-        const QStringList f = one.split(QLatin1Char('\t'));
-        if (f.value(2).compare(path, Qt::CaseInsensitive) == 0) return QStringLiteral("%1 is in the list already, as %2.").arg(info.fileName(), f.value(1));
-        names << f.value(1).toLower();
-    }
+    for (const QString& one : std::as_const(m_s.ownVpns)) names << one.section(QLatin1Char('\t'), 1, 1).toLower();
     QString name = info.completeBaseName();
     for (int n = 2; names.contains(name.toLower()); ++n) name = QStringLiteral("%1 %2").arg(info.completeBaseName()).arg(n);
-    m_s.ownVpns << QStringList{c.kind, name, path}.join(QLatin1Char('\t'));
+    m_s.ownVpns << QStringList{kind, name, info.absoluteFilePath()}.join(QLatin1Char('\t'));
     keep();
-    if (key) *key = c.kind + QLatin1Char('/') + name;
+    if (key) *key = kind + QLatin1Char('/') + name;
+    emit message(QStringLiteral("%1 is in the list.").arg(name), false);
     look();
     return {};
 }
@@ -446,6 +455,7 @@ void OwnVpns::putBack(const QString& removed)
     if (removed.isEmpty() || m_s.ownVpns.contains(removed)) return;
     m_s.ownVpns << removed;
     keep();
+    emit message(QStringLiteral("%1 is back in the list.").arg(removed.section(QLatin1Char('\t'), 1, 1)), false);
     look();
 }
 
