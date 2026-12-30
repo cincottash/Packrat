@@ -39,6 +39,6 @@ Right-click a command in any menu to change its shortcut, or see them all in **S
 ## The View menu
 
 44 color themes (hover over one to preview it), **Window Opacity**, units for sizes and speeds, and
-**Reset View Options**.
+**Reset View Options…**, which asks first and keeps the theme.
 
 The Dark Themes and Light Themes use colors from open-source editor color schemes: [credits](reference.md#theme-credits).

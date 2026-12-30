@@ -2,6 +2,8 @@
 
 [← Guide](README.md)
 
+![The VPN page with ExpressVPN: the round button says Protected, with the chosen location, the time protected this week and a map](../.github/readme/vpn.png)
+
 The **VPN** page turns a VPN on this PC on and off, and shows whether you're protected. The drop-down at its top chooses
 which one it is about:
 

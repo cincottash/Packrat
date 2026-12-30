@@ -20,8 +20,11 @@ files
 phone-files
 phone: group: Config Files | text | Editing, undoing, applying
 config-files
-group: Network | network | Tailscale, VPN, your domain
+pc: group: Jellyfin | jellyfin | Watching, users, libraries
+jellyfin
+pc: group: VPN | vpn | ExpressVPN, Windscribe, your own
 vpn
+group: Network | network | Tailscale, your domain
 tailscale-key
 tailscale-network
 own-address
@@ -63,3 +66,4 @@ page: vpn | vpn
 page: overview | overview
 page: tailscale | anywhere
 page: docker | docker
+page: jellyfin | jellyfin

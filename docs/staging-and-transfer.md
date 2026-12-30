@@ -25,4 +25,11 @@ The original files are never renamed or moved.
 Transfer sends the Ready folder to a [saved server](server.md) (rsync through WSL, or SFTP) or to a folder such as a
 mounted share. **Preview** shows what would be sent.
 
+**Take Sent Files Out of the Folder** removes a file from the folder here once it has arrived. The downloads themselves stay
+(the Ready folder holds second names of them). To keep every file safe:
+
+- **Send From** and **Send To** can't be the same folder, by whatever name, and **Send To** can't lie inside **Send From**.
+- To a server, files are only taken out from a drive of this computer: a network drive can be the server's own folder.
+- The built-in copy checks the file on the server first. A file that was there already stays in the folder here.
+
 Setting up [key sign-in](server.md#adding-a-server) also gives WSL a copy of the key, for rsync.

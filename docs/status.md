@@ -22,6 +22,7 @@ the rest is built and tested on test data, but not yet against a real Jellyfin s
 | **VPN: ExpressVPN** | 🟡 Built, being tried | Connecting and disconnecting tried for real; the new page's other parts (locations, blocking, split tunnel, speed test, sign-in) against a stand-in for its tool. |
 | **VPN: Windscribe, WireGuard, OpenVPN, Windows** | 🟠 Untested | Built from their documentation and source code, and tested against stand-ins; not yet with the real programs. |
 | **Network** | 🟠 Started | DuckDNS and Nginx Proxy Manager are untested. |
+| **Jellyfin: the page** | 🟡 Built, being tried | Signing in, looking through the media, playing, and every page of the admin panel, tested against a stand-in for Jellyfin 10.11 on this PC; nothing has been changed on a real server yet. |
 | **Jellyfin library refresh** | 🟠 Untested | Asks Jellyfin to scan after downloads (needs an API key); not yet tried with a real server. |
 | **Linux** | 🟡 Built, hardly tried | The AppImage is built on Ubuntu 22.04, starts there, draws its window, and every part answers its self-check. Not yet used on a real Linux desktop. |
 

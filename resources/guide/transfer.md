@@ -16,11 +16,13 @@ Click **Preview** to see what would go where. Nothing is sent yet.
 ### Send
 Click **Start Transfer**. If the connection drops, start it again: it goes on where it stopped.
 ### Tell Jellyfin
-In Jellyfin, open **Dashboard**, **Libraries** and click **Scan All Libraries**. New films then appear.
+On the [Jellyfin](#jellyfin) page, open **Libraries** and click **Scan All Libraries**. New films then appear.
 
 ## If It Doesn't Work
 ### rsync isn't there
 rsync is the fastest way and runs through WSL, Windows' own Linux. Without it, choose **Built-In Copy (SFTP)** under **Method**.
+### Start Transfer stays grey
+The line beside it says why. **Send From** and **Send To** can't be the same folder, and with **Take Sent Files Out of the Folder** the files must be on a drive of this computer.
 ### Permission denied
 Your user may not write to that folder. Choose another one, or give your user the right to it on the server.
 

@@ -2,6 +2,8 @@
 
 [← Guide](README.md)
 
+![The Overview page: drives, processor, memory, what is happening now, the network, the hardware and what the server is connected to](../.github/readme/overview.png)
+
 How your server is doing, on one page: its drives, how busy it is, what is being copied, who is watching. It uses the SSH
 connection you already have. Nothing is installed on the server, and the page only reads.
 
