@@ -113,11 +113,13 @@ QString Machine::statusText(const QDateTime& now) const
     return QStringLiteral("Seen %1").arg(dayText(t.date(), t.date().year() == now.date().year()));
 }
 
+QString Machine::keyEndText() const { return expires.isValid() ? dayText(expires.toLocalTime().date(), false) : QString(); }
+
 QString Machine::keyText(const QDateTime& now) const
 {
     if (keyNeverExpires) return QStringLiteral("Never");
     if (!expires.isValid()) return QStringLiteral("Not Known");
-    const QString text = dayText(expires.toLocalTime().date(), false);
+    const QString text = keyEndText();
     return expired(now.toUTC()) ? QStringLiteral("Ended %1").arg(text) : text;
 }
 
@@ -210,7 +212,14 @@ QList<Machine> parseMachines(const QByteArray& json)
     return out;
 }
 
-static Machine machine(const TailscaleDevice& d, bool self)
+// This computer is connected when its own Tailscale says so: the website goes on calling it connected for a while.
+static void asHere(Machine& m, const TailscaleStatus& s)
+{
+    m.online = s.state == QLatin1String("Running");
+    if (!m.online) m.lastSeen = {};
+}
+
+static Machine machine(const TailscaleDevice& d, bool self, const TailscaleStatus& s)
 {
     Machine m;
     m.name = d.name;
@@ -227,6 +236,7 @@ static Machine machine(const TailscaleDevice& d, bool self)
     m.expires = d.keyExpires;
     m.online = d.online;
     m.self = self;
+    if (self) asHere(m, s);
     m.direct = d.direct;
     m.relay = d.relay;
     if (d.exitNode) m.advertisedRoutes = m.enabledRoutes = {kExitV4, kExitV6};
@@ -238,11 +248,11 @@ QList<Machine> fromStatus(const TailscaleStatus& s)
     QList<Machine> out;
     if (!s.ok) return out;
     if (!s.self.ip.isEmpty()) {
-        Machine me = machine(s.self, true);
+        Machine me = machine(s.self, true, s);
         me.version = s.version;
         out << me;
     }
-    for (const TailscaleDevice& d : s.peers) out << machine(d, false);
+    for (const TailscaleDevice& d : s.peers) out << machine(d, false, s);
     sortMachines(out);
     return out;
 }
@@ -254,7 +264,10 @@ QList<Machine> merged(QList<Machine> api, const TailscaleStatus& here)
         const TailscaleDevice* same = nullptr;
         auto fits = [&m](const TailscaleDevice& d) { return (!d.id.isEmpty() && d.id == m.id) || (!d.ip.isEmpty() && d.ip == m.ip); };
         m.self = here.ok && fits(here.self);
-        if (m.self) same = &here.self;
+        if (m.self) {
+            same = &here.self;
+            asHere(m, here);
+        }
         for (const TailscaleDevice& d : here.peers)
             if (!same && fits(d)) same = &d;
         if (!same) continue;
@@ -473,9 +486,9 @@ static QString property(const QString& p)
                                                {QStringLiteral("ALLOWED_IPS"), QStringLiteral("the allowed routes")}, {QStringLiteral("AUTO_APPROVED_ROUTES"), QStringLiteral("the automatically allowed routes")},
                                                {QStringLiteral("DNS_CONFIG"), QStringLiteral("DNS")}, {QStringLiteral("HTTPS"), QStringLiteral("HTTPS certificates")},
                                                {QStringLiteral("MAGIC_DNS"), QStringLiteral("MagicDNS")}, {QStringLiteral("KEY_EXPIRY_TIME"), QStringLiteral("the sign-in's end")},
-                                               {QStringLiteral("KEY_EXPIRY"), QStringLiteral("the key expiry")}, {QStringLiteral("MACHINE_NAME"), QStringLiteral("the name")},
+                                               {QStringLiteral("KEY_EXPIRY"), QStringLiteral("the sign-in's end")}, {QStringLiteral("MACHINE_NAME"), QStringLiteral("the name")},
                                                {QStringLiteral("MACHINE_AUTH_NEEDED"), QStringLiteral("device approval")}, {QStringLiteral("MACHINE_APPROVAL_NEEDED"), QStringLiteral("device approval")},
-                                               {QStringLiteral("USER_APPROVAL_REQUIRED"), QStringLiteral("user approval")}, {QStringLiteral("MAX_KEY_DURATION"), QStringLiteral("the key expiry time")},
+                                               {QStringLiteral("USER_APPROVAL_REQUIRED"), QStringLiteral("user approval")}, {QStringLiteral("MAX_KEY_DURATION"), QStringLiteral("how long a sign-in lasts")},
                                                {QStringLiteral("USER_ROLE"), QStringLiteral("the role")}, {QStringLiteral("EXIT_NODE"), QStringLiteral("the exit node")}};
     return known.value(p, QStringLiteral("the ") + titled(p).toLower());
 }
@@ -528,7 +541,7 @@ QList<LogEntry> parseLog(const QByteArray& json)
         if (type == QLatin1String("NODE")) e.on = e.on.section(QLatin1Char('.'), 0, 0);
         if (e.on.isEmpty() && type != QLatin1String("TAILNET")) e.on = str(target, "id");
         const QString before = value(o.value(QLatin1String("old"))), after = value(o.value(QLatin1String("new")));
-        if (!before.isEmpty() && !after.isEmpty()) e.details = QStringLiteral("%1 to %2").arg(before, after);
+        if (!before.isEmpty() && !after.isEmpty()) e.details = QStringLiteral("from %1 to %2").arg(before, after);
         else if (!after.isEmpty()) e.details = after;
         else if (!before.isEmpty()) e.details = QStringLiteral("Was %1").arg(before);
         if (e.details.size() > 200) e.details = e.details.left(199) + QStringLiteral("…");
@@ -543,12 +556,12 @@ QList<LogEntry> parseLog(const QByteArray& json)
 
 // ---------------------------------------------------------------------------------------------------------------
 
-QString Key::shown() const { return description.isEmpty() ? kindText() : QStringLiteral("%1 \"%2\"").arg(kindText(), description); }
+QString Key::shown() const { return description.isEmpty() ? kindText() : QStringLiteral("%1 “%2”").arg(kindText(), description); }
 bool Key::over() const { return invalid || (expires.isValid() && expires < QDateTime::currentDateTimeUtc()); }
 
 QString LogEntry::detailText() const
 {
-    QString t = details.isEmpty() ? where : where.isEmpty() ? details : QStringLiteral("%1 (%2)").arg(details, where);
+    QString t = details.isEmpty() ? where : where.isEmpty() ? details : QStringLiteral("%1, %2").arg(details, where);
     if (!t.isEmpty()) t[0] = t.at(0).toUpper();
     return t;
 }

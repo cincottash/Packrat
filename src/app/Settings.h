@@ -54,8 +54,9 @@ struct Settings {
     QByteArray tailscaleMachinesTableState, tailscaleServicesTableState, tailscaleUsersTableState, tailscaleLogTableState, tailscaleKeysTableState;
     QByteArray dockerContainersTableState, dockerStacksTableState, dockerImagesTableState, dockerVolumesTableState, dockerNetworksTableState;
     QStringList tablesKeepWidths;
-    QString stagingShow = QStringLiteral("all");     // all, needs, ready, done
+    QString stagingShow = QStringLiteral("all");     // all, needs, ready, done, clash, sent, out
     QString torrentsShow = QStringLiteral("all");    // all, downloading, done, paused
+    int consoleTextSize = 10;                        // the terminal's text, in points: 7 to 28
 
     // Library (Settings window)
     bool writeNfo = true;                // Jellyfin info files (.nfo) beside each video
@@ -103,6 +104,9 @@ struct Settings {
     QStringList filesTabs;               // the folders open in tabs, of the server below
     int filesTab = 0;
     QString filesTabsServer;
+    QStringList filesServerTabs;         // "server<tab>number of the tab shown<tab>folder<tab>folder...": of every server
+    bool filesParentRow = false;         // a ".." row for the folder above in the lists
+    QString filesDownloadTo, filesUploadFrom;   // the folders of this PC used last; empty: Downloads
     bool filesActivity = false;          // the page's log (View > Activity)
     QByteArray filesSplit;               // Places | the rest
     QByteArray filesInnerSplit;          // the folder | its details
@@ -164,6 +168,7 @@ struct Settings {
     QString vpn;                         // the one shown: express, windscribe, own; empty: ExpressVPN
     std::map<QString, QStringList> vpnRecent;   // of each: the locations used last (their ids), the latest first
     std::map<QString, QStringList> vpnTime;     // of each: how long it was on, "2026-12-29=3600" (seconds of that day)
+    bool vpnBackground = false;          // ExpressVPN was allowed to connect without its app (its tool doesn't tell it)
     QStringList vpnSpeedTests;           // the latest first: "2026-12-29T10:12<tab>place<tab>down<tab>up<tab>latency"
     QStringList ownVpns;                 // the user's own files: "kind<tab>name<tab>file"
     QByteArray ownVpnsTableState;

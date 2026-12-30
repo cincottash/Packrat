@@ -56,6 +56,9 @@ struct RemoteEntry {
     bool isDir = false;
     bool isLink = false;
     quint32 permissions = 0;
+    bool broken = false;        // a link whose target isn't there
+    QString target;             // where a broken link points
+    bool closed = false;        // a folder this user can't look into
 };
 
 class SshSession {
@@ -88,7 +91,8 @@ public:
               const std::function<bool()>& cancel = {});
 
     QString realPath(const QString& path, QString* error);   // "." -> the home folder
-    bool list(const QString& path, QList<RemoteEntry>* entries, QString* error);
+    // cancel: looked at between two entries; a listing given up is a failed one.
+    bool list(const QString& path, QList<RemoteEntry>* entries, QString* error, const std::function<bool()>& cancel = {});
     bool stat(const QString& path, RemoteEntry* entry, QString* error);
     bool rename(const QString& from, const QString& to, QString* error);
     bool makeFolder(const QString& path, QString* error);         // and the missing folders above it

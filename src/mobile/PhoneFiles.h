@@ -37,6 +37,8 @@ class PhoneFiles : public QAbstractListModel {
     Q_PROPERTY(QString clipboard READ clipboard NOTIFY clipboardChanged)
     Q_PROPERTY(QString work READ work NOTIFY workChanged)                // "Copying 3 items..."
     Q_PROPERTY(double progress READ progress NOTIFY workChanged)         // 0 to 1; below 0: unknown
+    Q_PROPERTY(QString ended READ ended NOTIFY endedChanged)             // why a transfer broke off by itself; stays until it's closed
+    Q_PROPERTY(QString workInfo READ workInfo NOTIFY workChanged)        // "120 of 900 MB, ~4 min left"; empty: it isn't counted
     Q_PROPERTY(bool hiddenFiles READ hiddenFiles WRITE setHiddenFiles NOTIFY viewChanged)
     Q_PROPERTY(QString sortBy READ sortBy WRITE setSortBy NOTIFY viewChanged)
     Q_PROPERTY(bool grid READ grid WRITE setGrid NOTIFY viewChanged)
@@ -73,6 +75,9 @@ public:
     QString clipboard() const;
     QString work() const { return m_work; }
     double progress() const { return m_progress; }
+    QString workInfo() const { return m_workInfo; }
+    QString ended() const { return m_ended; }
+    Q_INVOKABLE void closeEnded() { setEnded(QString()); }
     bool hiddenFiles() const { return m_store.on(QStringLiteral("hidden_files"), false); }
     void setHiddenFiles(bool on);
     QString sortBy() const { return m_store.text(QStringLiteral("sort"), QStringLiteral("name")); }
@@ -121,6 +126,7 @@ public:
     Q_INVOKABLE void download();                              // what's selected, folders too, into the phone's Download folder
     Q_INVOKABLE void saveToPhone(const QUrl& to);             // the one file selected, where the user said
     Q_INVOKABLE void stopWork();
+    static QString whyItStayed(const QStringList& paths, const QString& why);      // what couldn't go to a Trash (moveToTrash), in a sentence
 
 signals:
     void folderChanged();
@@ -133,11 +139,20 @@ signals:
     void selectionChanged();
     void clipboardChanged();
     void workChanged();
+    void endedChanged();
     void viewChanged();
     void said(const QString& text);
     void propertiesReady(const QVariantMap& p);
 
 private:
+    QString folderName(const QString& path) const;                       // "/": the system's drive, or "Everything"
+    // A name asked for something in a folder, new or (old) there already. What's wrong with it stands under the box, also
+    // what only the server knew: then it's asked again, with what was typed.
+    struct Naming {
+        QString title, text, yes, folder, old;
+        std::function<QString(core::SshSession& s, const QString& path)> make;   // what went wrong, or nothing
+    };
+    void askName(const Naming& n, const QString& typed, const QString& trouble = QString());
     struct Item {
         core::RemoteEntry entry;
         QString path;
@@ -153,12 +168,14 @@ private:
     void lookForSpace();
     void weighChosen();                                       // how much is in the chosen folders
     QList<Item> chosen() const;
+    void moveToTrash(const QStringList& paths);
     void job(const QString& text, const QString& command, const QString& done, std::function<void()> worked = {});   // worked: when all of it did
-    void setWork(const QString& text, double progress = -1);
+    void setWork(const QString& text, double progress = -1, const QString& info = QString());
     // A connection of its own for uploads and downloads, so the folders go on answering.
-    // then: what comes after it instead of `done` and a fresh look at the folder.
+    // then: what comes after it instead of `done` and a fresh look at the folder. info: what stands under the bar at first.
     void transfer(const QString& text, std::function<QString(core::SshSession&, std::shared_ptr<std::atomic_bool>)> work, const QString& done,
-                  std::function<void()> then = {});
+                  std::function<void()> then = {}, const QString& info = QString());
+    class Meter;                                              // says how far a transfer is
     struct Wanted;                                            // the files a download is about
     void fetch(std::shared_ptr<Wanted> w);
 
@@ -183,7 +200,10 @@ private:
     QStringList m_clip;
     bool m_cut = false;
     QHash<QString, bool> m_clipDirs;
-    QString m_work;
+    void setEnded(const QString& why);
+    QString notConnected() const;
+    QString m_work, m_workInfo, m_ended;
+    std::function<void()> m_waiting;                          // a transfer that begins once the server is connected again
     double m_progress = -1;
     std::unique_ptr<SshConnection> m_side;                    // for transfers
     std::shared_ptr<std::atomic_bool> m_stop = std::make_shared<std::atomic_bool>(false);

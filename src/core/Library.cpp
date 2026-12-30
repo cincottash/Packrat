@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSet>
 #include <QUrl>
 
 namespace core {
@@ -90,7 +91,10 @@ ChannelOptions ChannelOptions::fromJson(const QJsonObject& o, const ChannelOptio
         c.newKinds.clear();
         for (const QJsonValue& v : o.value(QLatin1String("new_kinds")).toArray()) c.newKinds << v.toString();
     }
-    if (o.value(QLatin1String("keep_newest")).isDouble()) c.keepNewest = qBound(0, o.value(QLatin1String("keep_newest")).toInt(), 100000);
+    // The one option that deletes files: only a whole number from 1 on counts, and only the channel's own (never a default's).
+    // Whatever else stands there means: every video stays.
+    const int keep = o.value(QLatin1String("keep_newest")).toInt(0);
+    c.keepNewest = keep >= 1 && keep <= 100000 ? keep : 0;
     static const QStringList qualities = {QStringLiteral("best"), QStringLiteral("2160"), QStringLiteral("1440"), QStringLiteral("1080"),
                                           QStringLiteral("720"), QStringLiteral("480"), QStringLiteral("audio")};
     if (!qualities.contains(c.quality)) c.quality = d.quality;
@@ -114,11 +118,15 @@ int Channel::chosenCount() const
     return n;
 }
 
+bool Channel::wants(const Video& v) const
+{
+    return v.chosen && options.includes(v.kind) && v.status != Status::Done && v.status != Status::Unavailable;
+}
+
 int Channel::toDownload() const
 {
     int n = 0;
-    for (const Video& v : videos)
-        n += v.chosen && options.includes(v.kind) && v.status != Status::Done && v.status != Status::Unavailable;
+    for (const Video& v : videos) n += wants(v);
     return n;
 }
 
@@ -126,7 +134,7 @@ qint64 Channel::bytesToDownload() const
 {
     qint64 n = 0;
     for (const Video& v : videos)
-        if (v.chosen && options.includes(v.kind) && v.status != Status::Done && v.status != Status::Unavailable) n += v.bytes;
+        if (wants(v)) n += v.bytes;
     return n;
 }
 
@@ -147,7 +155,7 @@ int setIncluded(Channel& c, const QStringList& kinds)
         const bool was = before.includes(v.kind), now = c.options.includes(v.kind);
         if (was == now || v.status == Status::Done || v.status == Status::Waiting || v.status == Status::Downloading) continue;
         bool chosen = v.chosen;
-        if (now && (v.status == Status::None || v.status == Status::Failed)) chosen = true;
+        if (now && (v.status == Status::None || v.status == Status::Failed)) chosen = v.byHand >= 0;
         else if (!now) chosen = false;
         if (chosen != v.chosen) {
             v.chosen = chosen;
@@ -257,6 +265,7 @@ int findMissing(Channel& c)
                                         .arg(QDir::toNativeSeparators(v.file));
         v.status = Status::Deleted;
         v.chosen = false;
+        v.byHand = -1;
         v.file.clear();
         ++n;
     }
@@ -277,53 +286,116 @@ void applyOutcome(Channel& c, const QString& videoId, const Outcome& o)
         if (o.seconds > 0) v->seconds = o.seconds;
         if (o.bytes > 0) v->bytes = o.bytes;
         break;
-    case Outcome::Unavailable:
-        v->status = Status::Unavailable;
-        v->note = o.error;
-        break;
     default:
-        v->status = Status::Failed;
+        // Download Again that failed: the file from before is still there, so the video stays downloaded.
+        if (!v->file.isEmpty() && QFileInfo::exists(v->file)) {
+            v->status = Status::Done;
+            v->note = QStringLiteral("It couldn't be downloaded again, so the file from before stays. %1").arg(o.error);
+            break;
+        }
+        v->status = o.code == Outcome::Unavailable ? Status::Unavailable : Status::Failed;
         v->note = o.error;
+        if (o.code == Outcome::Unavailable) v->chosen = false;   // it can't be downloaded: a tick would say it's coming
     }
 }
 
-QStringList keepNewest(Channel& c)
+void choose(Video& v, bool on)
+{
+    v.chosen = on;
+    v.byHand = on ? 1 : -1;
+    if (on) clearStatus(v);
+}
+
+std::function<bool(const QString&, bool)>& remover()
+{
+    static std::function<bool(const QString&, bool)> r = [](const QString& file, bool orForGood) { return QFile::moveToTrash(file) || (orForGood && QFile::remove(file)); };
+    return r;
+}
+
+namespace {
+// "<folder>/<name without extension>": what a video and the files beside it share.
+QString stemOf(const QString& file)
+{
+    const QFileInfo fi(file);
+    return QDir::cleanPath(fi.absolutePath()) + QLatin1Char('/') + fi.completeBaseName();
+}
+
+// Only a video inside the channel's own folder that is surely this one: named with its id, or (named by the title only) with
+// its id in the .nfo beside it.
+bool surelyOwn(const Video& v, const QString& root)
+{
+    const QFileInfo fi(v.file);
+    if (root.isEmpty() || v.id.isEmpty() || !fi.isFile() || !QDir::cleanPath(fi.absoluteFilePath()).startsWith(root + QLatin1Char('/'))) return false;
+    const QString base = fi.completeBaseName();
+    return base.contains(QLatin1Char('[') + v.id + QLatin1Char(']')) || nfo::youtubeIdOf(fi.absoluteDir().filePath(base + QStringLiteral(".nfo"))) == v.id;
+}
+
+// What was saved beside a video: "<name>.nfo", "<name>.en.srt", "<name>-thumb.jpg"... Never "<name>.5.mkv" or
+// "<name> (2024-06-12).mkv", which are other videos.
+QStringList filesBeside(const QString& video)
+{
+    static const QRegularExpression own(QStringLiteral("^(\\.nfo|\\.info\\.json|\\.description|(-thumb)?\\.(jpe?g|png|webp)|"
+                                                       "(\\.[a-z]{2,3}([-_][a-z0-9]+)*)?\\.(srt|vtt|ass|ssa|lrc|ttml))$"),
+                                        QRegularExpression::CaseInsensitiveOption);
+    const QFileInfo fi(video);
+    const QString base = fi.completeBaseName();
+    QStringList out;
+    for (const QFileInfo& sib : fi.absoluteDir().entryInfoList(QDir::Files))
+        if (sib.fileName().startsWith(base) && own.match(sib.fileName().mid(base.size())).hasMatch()) out << sib.absoluteFilePath();
+    return out;
+}
+}  // namespace
+
+QList<const Video*> pastNewest(const Channel& c, int keep)
+{
+    if (keep <= 0) return {};
+    QList<const Video*> done;
+    for (const Video& v : c.videos)
+        if (v.status == Status::Done && !v.file.isEmpty() && v.uploaded.isValid()) done << &v;   // (no date: it may be a new one)
+    std::stable_sort(done.begin(), done.end(), [](const Video* a, const Video* b) { return a->uploaded > b->uploaded; });
+    const QString root = c.folder().isEmpty() ? QString() : QDir::cleanPath(c.folder());
+    QList<const Video*> past;
+    QSet<QString> staying;
+    int there = 0;
+    for (const Video* v : std::as_const(done)) {
+        if (there < keep) {
+            staying << stemOf(v->file);
+            there += QFileInfo::exists(v->file);   // one deleted by hand takes nobody's place
+        } else if (!staying.contains(stemOf(v->file)) && surelyOwn(*v, root)) {
+            past << v;
+        }
+    }
+    return past;
+}
+
+QStringList keepNewest(Channel& c, QStringList* stuck)
 {
     QStringList deleted;
     const int keep = c.options.keepNewest;
-    if (keep <= 0) return deleted;
-    QList<Video*> done;
-    for (Video& v : c.videos)
-        if (v.status == Status::Done && !v.file.isEmpty()) done << &v;
-    std::stable_sort(done.begin(), done.end(), [](const Video* a, const Video* b) { return a->uploaded > b->uploaded; });
     const QString root = QDir::cleanPath(c.folder());
-    for (int i = keep; i < done.size(); ++i) {
-        Video* v = done.at(i);
+    for (const Video* old : pastNewest(c, keep)) {
+        Video* v = c.find(old->id);
+        if (v != old) continue;
         const QFileInfo fi(v->file);
-        // Only files inside the channel's own folder, and only this video's: named with its id, or (named by the
-        // title only) with its id in the .nfo beside it.
-        if (root.isEmpty() || !QDir::cleanPath(fi.absoluteFilePath()).startsWith(root + QLatin1Char('/'))) continue;
-        const QString base = fi.completeBaseName();
-        const QDir dir = fi.absoluteDir();
-        if (!base.contains(QLatin1Char('[') + v->id + QLatin1Char(']')) && nfo::youtubeIdOf(dir.filePath(base + QStringLiteral(".nfo"))) != v->id)
+        const QStringList beside = filesBeside(v->file);
+        // The video first: while it can't go (a player has it open), everything of it stays, for the next time.
+        if (!remover()(fi.absoluteFilePath(), false)) {
+            if (stuck) *stuck << v->title;
             continue;
-        // Its files: "<base>.mkv", "<base>.nfo", "<base>.en.srt", "<base>-thumb.jpg"; never "<base> (2024-06-12).mkv",
-        // which is another video of the same title.
-        for (const QFileInfo& sib : dir.entryInfoList(QDir::Files)) {
-            if (!sib.fileName().startsWith(base)) continue;
-            const QString rest = sib.fileName().mid(base.size());
-            if (rest.startsWith(QLatin1Char('.')) || rest.startsWith(QLatin1String("-thumb."))) QFile::remove(sib.absoluteFilePath());
         }
+        for (const QString& f : beside) remover()(f, false);
         // A video in a folder of its own (title naming): its poster goes too, and the folder once it's empty.
-        if (dir.dirName() == base && QDir::cleanPath(dir.absolutePath()) != root) {
-            QFile::remove(dir.filePath(QStringLiteral("poster.jpg")));
-            QDir(dir.absolutePath()).rmdir(dir.absolutePath());
+        const QDir dir = fi.absoluteDir();
+        if (dir.dirName() == fi.completeBaseName() && QDir::cleanPath(dir.absolutePath()) != root) {
+            if (const QString poster = dir.filePath(QStringLiteral("poster.jpg")); QFileInfo::exists(poster)) remover()(poster, false);
+            QDir().rmdir(dir.absolutePath());   // (only an empty one)
         }
         deleted << v->title;
         v->status = Status::None;
         v->chosen = false;
+        v->byHand = -1;
         v->file.clear();
-        v->note = QStringLiteral("Deleted to keep only the newest %1 videos.").arg(keep);
+        v->note = keep == 1 ? QStringLiteral("Deleted to keep only the newest video.") : QStringLiteral("Deleted to keep only the newest %1 videos.").arg(keep);
     }
     return deleted;
 }
@@ -351,6 +423,7 @@ QJsonObject Channel::toJson() const
         x[QLatin1String("bytes")] = double(v.bytes);
         x[QLatin1String("chosen")] = v.chosen;
         x[QLatin1String("status")] = statusKey(v.status);
+        if (v.byHand) x[QLatin1String("by_hand")] = v.byHand > 0;
         if (!v.note.isEmpty()) x[QLatin1String("note")] = v.note;
         if (!v.file.isEmpty()) x[QLatin1String("file")] = v.file;
         vs.append(x);
@@ -383,6 +456,8 @@ Channel Channel::fromJson(const QJsonObject& o, const ChannelOptions& defaults)
         v.bytes = qint64(x.value(QLatin1String("bytes")).toDouble());
         v.chosen = x.value(QLatin1String("chosen")).toBool();
         v.status = statusFromKey(x.value(QLatin1String("status")).toString());
+        if (x.contains(QLatin1String("by_hand"))) v.byHand = x.value(QLatin1String("by_hand")).toBool() ? 1 : -1;
+        if (v.status == Status::Unavailable) v.chosen = false;   // (lists saved before 2026-12-30 kept the tick)
         v.note = x.value(QLatin1String("note")).toString();
         v.file = x.value(QLatin1String("file")).toString();
         c.videos << v;

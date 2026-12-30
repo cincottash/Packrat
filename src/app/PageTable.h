@@ -4,6 +4,7 @@
 
 #include "DashParts.h"
 #include "ListTable.h"
+#include "Themes.h"
 
 #include <QEvent>
 #include <QHostAddress>
@@ -90,12 +91,13 @@ protected:
         dot.fill(Qt::transparent);
         QPainter p(&dot);
         p.setRenderHint(QPainter::Antialiasing);
-        p.setPen(o->state & QStyle::State_Selected ? QPen(o->palette.color(QPalette::HighlightedText), 1.2) : QPen(Qt::NoPen));
-        p.setBrush(dash::tone(w->palette(), tone));
+        p.setPen(Qt::NoPen);
+        p.setBrush(dash::dot(w->palette(), tone));
         p.drawEllipse(QRectF(1, 1, 7, 7));
         p.end();
         o->features |= QStyleOptionViewItem::HasDecoration;
         o->icon = QIcon(dot);
+        o->icon.addPixmap(dot, QIcon::Selected);          // a chosen row doesn't tint it
         o->decorationSize = QSize(9, 9);
     }
 };
@@ -115,6 +117,31 @@ public:
     void show(const QString& text, bool empty) { setEmpty(this, m_view, text, empty); }
 
 protected:
+    // "Title\nWhat to do": the title stands out, as in a page's own notice (Notice.h); a sentence alone is quiet.
+    void paintEvent(QPaintEvent* e) override
+    {
+        const QString title = text().section(QLatin1Char('\n'), 0, 0), more = text().section(QLatin1Char('\n'), 1).trimmed();
+        if (more.isEmpty()) return QLabel::paintEvent(e);
+        QFont bold = font(), small = font();
+        bold.setWeight(QFont::DemiBold);
+        small.setPointSizeF(qMax(8.0, font().pointSizeF() - 1));
+        constexpr int kWords = Qt::AlignHCenter | Qt::AlignTop | Qt::TextWordWrap;
+        const QRect all = contentsRect();
+        const int most = qMin(all.width(), 560);
+        const QRect in(all.left() + (all.width() - most) / 2, all.top(), most, all.height());
+        const int first = QFontMetrics(bold).boundingRect(QRect(0, 0, most, 1000), kWords, title).height();
+        const int rest = QFontMetrics(small).boundingRect(QRect(0, 0, most, 1000), kWords, more).height();
+        const int gap = first + 6 + rest <= in.height() ? 6 : 0;
+        const int top = in.top() + qMax(0, (in.height() - first - gap - rest) / 2);
+        QPainter p(this);
+        const themes::Theme* t = themes::now();
+        p.setFont(bold);
+        p.setPen(t ? QColor(t->c(QStringLiteral("text"))) : palette().color(QPalette::WindowText));
+        p.drawText(QRect(in.left(), top, most, first), kWords, title);
+        p.setFont(small);
+        p.setPen(t ? QColor(t->c(QStringLiteral("muted"))) : palette().color(QPalette::PlaceholderText));
+        p.drawText(QRect(in.left(), top + first + gap, most, rest), kWords, more);
+    }
     bool eventFilter(QObject* o, QEvent* e) override
     {
         if (e->type() == QEvent::Resize && o == parent()) setGeometry(m_view->viewport()->rect().adjusted(20, 10, -20, -10));

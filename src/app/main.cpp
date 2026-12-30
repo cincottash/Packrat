@@ -3,6 +3,7 @@
 #include "ConsolePage.h"
 #include "GuidePage.h"
 #include "MainWindow.h"
+#include "Net.h"
 #include "NetworkPage.h"
 #include "Dashboard.h"
 #include "OverviewPage.h"
@@ -98,8 +99,8 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
 {
     auto* torrents = new TorrentsPage(s);
     auto* network = new NetworkPage(s);
-    QObject::connect(torrents, &TorrentsPage::openInStaging, staging, [staging, window](const QString& folder) {
-        staging->showFolder(folder);
+    QObject::connect(torrents, &TorrentsPage::openInStaging, staging, [staging, window](const QString& folder, const QString& what) {
+        staging->showFolder(folder, what);
         if (*window) (*window)->showPage(QStringLiteral("staging"));
     });
     auto* server = new ServerPage(s);
@@ -147,6 +148,10 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(docker, &DockerPage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(console, &ConsolePage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(transfer, &TransferPage::serversWanted, server, &ServerPage::addServer);
+    QObject::connect(staging, &StagingPage::readyChanged, transfer, &TransferPage::look);
+    QObject::connect(staging, &StagingPage::pageWanted, staging, [window](const QString& key) {
+        if (*window) (*window)->showPage(key);
+    });
     QObject::connect(overview, &OverviewPage::serverEditWanted, server, &ServerPage::editServer);
     QObject::connect(docker, &DockerPage::serverEditWanted, server, &ServerPage::editServer);
     docker->setInUse([server, &s](const QString& name) { return server->isConnected() && s.currentServer == name; });
@@ -160,7 +165,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         side.on = now.state == QLatin1String("Running");
         side.state = side.on ? QStringLiteral("On") : now.state == QLatin1String("NeedsLogin") ? QStringLiteral("Not Signed In") : QStringLiteral("Off");
         const auto online = std::count_if(now.peers.cbegin(), now.peers.cend(), [](const core::TailscaleDevice& d) { return d.online; });
-        if (side.on) side.detail = QStringLiteral("%1 of %2 online").arg(online + 1).arg(now.peers.size() + 1);   // (this PC is one)
+        if (side.on) side.detail = QStringLiteral("%1 of %2 connected").arg(online + 1).arg(now.peers.size() + 1);   // (this PC is one)
         return side;
     });
     overview->setVpn([vpn] {
@@ -262,6 +267,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
         fprintf(stderr, "Can't make a temporary app data folder\n");
         return 2;
     }
+    secrets::hideAll();
     Settings s;
     if (cli.isSet(QStringLiteral("theme"))) {
         s.theme = cli.value(QStringLiteral("theme"));

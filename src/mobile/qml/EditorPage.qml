@@ -10,14 +10,16 @@ AppPage {
     property bool dirty: false
     property bool finding: false
     title: configs.name || "File"
-    subtitle: configs.opening ? "Opening..." : configs.saving ? "Saving..." : dirty ? "Not saved" : configs.writable ? configs.path : "Read only: " + configs.path
+    titleIsFile: true
+    readonly property string place: onServer ? configs.path.replace(/\/[^\/]*$/, "") || "/" : configs.path     // the folder: the name stands above it
+    subtitle: configs.opening ? "Opening…" : configs.saving ? "Saving…" : dirty ? "Not saved" : configs.writable ? place : "Read only: " + place
     elidePath: !dirty && !configs.opening && !configs.saving
     needsServer: !configs.path
     edgeGap: configs.writable ? 12 : 4
 
     function backClicked() { if (!handleBack()) win.goBack() }
     function handleBack() {
-        if (finding) { finding = false; return true }
+        if (finding) { closeFind(); return true }
         if (!dirty) { configs.close(); return false }
         Qt.inputMethod.hide()
         leaving.ask({ title: "Leave Without Saving?", text: onServer ? "The changes to " + configs.name + " aren't on the server yet." : "The changes don't count yet.", buttons: ["Save", "Leave Without Saving", "Stay"] })
@@ -71,7 +73,7 @@ AppPage {
         },
         PillButton {
             anchors.verticalCenter: parent.verticalCenter
-            implicitHeight: Math.max(40, Theme.body + 22)
+            slim: 8
             primary: true
             text: "Save"
             visible: page.configs.writable
@@ -82,7 +84,7 @@ AppPage {
     function showMore() {
         win.openSheet(configs.name, configs.path, [
             { text: "Find", icon: "search", run: () => { page.finding = true; findBox.forceActiveFocus(); Qt.inputMethod.show() } },
-            { text: "Redo", icon: "refresh", off: !edit.canRedo, run: () => edit.step(false) },
+            { text: "Redo", icon: "redo", off: !edit.canRedo, run: () => edit.step(false) },
             { text: "Copy Everything", icon: "copy", run: () => { edit.selectAll(); edit.copy(); edit.deselect(); page.win.say(onServer ? "The whole file was copied." : "The rules were copied.") } },
             onServer ? null : { text: "Check", info: "Tailscale looks for mistakes; nothing changes", icon: "select", off: !configs.writable || configs.saving, run: () => configs.check(edit.text) },
             onServer ? null : { text: "How Rules Are Written", icon: "info", run: () => Qt.openUrlExternally("https://tailscale.com/kb/1337/policy-syntax") },
@@ -98,6 +100,11 @@ AppPage {
         else if (what === "find") finding = true
     }
 
+    function closeFind() {
+        finding = false
+        findBox.focus = false
+        Qt.inputMethod.hide()
+    }
     function findNext(again) {
         const t = findBox.text.toLowerCase()
         if (!t) return
@@ -117,22 +124,22 @@ AppPage {
         TextField {
             id: findBox
             anchors { left: parent.left; right: findNone.visible ? findNone.left : nextButton.left; leftMargin: Theme.margin; rightMargin: 8; verticalCenter: parent.verticalCenter }
-            implicitHeight: Math.max(44, contentHeight + 20)
+            implicitHeight: Math.max(Theme.touch, contentHeight + 20)
             leftPadding: 14
             font.pixelSize: Theme.medium
             color: Theme.text
             placeholderText: "Find in this file"
             placeholderTextColor: Theme.muted
             inputMethodHints: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
-            EnterKey.type:Qt.EnterKeySearch
+            EnterKey.type: Qt.EnterKeySearch
             Accessible.name: "Text to find"
             onTextChanged: page.findNext(false)
             onAccepted: page.findNext(true)
             background: Rectangle { radius: Theme.radius; color: Theme.input; border.color: findBox.activeFocus ? Theme.accent : Theme.border }
         }
         Muted { id: findNone; anchors { right: nextButton.left; rightMargin: 4; verticalCenter: parent.verticalCenter } visible: false; text: "Not found" }
-        IconButton { id: nextButton; anchors { right: closeFind.left; verticalCenter: parent.verticalCenter } iconName: "down"; text: "Find Next"; onClicked: page.findNext(true) }
-        IconButton { id: closeFind; anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter } iconName: "close"; text: "Close Find"; onClicked: page.finding = false }
+        IconButton { id: nextButton; anchors { right: closeButton.left; verticalCenter: parent.verticalCenter } iconName: "down"; text: "Find Next"; onClicked: page.findNext(true) }
+        IconButton { id: closeButton; anchors { right: parent.right; rightMargin: 4; verticalCenter: parent.verticalCenter } iconName: "close"; text: "Close Find"; onClicked: page.closeFind() }
     }
 
     // Line numbers stay at the left while the text is pushed sideways.

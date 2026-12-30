@@ -44,7 +44,7 @@ AppPage {
             }
             PillButton { text: "Copy Address"; iconName: "copy"; onClicked: page.ts.copy(page.m.ip) }
             PillButton { text: "Test the Connection"; enabled: !page.m.testWhyNot; onClicked: page.ts.test() }
-            PillButton { text: "Rename"; enabled: !page.m.whyNot; onClicked: page.ts.act("machine", page.m.id, "rename") }
+            PillButton { text: "Rename…"; enabled: !page.m.whyNot; onClicked: page.ts.act("machine", page.m.id, "rename") }
         }
         Words {
             width: parent.width
@@ -60,7 +60,7 @@ AppPage {
             visible: !!page.m.neverShown
             Toggle {
                 width: parent.width
-                text: "Key Never Expires"
+                text: "Sign-In Never Ends"
                 info: page.m.whyNot ? page.m.whyNot : page.m.neverText || ""
                 on: !!page.m.never
                 enabled: !page.m.whyNot && !page.ts.busy
@@ -88,7 +88,7 @@ AppPage {
             danger: true
             width: parent.width
             enabled: !page.m.whyNot && !page.ts.busy
-            text: "Remove From Tailscale..."
+            text: "Remove From Tailscale…"
             onClicked: page.ts.act("machine", page.m.id, "remove")
         }
         Muted { width: parent.width; visible: !!page.m.whyNot; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; text: page.m.whyNot || "" }

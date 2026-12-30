@@ -2,6 +2,7 @@
 
 #include "CardMover.h"
 #include "FileIcons.h"
+#include "Page.h"
 #include "PanelEdge.h"
 #include "Themes.h"
 
@@ -19,6 +20,8 @@
 #include <QSvgRenderer>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <utility>
 
 namespace {
 
@@ -116,7 +119,7 @@ public:
     {
         ensurePolished();
         const QFontMetrics fm(font());
-        return QSize(qMax(fm.horizontalAdvance(QStringLiteral("Hide")), fm.horizontalAdvance(QStringLiteral("Show"))) + 17, 20);
+        return QSize(qMax(fm.horizontalAdvance(QStringLiteral("Hide")), fm.horizontalAdvance(QStringLiteral("Show"))) + 23, 20);
     }
     QSize minimumSizeHint() const override { return sizeHint(); }
 
@@ -126,12 +129,17 @@ protected:
         QPainter p(this);
         const QColor c = palette().color(!isEnabled() ? QPalette::PlaceholderText : underMouse() ? QPalette::WindowText : QPalette::Highlight);
         p.setPen(c);
-        p.drawText(QRect(0, 0, width() - 15, height()), Qt::AlignRight | Qt::AlignVCenter, text());
-        icons::paint(&p, text() == QLatin1String("Hide") ? QStringLiteral("fold") : QStringLiteral("down"), QRectF(width() - 12, height() / 2.0 - 5.5, 12, 12), c);
+        p.drawText(QRect(0, 0, width() - 18, height()), Qt::AlignRight | Qt::AlignVCenter, text());
+        icons::paint(&p, text() == QLatin1String("Hide") ? QStringLiteral("fold") : QStringLiteral("down"), QRectF(width() - 15, height() / 2.0 - 5.5, 12, 12), c);
+        if (!hasFocus() || !window()->testAttribute(Qt::WA_KeyboardFocusChange)) return;   // reached with the keyboard
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(QPen(palette().color(QPalette::Highlight), 1.5));
+        p.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 4, 4);
     }
 };
 
 constexpr int kSideLeast = 260;   // the side column: at least (or what its cards need) ...
+constexpr int kSideUsual = 328;   // ... by itself at least this in a small window, so that all pages have it alike
 constexpr int kSideMost = 900;    // ... and at most (and the main column keeps kMainLeast, or what its cards need)
 constexpr int kMainLeast = 560;   // the page's list with all of its columns
 constexpr int kMainGood = 720;    // ... and with its names whole, as a rule
@@ -350,6 +358,7 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     // Sideways only in a page too narrow for what the cards need (see fit()).
     if (auto* area = qobject_cast<QAbstractScrollArea*>(leftArea)) area->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     m_mover = new CardMover(this);
+    m_mover->setMain(m_main);
     m_mover->addColumn(QStringLiteral("left"), left, leftWidget, leftArea);
     m_mover->addColumn(QStringLiteral("right"), right, rightWidget, rightArea);
     for (const QString& t : leftTitles) m_mover->addCard(QStringLiteral("left"), m_cards[t].frame, t, m_cards[t].head);
@@ -369,8 +378,12 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     });
     // An empty column isn't shown (the user, 2026-12-29: "whatever format I want": everything under one another is one
     // of them). While a card is held the columns are already as they will be when it is let go.
-    connect(m_mover, &CardMover::arranging, this, &Cards::fit);
-    connect(m_mover, &CardMover::ended, this, &Cards::fit);
+    for (const auto signal : {&CardMover::arranging, &CardMover::ended})
+        connect(m_mover, signal, this, [this] {
+            updateStretch();
+            fit();
+        });
+    connect(m_mover, &CardMover::refused, this, [this](const QString& title) { sayLocked(title, QStringLiteral("this card can't change sides")); });
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it)
         if (!isOpen(it.key())) setOpen(it.key(), false, false);
     updateStretch();
@@ -379,9 +392,20 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     // side column's width is kept per page. Double-click (or right-click, Reset Panel Width): the usual width.
     if (QWidget* parent = leftArea->parentWidget()) {
         m_edge = new PanelEdge(leftArea, gapOf(leftArea), 0, "leftColumnEdge");
-        m_edge->moving = [this](int px) { setLeftWidth(px, false); };
-        m_edge->done = [this](int px) { setLeftWidth(px, true); };
+        // A locked card keeps its width, so the edge stays where it is.
+        m_edge->moving = [this](int px) {
+            if (lockedCard().isEmpty()) setLeftWidth(px, false);
+            else m_edgeRefused = true;
+        };
+        m_edge->done = [this](int px) {
+            if (lockedCard().isEmpty()) setLeftWidth(px, true);
+            else if (std::exchange(m_edgeRefused, false)) sayLocked(lockedCard(), QStringLiteral("the columns keep their widths"));
+        };
         m_edge->reset = [this] {
+            if (!lockedCard().isEmpty()) {
+                if (m_s.panelWidth(widthKey(), 0) > 0) sayLocked(lockedCard(), QStringLiteral("the columns keep their widths"));
+                return;
+            }
             m_s.setPanelWidth(widthKey(), 0);
             m_asked = 0;   // (a double-click is a press first)
             fit();
@@ -393,6 +417,45 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     leftWidget->installEventFilter(this);
     rightWidget->installEventFilter(this);
     fit();
+}
+
+// The first card that is locked on its own and shown; empty: none.
+QString Cards::lockedCard() const
+{
+    for (const QString& column : {QStringLiteral("left"), QStringLiteral("right")})
+        for (const QString& t : m_mover ? m_mover->order(column) : QStringList())
+            if (isCardLocked(t) && !m_cards.value(t).frame->isHidden()) return t;
+    return {};
+}
+
+void Cards::sayLocked(const QString& title, const QString& so)
+{
+    QWidget* w = m_leftArea;
+    while (w && !qobject_cast<Page*>(w)) w = w->parentWidget();
+    auto* page = qobject_cast<Page*>(w);
+    if (!page) return;
+    const QString name = named(title);
+    page->tell(QStringLiteral("%1 is locked in place, so %2.").arg(name, so), QStringLiteral("warn"),
+               QStringLiteral("Unlock %1").arg(name), [this, title] { setCardLocked(title, false); });
+}
+
+// A card's name in a sentence: "Download Progress", from what its title shows.
+QString Cards::named(const QString& title) const
+{
+    const Card c = m_cards.value(title);
+    const QLabel* l = c.head ? c.head->findChild<QLabel*>(QStringLiteral("cardTitle")) : nullptr;
+    const QString shown = (l ? l->text() : title).section(QStringLiteral(" · "), 0, 0).trimmed();
+    if (shown != shown.toUpper()) return shown;
+    static const QHash<QString, QString> own = {{"DNS", "DNS"}, {"DUCKDNS", "DuckDNS"}, {"IMDB", "IMDb"}, {"VPN", "VPN"}, {"VPNS", "VPNs"}, {"SSH", "SSH"}, {"TO", "to"}};
+    QStringList words = shown.split(QLatin1Char(' '));
+    for (QString& w : words) w = own.value(w, w.left(1) + w.mid(1).toLower());
+    return words.join(QLatin1Char(' '));
+}
+
+void Cards::setMain(const QString& title)
+{
+    m_main = title;
+    if (m_mover) m_mover->setMain(title);
 }
 
 void Cards::setCardShown(const QString& title, bool shown)
@@ -409,11 +472,13 @@ void Cards::updateStretch()
         if (!col) continue;
         bool anyTall = false;
         for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) {
-            if (col->indexOf(it->frame) < 0) continue;
+            // (while a card is held, the place where it lands stands for it)
+            QWidget* const w = m_mover && m_mover->dragging() && m_mover->heldCard() == it.key() ? m_mover->spot() : it->frame;
+            if (col->indexOf(w) < 0) continue;
             const bool tall = m_tall.contains(it.key()) && isOpen(it.key());
             // The page's main list gets the most of the spare height, Activity the least.
             const int weight = m_tall.indexOf(it.key()) == 0 ? 5 : it.key() == QLatin1String("ACTIVITY") ? 1 : 2;
-            col->setStretchFactor(it->frame, tall ? weight : 0);
+            col->setStretchFactor(w, tall ? weight : 0);
             anyTall = anyTall || tall;
         }
         col->setStretch(col->count() - 1, anyTall ? 0 : 1);
@@ -503,7 +568,7 @@ int Cards::usualSide() const
 {
     const int room = columnsRoom();
     if (m_even && room > 0) return clampSide(qMin(room / 2, room - kMainGood));
-    return clampSide(room > 0 ? qMin(kLeftWidth, room - kMainGood) : kLeftWidth);
+    return clampSide(room > 0 ? qBound(kSideUsual, room - kMainGood, kLeftWidth) : kLeftWidth);
 }
 
 int Cards::clampSide(int px) const

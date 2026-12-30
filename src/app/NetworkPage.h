@@ -1,4 +1,4 @@
-// The Network page (System > Network): Tailscale (its tailscale command: this computer and the other devices), DuckDNS
+// The Network page (System > Network): Tailscale (its tailscale command: this computer and the other machines), DuckDNS
 // (update the address, and check where the name points) and Nginx Proxy Manager (its proxy hosts and their
 // certificates). The VPN has a page of its own (VpnPage).
 #pragma once
@@ -9,16 +9,22 @@
 
 #include <QTimer>
 #include <functional>
+#include <memory>
 
 class QLabel;
 class QLineEdit;
 class QNetworkAccessManager;
 class ActivityLog;
 class QPushButton;
+class QToolButton;
 class QScrollArea;
 class QStandardItemModel;
 class Cards;
 class ListTable;
+
+namespace pagetable {
+class EmptyText;
+}
 
 class NetworkPage : public Page {
     Q_OBJECT
@@ -38,7 +44,7 @@ public:
     void saveState() override;
     void log(const QString& text, bool detailed = false) override;
 
-    void refreshAll();
+    void refreshAll(bool wanted = false);
     void serversChanged();              // the Files page's servers changed
     void showTailscale(const core::TailscaleStatus& s);   // fills the card and the list
     static QString tailscaleTool();
@@ -49,7 +55,6 @@ signals:
 
 protected:
     void showEvent(QShowEvent* e) override;
-    bool eventFilter(QObject* watched, QEvent* e) override;
 
 private:
     QWidget* buildLeft();
@@ -60,13 +65,19 @@ private:
     void tailscaleStatus();
     void tailscaleUpDown(bool up);
     void tailscaleStartService();
-    void useForServer(const QString& server, const core::TailscaleDevice& d);
-    QMenu* deviceMenu(const core::TailscaleDevice& d, QWidget* parent);   // Use for Server: one line for each server
+    void useForServer(const QString& server, const QString& machine, const QString& address);   // without an address: not through Tailscale
+    void fillMachines(QMenu* m, const core::SshProfile& server);          // Use for Server: the machines it can be
+    QList<core::TailscaleDevice> couldBeServers() const;                  // the others, without the phones
     void showServerLink();
-    void sayTailscale(const QString& text);
+    void sayTailscale(const QString& text, const QString& whyNot);
     void duckUpdate();
     void duckCheck();
-    void npmLoad();
+    void npmLoad(bool asked);           // asked: by its button, so the field that is wrong gets the cursor
+    void showHosts(const QList<core::ProxyHost>& list);
+    std::shared_ptr<void> asking();     // something is being asked until the last copy of this is gone (for Refresh All)
+    void showAsking();
+    void alignForms();                  // the fields of the two forms begin at the same place
+    void logError(const QString& text);                   // it is said beside its button already
     void saveSettingsSoon();
 
     Settings& m_s;
@@ -83,21 +94,29 @@ private:
     QPushButton* m_tsUp = nullptr;
     QPushButton* m_tsDown = nullptr;
     QPushButton* m_tsService = nullptr;
-    QPushButton* m_tsUse = nullptr;
+    QToolButton* m_tsUse = nullptr;
     QLabel* m_tsServer = nullptr;
     int m_serviceTries = 0;             // after Start the Tailscale Service: looks again until it answers
     ListTable* m_devices = nullptr;
     QStandardItemModel* m_deviceModel = nullptr;
-    QLabel* m_devicesEmpty = nullptr;
+    pagetable::EmptyText* m_devicesEmpty = nullptr;
     QLineEdit* m_duckDomains = nullptr;
     QLineEdit* m_duckToken = nullptr;
     QLabel* m_duckState = nullptr;
+    int m_duckRun = 0;                  // only the last question's answer counts
     QLineEdit* m_npmUrl = nullptr;
     QLineEdit* m_npmEmail = nullptr;
     QLineEdit* m_npmPassword = nullptr;
+    QLabel* m_npmState = nullptr;
+    QPushButton* m_npmButton = nullptr;
+    QList<QLabel*> m_formLabels;
     ListTable* m_hosts = nullptr;
     QStandardItemModel* m_hostModel = nullptr;
-    QLabel* m_hostsEmpty = nullptr;
+    pagetable::EmptyText* m_hostsEmpty = nullptr;
+    QPushButton* m_refresh = nullptr;
+    int m_asking = 0;
+    bool m_refreshing = false, m_refreshWanted = false;   // wanted: by a click or F5, so its end is said
+    std::shared_ptr<bool> m_here = std::make_shared<bool>(true);
     ActivityLog* m_log = nullptr;
     QTimer m_saveTimer;
 };

@@ -8,6 +8,7 @@
 #include <QWidget>
 
 #include <functional>
+#include <optional>
 #include <utility>
 
 class QMenu;
@@ -25,7 +26,7 @@ public:
     virtual void addViewItems(QMenu*) {}           // the page's own View options
     virtual QString badge() const { return {}; }   // the sidebar's count beside the title
     virtual QString statusText() const { return QStringLiteral("● Ready"); }
-    virtual QString statusTone() const { return QStringLiteral("ok"); }   // ok, warn, err, idle
+    virtual QString statusTone() const { return QStringLiteral("ok"); }   // ok, busy (at work: downloading, connecting ...), warn, err, idle
     virtual void applyLook() {}                    // after a theme change
     virtual void setCardsLocked(bool locked);      // Lock Cards: every card of the page, on its tabs too
     // The width the page needs for its cards (-1: it has none), at least or with the names in its lists whole.
@@ -36,8 +37,16 @@ public:
     virtual void resetView() {}                    // its part of View > Reset View Options
     virtual void unitsChanged();                   // View > Units changed (core::fmt has them): sizes and speeds again
     virtual void focusSearch() {}
+    virtual void takeKeyboard() {}                 // opened by a click in the sidebar or by its shortcut: what is typed goes to it
     virtual void selectAll() {}
-    virtual bool canClose() { return true; }       // false: something would be lost; the page has asked
+    // What would be cut short or lost if the app closed now. Asked once for all pages together; only then stopForQuit().
+    struct Unfinished {
+        QString question;                          // "Stop the transfer and quit?"
+        QString what;                              // "The next run carries on where it stopped."
+        QString yes = QStringLiteral("Stop and Quit");
+    };
+    virtual std::optional<Unfinished> unfinished() { return std::nullopt; }
+    virtual void stopForQuit() {}
     virtual void saveState() {}                    // before the app closes
     // What the page is doing right now, for the Overview page: a download, a copy ...
     struct Doing {

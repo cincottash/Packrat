@@ -75,7 +75,8 @@ Details parseDetails(const QString& output)
 QString folderSizeCommand(const QString& path, int seconds)
 {
     // timeout ends find with 124; what was added up until then would be too small, so it isn't said.
-    return QStringLiteral("{ timeout %2 find %1 -type f -printf '%s\\n' 2>/dev/null; [ $? -ne 124 ] || echo CUT; } | "
+    // (Nothing for a folder this user may not look into: its size isn't 0, it isn't known.)
+    return QStringLiteral("[ ! -d %1 ] || { [ -r %1 ] && [ -x %1 ]; } || exit 0; { timeout %2 find %1 -type f -printf '%s\\n' 2>/dev/null; [ $? -ne 124 ] || echo CUT; } | "
                           "awk '$1 == \"CUT\" { c = 1; next } { b += $1 } END { if (!c) printf \"SIZE\\t%.0f\\n\", b }'")
         .arg(q(path))
         .arg(seconds);
@@ -209,6 +210,72 @@ QString copyPairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet
 
 QString movePairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over) { return eachPair(pairs, over, "move_", "moveOver"); }
 
+QString sameDriveCommand(const QStringList& sources, const QString& destFolder)
+{
+    // (the same device can be there twice, as two mounts: a move between them is a copy)
+    return QStringLiteral("d=$(stat -c %d:%m -- %1/ 2>/dev/null); n=1; for p in %2; do [ \"$(stat -c %d:%m -- \"${p%/*}/\" 2>/dev/null)\" = \"$d\" ] || n=0; done; printf 'NEAR\\t%s\\n' $n")
+        .arg(q(destFolder), quoted(sources));
+}
+
+QString freeRoomCommand(const QString& folder)
+{
+    return QStringLiteral("df -kP -- %1 2>/dev/null | tail -n 1 | awk '{ printf \"FREE\\t%.0f\\t\", $4 * 1024; for (i = 6; i <= NF; ++i) printf \"%s%s\", (i > 6 ? \" \" : \"\"), $i; print \"\" }'")
+        .arg(q(folder));
+}
+
+QString roomCommand(const QStringList& sources, const QString& destFolder, bool patient)
+{
+    const QString all = quoted(sources);
+    return (patient ? QStringLiteral("t=; ") : QStringLiteral("t=; command -v timeout >/dev/null 2>&1 && t='timeout 20'; ")) +
+           QStringLiteral("printf 'ALL\\t%s\\n' \"$($t du -sc --apparent-size -B1 -- %1 2>/dev/null | tail -n 1 | cut -f1)\"; "
+                          "printf 'DISK\\t%s\\n' \"$($t du -sc -B1 -- %1 2>/dev/null | tail -n 1 | cut -f1)\"; ")
+               .arg(all) +
+           freeRoomCommand(destFolder);
+}
+
+Room parseRoom(const QString& output)
+{
+    Room r;
+    const auto number = [](const QString& s) {
+        bool ok = false;
+        const qint64 n = s.trimmed().toLongLong(&ok);
+        return ok ? n : -1;
+    };
+    for (const QString& line : output.split(QLatin1Char('\n'))) {
+        const QStringList f = line.split(QLatin1Char('\t'));
+        const QString tag = f.value(0);
+        if (tag == QLatin1String("NEAR")) r.sameDrive = f.value(1).trimmed() == QLatin1String("1");
+        else if (tag == QLatin1String("ALL")) r.bytes = number(f.value(1));
+        else if (tag == QLatin1String("DISK")) r.needed = number(f.value(1));
+        else if (tag == QLatin1String("FREE")) {
+            r.free = number(f.value(1));
+            r.mount = f.value(2).trimmed();
+        }
+    }
+    if (r.bytes >= 0 && r.needed > r.bytes) r.needed = r.bytes;   // (many small files: another drive may pack them tighter)
+    return r;
+}
+
+QString watched(const QString& command, const QString& destFolder, const QStringList& targets)
+{
+    // Stop ends the whole group: the one that looks goes at once, the command may still take its unfinished copy away.
+    const QString look = QStringLiteral("$(du -sc --apparent-size -B1 -- %1 %2/.packrat-* 2>/dev/null | tail -n 1 | cut -f1)").arg(quoted(targets), q(destFolder));
+    return QStringLiteral("k_b=") + look + QStringLiteral("; ( while sleep 1; do k_n=") + look +
+           QStringLiteral("; printf 'AT\\t%s\\n' $((k_n - k_b)); done ) & k_w=$!; ( ") + command +
+           QStringLiteral(" ) & k_c=$!; trap 'kill $k_w 2>/dev/null; wait $k_c; exit 143' TERM INT HUP; wait $k_c; k_s=$?; kill $k_w 2>/dev/null; exit $k_s");
+}
+
+qint64 lastAt(const QByteArray& output, qsizetype* from)
+{
+    const qsizetype end = output.lastIndexOf('\n');
+    if (end < *from) return -1;
+    qint64 at = -1;
+    for (const QByteArray& line : output.mid(*from, end - *from).split('\n'))
+        if (line.startsWith("AT\t")) at = line.mid(3).trimmed().toLongLong();
+    *from = end + 1;
+    return at;
+}
+
 QString existingCommand(const QString& folder, const QStringList& names)
 {
     return QStringLiteral("cd -- %1 && for n in %2; do if [ -e \"$n\" ] || [ -L \"$n\" ]; then printf '%s\\n' \"$n\"; fi; done")
@@ -240,27 +307,122 @@ QString freeName(const QString& name, const QStringList& taken, bool isDir, bool
 
 // ---- Trash ----
 
-QString trashCommand(const QStringList& paths)
+namespace {
+// What all commands about the Trash need: this user's number (k_u), and k_bins, which prints every Trash of theirs: the
+// one in their home, and on each drive .Trash/<number> or .Trash-<number> at its top. A drive that is there under two
+// names has one Trash.
+QString bins()
 {
-    return doers() + QStringLiteral(
-               "if command -v gio >/dev/null 2>&1; then s=0; for p in %1; do gio trash -- \"$p\" 2>/dev/null || { %2; s=1; }; done; exit $s; fi; "
-               "t=\"$HOME/.local/share/Trash\"; mkdir -p \"$t/files\" \"$t/info\" || exit 1; "
-               "for p in %1; do b=$(basename -- \"$p\"); n=\"$b\"; i=1; "
-               "while [ -e \"$t/files/$n\" ] || [ -e \"$t/info/$n.trashinfo\" ]; do i=$((i+1)); n=\"$b.$i\"; done; "
-               "a=\"$(cd -- \"$(dirname -- \"$p\")\" && pwd)/$b\"; a=$(printf '%s\\n' \"$a\" | sed 's/[%]/&25/g'); "
-               "printf '[Trash Info]\\nPath=%s\\nDeletionDate=%s\\n' \"$a\" \"$(date +%Y-%m-%dT%H:%M:%S)\" > \"$t/info/$n.trashinfo\" "
-               "&& k_move \"$p\" \"$t/files/$n\" '' || { [ -e \"$t/files/$n\" ] || rm -f -- \"$t/info/$n.trashinfo\"; %2; s=1; }; done; exit $s")
-        .arg(quoted(paths), tell("FAIL", QStringLiteral("\"$p\"")));
+    return QStringLiteral(
+        "k_u=$(id -u); "
+        "k_mounts() { awk '{ m = $2; gsub(/\\\\040/, \" \", m); gsub(/\\\\011/, \"\\t\", m); gsub(/\\\\134/, \"\\\\\\\\\", m); print m }' /proc/self/mounts 2>/dev/null; }; "
+        "k_bins() { { printf '%s\\n' \"$HOME/.local/share/Trash\"; k_mounts | while IFS= read -r m; do m=${m%/}; "
+        "[ -k \"$m/.Trash\" ] && [ ! -L \"$m/.Trash\" ] && printf '%s\\n' \"$m/.Trash/$k_u\"; printf '%s\\n' \"$m/.Trash-$k_u\"; done; } | "
+        "{ k_seen=' '; while IFS= read -r t; do [ -d \"$t/info\" ] && [ -d \"$t/files\" ] || continue; "
+        "[ ! -L \"$t\" ] || [ \"$t\" = \"$HOME/.local/share/Trash\" ] || continue; "
+        "i=$(stat -L -c %d:%i -- \"$t\"); case \"$k_seen\" in *\" $i \"*) continue;; esac; k_seen=\"$k_seen$i \"; printf '%s\\n' \"$t\"; done; }; }; "
+        // the items of one: the path of each .trashinfo whose item is there
+        "k_infos() { find \"$1/info/\" -maxdepth 1 -type f -name '*.trashinfo' 2>/dev/null | while IFS= read -r i; do n=${i##*/}; n=${n%.trashinfo}; "
+        "if [ -e \"$1/files/$n\" ] || [ -L \"$1/files/$n\" ]; then printf '%s\\n' \"$i\"; fi; done; }; ");
+}
+
+// An item's name in the Trash: its own, without what a line of a list can't hold, and short enough for ".trashinfo" and a
+// number after it. (Its real name is in its .trashinfo.)
+QString trashName(const QString& name)
+{
+    QString n = name;
+    for (QChar& c : n)
+        if (c.unicode() < 0x20 || c.unicode() == 0x7f) c = QLatin1Char('_');
+    while (n.toUtf8().size() > 230) n.chop(n.size() > 1 && n.at(n.size() - 1).isLowSurrogate() ? 2 : 1);
+    return n;
+}
+
+bool isTrashDir(const QString& dir)
+{
+    static const QRegularExpression known(QStringLiteral("^/.*(/\\.local/share/Trash|/\\.Trash-\\d+|/\\.Trash/\\d+)$|^/\\.Trash-\\d+$|^/\\.Trash/\\d+$"));
+    return known.match(dir).hasMatch() && !dir.contains(QLatin1String("/../"));
+}
+}  // namespace
+
+// As the freedesktop.org Trash spec says: what is on the home folder's drive goes to the home Trash, what is on another
+// drive to a Trash at that drive's top (.Trash/<user's number> if the drive has a .Trash for everybody, else
+// .Trash-<user's number>, made when it isn't there). Both are only a new name on the same drive: no time, no room, and the
+// item is in one of the two places at any moment. An item whose drive has no Trash and gets none stays where it is
+// (NOTRASH), unless copying was agreed to: then it is copied whole into the home Trash before the original goes.
+QString trashCommand(const QStringList& paths, bool copying)
+{
+    QString out = doers() + bins() + QStringLiteral(
+        "LC_ALL=C; export LC_ALL; k_copying=%1; k_left=; k_i=; k_f=; k_home=\"$HOME/.local/share/Trash\"; k_all=$(k_mounts); k_nl='\n'; "
+        // the .trashinfo of an item that didn't come
+        "k_drop() { [ -z \"$k_i\" ] || [ -e \"$k_f\" ] || [ -L \"$k_f\" ] || rm -f -- \"$k_i\"; k_i=; }; "
+        "trap 'k_clean; k_drop; exit 143' TERM INT HUP; "
+        "k_enc() { printf '%s' \"$1\" | od -An -v -tx1 | awk 'BEGIN { for (i = 33; i < 127; ++i) c[sprintf(\"%02x\", i)] = sprintf(\"%c\", i) } "
+        "{ for (i = 1; i <= NF; ++i) printf \"%s\", (($i in c) && c[$i] ~ /[A-Za-z0-9._~\\/-]/ ? c[$i] : \"%\" toupper($i)) }'; }; "
+        // A Trash at a drive's top is only used if it is this user's (or the drive's owner's: drives without owners, as
+        // Windows' ones, show the same one for everything), and no link to somewhere else. (umask: mkdir -m fails on drives without rights.)
+        "k_make() { [ -d \"$1\" ] || k_say=$(umask 077; mkdir -- \"$1\" 2>&1) || [ -d \"$1\" ]; }; "
+        "k_ours() { [ ! -L \"$1\" ] && [ -w \"$1\" ] && [ -x \"$1\" ] && { [ -O \"$1\" ] || [ \"$(stat -c %u -- \"$1\")\" = \"$(stat -c %u -- \"$k_top/\")\" ]; }; }; "
+        "k_bin() { k_make \"$1\" && k_ours \"$1\" && k_make \"$1/files\" && k_ours \"$1/files\" && k_make \"$1/info\" && k_ours \"$1/info\" && "
+        "[ \"$(stat -c %d:%m -- \"$1/files/\")\" = \"$k_here\" ]; }; "
+        // the folder the next items are in: which Trash is theirs (k_t), and their folder as its .trashinfo has it (k_rel)
+        "k_from() { k_dir=${1%/}; k_t=; k_say=; k_now=$(date +%Y-%m-%dT%H:%M:%S); k_phys=$(cd -- \"$1\" && pwd -P) || return; k_phys=${k_phys%/}; "
+        "k_here=$(stat -c %d:%m -- \"$k_phys/\"); k_top=${k_here#*:}; k_top=${k_top%/}; "
+        "if [ -n \"$k_copying\" ] || [ \"$k_here\" = \"$(stat -c %d:%m -- \"$k_home/files/\")\" ]; then k_t=$k_home; k_rel=$(k_enc \"$k_dir/\"); return; fi; "
+        "if [ -k \"$k_top/.Trash\" ] && [ -d \"$k_top/.Trash\" ] && [ ! -L \"$k_top/.Trash\" ] && k_bin \"$k_top/.Trash/$k_u\"; then k_t=\"$k_top/.Trash/$k_u\"; "
+        "elif k_bin \"$k_top/.Trash-$k_u\"; then k_t=\"$k_top/.Trash-$k_u\"; else return; fi; k_rel=${k_phys#\"$k_top\"}/; k_rel=$(k_enc \"${k_rel#/}\"); }; "
+        // It stays: its drive has no Trash. (Not for one that couldn't be taken out of its folder anyway.)
+        "k_stay() { if [ -w \"$k_dir/\" ]; then printf 'NOTRASH\\t%s\\t%s\\n' \"$k_say\" \"$1\"; k_left=1; else printf 'nothing can be taken out of %s\\n' \"$k_dir/\" >&2; no \"$1\"; fi; }; "
+        // only a new name on the same drive: 2 if the drive can't do that
+        "k_name() { if [ -z \"$k_old\" ]; then k_e=$(mv --no-copy -f -T -- \"$1\" \"$2\" 2>&1) && return 0; "
+        "case \"$k_e\" in *'ross-device link'|*'ross-device link (os error 18)') return 2;; *no-copy*) k_old=1;; *) printf '%s\\n' \"$k_e\" >&2; return 1;; esac; fi; "
+        "mv -f -T -- \"$1\" \"$2\" || return 1; }; "
+        // a copy: only of what can be taken away afterwards
+        "k_far() { if [ -d \"$1\" ] && [ ! -L \"$1\" ] && [ -n \"$(find \"$1\" -type d ! -writable -print -quit)\" ]; then echo 'Permission denied' >&2; return 1; fi; k_move \"$1\" \"$2\" ''; }; "
+        // name, name in the Trash, name as the .trashinfo has it (empty: the same)
+        "k_trash() { k_p=\"$k_dir/$1\"; if [ ! -e \"$k_p\" ] && [ ! -L \"$k_p\" ]; then echo 'No such file' >&2; no \"$k_p\"; return; fi; "
+        "if [ ! -L \"$k_p\" ]; then case \"$k_nl$k_all$k_nl\" in *\"$k_nl$k_phys/$1$k_nl\"*|*\"$k_nl$k_phys/$1/\"*) echo 'a drive is mounted there' >&2; no \"$k_p\"; return;; esac; fi; "
+        "[ -n \"$k_t\" ] || { k_stay \"$k_p\"; return; }; "
+        "n=${2:-$1}; i=1; while :; do if [ ! -e \"$k_t/files/$n\" ] && [ ! -L \"$k_t/files/$n\" ] && [ ! -e \"$k_t/info/$n.trashinfo\" ]; then "
+        "k_e=$( (set -C; printf '[Trash Info]\\nPath=%s%s\\nDeletionDate=%s\\n' \"$k_rel\" \"${3:-$1}\" \"$k_now\" > \"$k_t/info/$n.trashinfo\") 2>&1) && break; "
+        "case \"$k_e\" in *exist*) ;; *) i=9999; rm -f -- \"$k_t/info/$n.trashinfo\";; esac; fi; "
+        "i=$((i+1)); n=\"${2:-$1}.$i\"; [ $i -lt 9999 ] || { printf '%s\\n' \"$k_e\" >&2; no \"$k_p\"; return; }; done; "
+        "k_i=\"$k_t/info/$n.trashinfo\"; k_f=\"$k_t/files/$n\"; if [ -n \"$k_copying\" ]; then k_far \"$k_p\" \"$k_f\"; else k_name \"$k_p\" \"$k_f\"; fi; k_r=$?; "
+        "case $k_r in 0) printf 'MOVED\\t%s\\t%s\\t%s\\n' \"$n\" \"$k_t\" \"$k_p\"; k_i=;; 2) k_drop; k_stay \"$k_p\";; *) k_drop; no \"$k_p\";; esac; }; "
+        "[ -n \"$HOME\" ] && (umask 077; mkdir -p -- \"$k_home/files\" \"$k_home/info\") || exit 1; ")
+        .replace(QLatin1String("%1"), copying ? QStringLiteral("1") : QString());
+    QString folder;
+    for (const QString& p : paths) {
+        const QString in = parentRemote(p), name = p.section(QLatin1Char('/'), -1);
+        if (!p.startsWith(QLatin1Char('/')) || name.isEmpty() || name == QLatin1String(".") || name == QLatin1String("..")) continue;
+        if (in != folder) out += QStringLiteral("k_from ") + q(folder = in) + QStringLiteral("; ");
+        const QString there = trashName(name), written = QString::fromLatin1(QUrl::toPercentEncoding(name));
+        out += QStringLiteral("k_trash ") + q(name) + QLatin1Char(' ') + q(there == name ? QString() : there) + QLatin1Char(' ') + q(written == name ? QString() : written) + QStringLiteral("; ");
+    }
+    return out + QStringLiteral("if [ $s = 0 ] && [ -n \"$k_left\" ]; then echo 'There is no Trash on that drive, so nothing was deleted.' >&2; exit %1; fi; exit $s").arg(NoTrash);
+}
+
+Trashed parseTrashed(const QString& output)
+{
+    Trashed t;
+    for (const QString& line : output.split(QLatin1Char('\n'))) {
+        if (line.startsWith(QLatin1String("MOVED\t"))) {
+            TrashItem i;
+            i.name = line.section(QLatin1Char('\t'), 1, 1);
+            i.trashDir = line.section(QLatin1Char('\t'), 2, 2);
+            i.originalPath = line.section(QLatin1Char('\t'), 3);
+            t.moved << i;
+        } else if (line.startsWith(QLatin1String("NOTRASH\t"))) {
+            t.stayed << line.section(QLatin1Char('\t'), 2);
+            if (t.why.isEmpty()) t.why = line.section(QLatin1Char('\t'), 1, 1);
+        }
+    }
+    return t;
 }
 
 QString trashListCommand()
 {
-    // The home Trash and each drive's own (.Trash-<uid>, or .Trash/<uid>), as the freedesktop.org spec has them.
-    return QStringLiteral(
-        "u=$(id -u); { echo \"$HOME/.local/share/Trash\"; df -P 2>/dev/null | awk 'NR > 1 { print $6 }' | "
-        "while read -r m; do echo \"$m/.Trash-$u\"; echo \"$m/.Trash/$u\"; done; } | sort -u | while read -r t; do "
-        "[ -d \"$t/info\" ] || continue; for i in \"$t\"/info/*.trashinfo; do [ -f \"$i\" ] || continue; "
-        "n=$(basename -- \"$i\" .trashinfo); f=\"$t/files/$n\"; [ -e \"$f\" ] || [ -L \"$f\" ] || continue; "
+    return bins() + QStringLiteral(
+        "k_bins | while IFS= read -r t; do k_infos \"$t\" | while IFS= read -r i; do n=${i##*/}; n=${n%.trashinfo}; f=\"$t/files/$n\"; "
         "o=$(sed -n 's/^Path=//p' \"$i\" | head -n 1); d=$(sed -n 's/^DeletionDate=//p' \"$i\" | head -n 1); "
         "if [ -d \"$f\" ] && [ ! -L \"$f\" ]; then k=d; s=$(du -sb -- \"$f\" 2>/dev/null | cut -f1); else k=f; s=$(stat -c %s -- \"$f\" 2>/dev/null); fi; "
         // (the date in the file is in the server's own time zone: as seconds, it is the same moment everywhere)
@@ -268,12 +430,23 @@ QString trashListCommand()
         "printf 'TRASH\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\t%s\\n' \"$t\" \"$n\" \"$o\" \"$d\" \"$s\" \"$k\" \"$w\"; done; done");
 }
 
+QString mountedInCommand(const QString& folder)
+{
+    return bins() + QStringLiteral("k_p=$(cd -- %1 && pwd -P) || exit 1; k_p=${k_p%/}; [ -r /proc/self/mounts ] || exit 1; "
+                                   "k_mounts | while IFS= read -r m; do case \"${m%/}\" in \"$k_p\"|\"$k_p\"/*) printf 'MOUNT\\t%s\\n' \"$m\";; esac; done").replace(QLatin1String("%1"), q(folder));
+}
+
+QStringList parseMountedIn(const QString& output)
+{
+    QStringList out;
+    for (const QString& line : output.split(QLatin1Char('\n')))
+        if (line.startsWith(QLatin1String("MOUNT\t"))) out << line.mid(6);
+    return out;
+}
+
 QString trashCountCommand()
 {
-    return QStringLiteral(
-        "u=$(id -u); { echo \"$HOME/.local/share/Trash\"; df -P 2>/dev/null | awk 'NR > 1 { print $6 }' | "
-        "while read -r m; do echo \"$m/.Trash-$u\"; echo \"$m/.Trash/$u\"; done; } | sort -u | while read -r t; do "
-        "[ -d \"$t/info\" ] && find \"$t/info\" -maxdepth 1 -name '*.trashinfo' -printf 'x\\n' 2>/dev/null; done | wc -l");
+    return bins() + QStringLiteral("k_bins | while IFS= read -r t; do k_infos \"$t\"; done | wc -l");
 }
 
 QList<TrashItem> parseTrashList(const QString& output)
@@ -281,7 +454,7 @@ QList<TrashItem> parseTrashList(const QString& output)
     QList<TrashItem> out;
     for (const QString& line : output.split(QLatin1Char('\n'))) {
         const QStringList f = line.split(QLatin1Char('\t'));
-        if (f.value(0) != QLatin1String("TRASH") || f.size() < 7) continue;
+        if (f.value(0) != QLatin1String("TRASH") || f.size() != 8) continue;   // (a name with a tab in it: never taken for another item)
         TrashItem t;
         t.trashDir = f.at(1);
         t.name = f.at(2);
@@ -307,7 +480,8 @@ QList<TrashItem> parseTrashList(const QString& output)
 
 QString restoreCommand(const QList<TrashItem>& items)
 {
-    QString out = doers() + QStringLiteral("back() { if ! k_free \"$1\" 2>/dev/null; then printf 'EXISTS\\t%s\\n' \"$1\"; s=1; "
+    QString out = doers() + QStringLiteral("back() { if [ ! -e \"$2\" ] && [ ! -L \"$2\" ]; then echo 'not in the Trash any more' >&2; no \"$1\"; "
+                                           "elif ! k_free \"$1\"; then printf 'EXISTS\\t%s\\n' \"$1\"; s=1; "
                                            "else mkdir -p -- \"${1%/*}/\" && k_move \"$2\" \"$1\" '' && rm -f -- \"$3\" || no \"$1\"; fi; }; ");
     for (const TrashItem& t : items)
         out += QStringLiteral("back %1 %2 %3; ").arg(q(t.originalPath), q(t.trashDir + QStringLiteral("/files/") + t.name),
@@ -317,15 +491,16 @@ QString restoreCommand(const QList<TrashItem>& items)
 
 QString deleteFromTrashCommand(const QList<TrashItem>& items)
 {
-    QStringList parts;
+    // --one-file-system: a drive mounted inside a folder of the Trash isn't emptied with it.
+    QString out;
     for (const TrashItem& t : items) {
         // Only ever inside a Trash folder's files/ and info/.
-        if (t.name.isEmpty() || t.name.contains(QLatin1Char('/')) || t.name == QLatin1String("..") || t.name == QLatin1String(".")) continue;
-        const QString file = q(t.trashDir + QStringLiteral("/files/") + t.name), info = q(t.trashDir + QStringLiteral("/info/") + t.name + QStringLiteral(".trashinfo"));
-        parts << QStringLiteral("{ rm -rf -- %1 && rm -f -- %2; } || { %3; s=1; }").arg(file, info, tell("FAIL", file));
+        if (!isTrashDir(t.trashDir) || t.name.isEmpty() || t.name.contains(QLatin1Char('/')) || t.name == QLatin1String("..") || t.name == QLatin1String(".")) continue;
+        out += QStringLiteral("gone %1 %2; ").arg(q(t.trashDir + QStringLiteral("/files/") + t.name), q(t.trashDir + QStringLiteral("/info/") + t.name + QStringLiteral(".trashinfo")));
     }
-    if (parts.isEmpty()) return QStringLiteral("true");
-    return QStringLiteral("s=0; %1; exit $s").arg(parts.join(QStringLiteral("; ")));
+    if (out.isEmpty()) return QStringLiteral("true");
+    return QStringLiteral("s=0; k_one=; rm -f --one-file-system 2>/dev/null && k_one=--one-file-system; "
+                          "gone() { { rm -rf $k_one -- \"$1\" && rm -f -- \"$2\"; } || { printf 'FAIL\\t%s\\n' \"$1\"; s=1; }; }; ") + out + QStringLiteral("exit $s");
 }
 
 // ---- Archives ----
@@ -432,16 +607,74 @@ QString modeText(int mode, bool isDir)
 
 // ---- Search ----
 
+QStringList searchPatterns(const QString& text)
+{
+    QStringList out;
+    QString word;
+    bool quotes = false;
+    const auto take = [&] {
+        if (word.isEmpty()) return;
+        out << (word.contains(QLatin1Char('*')) || word.contains(QLatin1Char('?')) ? word : QLatin1Char('*') + word + QLatin1Char('*'));
+        word.clear();
+    };
+    for (const QChar c : text) {
+        if (c == QLatin1Char('"')) quotes = !quotes;
+        else if (c.isSpace() && !quotes) take();
+        else word += c;
+    }
+    take();
+    return out;
+}
+
+// One pattern against a name, both in small letters: * is any letters, ? is one.
+static bool matches(QStringView p, QStringView n)
+{
+    qsizetype i = 0, j = 0, star = -1, back = 0;
+    while (j < n.size()) {
+        if (i < p.size() && p.at(i) == QLatin1Char('*')) {
+            star = i++;
+            back = j;
+        } else if (i < p.size() && (p.at(i) == QLatin1Char('?') || p.at(i) == n.at(j))) {
+            ++i;
+            ++j;
+        } else if (star >= 0) {
+            i = star + 1;
+            j = ++back;
+        } else {
+            return false;
+        }
+    }
+    while (i < p.size() && p.at(i) == QLatin1Char('*')) ++i;
+    return i == p.size();
+}
+
+bool matchesAll(const QStringList& patterns, const QString& name)
+{
+    const QString n = name.toLower();
+    for (const QString& p : patterns)
+        if (!matches(p.toLower(), n)) return false;
+    return true;
+}
+
+QList<QPair<int, int>> foundIn(const QStringList& patterns, const QString& name)
+{
+    QList<QPair<int, int>> out;
+    for (const QString& p : patterns)
+        for (const QString& part : p.split(QRegularExpression(QStringLiteral("[*?]")), Qt::SkipEmptyParts))
+            if (const qsizetype at = name.indexOf(part, 0, Qt::CaseInsensitive); at >= 0) out << qMakePair(int(at), int(part.size()));
+    return out;
+}
+
 QString searchCommand(const QString& folder, const QString& text, bool hidden, int limit)
 {
-    QString pattern = text;
-    static const QRegularExpression glob(QStringLiteral("([*?\\[\\]\\\\])"));
-    pattern.replace(glob, QStringLiteral("\\\\1"));
-    pattern = QLatin1Char('*') + pattern + QLatin1Char('*');
+    // [ and \ are only letters here.
+    static const QRegularExpression glob(QStringLiteral("([\\[\\]\\\\])"));
+    QString pattern;
+    for (QString p : searchPatterns(text)) pattern += QStringLiteral("-iname ") + q(p.replace(glob, QStringLiteral("\\\\1"))) + QLatin1Char(' ');
     const QString skipHidden = hidden ? QString() : QStringLiteral("-name '.*' -prune -o ");
     // One line each: a name with a line break in it would look like two items, so it's left out.
-    return QStringLiteral("cd -- %1 && find . -mindepth 1 %2! -path %5 -iname %3 -printf '%y\\t%s\\t%T@\\t%P\\n' 2>/dev/null | head -n %4")
-        .arg(q(folder), skipHidden, q(pattern), QString::number(limit), q(QStringLiteral("*\n*")));   // together: a name may hold "%4"
+    return QStringLiteral("cd -- %1 && find . -mindepth 1 %2! -path %5 %3-printf '%y\\t%s\\t%T@\\t%P\\n' 2>/dev/null | head -n %4")
+        .arg(q(folder), skipHidden, pattern, QString::number(limit), q(QStringLiteral("*\n*")));   // together: a name may hold "%4"
 }
 
 QList<Found> parseSearch(const QString& output)
@@ -459,6 +692,33 @@ QList<Found> parseSearch(const QString& output)
         out << x;
     }
     return out;
+}
+
+// ---- Reasons ----
+
+QString plainWhy(const QString& raw)
+{
+    static const QRegularExpression taken(QStringLiteral("something named (.+) is there now")), user(QStringLiteral("invalid (user|group): .([^:\u2018\u2019']+)"));
+    if (const auto m = taken.match(raw); m.hasMatch()) return QStringLiteral("There is already something named %1 there.").arg(m.captured(1));
+    if (const auto m = user.match(raw); m.hasMatch()) return QStringLiteral("There is no %1 %2 on this server.").arg(m.captured(1), m.captured(2));
+    const std::pair<const char*, const char*> known[] = {
+        {"nothing can be taken out of", "This user may not take anything out of that folder."},
+        {"not in the Trash any more", "It isn't in the Trash any more."},
+        {"no Trash on that drive", "That drive has no Trash, and none could be made there."},
+        {"a drive is mounted there", "A drive of the server is in there, and that can't go to the Trash."},
+        {"Permission denied", "This user has no right to do that on the server."},
+        {"Operation not permitted", "Only root may do that on the server: run it with sudo in the Console."},
+        {"No space left", "The drive is full."},
+        {"Read-only file system", "The drive can only be read."},
+        {"No such file", "It isn't there any more."},
+        {"File name too long", "The name is too long."},
+        {"Directory not empty", "The folder isn't empty."},
+        {"cannot overwrite existing file", "There is already something with that name."},
+        {"cannot create", "It couldn't be made there."},
+    };
+    for (const auto& [has, say] : known)
+        if (raw.contains(QLatin1String(has), Qt::CaseInsensitive)) return QString::fromLatin1(say);
+    return raw;
 }
 
 // ---- Free space ----

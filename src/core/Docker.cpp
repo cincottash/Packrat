@@ -35,7 +35,7 @@ const QLatin1String kTemplate(
     // The whole state: asked for one by one, a field that is missing (Health, without a check) would cost the container's line.
     R"({"id":{{json .Id}},"name":{{json .Name}},"image":{{json .Config.Image}},"imageId":{{json .Image}},"state":{{json .State}},"created":{{json .Created}},)"
     R"("labels":{{json .Config.Labels}},"restart":{{json .HostConfig.RestartPolicy.Name}},"mode":{{json .HostConfig.NetworkMode}},)"
-    R"("ports":{{json .NetworkSettings.Ports}},"networks":{{json .NetworkSettings.Networks}},"mounts":{{json .Mounts}},"restarts":{{json .RestartCount}}})");
+    R"("ports":{{json .NetworkSettings.Ports}},"bindings":{{json .HostConfig.PortBindings}},"networks":{{json .NetworkSettings.Networks}},"mounts":{{json .Mounts}},"restarts":{{json .RestartCount}}})");
 const QLatin1String kImageTemplate(R"({"id":{{json .Id}},"tags":{{json .RepoTags}},"digests":{{json .RepoDigests}},"size":{{json .Size}},"created":{{json .Created}}})");
 const QLatin1String kNetworkTemplate(
     R"({"id":{{json .Id}},"name":{{json .Name}},"driver":{{json .Driver}},"internal":{{json .Internal}},"ipam":{{json .IPAM.Config}},"labels":{{json .Labels}}})");
@@ -101,7 +101,7 @@ bool Container::failed() const
 }
 bool Container::needsAttention() const
 {
-    return failed() || health == QLatin1String("unhealthy") || state == QLatin1String("restarting");
+    return failed() || unhealthy() || state == QLatin1String("restarting");
 }
 bool Container::carriesTailscale() const
 {
@@ -206,7 +206,10 @@ QString lookCommand(const QStringList& known)
         "case $e in *ermission*) v=$(sudo -n docker version --format '{{.Server.Version}}' 2>/dev/null) && d='sudo -n docker' || { echo @@error; echo \"$e\"; exit 0; };; "
         "*) echo @@error; echo \"$e\"; exit 0;; esac; }; "
         "echo @@version; echo \"$v\"; [ \"$d\" = docker ] || echo @@sudo; "
-        "echo @@containers; i=$($d ps -aq --no-trunc); [ -n \"$i\" ] && $d inspect --type container --format '%1' $i; "
+        "echo @@containers; i=$($d ps -aq --no-trunc); c=; [ -n \"$i\" ] && c=$($d inspect --type container --format '%1' $i); printf '%s\\n' \"$c\"; "
+        // The files their stacks were made from that are there: without them nothing can be made again.
+        "echo @@readable; printf '%s\\n' \"$c\" | sed -n 's/.*\"com\\.docker\\.compose\\.project\\.config_files\":\"\\([^\"]*\\)\".*/\\1/p' | sort -u | "
+        "while IFS= read -r l; do set -f; IFS=,; for f in $l; do [ -r \"$f\" ] && printf '%s\\n' \"$f\"; done; done; "
         "echo @@images; i=$($d image ls -q --no-trunc | sort -u); [ -n \"$i\" ] && $d image inspect --format '%2' $i; "
         "echo @@volumes; i=$($d volume ls -q); [ -n \"$i\" ] && $d volume inspect --format '{{json .}}' $i; "
         "echo @@networks; i=$($d network ls -q --no-trunc); [ -n \"$i\" ] && $d network inspect --format '%3' $i; "
@@ -235,13 +238,14 @@ Host parseLook(const QByteArray& output, const QString& user)
     h.asked = true;
     QString section, error;
     QList<QStringList> files;
-    QSet<QString> anonymous;
-    bool ended = false;
+    QSet<QString> readable;
+    bool ended = false, asked = false;
     for (const QByteArray& raw : output.split('\n')) {
         const QByteArray line = raw.trimmed();
         if (line.startsWith("@@")) {
             section = QString::fromLatin1(line.mid(2));
             if (section == QLatin1String("sudo")) h.cli.sudo = true;
+            if (section == QLatin1String("readable")) asked = true;
             if (section == QLatin1String("end")) ended = true;
             continue;
         }
@@ -251,7 +255,9 @@ Host parseLook(const QByteArray& output, const QString& user)
             continue;
         }
         if (line.isEmpty()) continue;
-        if (section == QLatin1String("error")) {
+        if (section == QLatin1String("readable")) {
+            readable << QString::fromUtf8(line);
+        } else if (section == QLatin1String("error")) {
             error += QString::fromUtf8(line) + QLatin1Char('\n');
         } else if (section == QLatin1String("version")) {
             h.version = QString::fromUtf8(line);
@@ -288,7 +294,8 @@ Host parseLook(const QByteArray& output, const QString& user)
             }
             const QString mode = str(o, "mode");
             if (mode.startsWith(QLatin1String("container:"))) c.networkOf = mode.mid(10);
-            const QJsonObject ports = o.value(QLatin1String("ports")).toObject();
+            // (one that's off has none now: the ones it was given, so that its row stays the same)
+            const QJsonObject ports = o.value(QLatin1String(c.alive() ? "ports" : "bindings")).toObject();
             for (auto it = ports.begin(); it != ports.end(); ++it)
                 for (const QJsonValue& v : it.value().toArray()) {
                     Port p;
@@ -312,6 +319,8 @@ Host parseLook(const QByteArray& output, const QString& user)
                 one.readOnly = !m.value(QLatin1String("RW")).toBool(true);
                 c.mounts << one;
             }
+            // Docker tells them in another order each time.
+            std::sort(c.mounts.begin(), c.mounts.end(), [](const Mount& a, const Mount& b) { return a.to < b.to; });
             h.containers << c;
         } else if (section == QLatin1String("images")) {
             const QJsonObject o = QJsonDocument::fromJson(line).object();
@@ -358,8 +367,14 @@ Host parseLook(const QByteArray& output, const QString& user)
         if (a.alive() != b.alive()) return a.alive();
         return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
     });
+    // An image with several names: first the one its containers know it by.
+    for (Image& i : h.images)
+        for (auto c = h.containers.crbegin(); c != h.containers.crend(); ++c)
+            if (c->imageId == i.id)
+                if (const qsizetype at = i.tags.indexOf(fullTag(c->image)); at > 0) i.tags.move(at, 0);
     // What uses what
     for (Container& c : h.containers) {
+        c.filesGone = asked && std::any_of(c.files.cbegin(), c.files.cend(), [&readable](const QString& f) { return !readable.contains(f); });
         for (Image& i : h.images)
             if (i.id == c.imageId) i.usedBy << c.name;
         for (const Mount& m : std::as_const(c.mounts))
@@ -382,8 +397,10 @@ Host parseLook(const QByteArray& output, const QString& user)
         if (s->files.isEmpty()) {
             s->folder = c.folder;
             s->files = c.files;
+            s->filesGone = c.filesGone;
         }
-        if (!s->services.contains(c.service)) s->services << c.service;
+        const QString part = c.service.isEmpty() ? c.name : c.service;
+        if (!s->services.contains(part)) s->services << part;
         ++s->total;
         if (c.running()) ++s->running;
         s->needsAttention = s->needsAttention || c.needsAttention();
@@ -444,15 +461,13 @@ QHash<QString, Load> parseLoad(const QByteArray& output)
         const QString mem = str(o, "MemUsage");
         l.memory = qMax<qint64>(0, parseSize(mem.section(QLatin1Char('/'), 0, 0)));
         l.memoryLimit = qMax<qint64>(0, parseSize(mem.section(QLatin1Char('/'), 1, 1)));
-        // "1.59kB / 126B": written as every other size in the app.
-        const auto two = [](const QString& s) {
-            QStringList l;
-            for (const QString& one : s.split(QLatin1Char('/'), Qt::SkipEmptyParts))
-                if (const qint64 n = parseSize(one); n >= 0) l << fmt::size(n);
-            return l.join(QStringLiteral(" / "));
+        // "1.59kB / 126B": written as every other size in the app, and which is which.
+        const auto two = [](const QString& s, const char* first, const char* second) {
+            const qint64 a = parseSize(s.section(QLatin1Char('/'), 0, 0)), b = parseSize(s.section(QLatin1Char('/'), 1, 1));
+            return a < 0 || b < 0 ? QString() : QStringLiteral("%1 %2, %3 %4").arg(fmt::size(a), QLatin1String(first), fmt::size(b), QLatin1String(second));
         };
-        l.network = two(str(o, "NetIO"));
-        l.disk = two(str(o, "BlockIO"));
+        l.network = two(str(o, "NetIO"), "in", "out");
+        l.disk = two(str(o, "BlockIO"), "read", "written");
         all.insert(id, l);
     }
     return all;
@@ -498,23 +513,27 @@ QStringList updatable(const Host& h)
 
 QString updatesCommand(const Cli& c, const QStringList& images)
 {
-    // All at once, each answer on a line of its own. Only the fingerprint is asked for, which registries don't count as
-    // a download.
-    return sh(QStringLiteral("d='%1'; $d buildx version >/dev/null 2>&1 || { echo @@nobuildx; exit 0; }; for i in %2; do "
-                             "( if x=$($d buildx imagetools inspect \"$i\" --format '{{.Manifest.Digest}}' 2>&1); then printf 'ok\\t%s\\t%s\\n' \"$i\" \"$x\"; "
-                             "else printf 'no\\t%s\\t%s\\n' \"$i\" \"$(printf '%s' \"$x\" | tail -n 1)\"; fi ) & done; wait; echo @@end")
+    // All at once, each answer on a line of its own. Its description as the registry has it, whose fingerprint is what the
+    // server's own image is known by: one request for each. (With --format '{{.Manifest.Digest}}' an older buildx prints
+    // a whole report instead, and each asks once more for every kind of processor, which registries count.)
+    return sh(QStringLiteral("d='%1'; $d buildx version >/dev/null 2>&1 || { echo @@nobuildx; exit 0; }; "
+                             "command -v sha256sum >/dev/null 2>&1 || sha256sum() { shasum -a 256; }; for i in %2; do "
+                             "( x=$( { { $d buildx imagetools inspect --raw \"$i\" 2>&3 && echo @@ok >&3; } | sha256sum; } 3>&1 ); case $x in "
+                             "*@@ok*) printf 'ok\\t%s\\tsha256:%s\\n' \"$i\" \"$(printf '%s\\n' \"$x\" | sed -n 's/.*\\([0-9a-f]\\{64\\}\\) .*/\\1/p' | tail -n 1)\";; "
+                             "*) printf 'no\\t%s\\t%s\\n' \"$i\" \"$(printf '%s\\n' \"$x\" | grep -v '^[0-9a-f]\\{64\\} ' | tail -n 1)\";; esac ) & done; wait; echo @@end")
                   .arg(docker(c), quoted(images)));
 }
 
 Updates parseUpdates(const QByteArray& output)
 {
+    static const QRegularExpression fingerprint(QStringLiteral("^sha256:[0-9a-f]{64}$"));
     Updates u;
     QString why;
     for (const QByteArray& raw : output.split('\n')) {
         const QStringList f = QString::fromUtf8(raw).remove(QLatin1Char('\r')).split(QLatin1Char('\t'));
-        if (f.first() == QLatin1String("@@nobuildx")) u.problem = QStringLiteral("Docker on this server is missing its buildx part, which asks for newer images. Update still works: it downloads what's newer.");
+        if (f.first() == QLatin1String("@@nobuildx")) u.problem = QStringLiteral("This server's Docker can't look for newer images: its buildx plugin is missing. Update… still works: it downloads what's newer.");
         if (f.size() < 3) continue;
-        if (f.first() == QLatin1String("ok") && f.at(2).startsWith(QLatin1String("sha256:"))) u.digests.insert(f.at(1), f.at(2).trimmed());
+        if (f.first() == QLatin1String("ok") && fingerprint.match(f.at(2).trimmed()).hasMatch()) u.digests.insert(f.at(1), f.at(2).trimmed());
         else {
             u.unknown << f.at(1);
             why = f.at(2);
@@ -596,7 +615,7 @@ QString lookBehind(const Cli& c, const Followers& followers)
         "case \"$6\" in \"container:$2\"|\"container:$n\") if [ \"$7\" \\< \"$4\" ]; then %1 restart \"$1\" >/dev/null || return 1; fi;; container:*) return 9;; esac; }; ").arg(docker(c));
     for (const auto& [one, through] : followers) {
         QString again;
-        if (one->madeByCompose()) {
+        if (one->canBeMadeAgain()) {
             QString files;
             for (const QString& f : one->files) files += QStringLiteral(" -f ") + shellQuote(f);
             again = QStringLiteral("( cd %1 2>/dev/null || cd /; %2 -p %3%4 up -d --no-deps --force-recreate %5 ) || bad=1")
@@ -625,7 +644,7 @@ QString stackCommand(const Cli& c, const Stack& s, StackDo what, const QString& 
     const QString one = service.isEmpty() ? QString() : QLatin1Char(' ') + shellQuote(service);
     switch (what) {
     case StackDo::Start:
-        if (s.files.isEmpty() && !s.down()) return sh(QStringLiteral("{ %1 start%2; } 2>&1").arg(byName, lookBehind(c, followers)));
+        if (!s.hasFile() && !s.down()) return sh(QStringLiteral("{ %1 start%2; } 2>&1").arg(byName, lookBehind(c, followers)));
         return sh(QStringLiteral("{ %1%2%3 up -d%4%5; } 2>&1").arg(there, go, withFiles, one, lookBehind(c, followers)));
     case StackDo::Stop: return sh(QStringLiteral("{ %1 stop; } 2>&1").arg(byName));
     case StackDo::Restart: return sh(QStringLiteral("{ %1%2 restart%3; } 2>&1").arg(job::noStopFromHere(), byName, lookBehind(c, followers)));
@@ -678,21 +697,22 @@ QList<Leftover> leftovers(const Host& h, const Sizes& s)
     QList<Leftover> l;
     for (const Container& c : h.containers) {
         if (c.alive() || c.state == QLatin1String("removing")) continue;
-        Leftover one{Leftover::StoppedContainer, c.id, c.name, QString(), -1, false};
-        one.note = c.stack.isEmpty() ? QStringLiteral("Made by hand: it can't be made again here") : QStringLiteral("Starting the stack %1 makes it again").arg(c.stack);
+        Leftover one{Leftover::StoppedContainer, c.id, c.name, QString(), -1, false, !c.canBeMadeAgain()};
+        one.note = one.forGood ? QStringLiteral("It can't be made again from here") : QStringLiteral("Starting the stack %1 makes it again").arg(c.stack);
         l << one;
     }
     for (const Image& i : h.images) {
         if (!i.usedBy.isEmpty()) continue;
-        Leftover one{Leftover::UnusedImage, i.id, i.name(), QString(), i.size, i.tags.isEmpty()};
-        one.note = i.tags.isEmpty() ? QStringLiteral("An older version, replaced by a newer one") : i.digests.isEmpty() ? QStringLiteral("Built on this server") : QStringLiteral("No container uses it now");
+        Leftover one{Leftover::UnusedImage, i.id, i.name(), QString(), i.size, i.tags.isEmpty(), !i.tags.isEmpty() && i.digests.isEmpty()};
+        one.note = i.tags.isEmpty() ? QStringLiteral("An older version, replaced by a newer one") : one.forGood ? QStringLiteral("Built on this server: it can't be downloaded again") : QStringLiteral("It can be downloaded again");
         l << one;
     }
     for (const Network& n : h.networks) {
         if (n.builtIn() || !n.usedBy.isEmpty()) continue;
-        l << Leftover{Leftover::UnusedNetwork, n.id, n.name, n.stack.isEmpty() ? QStringLiteral("No container is in it") : QStringLiteral("Starting the stack %1 makes it again").arg(n.stack), -1, false};
+        const Stack* s = h.stack(n.stack);
+        l << Leftover{Leftover::UnusedNetwork, n.id, n.name, s && !s->files.isEmpty() ? QStringLiteral("Starting the stack %1 makes it again").arg(n.stack) : QStringLiteral("No container is in it"), -1, false};
     }
-    if (s.cache > 0) l << Leftover{Leftover::BuildCache, QStringLiteral("cache"), QStringLiteral("Build Cache"), QStringLiteral("Left over from building images; the next build takes longer"), s.cache, true};
+    if (s.cache > 0) l << Leftover{Leftover::BuildCache, QStringLiteral("cache"), QStringLiteral("Build Cache"), QStringLiteral("From building images here; the next build takes longer"), s.cache, true};
     return l;
 }
 
@@ -704,20 +724,141 @@ QString newStackCommand(const QString& folder, const QByteArray& text)
                   .arg(shellQuote(folder), shellQuote(endingWithLine(text))));
 }
 
-QByteArray newStackText()
+QByteArray newStackText(const QString& name, int port)
 {
+    const QByteArray n = name.isEmpty() ? QByteArray("app") : name.toUtf8();
     return "services:\n"
-           "  app:\n"
+           "  " + n + ":\n"
            "    image: nginx:latest\n"
-           "    container_name: app\n"
+           "    container_name: " + n + "\n"
            "    restart: unless-stopped\n"
            "    ports:\n"
-           "      - \"8085:80\"          # on the server : in the container\n"
+           "      - \"" + QByteArray::number(port) + ":80\"          # on the server : in the container\n"
            "    volumes:\n"
            "      - ./data:/usr/share/nginx/html\n";
 }
+int freePort(const Host& h, int from)
+{
+    QSet<int> used;
+    for (const Container& c : h.containers)
+        for (const Port& p : c.ports) used << p.outside;
+    while (used.contains(from)) ++from;
+    return from;
+}
 
-QString errorText(const QString& output, const QString& user)
+namespace {
+// What YAML's own words mean to somebody who wrote a file and not a parser.
+QString yamlMeaning(const QString& words)
+{
+    static const struct { const char *has, *means; } all[] = {
+        {"mapping values are not allowed", "a colon stands where none can be, or the line isn't indented like the ones around it"},
+        {"did not find expected key", "it isn't indented like the lines around it"},
+        {"did not find expected '-'", "it isn't indented like the list it belongs to"},
+        {"could not find expected ':'", "a colon is missing"},
+        {"block sequence entries are not allowed", "a list begins where none can be"},
+        {"cannot start any token", "it begins with a tab, or with a sign that needs quotes around the text"},
+        {"found a tab character", "it is indented with a tab, and only spaces may do that"},
+        {"unexpected end of stream", "a quote isn't closed"},
+        {"did not find expected ','", "a bracket isn't closed"},
+        {"unknown escape character", "a backslash between double quotes needs single quotes instead"},
+    };
+    for (const auto& one : all)
+        if (words.contains(QLatin1String(one.has))) return QLatin1String(one.means);
+    return {};
+}
+QString restartValues(const QString& wrong)
+{
+    return QStringLiteral("\"%1\" isn't a value for restart. It can be no, always, on-failure or unless-stopped.").arg(wrong);
+}
+QString partName(const QString& path)                        // "services.app.ports" -> "ports of the service app"
+{
+    const QStringList p = path.split(QLatin1Char('.'));
+    if (p.size() < 2 || p.first() != QLatin1String("services")) return path;
+    const QString service = QStringLiteral("the service %1").arg(p.at(1));
+    return p.size() == 2 ? service : QStringLiteral("%1 of %2").arg(p.mid(2).join(QLatin1Char('.')), service);
+}
+// What is wrong with a compose file, in plain words; empty: that isn't it.
+QString fileMistake(const QString& all)
+{
+    static const auto re = [](const char* p) { return QRegularExpression(QString::fromUtf8(p)); };
+    static const QRegularExpression twice = re(R"(line (\d+): mapping key \"([^\"]+)\" already defined at line (\d+))"), line = re(R"(yaml: (?:\w+ errors?:\s*)?line (\d+): (.+))"),
+        policy = re(R"((?:unknown policy|invalid restart policy:?) '([^']*)')"), more = re(R"((\(root\)|[\w.-]+):? [Aa]dditional propert(?:y|ies) (.+?) (?:is |are )?not allowed)"),
+        kind = re(R"((services\.[\w.-]+|services|volumes|networks) must be an? (\w+))"), noImage = re(R"(service \"([^\"]+)\" has neither an image nor a build)"),
+        undefined = re(R"(service \"([^\"]+)\" refers to undefined (\w+) ([^\s:]+))"), depends = re(R"(service \"([^\"]+)\" depends on undefined service \"?([^\s\":]+))"),
+        port = re(R"(invalid (?:hostPort|containerPort|port specification|port range)[^:]*: \"?([^\s\"]+))"), envFile = re(R"(env file (\S+) not found)");
+    if (const auto m = twice.match(all); m.hasMatch()) return QStringLiteral("The file has \"%1\" twice in the same place: in line %2 and in line %3.").arg(m.captured(2), m.captured(3), m.captured(1));
+    if (const auto m = line.match(all); m.hasMatch()) {
+        const QString means = yamlMeaning(m.captured(2));
+        return QStringLiteral("The file has a mistake near line %1%2.").arg(m.captured(1), means.isEmpty() ? QString() : QStringLiteral(": ") + means);
+    }
+    // (a mistake in the very first line comes without a number)
+    static const QRegularExpression first = re(R"(yaml: (?![^\n]*line \d)([^\n]+))");
+    if (const auto m = first.match(all); m.hasMatch()) {
+        const QString means = yamlMeaning(m.captured(1));
+        if (!means.isEmpty()) return QStringLiteral("The file has a mistake near line 1: %1.").arg(means);
+    }
+    if (const auto m = policy.match(all); m.hasMatch()) return restartValues(m.captured(1));
+    if (const auto m = more.match(all); m.hasMatch()) {
+        const QString what = m.captured(2).remove(QLatin1Char('\'')).remove(QLatin1Char('"')), where = m.captured(1);
+        return QStringLiteral("%1 has an entry that Docker doesn't know: %2.").arg(where == QLatin1String("(root)") ? QStringLiteral("The file") : where.startsWith(QLatin1String("services.")) ? QStringLiteral("In the file, ") + partName(where) : where, what);
+    }
+    if (const auto m = kind.match(all); m.hasMatch()) {
+        static const QHash<QString, QString> words{{QStringLiteral("array"), QStringLiteral("a list")}, {QStringLiteral("list"), QStringLiteral("a list")}, {QStringLiteral("string"), QStringLiteral("a text")}, {QStringLiteral("integer"), QStringLiteral("a number")},
+                                                   {QStringLiteral("number"), QStringLiteral("a number")}, {QStringLiteral("boolean"), QStringLiteral("true or false")}, {QStringLiteral("mapping"), QStringLiteral("a group of \"name: value\" lines")}, {QStringLiteral("object"), QStringLiteral("a group of \"name: value\" lines")}};
+        return QStringLiteral("In the file, %1 has to be %2.").arg(partName(m.captured(1)), words.value(m.captured(2), m.captured(2)));
+    }
+    if (const auto m = noImage.match(all); m.hasMatch()) return QStringLiteral("In the file, the service %1 has no image.").arg(m.captured(1));
+    if (const auto m = undefined.match(all); m.hasMatch()) return QStringLiteral("In the file, the service %1 uses the %2 %3, which has to be named under %2s at the end of the file, too.").arg(m.captured(1), m.captured(2), m.captured(3));
+    if (const auto m = depends.match(all); m.hasMatch()) return QStringLiteral("In the file, the service %1 depends on %2, which isn't in it.").arg(m.captured(1), m.captured(2));
+    if (const auto m = port.match(all); m.hasMatch()) return QStringLiteral("In the file, \"%1\" isn't a port.").arg(m.captured(1));
+    if (const auto m = envFile.match(all); m.hasMatch()) return QStringLiteral("The file %1, which the stack reads its settings from, isn't there.").arg(m.captured(1));
+    if (all.contains(QLatin1String("empty compose file"))) return QStringLiteral("The file is empty.");
+    if (all.contains(QLatin1String("invalid interpolation format"))) return QStringLiteral("In the file, a $ that isn't a variable has to be written as $$.");
+    return {};
+}
+// "app", "app of the stack testpage"
+QString whose(const Container& c) { return c.stack.isEmpty() || c.stack == c.name ? c.name : QStringLiteral("%1 of the stack %2").arg(c.name, c.stack); }
+// The one that has this port of the server now.
+const Container* onPort(const Host& h, int port, const QString& kind)
+{
+    for (const Container& c : h.containers)
+        if (c.alive() && std::any_of(c.ports.begin(), c.ports.end(), [&](const Port& p) { return p.outside == port && (kind.isEmpty() || p.kind == kind); })) return &c;
+    return nullptr;
+}
+}  // namespace
+
+QString fileWarning(const QString& text, const Host& h, const QString& stack)
+{
+    static const QRegularExpression restart(QStringLiteral("^\\s*restart:\\s*[\"']?([^\"'#]*?)[\"']?\\s*(?:#.*)?$")), good(QStringLiteral("^(?:no|false|always|unless-stopped|on-failure(?::\\d+)?|\\s*|.*\\$.*)$")),
+        name(QStringLiteral("^\\s*container_name:\\s*[\"']?([\\w.-]+)[\"']?\\s*(?:#.*)?$")), ports(QStringLiteral("^(\\s*)ports:\\s*(?:#.*)?$")),
+        port(QStringLiteral("^\\s*-\\s*[\"']?(?:(?:[\\d.]+|\\[[^\\]]+\\]):)?(\\d+):\\d+(?:/(tcp|udp))?[\"']?\\s*(?:#.*)?$"));
+    int n = 0;
+    qsizetype inside = -1;                                   // the indent of the "ports:" this line belongs to; -1: to none
+    for (const QString& line : text.split(QLatin1Char('\n'))) {
+        ++n;
+        if (const auto m = restart.match(line); m.hasMatch() && !good.match(m.captured(1)).hasMatch()) return QStringLiteral("Line %1: %2").arg(n).arg(restartValues(m.captured(1)));
+        if (const auto m = name.match(line); m.hasMatch())
+            for (const Container& c : h.containers)
+                if (c.name == m.captured(1) && (stack.isEmpty() || c.stack != stack))
+                    return QStringLiteral("Line %1: the name %2 is taken already, by %3. Choose another container_name.")
+                        .arg(n).arg(c.name, c.stack.isEmpty() ? QStringLiteral("a container made by hand") : QStringLiteral("a container of the stack %1").arg(c.stack));
+        const QString bare = line.trimmed();
+        if (bare.isEmpty() || bare.startsWith(QLatin1Char('#'))) continue;
+        const qsizetype indent = line.indexOf(bare.at(0));
+        if (inside >= 0 && (indent < inside || (indent == inside && !bare.startsWith(QLatin1Char('-'))))) inside = -1;
+        if (const auto m = ports.match(line); m.hasMatch()) {
+            inside = m.capturedLength(1);
+            continue;
+        }
+        if (inside < 0) continue;
+        if (const auto m = port.match(line); m.hasMatch())
+            if (const Container* c = onPort(h, m.captured(1).toInt(), m.captured(2).isEmpty() ? QStringLiteral("tcp") : m.captured(2)); c && (stack.isEmpty() || c->stack != stack))
+                return QStringLiteral("Line %1: port %2 of the server is already used by %3. Choose another number before the colon; %4 is free.").arg(n).arg(m.captured(1), whose(*c)).arg(freePort(h, m.captured(1).toInt()));
+    }
+    return {};
+}
+
+QString errorText(const QString& output, const QString& user, const Host* h)
 {
     const QString all = QString::fromUtf8(withoutColours(output.toUtf8())).trimmed();
     auto has = [&all](const char* s) { return all.contains(QLatin1String(s), Qt::CaseInsensitive); };
@@ -733,9 +874,23 @@ QString errorText(const QString& output, const QString& user)
     if (has("cannot connect to the docker daemon") || has("is the docker daemon running"))
         return QStringLiteral("Docker isn't running on the server. In the console: sudo systemctl start docker");
     if (has("password is required") || has("sudo:")) return QStringLiteral("That needs administrator rights on the server.");
-    static const QRegularExpression busy(QStringLiteral(":(\\d+)(?: failed: port is already allocated|: bind: address already in use)"));
-    if (const auto m = busy.match(all); m.hasMatch())
+    static const QRegularExpression busy(QStringLiteral(":(\\d+)(?:/\\w+)?(?: failed: port is already allocated|: (?:bind: )?address already in use)"));
+    if (const auto m = busy.match(all); m.hasMatch()) {
+        if (const Container* c = h ? onPort(*h, m.captured(1).toInt(), QString()) : nullptr) return QStringLiteral("Port %1 of the server is already used by %2. Stop that one, or give this one another port.").arg(m.captured(1), whose(*c));
         return QStringLiteral("Port %1 is already used by something else on the server. Give the container another one, or stop what uses it.").arg(m.captured(1));
+    }
+    static const QRegularExpression taken(QStringLiteral("container name \"/?([^\"]+)\" is already in use"));
+    if (const auto m = taken.match(all); m.hasMatch()) {
+        const QString name = m.captured(1);
+        if (!all.contains(QStringLiteral("Container ") + name)) return QStringLiteral("There's another container named %1 already.").arg(name);
+        // (a stack was started: "Container app  Error response from daemon: Conflict...")
+        const Container* c = h ? h->container(name) : nullptr;
+        return QStringLiteral("The name %1 is taken already, by %2. Choose another container_name in the file.")
+            .arg(name, !c ? QStringLiteral("another container") : c->stack.isEmpty() ? QStringLiteral("a container made by hand") : QStringLiteral("a container of the stack %1").arg(c->stack));
+    }
+    static const QRegularExpression outside(QStringLiteral("(network|volume) \"?([^\\s\"]+)\"? (?:declared as external, but could not be found|not found)"));
+    if (const auto m = outside.match(all); m.hasMatch() && has("external"))
+        return QStringLiteral("The %1 %2, which the stack shares with others, isn't there. Make it first, under %3.").arg(m.captured(1), m.captured(2), m.captured(1) == QLatin1String("network") ? QStringLiteral("Networks") : QStringLiteral("Volumes"));
     if (has("toomanyrequests") || has("too many requests") || has("rate limit")) return QStringLiteral("The image's registry gives no more downloads for now (its limit for everybody without an account). Try again in a few hours.");
     if (has("no space left on device")) return QStringLiteral("The server's drive is full. Clean Up shows what can go.");
     static const QRegularExpression denied(QStringLiteral("pull access denied for ([^\\s,]+)"));
@@ -743,24 +898,33 @@ QString errorText(const QString& output, const QString& user)
     static const QRegularExpression noTag(QStringLiteral("(?:^|\\s)((?:[\\w.-]+:\\d+/)?[\\w./-]+:[\\w.-]+): not found"));
     if (const auto m = noTag.match(all); m.hasMatch() || has("manifest unknown"))
         return QStringLiteral("There is no such image or version%1.").arg(m.hasMatch() ? QStringLiteral(": ") + m.captured(1) : QString());
+    if (has("no matching manifest for") || has("exec format error")) return QStringLiteral("The image isn't made for this server's kind of processor.");
     if (has("no such container")) return QStringLiteral("The container isn't there any more.");
     if (has("container is running") || has("cannot remove a running container")) return QStringLiteral("It runs by now, so it wasn't removed.");
-    if (has("could not resolve host") || has("no such host") || has("network is unreachable") || has("i/o timeout"))
+    if (has("could not resolve host") || has("no such host") || has("network is unreachable") || has("i/o timeout") || has("TLS handshake timeout") || has("context deadline exceeded"))
         return QStringLiteral("The server couldn't reach the image's registry on the internet.");
-    // Docker's own words, without what's around them.
-    static const QRegularExpression step(QStringLiteral("^\\s*(?:Container|Network|Volume|Image)?\\s*\\S+\\s+(?:Pulling|Pulled|Creating|Created|Starting|Started|Stopping|Stopped|Removing|Removed|Recreate|Recreated|Running|Waiting|Healthy)\\b.*$"));
+    // Docker's own words, without what's around them, each once.
+    static const QRegularExpression step(QStringLiteral("^\\s*(?:Container|Network|Volume|Image)?\\s*\\S+\\s+(?:Pulling|Pulled|Creating|Created|Starting|Started|Stopping|Stopped|Restarting|Restarted|Removing|Removed|Recreate|Recreated|Running|Waiting|Healthy|"
+                                                        "Downloading|Download complete|Verifying Checksum|Extracting|Pull complete|Already exists|Skipped|Interrupted)\\b.*$"));
+    static const QRegularExpression file(QStringLiteral("^(?:failed to parse|validating) \\S+: "));
     QStringList keep;
     for (QString line : all.split(QLatin1Char('\n'))) {
         line = line.trimmed();
+        static const QLatin1String daemon("Error response from daemon: ");
+        if (const qsizetype at = line.indexOf(daemon); at >= 0) line.remove(0, at + daemon.size());    // "Container web  Error response from daemon: ..."
         if (line.isEmpty() || line.startsWith(QLatin1String("exit status")) || line.startsWith(QLatin1String("Run 'docker")) || line.startsWith(QLatin1String("Using default tag")) ||
             step.match(line).hasMatch())
             continue;
-        for (const char* lead : {"docker: ", "Error response from daemon: ", "Error: ", "failed to parse -: ", "validating -: ", "yaml: "})
+        for (const char* lead : {"docker: ", "Error: "})
             if (line.startsWith(QLatin1String(lead))) line.remove(0, int(qstrlen(lead)));
-        if (line.startsWith(QLatin1String("line "))) line[0] = QLatin1Char('L');      // "yaml: line 6: did not find expected key"
-        if (!keep.contains(line)) keep << line;
+        line.remove(file);
+        if (line.startsWith(QLatin1String("yaml: "))) line.remove(0, 6);
+        if (std::any_of(keep.cbegin(), keep.cend(), [&line](const QString& k) { return k.contains(line); })) continue;
+        keep << line;
     }
-    return keep.isEmpty() ? QStringLiteral("The server gave no reason.") : keep.mid(qMax<qsizetype>(0, keep.size() - 6)).join(QLatin1Char('\n')).left(900);
+    const QString mistake = fileMistake(all), words = keep.mid(qMax<qsizetype>(0, keep.size() - 4)).join(QLatin1Char('\n')).left(600);
+    if (words.isEmpty()) return mistake.isEmpty() ? QStringLiteral("Docker gave no reason.") : mistake;
+    return (mistake.isEmpty() ? QString() : mistake + QLatin1Char('\n')) + QStringLiteral("Docker says: ") + words;
 }
 
 QByteArray withoutColours(QByteArray log)
@@ -777,29 +941,79 @@ QByteArray withoutColours(QByteArray log)
     return s.toUtf8();
 }
 
+QString localTimes(const QString& log, const QDateTime& now)
+{
+    // "web-1  | 2026-12-30T07:57:27.756797521Z GET /": a stack's log has the container before the time.
+    static const QRegularExpression stamp(QStringLiteral("^((?:\\S+\\s+\\| )?)(\\d{4}-\\d\\d-\\d\\dT\\d\\d):(\\d\\d):(\\d\\d)(?:\\.\\d+)?Z ?"));
+    struct Line {
+        qsizetype before = 0, from = 0;                      // how long what's before the time is; where the text begins
+        QDate day;
+        int second = -1;                                     // of that day; -1: this line has no time
+    };
+    const QStringList all = log.split(QLatin1Char('\n'));
+    QList<Line> lines;
+    lines.reserve(all.size());
+    bool today = true;
+    QString hour;                                            // (thousands of lines, few hours: each is worked out once)
+    QDateTime there;
+    for (const QString& text : all) {
+        Line l;
+        if (const auto m = stamp.match(text); m.hasMatch()) {
+            if (m.capturedView(2) != hour) {
+                hour = m.captured(2);
+                there = QDateTime::fromString(hour + QLatin1String(":00:00Z"), Qt::ISODate).toLocalTime();
+            }
+            if (there.isValid()) {
+                const int s = there.time().msecsSinceStartOfDay() / 1000 + m.capturedView(3).toInt() * 60 + m.capturedView(4).toInt();
+                l = {m.capturedLength(1), m.capturedLength(), there.date().addDays(s / 86400), s % 86400};
+                today = today && l.day == now.toLocalTime().date();
+            }
+        }
+        lines << l;
+    }
+    QStringList out;
+    out.reserve(all.size());
+    for (qsizetype i = 0; i < all.size(); ++i) {
+        const Line& l = lines.at(i);
+        if (l.second < 0) {
+            out << all.at(i);
+            continue;
+        }
+        QString when = QTime(0, 0).addSecs(l.second).toString(QStringLiteral("h:mm:ss AP")).rightJustified(11);
+        if (!today) when = l.day.toString(QStringLiteral("M/d")).rightJustified(5) + QLatin1Char(' ') + when;
+        out << all.at(i).left(l.before) + when + QLatin1Char(' ') + all.at(i).mid(l.from);
+    }
+    return out.join(QLatin1Char('\n'));
+}
+
 QString progressText(const QByteArray& output)
 {
     static const QRegularExpression layer(QStringLiteral("^([0-9a-f]{12}):?\\s+(.+)$"));
+    static const QRegularExpression step(QStringLiteral("^(?:(Container|Network|Volume|Image|Service)\\s+)?(\\S+[^\\s:])\\s+(Pulling|Pulled|Building|Built|Creating|Created|Recreate|Recreated|Starting|Started|Running|Restarting|Restarted|"
+                                                        "Stopping|Stopped|Removing|Removed|Waiting|Healthy)$"));
+    static const QHash<QString, QString> words{
+        {QStringLiteral("Pulling"), QStringLiteral("downloading %1")}, {QStringLiteral("Pulled"), QStringLiteral("%1 is downloaded")}, {QStringLiteral("Building"), QStringLiteral("building %1")}, {QStringLiteral("Built"), QStringLiteral("%1 is built")},
+        {QStringLiteral("Creating"), QStringLiteral("creating %1")}, {QStringLiteral("Created"), QStringLiteral("%1 is created")}, {QStringLiteral("Recreate"), QStringLiteral("creating %1")}, {QStringLiteral("Recreated"), QStringLiteral("%1 is created")},
+        {QStringLiteral("Starting"), QStringLiteral("starting %1")}, {QStringLiteral("Started"), QStringLiteral("%1 is running")}, {QStringLiteral("Running"), QStringLiteral("%1 is running")}, {QStringLiteral("Restarting"), QStringLiteral("restarting %1")},
+        {QStringLiteral("Restarted"), QStringLiteral("%1 is running")}, {QStringLiteral("Stopping"), QStringLiteral("stopping %1")}, {QStringLiteral("Stopped"), QStringLiteral("%1 is stopped")}, {QStringLiteral("Removing"), QStringLiteral("removing %1")},
+        {QStringLiteral("Removed"), QStringLiteral("%1 is removed")}, {QStringLiteral("Waiting"), QStringLiteral("waiting for %1")}, {QStringLiteral("Healthy"), QStringLiteral("%1 is ready")}};
     QSet<QString> all, done;
     QString last;
     bool layers = false;
     for (const QString& raw : QString::fromUtf8(withoutColours(output)).split(QLatin1Char('\n'))) {
         const QString line = raw.trimmed();
-        if (line.isEmpty()) continue;
-        const auto m = layer.match(line);
-        layers = m.hasMatch();
-        if (!m.hasMatch()) {
-            last = line;
-            continue;
+        if (const auto m = layer.match(line); m.hasMatch()) {
+            layers = true;
+            all << m.captured(1);
+            const QString what = m.captured(2);
+            if (what.startsWith(QLatin1String("Pull complete")) || what.startsWith(QLatin1String("Already exists")) || what.startsWith(QLatin1String("Download complete"))) done << m.captured(1);
+        } else if (const auto s = step.match(line); s.hasMatch()) {      // (all else a tool says to itself is left out)
+            layers = false;
+            const QString kind = s.captured(1);
+            last = words.value(s.captured(3)).arg((kind == QLatin1String("Network") ? QStringLiteral("the network ") : kind == QLatin1String("Volume") ? QStringLiteral("the volume ") : QString()) + s.captured(2));
         }
-        all << m.captured(1);
-        const QString what = m.captured(2);
-        if (what.startsWith(QLatin1String("Pull complete")) || what.startsWith(QLatin1String("Already exists")) || what.startsWith(QLatin1String("Download complete"))) done << m.captured(1);
     }
-    if (layers) return QStringLiteral("Downloaded %1 of %2 parts").arg(done.size()).arg(all.size());
-    for (const char* lead : {"Container ", "Network ", "Volume ", "Image "})
-        if (last.startsWith(QLatin1String(lead))) last.remove(0, int(qstrlen(lead)));
-    return last.left(120);
+    return layers ? QStringLiteral("%1 of %2 parts downloaded").arg(done.size()).arg(all.size()) : last.left(120);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -817,19 +1031,28 @@ QString span(qint64 s)
     return of(s / (365 * qint64(86400)), "year", "years");
 }
 
-QString stateText(const Container& c, const QDateTime& now)
+QString stateWord(const Container& c)
 {
-    const QString up = c.started.isValid() ? QStringLiteral(", ") + span(c.started.secsTo(now)) : QString();
-    if (c.state == QLatin1String("running")) return QStringLiteral("Running") + up;
+    if (c.state == QLatin1String("running")) return QStringLiteral("Running");
     if (c.state == QLatin1String("paused")) return QStringLiteral("Paused");
-    if (c.state == QLatin1String("restarting")) return QStringLiteral("Keeps Restarting (Error %1)").arg(c.code);
+    if (c.state == QLatin1String("restarting")) return QStringLiteral("Keeps Restarting");
     if (c.state == QLatin1String("created")) return c.error.isEmpty() ? QStringLiteral("Never Started") : QStringLiteral("Couldn't Start");
     if (c.state == QLatin1String("removing")) return QStringLiteral("Being Removed");
     if (c.state == QLatin1String("dead")) return QStringLiteral("Broken");
-    const QString ago = c.finished.isValid() ? QStringLiteral(", %1 ago").arg(span(c.finished.secsTo(now))) : QString();
-    if (c.outOfMemory) return QStringLiteral("Out of Memory") + ago;
-    if (c.failed()) return QStringLiteral("Ended With Error %1").arg(c.code) + ago;
-    return QStringLiteral("Stopped") + ago;
+    if (c.outOfMemory) return QStringLiteral("Out of Memory");
+    return c.failed() ? QStringLiteral("Ended With Error %1").arg(c.code) : QStringLiteral("Stopped");
+}
+QString stateSince(const Container& c, const QDateTime& now)
+{
+    if (c.state == QLatin1String("running")) return c.started.isValid() ? span(c.started.secsTo(now)) : QString();
+    if (c.state == QLatin1String("restarting")) return QStringLiteral("error %1").arg(c.code);
+    if (c.state != QLatin1String("exited") || !c.finished.isValid()) return {};
+    return QStringLiteral("%1 ago").arg(span(c.finished.secsTo(now)));
+}
+QString stateText(const Container& c, const QDateTime& now)
+{
+    const QString since = stateSince(c, now);
+    return since.isEmpty() ? stateWord(c) : stateWord(c) + QStringLiteral(", ") + since;
 }
 
 QString stateTone(const Container& c)
@@ -841,10 +1064,30 @@ QString stateTone(const Container& c)
 
 QString stackText(const Stack& s)
 {
-    if (s.down()) return QStringLiteral("Not Running");
+    if (s.down()) return QStringLiteral("Stopped");
     if (s.running == s.total) return s.total == 1 ? QStringLiteral("Running") : s.total == 2 ? QStringLiteral("Both Running") : QStringLiteral("All %1 Running").arg(s.total);
     if (!s.running) return QStringLiteral("Stopped");
     return QStringLiteral("%1 of %2 Running").arg(s.running).arg(s.total);
+}
+
+QString stackTone(const Stack& s, const Host& h)
+{
+    bool some = s.running && s.running < s.total;
+    for (const Container* c : h.of(s)) {
+        const QString one = stateTone(*c);
+        if (one == QLatin1String("err")) return one;
+        some = some || one == QLatin1String("warn");
+    }
+    return some ? QStringLiteral("warn") : s.running ? QStringLiteral("ok") : QStringLiteral("idle");
+}
+
+QString networkText(const Network& n)
+{
+    if (!n.stack.isEmpty()) return QStringLiteral("Stack %1").arg(n.stack);
+    if (n.name == QLatin1String("bridge")) return QStringLiteral("For containers that name no other one");
+    if (n.name == QLatin1String("host")) return QStringLiteral("The server's own network");
+    if (n.name == QLatin1String("none")) return QStringLiteral("For containers without any network");
+    return n.driver.isEmpty() || n.driver == QLatin1String("bridge") ? QStringLiteral("Made by hand") : QStringLiteral("Made by hand, %1").arg(n.driver);
 }
 
 QString portsText(const Container& c)
@@ -860,10 +1103,11 @@ QString portsText(const Container& c)
 
 QList<Policy> policies()
 {
-    return {{QStringLiteral("unless-stopped"), QStringLiteral("Always, Unless You Stopped It"), QStringLiteral("After an error and when the server starts. One you stopped stays off.")},
-            {QStringLiteral("always"), QStringLiteral("Always"), QStringLiteral("After an error and when the server starts, also one you had stopped.")},
-            {QStringLiteral("on-failure"), QStringLiteral("After an Error"), QStringLiteral("Not when the server starts after it had ended well.")},
-            {QStringLiteral("no"), QStringLiteral("Never"), QStringLiteral("It stays off until somebody starts it.")}};
+    return {{QStringLiteral("unless-stopped"), QStringLiteral("Always, Unless You Stopped It"), QStringLiteral("After an error and when the server starts. One you stopped stays off."),
+             QStringLiteral("%1 starts by itself from now on, unless you stopped it.")},
+            {QStringLiteral("always"), QStringLiteral("Always"), QStringLiteral("After an error and when the server starts, also one you had stopped."), QStringLiteral("%1 always starts by itself from now on.")},
+            {QStringLiteral("on-failure"), QStringLiteral("After an Error"), QStringLiteral("Not when the server starts after it had ended well."), QStringLiteral("%1 starts by itself after an error from now on.")},
+            {QStringLiteral("no"), QStringLiteral("Never"), QStringLiteral("It stays off until somebody starts it."), QStringLiteral("%1 doesn't start by itself any more.")}};
 }
 QString restartText(const QString& policy)
 {
@@ -875,7 +1119,7 @@ QString restartText(const QString& policy)
 QList<ts::Chip> chips(const Container& c)
 {
     QList<ts::Chip> l;
-    if (c.health == QLatin1String("unhealthy")) l << ts::Chip{QStringLiteral("Not Healthy"), QStringLiteral("warn")};
+    if (c.unhealthy()) l << ts::Chip{QStringLiteral("Not Healthy"), QStringLiteral("warn")};
     if (c.health == QLatin1String("starting") && c.running()) l << ts::Chip{QStringLiteral("Getting Ready"), QStringLiteral("idle")};
     if (c.newer == Newer::Online) l << ts::Chip{QStringLiteral("Update Available"), QStringLiteral("info")};
     if (c.newer == Newer::Here) l << ts::Chip{QStringLiteral("Newer Image Downloaded"), QStringLiteral("info")};
@@ -889,12 +1133,12 @@ QList<QPair<QString, QString>> facts(const Container& c, const Host& h, const QD
         if (!text.isEmpty()) f << qMakePair(QLatin1String(what), text);
     };
     add("Status", stateText(c, now));
-    add("Health", c.health == QLatin1String("healthy") ? QStringLiteral("Healthy, by its own check") : c.health == QLatin1String("unhealthy") ? QStringLiteral("Its own check fails")
-                  : c.health == QLatin1String("starting") ? QStringLiteral("Its first check is still under way") : QString());
-    add("Why", c.running() ? QString() : c.error);
+    add("Health", c.health.isEmpty() ? QString() : !c.running() ? QStringLiteral("Not checked while it's off") : c.health == QLatin1String("healthy") ? QStringLiteral("Healthy, by its own check")
+                  : c.unhealthy() ? QStringLiteral("Its own check fails") : QStringLiteral("Its first check is under way"));
+    add("Why", c.running() || c.error.isEmpty() ? QString() : errorText(c.error, QString(), &h));
     add("Image", c.image);
-    if (const Image* i = h.image(c.imageId); i && i->created.isValid()) add("Image From", i->created.toLocalTime().toString(QStringLiteral("M/d/yyyy")));
-    add("Stack", c.stack.isEmpty() ? QStringLiteral("None (made by hand)") : c.service.isEmpty() || c.service == c.name ? c.stack : QStringLiteral("%1, as %2").arg(c.stack, c.service));
+    if (const Image* i = h.image(c.imageId); i && i->created.isValid()) add("Image Date", i->created.toLocalTime().toString(QStringLiteral("M/d/yyyy")));
+    add("Stack", c.stack.isEmpty() ? QStringLiteral("None (made by hand)") : c.service.isEmpty() || c.service == c.name ? c.stack : QStringLiteral("%1 (service %2)").arg(c.stack, c.service));
     add("Ports", portsText(c));
     if (!c.networkOf.isEmpty()) {
         const Container* o = h.container(c.networkOf);
@@ -915,9 +1159,9 @@ QList<QPair<QString, QString>> facts(const Container& c, const Host& h, const QD
         folders << QStringLiteral("%1 → %2%3").arg(from, m.to, m.readOnly ? QStringLiteral(" (read only)") : QString());
     }
     add(folders.size() > 1 ? "Folders" : "Folder", folders.join(QLatin1Char('\n')));
-    add("Starts Again", restartText(c.restart));
-    add("Restarts", c.restarts ? QStringLiteral("%1 since it was made").arg(c.restarts) : QString());
-    add("Made", c.created.isValid() ? c.created.toLocalTime().toString(QStringLiteral("M/d/yyyy h:mm AP")) : QString());
+    add("Autostart", restartText(c.restart));
+    add("Restarts", c.restarts ? QStringLiteral("%1 since it was created").arg(c.restarts) : QString());
+    add("Created", c.created.isValid() ? c.created.toLocalTime().toString(QStringLiteral("M/d/yyyy h:mm AP")) : QString());
     add("ID", c.shortId());
     return f;
 }
@@ -966,14 +1210,22 @@ QList<Variable> parseVariables(const QByteArray& json)
 QString nameProblem(const QString& name)
 {
     if (name.isEmpty()) return QStringLiteral("Type a name.");
-    static const QRegularExpression ok(QStringLiteral("^[a-zA-Z0-9][a-zA-Z0-9_.-]+$"));
-    return ok.match(name).hasMatch() ? QString() : QStringLiteral("Letters without accents, digits, dots, dashes and underscores, two or more; the first one a letter or a digit.");
+    static const QRegularExpression ok(QStringLiteral("^[a-zA-Z0-9][a-zA-Z0-9_.-]+$")), begins(QStringLiteral("^[_.-][a-zA-Z0-9_.-]*$"));
+    if (ok.match(name).hasMatch()) return {};
+    return begins.match(name).hasMatch() ? QStringLiteral("Begin with a letter (a to z) or a digit.") : QStringLiteral("Use at least two letters (a to z), digits, dots, dashes or underscores.");
+}
+QString stackNameProblem(const QString& name)
+{
+    if (name.isEmpty()) return QStringLiteral("Type a name first.");
+    static const QRegularExpression ok(QStringLiteral("^[a-z0-9][a-z0-9_-]*$")), begins(QStringLiteral("^[_-][a-z0-9_-]*$"));      // Compose's own rule
+    if (ok.match(name).hasMatch()) return {};
+    return begins.match(name).hasMatch() ? QStringLiteral("Begin with a small letter (a to z) or a digit.") : QStringLiteral("Use small letters (a to z), digits, dashes or underscores.");
 }
 QString imageProblem(const QString& image)
 {
     if (image.isEmpty()) return QStringLiteral("Type an image's name, for example jellyfin/jellyfin:latest.");
     static const QRegularExpression ok(QStringLiteral("^[a-z0-9][a-z0-9._-]*(:[0-9]+)?(/[a-z0-9._-]+)*(:[\\w][\\w.-]*)?(@sha256:[0-9a-f]{64})?$"));
-    return ok.match(image).hasMatch() ? QString() : QStringLiteral("An image's name is in small letters, with a version after a colon: jellyfin/jellyfin:latest.");
+    return ok.match(image).hasMatch() ? QString() : QStringLiteral("An image's name is in small letters, such as jellyfin/jellyfin:latest.");
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1005,7 +1257,7 @@ QString throughWhat(const Followers& l)
 QString madeAgain(const Followers& l)
 {
     QStringList can, byHand;
-    for (const auto& f : l) (f.first->madeByCompose() ? can : byHand) << f.first->name;
+    for (const auto& f : l) (f.first->canBeMadeAgain() ? can : byHand) << f.first->name;
     QString t;
     if (!can.isEmpty()) t += QStringLiteral(" %1 %2 made again after it, because the network goes through %3.").arg(listOf(can), isAre(can), throughWhat(l));
     if (byHand.size() == 1) t += QStringLiteral("\n\n%1 was made by hand and has no network after this, because it goes through %2: you'd have to make it again yourself.").arg(byHand.first(), throughWhat(l));
@@ -1024,7 +1276,7 @@ QString cutOff(const Followers& l)
     const QStringList n = names(l);
     QString t = n.size() == 1 ? QStringLiteral("\n\n%1 reaches the network through %2 and has none after this, until it's made again") : QStringLiteral("\n\n%1 reach the network through %2 and have none after this, until they're made again");
     t = t.arg(listOf(n), throughWhat(l));
-    if (std::all_of(l.begin(), l.end(), [](const auto& f) { return f.first->madeByCompose(); }))
+    if (std::all_of(l.begin(), l.end(), [](const auto& f) { return f.first->canBeMadeAgain(); }))
         t += n.size() == 1 ? QStringLiteral(": remove it, then start its stack") : QStringLiteral(": remove them, then start their stacks");
     return t + QLatin1Char('.');
 }
@@ -1050,7 +1302,8 @@ ts::Ask askRemove(const Container& c, const Host& h, bool through)
     QString t = c.alive() ? QStringLiteral("It's stopped and removed.") : QStringLiteral("It's removed.");
     t += QStringLiteral(" Its volumes, its folders on the server and its image stay; what it wrote anywhere else inside itself is gone.");
     t += c.stack.isEmpty() ? QStringLiteral("\n\nIt was made by hand (docker run). This app can't make it again the same way.")
-                           : QStringLiteral("\n\nIt belongs to the stack %1: starting the stack makes it again.").arg(c.stack);
+         : c.canBeMadeAgain() ? QStringLiteral("\n\nIt belongs to the stack %1: starting the stack makes it again.").arg(c.stack)
+                              : QStringLiteral("\n\nIt belongs to the stack %1, whose file isn't known here: this app can't make it again.").arg(c.stack);
     t += cutOff(followersOf(c, h));
     return {QStringLiteral("Remove %1?").arg(c.name), t + (through && c.carriesTailscale() ? QString(kThrough) : QString()), QStringLiteral("Remove")};
 }
@@ -1103,12 +1356,14 @@ ts::Ask askRemove(const Volume& v)
 }
 ts::Ask askRemove(const Network& n)
 {
-    return {QStringLiteral("Remove the Network?"), QStringLiteral("%1 is removed. No container is in it.%2").arg(n.name, n.stack.isEmpty() ? QString() : QStringLiteral(" The stack %1 makes it again when it starts.").arg(n.stack)), QStringLiteral("Remove")};
+    return {QStringLiteral("Remove the Network?"), QStringLiteral("%1 is removed. No container is in it.%2").arg(n.name, n.stack.isEmpty() ? QString() : QStringLiteral(" The stack %1 makes it again when it's started.").arg(n.stack)), QStringLiteral("Remove")};
 }
 
 QString whyNotUpdate(const Container& c, const Host& h)
 {
-    if (c.stack.isEmpty() || c.files.isEmpty()) return QStringLiteral("It was made by hand (docker run), so this app doesn't know how to make it again. Pull its image, then make it again with the command you used.");
+    if (c.stack.isEmpty()) return QStringLiteral("It was made by hand (docker run), so this app doesn't know how to make it again. Download its image under Images, then make it again with the command you used.");
+    if (!c.madeByCompose()) return QStringLiteral("Docker doesn't say which file its stack was made from.");
+    if (c.filesGone) return QStringLiteral("Its stack's file can't be read on the server: %1.").arg(c.files.first());
     if (h.cli.compose.isEmpty()) return QStringLiteral("Docker Compose isn't installed on the server.");
     if (const Image* i = h.image(c.imageId); i && i->digests.isEmpty()) return QStringLiteral("Its image was built on this server: no registry has a newer one.");
     if (c.image.contains(QLatin1Char('@'))) return QStringLiteral("Its file holds it to one exact version.");

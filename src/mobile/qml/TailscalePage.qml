@@ -41,7 +41,7 @@ AppPage {
         IconButton { iconName: "refresh"; text: "Refresh"; enabled: !page.ts.loading; onClicked: page.ts.refresh(page.tab) },
         IconButton {
             iconName: "key"
-            text: page.ts.hasKey ? "Your Key" : "Connect With a Key"
+            text: page.ts.hasKey ? "Your Key" : "Connect With a Key…"
             iconColor: page.ts.hasKey ? Theme.text : Theme.link
             onClicked: page.ts.hasKey ? page.win.openTailscaleSheet("Your Key", page.ts.keyText, "ownKey", "") : page.win.go("TailscaleKey")
         }
@@ -93,11 +93,12 @@ AppPage {
         gap: 14
         visible: words.length > 0
         Words { width: parent.width; wrapMode: Text.Wrap; lineHeight: 1.1; text: notice.words; color: Theme.muted }
+        CommandBox { visible: command.length > 0; command: notice.of === "machines" && !page.ts.hasKey && notice.words === App.network.serverTailscale ? App.network.serverCommand : "" }
         PillButton {
             visible: !page.ts.hasKey && notice.of !== "machines"
             primary: true
             iconName: "key"
-            text: "Connect With a Key"
+            text: "Connect With a Key…"
             onClicked: page.win.go("TailscaleKey")
         }
         PillButton { visible: page.ts.hasKey && !page.ts.loading && notice.of !== "machines"; text: "Try Again"; onClicked: page.ts.refresh(page.tab) }
@@ -201,10 +202,10 @@ AppPage {
                     width: parent.width
                     wrapMode: Text.Wrap
                     lineHeight: 1.1
-                    text: page.ts.hasKey ? page.ts.keyNotice : "With a key from Tailscale's website this screen does what the website does: rename and remove machines, turn key expiry off, change DNS, users and rules."
+                    text: page.ts.hasKey ? page.ts.keyNotice : "With a key from Tailscale's website this screen does what the website does: rename and remove machines, let a sign-in never end, change DNS, users and rules."
                     color: page.ts.hasKey ? Theme.warn : Theme.muted
                 }
-                PillButton { primary: !page.ts.hasKey; iconName: "key"; text: page.ts.hasKey ? "Use Another Key" : "Connect With a Key"; onClicked: page.win.go("TailscaleKey") }
+                PillButton { primary: !page.ts.hasKey; iconName: "key"; text: page.ts.hasKey ? "Use Another Key…" : "Connect With a Key…"; onClicked: page.win.go("TailscaleKey") }
             }
             Notice { of: "machines" }
             Repeater {
@@ -249,7 +250,7 @@ AppPage {
                 }
             }
             Words { width: parent.width; visible: !page.ts.notices.services && page.ts.services.length === 0; text: "No services yet."; color: Theme.muted }
-            AddButton { visible: !page.ts.notices.services; what: "service"; text: "Add a Service"; whyNot: page.ts.mayChange ? "" : "x" }
+            AddButton { visible: !page.ts.notices.services; what: "service"; text: "Add a Service…"; whyNot: page.ts.mayChange ? "" : "x" }
             Why { visible: !page.ts.notices.services && !page.ts.mayChange; text: "Your key may only look." }
         }
     }
@@ -306,7 +307,7 @@ AppPage {
                     onToggledTo: (on) => page.ts.set("override", on)
                 }
             }
-            AddButton { visible: dnsScroll.here; what: "nameserver"; text: "Add a Nameserver"; whyNot: dnsScroll.d.whyNot || "" }
+            AddButton { visible: dnsScroll.here; what: "nameserver"; text: "Add a Nameserver…"; whyNot: dnsScroll.d.whyNot || "" }
             Card {
                 width: parent.width
                 heading: "Nameservers for Certain Domains"
@@ -315,7 +316,7 @@ AppPage {
                 Rows { model: dnsScroll.d.splits || []; kind: "split"; what: "Asked of its own nameserver" }
                 NoneRow { visible: (dnsScroll.d.splits || []).length === 0; text: "None." }
             }
-            AddButton { visible: dnsScroll.here; what: "split"; text: "Add a Domain"; whyNot: dnsScroll.d.whyNot || "" }
+            AddButton { visible: dnsScroll.here; what: "split"; text: "Add a Domain…"; whyNot: dnsScroll.d.whyNot || "" }
             Card {
                 width: parent.width
                 heading: "Search Domains: Tried at the End of a Short Name"
@@ -324,7 +325,7 @@ AppPage {
                 Rows { model: dnsScroll.d.searches || []; kind: "searchDomain"; what: "Search domain" }
                 NoneRow { visible: (dnsScroll.d.searches || []).length === 0; text: "None." }
             }
-            AddButton { visible: dnsScroll.here; what: "searchDomain"; text: "Add a Search Domain"; whyNot: dnsScroll.d.whyNot || "" }
+            AddButton { visible: dnsScroll.here; what: "searchDomain"; text: "Add a Search Domain…"; whyNot: dnsScroll.d.whyNot || "" }
             Why { visible: dnsScroll.here && text.length > 0; text: dnsScroll.d.whyNot || "" }
         }
     }
@@ -355,7 +356,7 @@ AppPage {
                 }
             }
             Words { width: parent.width; visible: !page.ts.notices.users && page.ts.users.length === 0; text: "No users found."; color: Theme.muted }
-            AddButton { visible: !page.ts.notices.users; what: "invite"; text: "Invite Someone" }
+            AddButton { visible: !page.ts.notices.users; what: "invite"; text: "Invite Someone…" }
         }
     }
 
@@ -469,7 +470,7 @@ AppPage {
                 }
                 Words { visible: page.ts.keys.length === 0; padding: Theme.margin; text: "No keys."; color: Theme.muted }
             }
-            AddButton { visible: settingsScroll.here; what: "authKey"; text: "Make an Auth Key"; whyNot: page.ts.mayChange ? "" : "x" }
+            AddButton { visible: settingsScroll.here; what: "authKey"; text: "Make an Auth Key…"; whyNot: page.ts.mayChange ? "" : "x" }
             Card {
                 width: parent.width
                 heading: "Webhooks: Messages When Something Happens"
@@ -490,7 +491,7 @@ AppPage {
                 }
                 Words { visible: page.ts.webhooks.length === 0; padding: Theme.margin; text: "None yet."; color: Theme.muted }
             }
-            AddButton { visible: settingsScroll.here; what: "webhook"; text: "Add a Webhook"; whyNot: page.ts.mayChange ? "" : "x" }
+            AddButton { visible: settingsScroll.here; what: "webhook"; text: "Add a Webhook…"; whyNot: page.ts.mayChange ? "" : "x" }
             Why { visible: settingsScroll.here && !page.ts.mayChange; text: "Your key may only look." }
         }
     }

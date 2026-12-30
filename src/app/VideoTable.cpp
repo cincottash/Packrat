@@ -9,5 +9,10 @@ void VideoTable::keyPressEvent(QKeyEvent* e)
         e->accept();
         return;
     }
+    if ((e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) && e->modifiers() == Qt::NoModifier && currentIndex().isValid()) {
+        emit openRequested();
+        e->accept();
+        return;
+    }
     ListTable::keyPressEvent(e);
 }

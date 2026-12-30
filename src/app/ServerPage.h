@@ -29,17 +29,21 @@
 
 class ChosenBar;
 class ElideLabel;
+class FileJobs;
 class FileTabs;
+class JobsStrip;
+struct Clash;
 class Notice;
 class PathBar;
+class PopMenu;
 class QActionGroup;
 class QBoxLayout;
 class QVBoxLayout;
 class QFrame;
 class QLabel;
 class ActivityLog;
-class QProgressBar;
 class QPushButton;
+class QToolButton;
 class QSplitter;
 class QStackedWidget;
 class RemotePreview;
@@ -55,15 +59,17 @@ class ToolIcon;
 class PlacesList : public QListWidget {
     Q_OBJECT
 public:
-    enum Role { PlaceRole = Qt::UserRole, IconRole, CountRole, HeadingRole, UsedRole };   // UsedRole: a drive, 0 to 1
+    enum Role { PlaceRole = Qt::UserRole, IconRole, CountRole, HeadingRole, UsedRole, HereRole, AboveRole };   // UsedRole: a drive, 0 to 1; HereRole: the folder shown
     explicit PlacesList(QWidget* parent = nullptr);
     void forgetTarget() { m_target = nullptr; }               // before the rows go (clear() deletes them)
     std::function<void(const QMimeData*, Qt::DropAction, const QString& place)> onDrop;
     // Folders dropped on the free space or a heading: pinned (as in Dolphin's Places).
     std::function<void(const QStringList& folders)> onPin;
+    std::function<void()> onNotTrash;                         // files of this PC held over the Trash for a moment, or dropped there
 
 protected:
     void mousePressEvent(QMouseEvent* e) override;            // a right-click opens the menu and chooses nothing
+    void keyPressEvent(QKeyEvent* e) override;                // Enter opens
     void dragEnterEvent(QDragEnterEvent* e) override;
     void dragMoveEvent(QDragMoveEvent* e) override;
     void dragLeaveEvent(QDragLeaveEvent* e) override;
@@ -72,6 +78,8 @@ protected:
 private:
     void setTarget(QListWidgetItem* it);
     QListWidgetItem* m_target = nullptr;                      // under a drag
+    QTimer m_notTrash;
+    bool m_overTrash = false;                                 // files of this PC are, and it was said
     friend class PlacesDelegate;
 };
 
@@ -94,22 +102,25 @@ public:
     bool hasCards() const override { return true; }           // Places and the details: their padlocks, and Lock Cards
     void unitsChanged() override;
     void focusSearch() override;
+    void takeKeyboard() override;
     void selectAll() override;
-    bool canClose() override;
+    std::optional<Unfinished> unfinished() override;
+    void stopForQuit() override;
     void saveState() override;
     QList<Doing> doing() const override;
     void log(const QString& text, bool detailed = false) override;
 
     const core::SshProfile* currentProfile() const;
     // How a folder is opened: Go (a new place: Back can return), Back or Forward (along the history), Same (another
-    // tab's folder: no step of the history).
-    enum class Nav { Go, Back, Forward, Same };
+    // tab's folder: no step of the history), Again (what is shown, read again in the background: what is chosen, typed
+    // or scrolled to stays, and so does the keyboard).
+    enum class Nav { Go, Back, Forward, Same, Again };
     void openFolder(const QString& path, Nav nav = Nav::Go);
     QString folder() const { return m_path; }
     bool isConnected() const;
     void back();                                              // the folder before (M4, Alt+Left)
     void forward();                                           // the one after, after Back (M5, Alt+Right)
-    bool canGoBack() const { return m_history.canGoBack(); }
+    bool canGoBack() const { return m_history.canGoBack() || (!m_foundBehind.isEmpty() && m_foundBehind == m_path); }
     bool canGoForward() const { return m_history.canGoForward(); }
 
     // The look
@@ -123,8 +134,9 @@ public:
     bool previewShown() const;                                // as chosen (a narrow window hides it all the same)
 
     // Tabs
-    void newTab(const QString& path = {});                    // "" : the folder shown again
+    void newTab(const QString& path = {}, bool behind = false);   // "" : the folder shown again
     void closeTab(int i);
+    void closeOtherTabs(int i);
     int tabCount() const { return int(m_tabs.size()); }
     int currentTab() const { return m_tab; }
 
@@ -147,11 +159,13 @@ public:
     void newTextFile();
     void compressSelection(core::remote::ArchiveKind kind);
     void extractSelection(bool intoOwnFolder);
-    void searchBelow(const QString& text);                    // Enter in the search box
+    void searchBelow(const QString& text, const QString& in = {}, bool again = false);   // Enter in the search box; in: "": here
     void setShowHidden(bool on);                              // Ctrl+H
     void pinFolder(const QString& path, bool pin);
     QList<core::RemoteEntry> selectedEntries() const;
-    bool busy() const { return m_transferring; }
+    bool busy() const;                                        // jobs run or wait
+    FileJobs* jobs() const { return m_jobs; }
+    JobsStrip* jobsStrip() const { return m_strip; }
     void serversEdited();                                     // another page changed a server's settings (Network)
     void addServer();                                         // the window with a new server's settings
     void editServer(const QString& name = {});                // empty: the one shown here
@@ -190,7 +204,7 @@ private:
     void showSides();
     void showRightPage();                                     // the folder, or what to do first
     void refreshServerButtons();
-    void fillServerMenu(QMenu* m);
+    void fillServerMenu(PopMenu* m);
     void addToPhone();
     QString wayText() const;
     void removeServer();
@@ -215,8 +229,14 @@ private:
     void sortBy(int column, Qt::SortOrder order);
     void shapeTiles();                                        // tiles for posters or for pictures
     void placeEmptyText();
-    void setEmptyText(const QString& text, bool shown);
+    void setEmptyText(const QString& text, bool shown, const QString& link = {});
     void selectNames(const QStringList& names, bool scroll);
+    void chooseFirst();
+    void tabMenu(int i, const QPoint& at);
+    void markHere(QListWidgetItem* here);                     // the place that is shown; nullptr: none
+    void rememberClosed(int i);
+    QStringList tabsOf(const QString& server, int* shown) const;
+    void showText(const core::RemoteEntry& e);
     QString viewFor(const QString& folder) const;             // the view kept for a folder ("" : none)
     FileView usualView() const;                               // for a folder without one
 
@@ -227,28 +247,60 @@ private:
         bool trash = false;
     };
     void showTab(int i);
+    void dropOnPlace(const QMimeData* d, Qt::DropAction a, const QString& place);   // a folder, "home:" or "trash:"
     void keepTabs();                                          // into the settings
     void nameTab();                                           // the current tab, after the folder shown
     void resetTabs();
 
     // ServerFiles.cpp: the file manager's work
     struct Job {
-        QString what;                                         // "Copying 3 items", for the log and the status line
+        QString what;                                         // "Copying Movies to Documents": while it runs
+        QString wrong;                                        // "Couldn't copy %1 to Documents."; the reason follows it
+        QString items;                                        // what it is about: "Movies", "3 items"
+        QString icon;
         QString command;                                      // run on the server (stoppable)
+        QStringList reads, changes;                           // paths it works on (FileJobs)
+        bool quick = false;
+        int fine = 0;                                         // an exit code that is no error either: done looks at it
+        // Looked at before it starts: why it can't be done ("": it can), and how many bytes it is about.
+        std::function<QString(core::SshSession&, qint64* total)> before;
     };
-    void runJob(const Job& job, std::function<void(int code, const QString& out, const QString& err)> done);
-    void workStarted(const QString& what, const QString& icon, bool known);   // known: how far it is can be told
-    void workAt(qint64 done, qint64 total);
-    void workEnded();
-    std::function<void(qint64 done, qint64 total)> meter();   // for the connection's thread: tells the bar, not too often
+    struct Result {
+        int code = -1;
+        QString out, why;                                     // why: a sentence
+        bool stopped = false;
+    };
+    void runJob(const Job& job, std::function<void(const Result&)> done);
+    bool blocked() const;                                     // a job runs on the page's own line: it has to wait
+    struct Picked {                                           // what was chosen when a job began
+        QString folder;
+        QStringList names;
+    };
+    Picked picked() const;
+    bool heldBack(const QStringList& paths, bool changes);    // a job is at work on them: said, and true
+    void said(const QString& text, const QString& action = {}, std::function<void()> run = {});
+    void changedOnServer(const QStringList& folders, const QStringList& now, const Picked& was);
+    bool leaveJobs(const QString& doWhat);                    // before disconnecting: asks when jobs run; false: stay
+    QString jobsQuestion() const;
+    QString jobsLeft() const;
     QString pathOf(const core::RemoteEntry& e) const;         // the entry's full path (search results hold a relative one)
-    void transferItems(const QStringList& sources, const QString& destFolder, bool move);
+    struct Before {                                           // looked up before a copy or an upload
+        bool ok = false, sameDrive = false, small = false;
+        QString why;
+        QHash<QString, core::RemoteEntry> there;              // what is in the folder, by name
+        QHash<QString, core::RemoteEntry> coming;             // the items, by path
+        qint64 bytes = 0;
+    };
+    void lookBefore(const QStringList& sources, const QString& destFolder, std::function<void(const Before&)> done);
+    // begun: called when it starts (not when it was cancelled, or there was nothing to do).
+    void transferItems(const QStringList& sources, const QString& destFolder, bool move, std::function<void()> begun = {});
     void uploadLocal(const QStringList& localPaths, const QString& destFolder);
+    QString localStart(const QString& last) const;            // where a window for this PC's files opens
     void downloadTo(const QStringList& paths, const QSet<QString>& folders, const QString& localFolder,
-                    std::function<void(const QStringList& localPaths, const QStringList& errors)> done, bool quiet = false);
+                    std::function<void(const QStringList& localPaths, const QStringList& errors)> done, bool quiet = false, bool quick = false);
     QStringList downloadForDrag(const QStringList& paths, const QSet<QString>& folders);   // blocking: the drop on Windows waits for it
     void dropOnFolder(const QMimeData* data, Qt::DropAction action, const QString& folder);
-    Conflict askConflict(int count, const QString& folder, bool canMerge);
+    QList<Conflict> askConflicts(const QList<Clash>& clashes, const QString& folder, const QString& from);   // empty: Cancel
     // What's wrong with a new name in that folder, for the window that asks for it.
     std::function<QString(const QString&)> takenHere(const QString& folder) const;
     void problem(const QString& text);                        // something didn't work: said over the list, and in Activity
@@ -256,8 +308,8 @@ private:
     QString typedPath(const QString& text) const;
     void suggestFolders(const QString& typedFolder);
     void nothingHere();                                       // the text of an empty folder, or of the empty Trash
-    void listNames(const QString& folder, std::function<void(bool ok, const QStringList& names)> done);
     void listColumn(const QString& folder);                   // a folder beside the one shown (Columns)
+    void nextColumn();
     void fillPlaces();
     void markPlace();                                         // the place shown is highlighted
     void openPlace(const QString& place);                     // a PlaceRole
@@ -269,6 +321,24 @@ private:
     void lookAtChosen();                                      // Gallery's picture, Columns' next column
     void showTrash(const QList<core::remote::TrashItem>& items, const QString& from);
     void trashPaths(const QStringList& paths);
+    // To the Trash of the drive each item is on. What is on a drive without one stays there; then a question says how much
+    // would have to be copied to the home folder's drive. moved: what is in the Trash now; called again after that copy.
+    void toTrash(Job job, const QStringList& paths, std::function<void(const Result&, const QList<core::remote::TrashItem>& moved)> done);
+    void askTrashCopy(const Job& job, const QStringList& stayed, const QString& why, std::function<void(const Result&, const QList<core::remote::TrashItem>& moved)> done);
+    void deleteFromTrash(const QList<core::remote::TrashItem>& items);
+    static QStringList trashFiles(const QList<core::remote::TrashItem>& items);
+    struct FoundItems {                                       // a search's results, kept for Back
+        QString folder, text;
+        QList<core::RemoteEntry> entries;
+        QStringList chosen;
+        int scrolled = 0;
+    };
+    void showFound(const FoundItems& f, bool again);
+    void keepFound(const QString& leavingFor);                // they are left for that folder: Back brings them
+    void lookForAgain();
+    void stopSearch();
+    void setSearchText(const QString& text);                  // the box's text, without what typing it does
+    void takeKeys();                                          // the list has the keyboard after a step to another folder
     void showAgain();                                         // what's shown now, looked up anew (after a job, F5)
     QStringList chosenPaths(QSet<QString>* folders = nullptr) const;   // full paths; read them before a dialog opens
     QString folderAt(QAbstractItemView* view, const QPoint& viewportPos) const;   // of a folder's row or a place ("": none)
@@ -296,7 +366,19 @@ private:
     QStringList m_recentShown;                                // Recent as listed: a folder keeps its place while connected
     QString m_placeChosen;                                    // the place clicked last: highlighted, if the folder is still its
     bool m_connecting = false;
-    bool m_transferring = false;                              // a job or a copy to or from the server runs
+    FileJobs* m_jobs = nullptr;                               // the copies, uploads... that run or wait
+    bool m_ready = false;                                     // built
+    int m_searchJob = 0;
+    FoundItems m_found;
+    QString m_foundBehind;                                    // the folder that was opened from them
+    bool m_quietSearch = false;
+    bool m_wantKeys = false;
+    int m_opening = 0;                                        // the listing that the user waits for (its number)
+    bool m_changedMeanwhile = false;                          // a job changed the server while it was read: it may be a moment too old
+    void opened();                                            // that listing is there (or failed)
+    QStringList m_columnsLeft;                                // folders beside the one shown, still to be read
+    QString m_columnNow;                                      // the one being read
+    std::shared_ptr<std::atomic_bool> m_columnStop;
     int m_listSeq = 0;                                        // the listing asked for last: older ones aren't shown
     QStringList m_selectAfter;                                // chosen once the folder is there
     QString m_jellyfinPath;                                   // to be shown once the page is connected
@@ -304,6 +386,8 @@ private:
     int m_ping = -1;                                          // milliseconds for a question and its answer
     bool m_paneAsked = false;                                 // the details pane in a window too narrow for it by itself
     int m_wheel = 0;                                          // Ctrl+wheel: parts of a step
+    FileView m_galleryFrom = FileView::Gallery;               // the view a picture was opened from; Gallery: none
+    QStringList m_closedTabs;                                 // their folders, the last one last
     QString m_middle;                                         // the folder the middle button is down on
 
     QList<Tab> m_tabs;
@@ -321,6 +405,8 @@ private:
         QList<QPair<QString, QString>> pairs;                 // Rename, Move, Copy: (from, to)
         QStringList paths;                                    // Trash, Created
         QString text;                                         // "Move of 3 items"
+        int replaced = 0;                                     // what was there before is gone: those can't be undone
+        QList<core::remote::TrashItem> trashed = {};          // Trash: where they are in it
     };
     QList<UndoStep> m_undo;
     QString m_undoFor;                                        // the server the steps belong to
@@ -330,9 +416,6 @@ private:
     int m_previewSeq = 0;
     std::shared_ptr<std::atomic_int> m_previewNow = std::make_shared<std::atomic_int>(0);   // the item asked about: work for another one stops
     QString m_previewPath;                                    // the item in the details pane
-    QElapsedTimer m_workTime;
-    qint64 m_workMark = 0, m_workMarkAt = 0;
-    double m_workSpeed = 0;
 
     // The rows on top
     QWidget* m_top = nullptr;
@@ -393,21 +476,17 @@ private:
     RemoteModel* m_model = nullptr;
     RemoteSort* m_sort = nullptr;
     QLabel* m_emptyText = nullptr;
+    QToolButton* m_emptyLink = nullptr;                       // under it: what to do about it
 
     // Below
     QFrame* m_activity = nullptr;
     ActivityLog* m_log = nullptr;
     QFrame* m_bar = nullptr;
     ElideLabel* m_summary = nullptr;
-    ElideLabel* m_note = nullptr;
-    QTimer m_noteTimer;
-    QLabel* m_workIcon = nullptr;
-    ElideLabel* m_workText = nullptr;
-    QProgressBar* m_progress = nullptr;
-    QLabel* m_workFacts = nullptr;
-    ToolIcon* m_stopBtn = nullptr;
+    JobsStrip* m_strip = nullptr;                             // the job that runs, and the list of all of them
 
     QAction* m_hiddenAct = nullptr;
+    QAction* m_parentRowAct = nullptr;                        // "..": off, but for who wants it
     QAction* m_previewAct = nullptr;
     QAction* m_commandRowAct = nullptr;
     QAction* m_undoAct = nullptr;

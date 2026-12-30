@@ -20,6 +20,7 @@ public:
     struct Active {
         Job job;
         qint64 done = 0, total = 0;
+        bool heard = false;                  // the engine has reported on it since it (re)started
     };
 
     explicit DownloadQueue(Engine* engine, QObject* parent = nullptr);
@@ -41,10 +42,13 @@ public:
     int failedCount() const { return m_failed; }
     int remaining() const { return int(m_pending.size() + m_active.size()); }
     qint64 bytesTotal() const;               // estimated bytes of the whole run
-    qint64 bytesDone() const;                // finished videos plus the active ones' progress
+    qint64 bytesDone() const;                // finished videos, the active ones' progress, and what paused ones have
     double speed() const;                    // bytes per second over the speed window (0 while paused)
     qint64 secondsLeft() const;              // from the last two minutes' progress; -1 while unknown
     const QList<Active>& active() const { return m_active; }
+    // The videos in work: the active ones; while paused the ones Resume goes on with, with what they have already.
+    const QList<Active>& inWork() const { return m_state == State::Paused ? m_halted : m_active; }
+    int percentOf(const QString& videoId) const;   // how far it is, also paused or waiting to be tried again; -1: not begun
 
 signals:
     void jobStarted(const core::Job& job);
@@ -70,11 +74,14 @@ private:
     State m_state = State::Idle;
     QList<Job> m_pending;
     QList<Active> m_active;
+    QList<Active> m_halted;                  // what was active when Pause was clicked
+    QHash<QString, QPair<qint64, qint64>> m_partial;   // half-done, not running now: video id -> (bytes, of how many)
+    qint64 m_received = 0;                   // bytes that came in during this run: speed and time left go by these
     int m_total = 0, m_ok = 0, m_failed = 0;
     qint64 m_bytesTotal = 0, m_bytesFinished = 0;
     QElapsedTimer m_clock;                   // runs only while Running: a pause never counts as slow
     qint64 m_clockOffset = 0;                // time run before the last pause
-    QList<QPair<qint64, qint64>> m_samples;  // (run time ms, bytes done), the last two minutes
+    QList<QPair<qint64, qint64>> m_samples;  // (run time ms, bytes received), the last two minutes
     qint64 m_lastLeft = -1;                  // the estimate shown while paused
 };
 

@@ -23,6 +23,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QShortcut>
 #include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -43,6 +44,29 @@ QPushButton* button(QLayout* into, const QString& text, std::function<void()> ru
     into->addWidget(b);
     if (run) QObject::connect(b, &QPushButton::clicked, b, std::move(run));
     return b;
+}
+
+void roomFor(QPushButton* b, const QStringList& texts)
+{
+    const QString now = b->text();
+    b->ensurePolished();
+    int w = 0;
+    for (const QString& t : texts) {
+        b->setText(t);
+        w = qMax(w, b->sizeHint().width());
+    }
+    b->setText(now);
+    b->setMinimumWidth(w);
+}
+
+void tint(QLabel* l, const QString& tone)
+{
+    const QString look = tone.isEmpty() ? QStringLiteral("muted") : QString();
+    if (l->objectName() == look && l->property("tone").toString() == tone) return;
+    l->setObjectName(look);
+    l->setProperty("tone", tone);
+    l->style()->unpolish(l);
+    l->style()->polish(l);
 }
 
 void may(QWidget* w, const QString& whyNot, const QString& usual)
@@ -131,6 +155,14 @@ List::List(Settings& s, const Shape& shape, QWidget* parent) : QWidget(parent), 
         m_last = chosen();
         emit chosenChanged();
     });
+    for (const Qt::Key key : {Qt::Key_F2, Qt::Key_Delete}) {
+        auto* s = new QShortcut(QKeySequence(key), m_table);
+        s->setContext(Qt::WidgetShortcut);
+        connect(s, &QShortcut::activated, this, [this, key] {
+            const auto& run = key == Qt::Key_F2 ? rename : remove;
+            if (run && !chosen().isEmpty()) run(chosen());
+        });
+    }
 }
 
 void List::popup(int row, const QPoint& at)
@@ -188,7 +220,16 @@ QString List::chosen() const
     return ids.size() == 1 ? ids.first() : QString();
 }
 
-void List::choose(const QString& id) { selectId(m_table, id); }
+void List::choose(const QString& id)
+{
+    selectId(m_table, id);
+    if (chosen() == id && m_table->currentIndex().isValid()) m_table->scrollTo(m_table->currentIndex());
+}
+
+void List::chooseFirst()
+{
+    if (m_table->model()->rowCount() > 0) choose(m_table->model()->index(0, 0).data(kIdRole).toString());
+}
 
 void List::focusSearch()
 {
@@ -261,12 +302,16 @@ Form::Form(const QList<Field>& fields, QWidget* parent) : QWidget(parent), m_fie
             grid->setContentsMargins(0, 2, 0, 0);
             grid->setHorizontalSpacing(18);
             grid->setVerticalSpacing(6);
+            int widest = 0;
             for (int i = 0; i < f.choices.size(); ++i) {
                 auto* c = new QCheckBox(f.choices.at(i).first);
                 c->setProperty("value", f.choices.at(i).second);
                 connect(c, &QCheckBox::clicked, this, &Form::edited);
                 grid->addWidget(c, i / 3, i % 3);
+                c->ensurePolished();
+                widest = qMax(widest, c->sizeHint().width());
             }
+            for (int i = 0; i < 3; ++i) grid->setColumnMinimumWidth(i, widest);
             grid->setColumnStretch(3, 1);
         } else {
             auto* t = new QPlainTextEdit;
@@ -282,7 +327,7 @@ Form::Form(const QList<Field>& fields, QWidget* parent) : QWidget(parent), m_fie
         words->setSpacing(1);
         words->addWidget(text(f.title));
         if (!f.note.isEmpty()) words->addWidget(text(f.note, "muted"));
-        if (f.type == Field::Lines || f.type == Field::Words || f.type == Field::Ticks) {
+        if (f.type == Field::Lines || f.type == Field::Words || f.type == Field::Code || f.type == Field::Ticks) {
             words->setSpacing(4);
             words->addWidget(w);
             g->addLayout(words);
@@ -290,9 +335,9 @@ Form::Form(const QList<Field>& fields, QWidget* parent) : QWidget(parent), m_fie
             auto* h = new QHBoxLayout;
             h->setSpacing(16);
             h->addLayout(words, 5);
-            w->setMinimumWidth(f.type == Field::Number ? 110 : 150);
-            w->setMaximumWidth(f.type == Field::Number ? 170 : 380);
-            h->addWidget(w, f.type == Field::Number ? 2 : 4, Qt::AlignVCenter);
+            w->setMinimumWidth(150);
+            w->setMaximumWidth(380);
+            h->addWidget(w, 4, Qt::AlignVCenter);
             g->addLayout(h);
         }
         m_editors.insert(f.key, w);
@@ -303,6 +348,9 @@ Form::Form(const QList<Field>& fields, QWidget* parent) : QWidget(parent), m_fie
     row->setSpacing(8);
     m_save = button(row, QStringLiteral("Save"), [this] { emit saveWanted(); }, "primary");
     m_undo = button(row, QStringLiteral("Undo"), [this] { undo(); });
+    // (a click leaves the keys in the field: the button is greyed right after it, and they would jump to the next card)
+    m_save->setFocusPolicy(Qt::TabFocus);
+    m_undo->setFocusPolicy(Qt::TabFocus);
     m_said = text(QString(), "muted");
     row->addWidget(m_said, 1);
     v->addLayout(row);
@@ -311,11 +359,11 @@ Form::Form(const QList<Field>& fields, QWidget* parent) : QWidget(parent), m_fie
 
 QList<QCheckBox*> Form::ticksOf(QWidget* w) { return w->findChildren<QCheckBox*>(QString(), Qt::FindDirectChildrenOnly); }
 
-void Form::fill(const Field& f)
+void Form::fill(const Field& f, const QJsonObject& from)
 {
     QWidget* w = m_editors.value(f.key);
     if (!w) return;
-    const QJsonValue v = at(m_now, f.key);
+    const QJsonValue v = at(from, f.key);
     if (f.type == Field::Ticks) {
         const QJsonArray on = v.toArray();
         for (QCheckBox* c : ticksOf(w)) c->setChecked(on.contains(c->property("value").toString()));
@@ -326,6 +374,7 @@ void Form::fill(const Field& f)
     else if (auto* e = qobject_cast<QLineEdit*>(w)) e->setText(v.isDouble() ? QString::number(v.toDouble()) : v.toString());
     else if (auto* c = qobject_cast<QComboBox*>(w)) {
         QString now = v.isDouble() ? QString::number(v.toInt()) : v.toString();
+        if (now.isEmpty() && !f.usual.isEmpty()) now = f.usual;
         int i = c->findData(now, Qt::UserRole, Qt::MatchFixedString);
         if (i < 0) {                                              // set elsewhere, or a newer server's: shown as it is
             c->addItem(f.say && v.isDouble() ? f.say(v.toDouble()) : now.isEmpty() ? QStringLiteral("None") : now, now);
@@ -364,7 +413,7 @@ QJsonValue Form::valueOf(const Field& f) const
     if (auto* c = qobject_cast<QComboBox*>(w); c && f.say) return c->currentData().toString().isEmpty() ? QJsonValue() : QJsonValue(c->currentData().toString().toDouble());
     if (auto* c = qobject_cast<QComboBox*>(w)) return was.isDouble() ? QJsonValue(c->currentData().toString().toDouble()) : QJsonValue(c->currentData().toString());
     if (auto* t = qobject_cast<QPlainTextEdit*>(w)) {
-        if (was.isString()) return t->toPlainText();
+        if (was.isString() || f.type == Field::Words || f.type == Field::Code) return t->toPlainText();   // (left out by the server while it is empty)
         const bool numbers = !was.toArray().isEmpty() && was.toArray().first().isDouble();
         QJsonArray l;
         for (const QString& line : t->toPlainText().split(QLatin1Char('\n')))
@@ -383,6 +432,7 @@ bool Form::isChanged(const Field& f) const
     if (!m_editors.contains(f.key)) return false;
     const QJsonValue was = at(m_now, f.key), is = valueOf(f);
     if (is == was) return false;
+    if (!f.usual.isEmpty() && is.toString() == f.usual && (was.isNull() || was.isUndefined() || (was.isString() && was.toString().isEmpty()))) return false;
     if (!was.isNull() && !was.isUndefined()) return true;
     // Nothing instead of nothing: an empty box for a value that the server leaves out, a switch it doesn't know.
     return !(is.isNull() || is.isUndefined() || (is.isString() && is.toString().isEmpty()) || (is.isArray() && is.toArray().isEmpty()) || (is.isBool() && !is.toBool()));
@@ -391,6 +441,14 @@ bool Form::isChanged(const Field& f) const
 bool Form::isChanged() const
 {
     return m_known && std::any_of(m_fields.begin(), m_fields.end(), [this](const Field& f) { return isChanged(f); });
+}
+
+QStringList Form::changedKeys() const
+{
+    QStringList l;
+    for (const Field& f : m_fields)
+        if (m_known && isChanged(f)) l << f.key;
+    return l;
 }
 
 void Form::put(QJsonObject& into) const
@@ -405,7 +463,17 @@ void Form::setValues(const QJsonObject& now)
     m_known = !now.isEmpty();
     m_now = now;
     m_filling = true;
-    for (const Field& f : m_fields) fill(f);
+    for (const Field& f : m_fields) fill(f, m_now);
+    m_filling = false;
+    edited();
+}
+
+void Form::change(const QJsonObject& draft)
+{
+    if (draft.isEmpty()) return;
+    m_filling = true;
+    for (const Field& f : m_fields)
+        if (!at(draft, f.key).isUndefined()) fill(f, draft);
     m_filling = false;
     edited();
 }
@@ -429,7 +497,7 @@ void Form::setChoices(const QString& key, const QList<QPair<QString, QString>>& 
 void Form::undo()
 {
     m_filling = true;
-    for (const Field& f : m_fields) fill(f);
+    for (const Field& f : m_fields) fill(f, m_now);
     m_filling = false;
     edited();
 }
@@ -442,11 +510,13 @@ void Form::saved()
     edited();
 }
 
-QString Form::problem() const
+QString Form::problem() const { return wrong().second; }
+
+QPair<QString, QString> Form::wrong() const
 {
     for (const Field& f : m_fields) {
         if (f.type != Field::Number || !isChanged(f)) continue;
-        if (const double n = valueOf(f).toDouble(); n < f.least || n > f.most) return QStringLiteral("%1: a number from %2 to %3.").arg(f.title).arg(f.least).arg(f.most);
+        if (const double n = valueOf(f).toDouble(); n < f.least || n > f.most) return {f.key, QStringLiteral("%1: a number from %2 to %3.").arg(f.title).arg(f.least).arg(f.most)};
     }
     if (!check) return {};
     QJsonObject now = m_now;
@@ -463,11 +533,34 @@ void Form::setBusy(bool on)
 void Form::edited()
 {
     if (m_filling) return;
+    if (auto* from = qobject_cast<QWidget*>(sender()); from && from != this && isAncestorOf(from)) m_last = from;
+    QJsonObject now = m_now;
+    put(now);
+    for (const Field& f : std::as_const(m_fields)) {
+        if (!f.off) continue;
+        const QString why = m_known ? f.off(now) : QString();
+        QWidget* w = m_editors.value(f.key);
+        may(w, why, {});
+    }
     const bool is = isChanged();
-    const QString why = is ? problem() : QString();
-    may(m_save, !m_known ? QStringLiteral("Not read from the server yet.") : m_busy ? QStringLiteral("Being saved.") : !is ? QStringLiteral("Nothing was changed.") : why);
+    const QPair<QString, QString> bad = is ? wrong() : QPair<QString, QString>();
+    for (auto it = m_editors.cbegin(); it != m_editors.cend(); ++it) {
+        const bool red = !bad.first.isEmpty() && it.key() == bad.first;
+        if (it.value()->property("wrong").toBool() == red) continue;
+        it.value()->setProperty("wrong", red);
+        it.value()->style()->unpolish(it.value());
+        it.value()->style()->polish(it.value());
+    }
+    // (greyed with the keys on it, the button would hand them to the next card)
+    const bool leaves = (m_save->hasFocus() || m_undo->hasFocus()) && (!is || m_busy);
+    if (leaves && m_last) {
+        auto* s = qobject_cast<vpnparts::SwitchLine*>(m_last.data());
+        (s ? static_cast<QWidget*>(s->button()) : m_last.data())->setFocus();
+    }
+    may(m_save, !m_known ? QStringLiteral("Not read from the server yet.") : m_busy ? QStringLiteral("Being saved.") : !is ? QStringLiteral("Nothing was changed.") : bad.second);
     m_undo->setEnabled(is && !m_busy);
-    m_said->setText(m_busy ? QStringLiteral("Saving…") : why);
+    m_said->setText(m_busy ? QStringLiteral("Saving…") : bad.second);
+    tint(m_said, bad.second.isEmpty() || m_busy ? QString() : QStringLiteral("err"));
     emit changed();
 }
 

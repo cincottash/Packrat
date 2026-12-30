@@ -21,9 +21,9 @@ AppPage {
                     height: Math.max(names.implicitHeight, stateText.implicitHeight)
                     Column {
                         id: names
-                        anchors { left: parent.left; right: stateText.left; rightMargin: 10 }
+                        anchors { left: parent.left; right: parent.right }
                         spacing: 2
-                        Words { width: parent.width; text: card.modelData.name; font.pixelSize: Theme.medium; font.weight: Font.DemiBold; elide: Text.ElideRight }
+                        Words { width: parent.width - stateText.width - 10; text: card.modelData.name; font.pixelSize: Theme.medium; font.weight: Font.DemiBold; elide: Text.ElideRight }
                         Muted { width: parent.width; visible: text.length > 0; text: card.modelData.home; elide: Text.ElideMiddle }
                         Muted { width: parent.width; visible: text.length > 0; text: card.modelData.tailscale; elide: Text.ElideMiddle }
                     }
@@ -31,7 +31,7 @@ AppPage {
                         id: stateText
                         anchors.right: parent.right
                         font.pixelSize: Theme.sp(14)
-                        text: ({ on: "Connected", connecting: "Connecting...", failed: "Not Connected" })[card.modelData.state] || ""
+                        text: ({ on: "Connected", connecting: "Connecting…", failed: "Not Connected" })[card.modelData.state] || ""
                         color: card.modelData.state === "on" ? Theme.ok : card.modelData.state === "failed" ? Theme.err : Theme.muted
                     }
                 }

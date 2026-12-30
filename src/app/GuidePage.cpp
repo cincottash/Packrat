@@ -134,7 +134,7 @@ void GuidePage::buildHome()
     m_question->setWordWrap(true);
     m_homeSearch = new SearchBox(in);
     m_homeSearch->setObjectName(QStringLiteral("guideSearch"));
-    m_homeSearch->setPlaceholderText(QStringLiteral("Search the guide"));
+    m_homeSearch->setPlaceholderText(QStringLiteral("Search the Guide"));
     m_startHead = label(m_guide.groups.isEmpty() ? QString() : m_guide.groups.first().name, "guideHeading");
     m_topicsHead = label(QStringLiteral("All Topics"), "guideHeading");
     m_problemsHead = label(QStringLiteral("Something's Not Working?"), "guideHeading");
@@ -264,7 +264,7 @@ void GuidePage::buildReader()
     sv->setSpacing(10);
     m_sideSearch = new SearchBox;
     m_sideSearch->setObjectName(QStringLiteral("guideSearch"));
-    m_sideSearch->setPlaceholderText(QStringLiteral("Search the guide"));
+    m_sideSearch->setPlaceholderText(QStringLiteral("Search the Guide"));
     sv->addWidget(m_sideSearch);
     m_contents = new QListWidget;
     m_contents->setObjectName(QStringLiteral("guideContents"));
@@ -451,7 +451,7 @@ void GuidePage::fillReader(const QString& part, int scroll)
     v->addSpacing(12);
 
     const int all = a->stepCount(), done = stepsDone(*a);
-    QStringList chips{minutes(*a), a->pc && a->phone ? QStringLiteral("PC and phone") : QStringLiteral("PC")};
+    QStringList chips{minutes(*a), a->pc && a->phone ? QStringLiteral("PC and phone") : a->id.startsWith(QLatin1String("phone")) ? QStringLiteral("Phone") : QStringLiteral("PC")};
     chips += a->chips;
     if (done > 0) chips << (done == all ? QStringLiteral("Done") : QStringLiteral("%1 of %2 steps done").arg(done).arg(all));
     auto* row = new QHBoxLayout;

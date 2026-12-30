@@ -41,7 +41,7 @@ protected:
         p->save();
         QHeaderView::paintSection(p, in, i);
         p->restore();
-        const qreal x = right ? in.right() - 6 - words - 12 : in.left() + 10 + words + 6;
+        const qreal x = right ? in.right() - 10 - words - 6 - 8 : in.left() + 10 + words + 6;
         const bool up = sortIndicatorOrder() == Qt::AscendingOrder;
         const qreal y = r.center().y() + 2;
         p->save();
@@ -66,14 +66,17 @@ void HoverDelegate::paint(QPainter* p, const QStyleOptionViewItem& option, const
     // Shortened in the middle: names and paths only. A size or a status dragged narrow keeps its start ("1.4…").
     if (m_table->isNeverCut(i.column())) o.textElideMode = Qt::ElideRight;
     if (i.row() == m_table->hoverRow() && !m_table->selecting()) {
-        QColor c = o.palette.color(QPalette::Highlight);
+        QColor c = QApplication::palette().color(QPalette::Highlight);   // (a list's own may be a softer one)
         const bool selected = o.state & QStyle::State_Selected;
         if (!selected) {
             c.setAlphaF(0.22);
             p->fillRect(o.rect, c);
         }
         paintCell(p, o, i);
-        if (selected) p->fillRect(o.rect, QColor(255, 255, 255, 28));   // a selected row: slightly lighter
+        if (selected) {                      // a chosen row: a little stronger
+            c.setAlphaF(0.10);
+            p->fillRect(o.rect, c);
+        }
         return;
     }
     paintCell(p, o, i);
@@ -88,7 +91,7 @@ ListTable::ListTable(QWidget* parent) : QTableView(parent)
     setSelectionBehavior(QAbstractItemView::SelectRows);
     setSelectionMode(QAbstractItemView::ExtendedSelection);
     setEditTriggers(QAbstractItemView::NoEditTriggers);
-    setAlternatingRowColors(true);
+    setAlternatingRowColors(false);                            // (no stripes: only some themes showed them)
     setShowGrid(false);
     setWordWrap(false);
     setHorizontalHeader(new ListHeader(this));
@@ -183,15 +186,18 @@ void ListTable::setColumns(const ListColumns& columns, QByteArray* state, QStrin
     m_dragged.clear();
     if (m_keep && !m_cols.key.isEmpty())
         for (int i = 0; i < hh->count(); ++i)
-            if (i != m_cols.fill && m_keep->contains(QStringLiteral("%1:%2").arg(m_cols.key).arg(i))) m_dragged.insert(i);
+            if (i != m_cols.fill && m_want.at(i) >= m_cols.minWidth && m_keep->contains(QStringLiteral("%1:%2").arg(m_cols.key).arg(i))) m_dragged.insert(i);
+    for (int i = 0; i < m_want.size(); ++i)   // kept as a column of no width: its own one again
+        if (m_want.at(i) < m_cols.minWidth) m_want[i] = m_cols.widths.value(i, m_cols.minWidth);
     m_loading = false;
 
     // A double-click on a heading's edge fits the column to its contents (Qt's own way would count as a drag, and
     // leaves room for a sort arrow beside the text).
     disconnect(hh, &QHeaderView::sectionHandleDoubleClicked, this, nullptr);
     connect(hh, &QHeaderView::sectionHandleDoubleClicked, this, &ListTable::fitToContents);
-    connect(hh, &QHeaderView::sectionResized, this, [this](int section, int, int width) {
-        if (m_loading || m_fitting) return;
+    connect(hh, &QHeaderView::sectionResized, this, [this](int section, int before, int width) {
+        // (0: away or back, not dragged. When the rows are sorted again, Qt hides the hidden columns once more and says so like this.)
+        if (m_loading || m_fitting || before <= 0 || width <= 0) return;
         if (section >= 0 && section < m_want.size()) m_want[section] = width;
         setDragged(section, true);
         if (section == m_cols.fill) setFit(false);   // dragged by hand: that width stays
@@ -552,7 +558,14 @@ void ListTable::fitColumns()
     if (m_slack > 0 && more > 0) m_slack = qMax(0, m_slack - more);
     if (m_slack < 0 && more < 0) m_slack = qMin(0, m_slack - more);
     room += m_slack;
-    giveWay(room);
+    // The strip kept free at the right depends on the columns in view: when some of them come back (or go), it is asked for again.
+    for (int pass = 0; pass < 3; ++pass) {
+        const int others = othersWidth();
+        giveWay(room);
+        if (othersWidth() == others) break;
+        m_room = viewport()->width() - rightReserve();
+        room = m_room + m_slack;
+    }
     QList<int> w = m_want;
     QList<int> beside;   // the columns beside the wide one
     for (int i = 0; i < w.size(); ++i)
@@ -575,14 +588,16 @@ void ListTable::fitColumns()
             give -= can;
         }
     };
-    const int wide = m_fit ? m_cols.fillMin : w.at(fill);
+    int wide = m_fit ? m_cols.fillMin : w.at(fill);
     if (sum() + wide > room) narrow(sum() + wide - room, [this](int i) { return valuesNeed(i); });
+    // A wide column with a width given by hand gives way next, before the others' values are cut. (With more room it has it back.)
+    if (!m_fit && sum() + wide > room) wide = qMax(qMin(wide, m_cols.fillMin), room - sum());
     const QList<int> whole = w;   // every value beside the wide column still whole
     if (sum() + wide > room) narrow(sum() + wide - room, [this](int i) { return leastOf(i); });
     const int left = room - sum();
     if (left >= qMin(kFillLeast, wide)) {
         if (m_fit) w[fill] = left;
-        else if (!m_dragged.contains(fill)) w[fill] = qMin(w.at(fill), left);   // kept from another run, too wide for this window
+        else w[fill] = qMin(w.at(fill), left);
     } else {   // too narrow for all of them: the list scrolls sideways, and only the wide column's texts are shortened
         w = whole;
         w[fill] = wide;
@@ -841,8 +856,7 @@ void ListTable::paintEvent(QPaintEvent* e)
     if (last < 0) last = model()->rowCount() - 1;
     QPainter p(vp);
     const QPalette& pal = palette();
-    QColor hover = pal.color(QPalette::Highlight);
-    hover.setAlphaF(0.22);
+    QColor hover = QApplication::palette().color(QPalette::Highlight);
     for (int r = first; r <= last; ++r) {
         if (isRowHidden(r)) continue;
         const QRect band(right, rowViewportPosition(r), vp->width() - right, rowHeight(r));
@@ -850,6 +864,8 @@ void ListTable::paintEvent(QPaintEvent* e)
         const bool selected = selectionModel() && selectionModel()->isRowSelected(r, rootIndex());
         if (selected) p.fillRect(band, pal.color(QPalette::Highlight));
         else if (alternatingRowColors() && (verticalHeader()->visualIndex(r) & 1)) p.fillRect(band, pal.color(QPalette::AlternateBase));
-        if (r == m_hover && !selecting()) p.fillRect(band, selected ? QColor(255, 255, 255, 28) : hover);
+        if (r != m_hover || selecting()) continue;
+        hover.setAlphaF(selected ? 0.10 : 0.22);                // (as the cells: HoverDelegate)
+        p.fillRect(band, hover);
     }
 }

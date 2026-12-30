@@ -143,8 +143,8 @@ RemotePreview::RemotePreview(QWidget* parent) : QWidget(parent)
     v->addWidget(m_picture);
     v->addWidget(m_name);
     v->addWidget(m_chipRow);
-    v->addWidget(m_commands);
     v->addWidget(m_message);
+    v->addWidget(m_commands);
     v->addWidget(m_facts);
     v->addWidget(m_insideTitle);
     v->addWidget(m_inside);
@@ -200,9 +200,19 @@ void RemotePreview::setCommands(bool on)
     for (QWidget* w : QList<QWidget*>{m_open, m_download, m_more}) w->setEnabled(on);
 }
 
+void RemotePreview::offerDownload()
+{
+    m_open->hide();
+    m_download->setObjectName(QStringLiteral("primary"));
+    m_download->style()->unpolish(m_download);
+    m_download->style()->polish(m_download);
+    for (QWidget* w : QList<QWidget*>{m_download, m_more}) w->setEnabled(true);
+    m_commands->show();
+}
+
 void RemotePreview::setImage(const QPixmap& img)
 {
-    if (img.isNull()) return;
+    if (img.isNull() && m_image.isNull()) return;
     m_image = img;
     placePicture();
 }
@@ -220,7 +230,9 @@ void RemotePreview::placePicture()
         s = QSizeF(w, qMin(most, 130));
     } else {
         s = QSizeF(m_image.size()).scaled(QSizeF(w, most), Qt::KeepAspectRatio);
-        if (s.height() > m_image.height() * 1.5) s = QSizeF(m_image.size()) * 1.5;
+        // A small picture isn't blown up; the copy of a list's row (96 high) stands in for the large one until that is here,
+        // in its size, so nothing below it moves then.
+        if (s.height() > m_image.height() * 1.5 && m_image.height() != 96) s = QSizeF(m_image.size()) * 1.5;
     }
     QPixmap pm((s * dpr).toSize().expandedTo(QSize(1, 1)));
     pm.setDevicePixelRatio(dpr);

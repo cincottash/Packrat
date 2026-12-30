@@ -14,6 +14,7 @@ TorrentSearcher::TorrentSearcher(QObject* parent) : QObject(parent)
     m_limit.setSingleShot(true);
     m_limit.setInterval(120000);
     connect(&m_limit, &QTimer::timeout, this, [this] {
+        m_end = End::TooLong;
         stop();
     });
 }
@@ -102,6 +103,7 @@ void TorrentSearcher::start(const QString& query, const QString& category, const
     if (m_running) stop();
     if (query.trimmed().isEmpty()) return;
     m_running = true;
+    m_end = End::Done;
     m_total = 0;
     m_offset = 0;
     m_limit.start();
@@ -153,7 +155,7 @@ void TorrentSearcher::start(const QString& query, const QString& category, const
         m_proc->deleteLater();
         m_proc = nullptr;
         // A plugin that failed (a site that's down) doesn't stop the others: only "nothing at all" says why.
-        finish(m_total == 0 && !err.isEmpty() ? QStringLiteral("Nothing found; the plugins said: %1").arg(err.section(QLatin1Char('\n'), -1).left(300)) : QString());
+        finish(m_total == 0 && !err.isEmpty() ? QStringLiteral("The search plugins had a problem: %1").arg(err.section(QLatin1Char('\n'), -1).left(300)) : QString());
     });
     m_proc->start(py, pythonArgs(py, QStringList{QStringLiteral("nova2.py"), plugin, category} + query.trimmed().split(QLatin1Char(' '), Qt::SkipEmptyParts)));
 }
@@ -179,6 +181,7 @@ void TorrentSearcher::pollQbt()
 void TorrentSearcher::stop()
 {
     if (!m_running) return;
+    if (m_end == End::Done) m_end = End::Stopped;
     if (m_qbt && m_qbtId >= 0) m_qbt->searchStop(m_qbtId);
     if (m_proc) {
         m_proc->disconnect(this);

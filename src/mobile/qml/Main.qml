@@ -33,6 +33,29 @@ ApplicationWindow {
     // Before Android 15 the system makes the window smaller for the keyboard: its height isn't known there.
     readonly property bool keyboardUp: App.keyboard > 0 || Qt.inputMethod.visible
 
+    // The layer the dialogs and sheets are in has the window's size. When the phone's resolution or display size changes while
+    // the app runs, Qt leaves it in the old one, and they would open beside the screen or under the keyboard.
+    readonly property Item layer: Overlay.overlay
+    function fitLayer() {
+        if (!layer || (layer.width === width && layer.height === height && layer.x === 0 && layer.y === 0)) return
+        layer.x = 0
+        layer.y = 0
+        layer.width = width
+        layer.height = height
+    }
+    // The size and the dots of a pixel change one after the other: looked at at once, and once more when both are there.
+    function sizeChanged_() { Qt.callLater(fitLayer); settled.restart() }
+    Timer { id: settled; interval: 300; onTriggered: win.fitLayer() }
+    readonly property real dots: Screen.devicePixelRatio
+    onDotsChanged: sizeChanged_()
+    onWidthChanged: sizeChanged_()
+    onHeightChanged: sizeChanged_()
+    Connections {
+        target: win.layer
+        function onWidthChanged() { win.sizeChanged_() }
+        function onHeightChanged() { win.sizeChanged_() }
+    }
+
     // Something lies over the open screen.
     readonly property bool covered: sheet.visible || question.visible || App.locked
 
@@ -41,8 +64,12 @@ ApplicationWindow {
         Qt.inputMethod.hide()
         return stack.push(Qt.resolvedUrl(page + ".qml"), properties || {})
     }
+    // A dialog that closes gives the focus back to the box it came from: when its page goes, the keyboard would stay up
+    // over the page before, which has nothing to type into.
+    property bool leaving: false
     function goBack() {
         Qt.inputMethod.hide()
+        leaving = stack.depth > 1
         if (stack.depth > 1) stack.pop()
         else App.leave()
     }
@@ -60,6 +87,7 @@ ApplicationWindow {
         if (!stack.currentItem.handleBack()) goBack()
     }
     function openSheet(title, info, actions, after) {
+        fitLayer()
         Qt.inputMethod.hide()
         sheet.show(title, info, actions, after)
     }
@@ -86,8 +114,13 @@ ApplicationWindow {
             topMargin: App.safeTop; leftMargin: App.safeLeft; rightMargin: App.safeRight
             bottomMargin: Math.max(App.safeBottom, App.keyboard)
         }
-        visible: !App.locked
+        visible: App.ready && !App.locked
         initialItem: HomePage {}
+        onBusyChanged: {
+            if (busy || !win.leaving) return
+            win.leaving = false
+            if (!question.visible) Qt.inputMethod.hide()
+        }
         pushEnter: Transition {
             NumberAnimation { property: "opacity"; from: 0; to: 1; duration: 130 }
             NumberAnimation { property: "x"; from: 40; to: 0; duration: 160; easing.type: Easing.OutCubic }
@@ -102,17 +135,23 @@ ApplicationWindow {
 
     LockPage {
         anchors.fill: parent
-        visible: App.locked
+        visible: App.ready && App.locked
     }
 
     SheetMenu { id: sheet }
 
     QuestionDialog {
         id: question
+        objectName: "question"
         property int asked: 0
+        check: typed => App.wrongWith(asked, typed)
         onAnswered: (button, typed) => App.answer(asked, button, typed)
     }
 
+    Connections {
+        target: App.files
+        function onEndedChanged() { if (App.files.ended && !(stack.currentItem && stack.currentItem.showsEnded)) toast.say(App.files.ended) }
+    }
     Toast {
         id: toast
         z: 10
@@ -127,6 +166,7 @@ ApplicationWindow {
         // While the app is locked nothing is asked: a question says something about the server.
         if (App.locked || !q.id || q.id === question.asked) return
         question.asked = q.id
+        fitLayer()
         question.ask(q)
     }
 

@@ -52,8 +52,8 @@ void sampleDocker(DockerHost& d)
             l.cpu = cpu;
             l.memory = mib * kMiB;
             l.memoryLimit = 16384 * kMiB;
-            l.network = QStringLiteral("18.2 GB / 1.4 TB");
-            l.disk = QStringLiteral("212 GB / 3.1 GB");
+            l.network = QStringLiteral("18.2 GB in, 1.4 TB out");
+            l.disk = QStringLiteral("212 GB read, 3.1 GB written");
             load.insert(c.id, l);
         }
         h.containers << c;

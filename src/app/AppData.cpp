@@ -86,9 +86,16 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
     row->addWidget(browse);
     lay->addLayout(row);
     auto* none = new QCheckBox(QStringLiteral("Don't Keep App Data"));
-    none->setToolTip(QStringLiteral("Start fresh every time; nothing is left behind."));
     none->setChecked(current == kNone);
-    lay->addWidget(none);
+    auto* means = new QLabel(QStringLiteral("Everything is forgotten when " APP_NAME " closes: settings, channels, servers, and which videos were downloaded."));
+    means->setObjectName(QStringLiteral("muted"));
+    means->setWordWrap(true);
+    means->setContentsMargins(26, 0, 0, 0);
+    auto* choice = new QVBoxLayout;
+    choice->setSpacing(4);
+    choice->addWidget(none);
+    choice->addWidget(means);
+    lay->addLayout(choice);
     auto* wrong = new QLabel;
     wrong->setProperty("tone", QStringLiteral("err"));
     wrong->setWordWrap(true);
@@ -96,7 +103,11 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
     lay->addWidget(wrong);
     QObject::connect(path, &QLineEdit::textChanged, wrong, &QWidget::hide);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Ok)->setText(firstRun ? QStringLiteral("Continue") : QStringLiteral("Use This Folder"));
+    const auto nameOk = [buttons, none, firstRun] {
+        buttons->button(QDialogButtonBox::Ok)->setText(firstRun ? QStringLiteral("Continue") : none->isChecked() ? QStringLiteral("Don't Keep") : QStringLiteral("Use This Folder"));
+    };
+    nameOk();
+    QObject::connect(none, &QCheckBox::toggled, &d, nameOk);
     lay->addWidget(buttons);
     QObject::connect(browse, &QPushButton::clicked, &d, [&] {
         const QString f = QFileDialog::getExistingDirectory(&d, QStringLiteral("Choose App Data Folder"), path->text(),

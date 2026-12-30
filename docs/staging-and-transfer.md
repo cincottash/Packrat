@@ -25,11 +25,21 @@ The original files are never renamed or moved.
 Transfer sends the Ready folder to a [saved server](server.md) (rsync through WSL, or SFTP) or to a folder such as a
 mounted share. **Preview** shows what would be sent.
 
+**Folder on the Server** is the one that holds your `Movies` and `TV` folders. Left empty, it is the media folder from the
+server's settings, or the folder above it when that is the `Movies` folder itself. The line under it says where films and
+shows land.
+
+What was sent is remembered: Transfer doesn't count it again, and Staging shows it as **Sent** when it has left the Ready
+folder. **Send Again** in the right-click menu makes a file count as new.
+
 **Take Sent Files Out of the Folder** removes a file from the folder here once it has arrived. The downloads themselves stay
 (the Ready folder holds second names of them). To keep every file safe:
 
 - **Send From** and **Send To** can't be the same folder, by whatever name, and **Send To** can't lie inside **Send From**.
 - To a server, files are only taken out from a drive of this computer: a network drive can be the server's own folder.
+- Folders of the Ready folder that are left with nothing in them go too, never the Ready folder itself.
+- A file whose download is gone stays in the Ready folder, also with **Undo Last Run** and **Take Out of Ready Folder**: it is
+  the only one left.
 - The built-in copy checks the file on the server first. A file that was there already stays in the folder here.
 
 Setting up [key sign-in](server.md#adding-a-server) also gives WSL a copy of the key, for rsync.

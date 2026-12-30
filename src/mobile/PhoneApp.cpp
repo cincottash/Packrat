@@ -8,8 +8,14 @@
 #include <QDateTime>
 #include <QGuiApplication>
 #include <QLocale>
+#include <QNetworkInformation>
 #include <QQmlEngine>
+#include <QRegularExpression>
 #include <QStyleHints>
+#include <QTimer>
+#include <algorithm>
+#include <cmath>
+#include <utility>
 
 namespace {
 
@@ -25,6 +31,40 @@ const themes::Theme& themeFor(const QString& key)
     for (const themes::Theme& t : all)
         if (t.key == QLatin1String("dark")) return t;
     return all.first();
+}
+
+// How well two colors stand out from each other: 1 (not at all) to 21.
+double contrast(const QColor& a, const QColor& b)
+{
+    const auto light = [](const QColor& c) {
+        const auto part = [](double v) { return v <= 0.03928 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * part(c.redF()) + 0.7152 * part(c.greenF()) + 0.0722 * part(c.blueF()) + 0.05;
+    };
+    const double x = light(a), y = light(b);
+    return x > y ? x / y : y / x;
+}
+
+// This much of one color laid over another.
+QColor over(const QColor& ground, const QColor& color, double part)
+{
+    const auto mix = [part](int a, int b) { return qRound(a + (b - a) * part); };
+    return QColor(mix(ground.red(), color.red()), mix(ground.green(), color.green()), mix(ground.blue(), color.blue()));
+}
+
+// A color for words, as it is or moved towards the text's own (then towards black or white) until it's easy to read on
+// all of these grounds (4.5 to 1): on a phone the words are small, and the sun may shine on them.
+QString readable(const QColor& from, const QColor& text, const QList<QColor>& grounds, double least = 4.5)
+{
+    const auto worst = [&grounds](const QColor& c) {
+        double lowest = 21;
+        for (const QColor& g : grounds) lowest = std::min(lowest, contrast(c, g));
+        return lowest;
+    };
+    const QColor end = worst(Qt::white) > worst(Qt::black) ? QColor(Qt::white) : QColor(Qt::black);
+    for (const auto& [a, b] : {std::pair(from, text), std::pair(text, end)})
+        for (int step = 0; step <= 20; ++step)
+            if (const QColor c = over(a, b, step / 20.0); worst(c) >= least) return c.name();
+    return end.name();
 }
 
 }  // namespace
@@ -93,6 +133,26 @@ QVariantMap PhoneApp::colors() const
     const QString key = theme();
     const themes::Theme& t = themeFor(key);
     for (auto it = t.colors.begin(); it != t.colors.end(); ++it) m.insert(it.key(), it.value());
+    // What is written in: the accent's second shade for links, and the states.
+    const auto c = [&t](const char* name) { return QColor(t.c(QString::fromLatin1(name))); };
+    const QColor text = c("text"), bg = c("bg"), card = c("card"), accent = c("accent");
+    const auto put = [&m](const char* name, const QString& color) { m.insert(QString::fromLatin1(name), color); };
+    put("link", readable(c("accent_hover"), text, {bg, card}));
+    put("muted", readable(c("muted"), text, {bg, card}));
+    // The states also stand on grounds of their own: a pill, a label.
+    put("ok", readable(c("ok"), text, {bg, card, c("ok_bg")}));
+    put("warn", readable(c("warn"), text, {bg, card, c("warn_bg")}));
+    put("err", readable(c("err"), text, {bg, card, c("err_bg")}));
+    put("err_text", readable(contrast(Qt::white, QColor(m.value(QStringLiteral("err")).toString())) >= 4.5 ? QColor(Qt::white) : QColor(0x2A, 0x0E, 0x0E), text,
+                             {QColor(m.value(QStringLiteral("err")).toString())}));
+    put("accent_text", readable(c("accent_text"), c("accent_text"), {accent}, 3));   // bold words and signs only: the theme's own, as on the PC
+    // The chosen one in a row of places, and a small label.
+    const QColor chosen = over(card, accent, 0.3), tag = over(card, accent, 0.2);
+    put("chosen_bg", chosen.name());
+    put("chosen_text", readable(c("accent_hover"), text, {chosen}));
+    put("tag_bg", tag.name());
+    put("tag_text", readable(c("accent_hover"), text, {tag}));
+    put("quiet", readable(c("muted"), text, {c("track")}));
     return m;
 }
 
@@ -147,10 +207,14 @@ void PhoneApp::begin()
     m_begun = true;
     applyBars();
     android_system::watchInsets([this](android_system::Insets i) {
-        if (i.bars == m_bars && i.keyboard == m_keyboard) return;
+        if (std::exchange(m_ready, true) && i.bars == m_bars && i.keyboard == m_keyboard) return;
         m_bars = i.bars;
         m_keyboard = i.keyboard;
         emit insetsChanged();
+    });
+    // Whatever happens, it doesn't stay dark.
+    QTimer::singleShot(1000, this, [this] {
+        if (!std::exchange(m_ready, true)) emit insetsChanged();
     });
     android_system::onBack([this] { emit backPressed(); });
     android_system::onLink([this](const QString& l) { link(l); });
@@ -160,9 +224,21 @@ void PhoneApp::begin()
     });
     const QString l = android_system::startLink();
     if (!l.isEmpty()) link(l);
+    watchNetwork();
     m_network.look();
     if (m_locked) unlock();
     else m_server.connectNow();
+}
+
+void PhoneApp::watchNetwork()
+{
+    if (!QNetworkInformation::loadBackendByFeatures(QNetworkInformation::Feature::Reachability)) return;
+    QNetworkInformation* net = QNetworkInformation::instance();
+    // Only "there is none" counts: a home network without the internet is one too.
+    const auto look = [this, net] { m_server.networkIs(net->reachability() != QNetworkInformation::Reachability::Disconnected); };
+    connect(net, &QNetworkInformation::reachabilityChanged, this, look);
+    connect(net, &QNetworkInformation::transportMediumChanged, &m_server, &PhoneServer::networkChanged);
+    look();
 }
 
 void PhoneApp::setActive(bool active)
@@ -180,14 +256,22 @@ void PhoneApp::setActive(bool active)
     if (!m_begun) return;
     readTextSize();
     applyBars();
-    m_network.look();
+    m_network.lookHere();
     emit settingsChanged();   // the phone's own lock may have been set up meanwhile
     // Away for more than a minute: asked again, as at the start.
     if (away > 60000 && lock() && canLock() && !m_unlocking) {
         setLocked(true);
         unlock();
     }
-    if (!m_locked) m_server.appActive(true);
+    if (!m_locked) backToServer();
+}
+
+void PhoneApp::backToServer()
+{
+    // First of all whether the connection still works, with a short wait: anything asked before it would wait for a
+    // broken one as long as the system does, and keep that check from starting (Home then went on showing old numbers).
+    m_server.appActive(true);
+    m_network.lookAtServer();
 }
 
 void PhoneApp::setLocked(bool on)
@@ -210,7 +294,7 @@ void PhoneApp::unlock()
         m_unlocking = false;
         if (!ok) return;   // the Unlock button stays
         setLocked(false);
-        if (m_server.isOn()) m_server.appActive(true);
+        if (m_server.isOn()) backToServer();
         else m_server.connectNow();
         if (!m_waitingLink.isEmpty()) link(std::exchange(m_waitingLink, QString()));
     });
@@ -225,7 +309,7 @@ void PhoneApp::setAllowDelete(bool on)
     if (on == allowDelete()) return;
     if (!on) return m_store.set(QStringLiteral("allow_delete"), false);
     ask(Question{QStringLiteral("Allow Deleting From This Phone?"),
-                 QStringLiteral("Files then has a Delete button: it moves things to the server's Trash. Docker can remove containers, images, volumes and networks: for those there is no Trash. Both ask each time."),
+                 QStringLiteral("Files then has a Trash button: it moves things to the server's Trash. Docker can remove containers, images, volumes and networks: for those there is no Trash. Both ask each time."),
                  {}, {}, {QStringLiteral("Allow"), QStringLiteral("Cancel")}, true},
         [this](int button, const QString&) {
             if (button == 0) m_store.set(QStringLiteral("allow_delete"), true);
@@ -271,7 +355,13 @@ QVariantMap PhoneApp::question() const
     const Asked& a = m_asked.head();
     return {{QStringLiteral("id"), a.id},          {QStringLiteral("title"), a.q.title},     {QStringLiteral("text"), a.q.text},
             {QStringLiteral("input"), a.q.input},  {QStringLiteral("typed"), a.q.typed},     {QStringLiteral("buttons"), a.q.buttons},
-            {QStringLiteral("danger"), a.q.danger}};
+            {QStringLiteral("danger"), a.q.danger}, {QStringLiteral("checked"), bool(a.q.wrong)}, {QStringLiteral("trouble"), a.q.trouble}};
+}
+
+QString PhoneApp::wrongWith(int id, const QString& typed) const
+{
+    if (m_asked.isEmpty() || m_asked.head().id != id || !m_asked.head().q.wrong) return {};
+    return m_asked.head().q.wrong(typed);
 }
 
 void PhoneApp::answer(int id, int button, const QString& typed)
@@ -302,13 +392,35 @@ QVariantList PhoneApp::servers() const
 QVariantMap PhoneApp::serverFields(const QString& name) const
 {
     const core::SshProfile p = m_store.server(name);
-    return {{QStringLiteral("name"), p.name}, {QStringLiteral("host"), p.host}, {QStringLiteral("tailscale"), p.tailscaleHost},
+    // Nobody typed a name: it was called by its address, and is called by the new one when that is changed.
+    const QString typed = p.name == p.host || p.name == p.tailscaleHost ? QString() : p.name;
+    return {{QStringLiteral("name"), typed}, {QStringLiteral("host"), p.host}, {QStringLiteral("tailscale"), p.tailscaleHost},
             {QStringLiteral("user"), p.user}, {QStringLiteral("port"), QString::number(p.port)}, {QStringLiteral("media"), p.mediaFolder},
             {QStringLiteral("trusted"), p.trustedKey}};
 }
 
+QVariantMap PhoneApp::checkServer(const QVariantMap& f) const
+{
+    auto get = [&f](const char* k) { return f.value(QString::fromLatin1(k)).toString().trimmed(); };
+    QVariantMap wrong;
+    if (get("host").isEmpty() && get("tailscale").isEmpty()) wrong.insert(QStringLiteral("host"), QStringLiteral("Type an address: at home, in Tailscale, or both."));
+    static const QRegularExpression notInOne(QStringLiteral("[\\s/@]"));
+    for (const char* k : {"host", "tailscale"})
+        if (get(k).contains(notInOne)) wrong.insert(QString::fromLatin1(k), QStringLiteral("An address is only the name or the number, such as 192.168.1.20."));
+    if (get("user").isEmpty()) wrong.insert(QStringLiteral("user"), QStringLiteral("Type the user name you sign in with on the server."));
+    bool number = true;
+    const int port = get("port").isEmpty() ? 22 : get("port").toInt(&number);
+    if (!number || port < 1 || port > 65535) wrong.insert(QStringLiteral("port"), QStringLiteral("The port is a number from 1 to 65535 (usually 22)."));
+    if (!get("media").isEmpty() && !get("media").startsWith(QLatin1Char('/')))
+        wrong.insert(QStringLiteral("media"), QStringLiteral("The media folder is a full path, starting with a slash."));
+    return wrong;
+}
+
 QString PhoneApp::saveServer(const QVariantMap& f, const QString& old)
 {
+    const QVariantMap wrong = checkServer(f);
+    for (const char* k : {"host", "tailscale", "user", "port", "media"})
+        if (const QString w = wrong.value(QString::fromLatin1(k)).toString(); !w.isEmpty()) return w;
     auto get = [&f](const char* k) { return f.value(QString::fromLatin1(k)).toString().trimmed(); };
     core::SshProfile p = old.isEmpty() ? core::SshProfile() : m_store.server(old);
     const core::SshProfile before = p;
@@ -318,16 +430,7 @@ QString PhoneApp::saveServer(const QVariantMap& f, const QString& old)
     p.user = get("user");
     p.mediaFolder = get("media");
     while (p.mediaFolder.size() > 1 && p.mediaFolder.endsWith(QLatin1Char('/'))) p.mediaFolder.chop(1);
-    const QString port = get("port");
-    bool number = true;
-    p.port = port.isEmpty() ? 22 : port.toInt(&number);
-    if (p.host.isEmpty() && p.tailscaleHost.isEmpty()) return QStringLiteral("Type an address: at home, in Tailscale, or both.");
-    for (const QString& h : {p.host, p.tailscaleHost})
-        if (h.contains(QLatin1Char(' ')) || h.contains(QLatin1Char('/')) || h.contains(QLatin1Char('@')))
-            return QStringLiteral("An address is only the name or the number, such as 192.168.1.20.");
-    if (p.user.isEmpty()) return QStringLiteral("Type the user name you sign in with on the server.");
-    if (!number || p.port < 1 || p.port > 65535) return QStringLiteral("The port is a number from 1 to 65535 (usually 22).");
-    if (!p.mediaFolder.isEmpty() && !p.mediaFolder.startsWith(QLatin1Char('/'))) return QStringLiteral("The media folder is a full path, starting with a slash.");
+    p.port = get("port").isEmpty() ? 22 : get("port").toInt();
     if (old.isEmpty()) p.trustedKey = get("trusted");
     else if (p.host != before.host && p.tailscaleHost != before.tailscaleHost) p.trustedKey.clear();   // another machine
     if (p.through == QLatin1String("tailscale") && p.tailscaleHost.isEmpty()) p.through = QStringLiteral("auto");
@@ -362,7 +465,7 @@ void PhoneApp::link(const QString& code)
     }
     core::SshProfile p;
     if (!core::care::fromPhoneCode(code, &p)) {
-        emit said(QStringLiteral("That isn't a code from the PC app (Server, Add to Phone)."));
+        emit said(QStringLiteral("That isn't a code from the PC app (Files, Add to Phone)."));
         return;
     }
     // Only filled in: a link from anywhere never makes the app connect by itself.

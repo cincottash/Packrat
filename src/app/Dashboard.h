@@ -41,13 +41,18 @@ signals:
 private:
     void fillList();
     void showTicks();
-    void giveRoom();
+    void giveRoom();                          // the list beside the cards, or over them
+    void placeList();
+    void showList(bool shown);
 
     DashGrid* m_grid;
     QScrollArea* m_area;
     QFrame* m_list;
+    QWidget* m_shade;                         // the soft shadow of the list where it lies over the cards
     QVBoxLayout* m_rows;
     QLabel* m_held;                           // why nothing can be ticked
+    QToolButton* m_side;                      // the list lies over the cards: to their other side
+    bool m_over = false, m_atLeft = false;
     QPushButton *m_undo, *m_reset;
     QHash<QString, QCheckBox*> m_ticks;
     QHash<QString, QToolButton*> m_parts;

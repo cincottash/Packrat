@@ -29,6 +29,7 @@ PhoneNetwork::PhoneNetwork(PhoneStore& store, PhoneServer& server, QObject* pare
         if (m_about != m_store.current()) {   // another server, not a change to this one
             m_about = m_store.current();
             m_serverText.clear();
+            m_serverCommand.clear();
             m_serverName.clear();
             m_serverIp.clear();
         }
@@ -76,7 +77,7 @@ QVariantList PhoneNetwork::routes() const
         const QString time = ms >= 0 ? QStringLiteral("%1 ms").arg(ms) : QString();
         const QString state = inUse ? (time.isEmpty() ? QStringLiteral("In use") : QStringLiteral("In use, ") + time)
                               : ms == -1 ? QStringLiteral("No answer")
-                              : ms == -2 ? QStringLiteral("Checking...")
+                              : ms == -2 ? QStringLiteral("Checking…")
                               : ms >= 0 ? QStringLiteral("Answers, ") + time : QStringLiteral("Not checked");
         l << QVariantMap{{QStringLiteral("title"), tailscale ? QStringLiteral("Tailscale") : QStringLiteral("Home")}, {QStringLiteral("host"), host},
                          {QStringLiteral("state"), state}, {QStringLiteral("failed"), !inUse && ms == -1}, {QStringLiteral("tailscale"), tailscale}, {QStringLiteral("inUse"), inUse}};
@@ -150,8 +151,8 @@ QString PhoneNetwork::phoneTailscaleAddress(bool* otherVpn)
 QString PhoneNetwork::tailscaleText() const
 {
     if (!m_installed) return QStringLiteral("The Tailscale app isn't on this phone yet. It makes the server reachable from anywhere, without opening it to the internet.");
-    if (m_wanted == 1) return QStringLiteral("Turning on...");
-    if (m_wanted == 0) return QStringLiteral("Turning off...");
+    if (m_wanted == 1) return QStringLiteral("Turning on…");
+    if (m_wanted == 0) return QStringLiteral("Turning off…");
     if (tailscaleOn()) return QStringLiteral("On. This phone is %1").arg(m_address);
     if (m_otherVpn) return QStringLiteral("Off. Another VPN is on: Android runs one at a time, so turning Tailscale on ends that one.");
     return QStringLiteral("Off");
@@ -217,9 +218,11 @@ void PhoneNetwork::lookAtServer()
         m_serverIp.clear();
         const QByteArray t = out.trimmed();
         if (t.isEmpty()) return;
+        m_serverCommand.clear();
         core::TailscaleStatus seen;
         if (t == "NONE") {
-            m_serverText = QStringLiteral("Tailscale isn't on the server yet. Type there: curl -fsSL https://tailscale.com/install.sh | sh, then sudo tailscale up");
+            m_serverText = QStringLiteral("Tailscale isn't on the server yet. This installs it there and signs it in:");
+            m_serverCommand = QStringLiteral("curl -fsSL https://tailscale.com/install.sh | sh && sudo tailscale up");
         } else {
             const core::TailscaleStatus s = seen = core::parseTailscaleStatus(t.mid(qMax(qsizetype(0), t.indexOf('{'))));
             if (s.ok && s.state == QLatin1String("Running")) {
@@ -227,8 +230,9 @@ void PhoneNetwork::lookAtServer()
                 m_serverIp = s.self.ip;
                 m_serverText = QStringLiteral("On the server it's on: %1").arg(m_serverName.isEmpty() ? m_serverIp : m_serverName);
             } else if (s.ok) {
-                m_serverText = s.state == QLatin1String("NeedsLogin") ? QStringLiteral("On the server it isn't signed in yet. Type there: sudo tailscale up")
-                                                                       : QStringLiteral("On the server it's off. Type there: sudo tailscale up");
+                m_serverText = s.state == QLatin1String("NeedsLogin") ? QStringLiteral("On the server it isn't signed in yet. This signs it in:")
+                                                                       : QStringLiteral("On the server it's off. This turns it on:");
+                m_serverCommand = QStringLiteral("sudo tailscale up");
             } else {
                 m_serverText = QStringLiteral("The server didn't say: %1").arg(QString::fromUtf8(t.left(200)));
             }
@@ -297,7 +301,7 @@ void PhoneNetwork::duckCheck()
     const QString domain = duckDomain().section(QLatin1Char(','), 0, 0).trimmed();
     if (domain.isEmpty()) return setDuck(QStringLiteral("Not set up"), 0, false);
     const QString host = domain.contains(QLatin1Char('.')) ? domain : domain + QStringLiteral(".duckdns.org");
-    setDuck(QStringLiteral("Checking..."), 0, true);
+    setDuck(QStringLiteral("Checking…"), 0, true);
     QPointer<PhoneNetwork> self(this);
     duckPublicAddress([self, host](const QString& home) {
         if (!self) return;
@@ -320,7 +324,7 @@ void PhoneNetwork::duckUpdate(const QString& newToken)
         emit said(QStringLiteral("Android couldn't lock the token away, so it isn't kept."));
     const QString token = newToken.trimmed().isEmpty() ? m_store.secret(QStringLiteral("duckdns-token")) : newToken.trimmed();
     if (duckDomain().isEmpty() || token.isEmpty()) return setDuck(QStringLiteral("Type the domain and the token first."), 0, false);
-    setDuck(QStringLiteral("Updating..."), 0, true);
+    setDuck(QStringLiteral("Updating…"), 0, true);
     QPointer<PhoneNetwork> self(this);
     duckPublicAddress([self, token](const QString& home) {
         if (!self) return;
@@ -373,7 +377,7 @@ void PhoneNetwork::npmLoad(const QString& url, const QString& email, const QStri
     const core::SshProfile p = m_server.profile();
     if (m_server.throughTailscale() && at.host() == p.host) at.setHost(m_server.address());
     base = at.toString(QUrl::RemovePath | QUrl::StripTrailingSlash);
-    setNpm(QStringLiteral("Asking..."), true);
+    setNpm(QStringLiteral("Asking…"), true);
     QNetworkRequest req(QUrl(base + QStringLiteral("/api/tokens")));
     req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
     req.setTransferTimeout(15000);
@@ -403,7 +407,7 @@ void PhoneNetwork::npmLoad(const QString& url, const QString& email, const QStri
                     const qint64 days = QDateTime::currentDateTime().daysTo(h.certificateExpires);
                     bad = days < 14;
                     cert = days < 0 ? QStringLiteral("certificate expired")
-                                    : QStringLiteral("certificate until %1").arg(QLocale::system().toString(h.certificateExpires.date(), QLocale::ShortFormat));
+                                    : QStringLiteral("certificate until %1").arg(core::fmt::when(h.certificateExpires));
                 }
                 m_npmHosts << QVariantMap{{QStringLiteral("name"), h.domains.join(QStringLiteral(", "))},
                                           {QStringLiteral("info"), QStringLiteral("To %1, %2%3").arg(h.forwardTo, cert, h.enabled ? QString() : QStringLiteral(", turned off"))},

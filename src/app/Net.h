@@ -44,6 +44,8 @@ void remove(const QString& name);
 // Where one is looked for in the Credential Manager: under the app's name, where it's saved, then under the name the app
 // had before it was renamed. There it's only read, and cleared together with the new one (or it would come back).
 QStringList places(const QString& name);
+// For --screenshot: from here on this run finds none of the user's secrets (a picture shows how long a password is).
+void hideAll();
 // The Jellyfin API key.
 inline bool save(const QString& value) { return save(QStringLiteral("jellyfin-api-key"), value); }
 inline QString load() { return load(QStringLiteral("jellyfin-api-key")); }

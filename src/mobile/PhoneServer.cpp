@@ -1,17 +1,39 @@
 #include "PhoneServer.h"
 
+#include "core/Format.h"
 #include "core/SshKeys.h"
 
 #include <QDateTime>
+#include <QJsonObject>
+#include <algorithm>
+
+namespace {
+constexpr int kPauses[] = {5000, 15000, 60000};   // before the second, the third and the last try to connect again
+constexpr int kGoneMs = 2500;
+const QString kNoNetwork = QStringLiteral("This phone has no network.");
+}
 
 PhoneServer::PhoneServer(PhoneStore& store, std::function<void(const Question&, Answer)> ask, QObject* parent)
     : QObject(parent), m_store(store), m_ask(std::move(ask))
 {
     m_state = store.current().isEmpty() ? State::None : State::Off;
+    m_status = lastStatus();
     m_check.setSingleShot(true);
     m_check.setInterval(5000);
     // The connection didn't answer in time: cut, so what waits on it ends, and it's opened again.
     connect(&m_check, &QTimer::timeout, this, [this] { m_conn.cut(); });
+    m_retry.setSingleShot(true);
+    connect(&m_retry, &QTimer::timeout, this, [this] { attempt(QString(), false, 0); });
+    m_gone.setSingleShot(true);
+    m_gone.setInterval(kGoneMs);
+    connect(&m_gone, &QTimer::timeout, this, [this] {
+        if (m_state != State::On && m_state != State::Connecting) return;
+        ++m_round;
+        m_check.stop();
+        m_conn.cut();
+        m_again = m_noAnswer = true;
+        setState(State::Failed, kNoNetwork);
+    });
     connect(&store, &PhoneStore::currentChanged, this, [this] {
         if (m_store.current().isEmpty()) disconnectNow();
         else if (m_state == State::None) setState(State::Off);
@@ -42,6 +64,7 @@ void PhoneServer::setState(State s, const QString& error)
 {
     m_state = s;
     m_error = error;
+    if (s == State::Failed) m_failed = true;
     emit changed();
 }
 
@@ -61,6 +84,12 @@ core::SshProfile PhoneServer::signInProfile() const
     return p;
 }
 
+QString PhoneServer::error() const
+{
+    if (m_state == State::Failed && m_retry.isActive()) return m_error + QStringLiteral(" It's tried again by itself.");
+    return m_error;
+}
+
 void PhoneServer::connectNow()
 {
     if (m_state == State::Connecting) return;
@@ -71,8 +100,7 @@ void PhoneServer::connectNow()
 void PhoneServer::connectWith(const QString& name, const QString& password)
 {
     m_store.setCurrent(name);
-    m_status.clear();
-    emit statusChanged();
+    takeStatus(lastStatus(), true);
     attempt(password, false, 0);
 }
 
@@ -92,12 +120,12 @@ void PhoneServer::disconnectNow()
 {
     ++m_round;
     m_check.stop();
+    m_retry.stop();
     if (m_state == State::Connecting) m_conn.cut();
     m_conn.close();
-    m_status.clear();
-    m_again = false;
+    m_again = m_noAnswer = false;
     setState(m_store.current().isEmpty() ? State::None : State::Off);
-    emit statusChanged();
+    takeStatus(lastStatus(), true);
     emit disconnected();
 }
 
@@ -105,7 +133,12 @@ void PhoneServer::attempt(const QString& password, bool accept, int tries)
 {
     ++m_round;
     m_check.stop();
+    m_retry.stop();
     if (m_conn.busy()) m_conn.cut();   // what the old connection still waits for ends now
+    if (m_offline) {                   // nothing to try: it goes on when the phone has a network
+        m_noAnswer = true;
+        return setState(State::Failed, kNoNetwork);
+    }
     core::SshProfile p = profile();
     if (password.isEmpty()) {
         core::sshkeys::KeyPair key;
@@ -129,9 +162,11 @@ void PhoneServer::opened(const SshConnection::Opened& o, const QString& password
     if (o.ok) {
         m_home = o.home;
         const bool again = std::exchange(m_again, false);
+        m_noAnswer = false;
+        m_tried = 0;
         setState(State::On);
         if (!password.isEmpty()) addKey();
-        if (again) emit said(QStringLiteral("Connected again."));
+        if (std::exchange(m_failed, false) && again) emit said(QStringLiteral("Connected again."));   // (not when nobody saw it break)
         refreshStatus();
         emit connected();
         return;
@@ -150,21 +185,22 @@ void PhoneServer::opened(const SshConnection::Opened& o, const QString& password
         return;
     }
     if (o.refused && tries < 4) {
-        askPassword(password.isEmpty() ? QStringLiteral("This phone's key isn't on the server yet.") : QStringLiteral("The server refused that password."),
-                    tries + 1);
+        askPassword(password.isEmpty() ? QString() : QStringLiteral("The server refused that password."), tries + 1);
         return;
     }
-    m_again = false;
+    m_noAnswer = !o.refused && o.hostKey == HostKey::Known;
+    if (m_again && m_noAnswer && m_tried < int(std::size(kPauses))) m_retry.start(kPauses[m_tried++]);
+    else m_again = false;
     setState(State::Failed, o.error);
 }
 
-void PhoneServer::askPassword(const QString& why, int tries)
+void PhoneServer::askPassword(const QString& trouble, int tries)
 {
     const core::SshProfile p = profile();
     m_ask(Question{QStringLiteral("Password for %1").arg(p.name),
-                   QStringLiteral("%1 Type the password of %2 on the server once: the app signs in with it, adds this phone's key, and forgets it.")
-                       .arg(why, p.user),
-                   QStringLiteral("password"), {}, {QStringLiteral("Connect"), QStringLiteral("Cancel")}},
+                   QStringLiteral("This phone's key isn't on the server yet. Type the password of %1 on the server once: the app signs in with it, adds the key, and "
+                                  "forgets it.").arg(p.user),
+                   QStringLiteral("password"), {}, {QStringLiteral("Connect"), QStringLiteral("Cancel")}, false, {}, trouble},
           [this, tries, round = m_round](int button, const QString& typed) {
               if (round != m_round) return;
               if (button == 0 && !typed.isEmpty()) attempt(typed, false, tries);
@@ -195,9 +231,54 @@ void PhoneServer::addKey()
 
 void PhoneServer::lostIt()
 {
-    // Once by itself; when that fails too, the reason and a Connect button show.
+    // At once by itself, and when that fails three times more; meanwhile the reason and a Connect button show.
+    fromTheStart();
+}
+
+void PhoneServer::fromTheStart()
+{
     m_again = true;
+    m_tried = 0;
     attempt(QString(), false, 0);
+}
+
+void PhoneServer::networkIs(bool there)
+{
+    if (there != m_offline) return;
+    m_offline = !there;
+    if (!there) {
+        m_retry.stop();
+        if (m_state == State::Failed && m_noAnswer) m_error = kNoNetwork;   // the reason now
+        m_gone.start();
+        emit changed();
+        return;
+    }
+    m_gone.stop();
+    if (m_state == State::Failed && m_noAnswer) return fromTheStart();
+    emit changed();
+    look();
+}
+
+void PhoneServer::networkChanged()
+{
+    if (m_offline) return;
+    if (m_state == State::Failed && m_noAnswer) fromTheStart();
+    else look();
+}
+
+void PhoneServer::look()
+{
+    if (!isOn() || m_check.isActive()) return;
+    m_check.start();
+    run<bool>([](core::SshSession& s) {
+        QByteArray out;
+        QString e;
+        return s.exec(QStringLiteral("true"), &out, nullptr, nullptr, &e);
+    }, [this, round = m_round](bool ok) {
+        if (round != m_round) return;   // found broken: it's being opened again
+        m_check.stop();
+        if (ok) refreshStatus();
+    });
 }
 
 void PhoneServer::appActive(bool active)
@@ -209,20 +290,12 @@ void PhoneServer::appActive(bool active)
     }
     const qint64 away = m_away ? now - m_away : 0;
     m_away = 0;
-    if (away < 5000) return;
-    if (isOn() && !m_conn.busy()) {
+    if (m_state == State::Failed) {
+        if (m_noAnswer) fromTheStart();
+        else if (away >= 5000) connectNow();
+    } else if (away >= 5000 && !m_conn.busy()) {
         // The phone may have changed networks meanwhile, or the server dropped the connection: a quick look.
-        m_check.start();
-        run<bool>([](core::SshSession& s) {
-            QByteArray out;
-            QString e;
-            return s.exec(QStringLiteral("true"), &out, nullptr, nullptr, &e);
-        }, [this](bool ok) {
-            m_check.stop();
-            if (ok) refreshStatus();
-        });
-    } else if (m_state == State::Failed) {
-        connectNow();
+        look();
     }
 }
 
@@ -235,29 +308,67 @@ QString inWords(QString s)
 }
 }
 
+QVariantMap PhoneServer::lastStatus() const
+{
+    const QJsonObject last = m_store.object(QStringLiteral("last_status"));
+    if (m_store.current().isEmpty() || last.value(QLatin1String("server")).toString() != m_store.current()) return {};
+    return last.value(QLatin1String("status")).toObject().toVariantMap();
+}
+
+void PhoneServer::takeStatus(const QVariantMap& status, bool old)
+{
+    const auto places = [this] {
+        QStringList l;
+        for (const QVariant& d : drives()) l << d.toMap().value(QStringLiteral("path")).toString() << d.toMap().value(QStringLiteral("name")).toString();
+        return l;
+    };
+    const QStringList before = places();
+    m_status = status;
+    m_statusOld = old;
+    if (!old) m_store.set(QStringLiteral("last_status"), QJsonObject{{QStringLiteral("server"), m_store.current()}, {QStringLiteral("status"), QJsonObject::fromVariantMap(status)}});
+    emit statusChanged();
+    if (places() != before) emit drivesChanged();
+}
+
 void PhoneServer::refreshStatus()
 {
     if (!isOn()) return;
+    struct Answer {
+        core::care::Status status;
+        QList<core::facts::Drive> drives;
+    };
     const QString media = profile().mediaFolder;
-    run<core::care::Status>([media](core::SshSession& s) {
+    run<Answer>([media](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(core::care::statusCommand(media), &out, nullptr, nullptr, &e);
-        return core::care::parseStatus(QString::fromUtf8(out));
-    }, [this, media](core::care::Status st) {
+        s.exec(core::facts::drivesCommand() + QStringLiteral("; echo '@@status'; ") + core::care::statusCommand(media), &out, nullptr, nullptr, &e);
+        const QString all = QString::fromUtf8(out);
+        return Answer{core::care::parseStatus(all), core::facts::parseDrives(all)};
+    }, [this, media](Answer a) {
         if (!isOn()) return;
+        const core::care::Status& st = a.status;
         QVariantMap m;
-        if (st.usedPercent >= 0) {
-            m[QStringLiteral("drive")] = media.isEmpty() ? QStringLiteral("Main Drive") : QStringLiteral("Media Drive");
-            m[QStringLiteral("space")] = QStringLiteral("%1 free of %2").arg(inWords(st.diskFree), inWords(st.diskSize));
-            m[QStringLiteral("used")] = st.usedPercent;
+        QVariantList drives;
+        const auto add = [&drives](const QString& name, const QString& path, const QString& space, int used, bool full) {
+            drives << QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("path"), path}, {QStringLiteral("space"), space},
+                                  {QStringLiteral("used"), used}, {QStringLiteral("full"), full}};
+        };
+        for (const core::facts::Drive& d : std::as_const(a.drives)) {
+            // Two of one name: their whole paths tell them apart.
+            const auto same = std::count_if(a.drives.cbegin(), a.drives.cend(), [&d](const core::facts::Drive& o) { return o.title() == d.title(); });
+            add(same > 1 ? d.mount : d.title(), d.mount, QStringLiteral("%1 free of %2").arg(core::fmt::size(d.free), core::fmt::size(d.total)), qRound(d.used() * 100),
+                d.nearlyFull());
         }
+        // A server that lists none (inside a container, say): the one with the media folder.
+        if (drives.isEmpty() && st.usedPercent >= 0)
+            add(media.isEmpty() ? QStringLiteral("System Drive") : QStringLiteral("Media Drive"), media.isEmpty() ? QStringLiteral("/") : media,
+                QStringLiteral("%1 free of %2").arg(inWords(st.diskFree), inWords(st.diskSize)), st.usedPercent, st.usedPercent > 93);
+        if (!drives.isEmpty()) m[QStringLiteral("drives")] = drives;
         if (!st.up.isEmpty()) m[QStringLiteral("up")] = QString(st.up).replace(QLatin1String("up "), QString());
         if (!st.jellyfin.isEmpty()) {
             m[QStringLiteral("jellyfin")] = st.jellyfinRuns ? QStringLiteral("Running") : QStringLiteral("Stopped");
             m[QStringLiteral("jellyfinRuns")] = st.jellyfinRuns;
         }
-        m_status = m;
-        emit statusChanged();
+        takeStatus(m, false);
     });
 }

@@ -56,6 +56,12 @@ void Notice::sayServer(const Server& s)
         say(QStringLiteral("First Connection to %1").arg(name),
             QStringLiteral(APP_NAME " hasn't been connected to it before. It shows you the server's key once and asks whether to trust it."),
             {{QStringLiteral("Connect…"), s.connectNow}, edit});
+    else if (s.asksSecret)
+        say(QStringLiteral("Sign In to %1").arg(name),
+            !s.error.isEmpty() ? s.error
+            : s.server->auth == QLatin1String("password") ? QStringLiteral("%1 asks for %2's password.").arg(name, s.server->user)
+                                                          : QStringLiteral("The SSH key for %1 asks for its passphrase, or it isn't set up yet.").arg(name),
+            {{QStringLiteral("Sign In…"), s.connectNow}, edit, guide}, !s.error.isEmpty());
     else if (!s.error.isEmpty())
         say(QStringLiteral("Couldn't Connect to %1").arg(name), s.error, {{QStringLiteral("Try Again"), s.connectNow}, edit, guide}, true);
     else

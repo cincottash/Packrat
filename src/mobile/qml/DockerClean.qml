@@ -21,7 +21,7 @@ AppPage {
             visible: text.length > 0
             wrapMode: Text.Wrap
             color: Theme.muted
-            text: page.docker.measuring ? "Looking for what's left over from building images..." : page.docker.leftovers.length ? "" : "There's nothing to clean up."
+            text: page.docker.measuring ? "Looking for what's left over from building images…" : page.docker.leftovers.length ? "" : "There's nothing to clean up."
         }
         Card {
             width: parent.width

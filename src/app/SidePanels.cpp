@@ -128,11 +128,10 @@ protected:
     {
         QPainter p(this);
         p.setRenderHint(QPainter::Antialiasing);
-        QColor c = palette().color(QPalette::Highlight), in = c;
-        in.setAlphaF(0.14f);
-        p.setPen(QPen(c, 2));
-        p.setBrush(in);
-        p.drawRoundedRect(QRectF(rect()).adjusted(4, 4, -4, -4), 8, 8);
+        p.setPen(Qt::NoPen);
+        p.setBrush(palette().color(QPalette::Window));     // (what is under it doesn't shine through the words)
+        p.drawRoundedRect(QRectF(rect()).adjusted(1, 1, -1, -1), 8, 8);
+        cardlock::paintPlace(p, rect(), palette(), true);  // as for a card
     }
 };
 
@@ -284,28 +283,15 @@ void SidePanels::drag(const QString& id, const QPoint& from, const QPoint& now)
 {
     const Panel p = m_panels.value(id);
     if (!m_ghost) {
-        const QPixmap whole = p.widget->grab();
-        QPixmap seen(whole.size());
-        seen.setDevicePixelRatio(whole.devicePixelRatio());
-        seen.fill(Qt::transparent);
-        QPainter t(&seen);
-        t.setOpacity(0.7);
-        t.drawPixmap(0, 0, whole);
-        t.end();
         m_spot = new Spot(m_page);
-        m_ghost = new QLabel(m_page);
-        for (QWidget* w : QList<QWidget*>{m_spot, m_ghost}) {
-            w->setAttribute(Qt::WA_TransparentForMouseEvents);
-            w->setObjectName(w == m_spot ? QStringLiteral("sideSpot") : QStringLiteral("sideGhost"));
-        }
-        m_ghost->setPixmap(seen);
-        m_ghost->resize(p.widget->size());
-        m_grab = from - p.widget->mapToGlobal(QPoint(0, 0));
+        m_spot->setAttribute(Qt::WA_TransparentForMouseEvents);
+        m_spot->setObjectName(QStringLiteral("sideSpot"));
+        m_ghost = new HeldCard(m_page->window(), p.widget->grab(), p.widget->size(), from - p.widget->mapToGlobal(QPoint(0, 0)), false);
         p.strip->setCursor(Qt::ClosedHandCursor);
         m_spot->show();
         m_ghost->show();
     }
-    m_ghost->move(m_page->mapFromGlobal(now - m_grab));
+    m_ghost->put(m_page->window()->mapFromGlobal(QPointF(now)));
     const QRect all(p.split->mapTo(m_page, QPoint(0, 0)), p.split->size());
     const int w = p.widget->width();
     m_spot->setGeometry(sideAt(p, now) ? all.right() - w + 1 : all.left(), all.top(), w, all.height());

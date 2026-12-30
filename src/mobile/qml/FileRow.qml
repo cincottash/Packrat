@@ -28,7 +28,7 @@ AbstractButton {
             id: thumb
             x: 20
             anchors.verticalCenter: parent.verticalCenter
-            width: row.tall ? 38 : 44
+            width: row.tall ? 36 : 44
             height: row.tall ? 54 : 44
             corner: row.tall ? 6 : 10
             kind: row.kind

@@ -20,7 +20,7 @@ namespace {
 
 constexpr int kPollMs = 5000, kSoonMs = 1000;
 constexpr int kTries = 35;                               // seconds a connection may take
-constexpr int kOldTries = 8;                             // ... of them it may still name the location before
+constexpr int kOldTries = 8, kSameTries = 3;             // ... of them it may still name the location before (the same name: fewer)
 
 bool isYes(const QString& v) { return v.trimmed().compare(QLatin1String("true"), Qt::CaseInsensitive) == 0; }
 
@@ -28,6 +28,15 @@ QString oneLine(const QString& text, int most = 220)
 {
     const QString s = text.simplified();
     return s.size() > most ? s.left(most) + QStringLiteral("…") : s;
+}
+
+// What a sign-in came to: the usual refusals in plain words, anything else as its tool said it.
+QString refused(const QString& text, const QString& usual)
+{
+    for (const char* s : {"incorrect", "authentication failed", "invalid", "wrong"})
+        if (text.contains(QLatin1String(s), Qt::CaseInsensitive)) return usual + QStringLiteral(" Check it and try again.");
+    QString t = text.startsWith(QLatin1String("Error: ")) ? text.mid(7) : text;
+    return t.isEmpty() ? QStringLiteral("Signing in didn't work.") : QStringLiteral("Signing in didn't work: %1").arg(t);
 }
 
 }  // namespace
@@ -118,17 +127,42 @@ void VpnClient::next()
 void VpnClient::setError(const QString& text)
 {
     m_state.error = text;
-    if (!text.isEmpty()) emit message(QStringLiteral("%1: %2").arg(name(), text), false);
+    if (!text.isEmpty()) emit message(text, false, true);
     emit changed();
+}
+
+QString VpnClient::said(const QString& text) const
+{
+    const QString t = text.startsWith(QLatin1String("Error: ")) ? text.mid(7) : text;
+    return t.isEmpty() ? QStringLiteral("%1's own window may say why.").arg(name()) : QStringLiteral("%1 says: %2").arg(name(), t);
+}
+
+QString VpnClient::noAnswer(const QString& text) const { return QStringLiteral("%1 didn't say whether it's connected.").arg(name()) + (text.isEmpty() ? QString() : QLatin1Char(' ') + said(text)); }
+
+// Once may be chance: it was busy. Twice in a row: whether it is still connected isn't known any more.
+void VpnClient::unanswered(const QString& text)
+{
+    if (++m_unanswered > 1) m_state.silent = true;
+    setError(noAnswer(text));
+}
+
+void VpnClient::answered()
+{
+    if (std::exchange(m_unanswered, 0) > 0) m_state.error.clear();
+    m_state.silent = false;
+}
+
+void VpnClient::nowhere()
+{
+    m_state.here.clear();
+    m_state.hereName.clear();
+    m_state.best = false;
 }
 
 void VpnClient::showPhase(Phase p)
 {
     m_state.phase = p;
-    if (p == Phase::Connecting || p == Phase::Off) {
-        m_state.here.clear();
-        m_state.hereName.clear();
-    }
+    if (p == Phase::Connecting || p == Phase::Off) nowhere();
     emit changed();
 }
 
@@ -145,8 +179,9 @@ void VpnClient::settled(Phase now)
     const bool up = m_want == Want::On;
     if (now == (up ? Phase::On : Phase::Off)) {
         m_want = Want::Nothing;
-        emit message(up ? QStringLiteral("%1 is connected: %2.").arg(name(), m_state.hereName.isEmpty() ? placeName(m_state.chosen) : m_state.hereName) : QStringLiteral("%1 is disconnected.").arg(name()), false);
-        if (up) emit connectedTo(m_state.chosen);
+        if (!up) nowhere();
+        emit message(up ? QStringLiteral("%1 is connected: %2.").arg(name(), m_state.hereName.isEmpty() ? placeName(m_going) : m_state.hereName) : QStringLiteral("%1 is disconnected.").arg(name()), false);
+        if (up) emit connectedTo(m_going);
         return;
     }
     if (--m_tries > 0) {
@@ -156,7 +191,7 @@ void VpnClient::settled(Phase now)
         return;
     }
     m_want = Want::Nothing;
-    setError(up ? QStringLiteral("The connection doesn't stand yet. Its own window may say why.") : QStringLiteral("It is still connected. Its own window may say why."));
+    setError((up ? QStringLiteral("It hasn't connected yet. %1's own window may say why.") : QStringLiteral("It's still connected. %1's own window may say why.")).arg(name()));
 }
 
 void VpnClient::startApp()
@@ -164,13 +199,13 @@ void VpnClient::startApp()
     const QString path = app();
     if (m_sample || path.isEmpty()) return;
     if (!QProcess::startDetached(path, {}, QFileInfo(path).absolutePath())) {
-        setError(QStringLiteral("Its app couldn't be started."));
+        setError(QStringLiteral("The %1 app couldn't be started.").arg(name()));
         return;
     }
     emit message(QStringLiteral("Starting %1…").arg(name()), false);
     m_state.error.clear();
     m_state.running = true;
-    m_state.note = QStringLiteral("Starting its app…");
+    m_state.note = QStringLiteral("Starting the %1 app…").arg(name());
     m_starts = 12;
     emit changed();
     QTimer::singleShot(2000, this, [this] {
@@ -245,36 +280,44 @@ void ExpressVpn::look(bool everything)
         if (from != m_changes) return;
         if (!s.known) {
             if (m_want != Want::Nothing) settled(m_want == Want::On ? Phase::Off : Phase::On);
-            else setError(QStringLiteral("Its tool didn't say how it is: %1").arg(oneLine(err + out)));
+            else unanswered(oneLine(err + out));
             return;
         }
+        answered();
+        const bool wasOn = m_state.phase == Phase::On && m_want == Want::Nothing;
         m_state.known = true;
         m_state.signedIn = s.signedIn;
         m_state.expired = s.expired;
         m_state.phase = s.phase;
-        // "Smart (usa-washington-dc)": the place itself is in the brackets.
-        QString at = s.location;
-        if (at.endsWith(QLatin1Char(')')) && at.startsWith(QLatin1String("Smart"), Qt::CaseInsensitive)) at = at.section(QLatin1Char('('), 1).chopped(1);
-        m_state.here.clear();
-        m_state.hereName.clear();
-        if (s.phase == Phase::On) {
-            for (const Place& p : std::as_const(m_places))
-                if (p.id == at || p.name().compare(at, Qt::CaseInsensitive) == 0) m_state.here = p.id;
-            m_state.hereName = m_state.here.isEmpty() ? (at.contains(QLatin1Char(' ')) || at.isEmpty() ? at : expressPlace(at).name()) : placeName(m_state.here);
-            if (m_state.here.isEmpty()) m_state.here = at;
+        // Once a location is only selected, its tool names that one as connected, but the connection is still the one before.
+        // So another name in the middle of a connection counts only along with another address (asked for below).
+        m_unsure.clear();
+        if (s.phase == Phase::On && wasOn && !m_state.here.isEmpty() && !m_ip.isEmpty() && s.location != m_said) {
+            m_unsure = s.location;
+        } else if (s.phase == Phase::On) {
+            takePlace(s.location);
+        } else {
+            m_ip.clear();
+            if (m_want != Want::Off) nowhere();
+            if (s.phase == Phase::Off && m_want == Want::Nothing && !m_later.isEmpty()) choose(std::exchange(m_later, QString()));
         }
-        m_said = s.location;
+        m_named = s.location;
         m_inUse = s.protocol;
         showProtocol();
-        settled(m_want == Want::On && !m_leaving.isEmpty() && s.location == m_leaving && m_tries > kTries - kOldTries ? Phase::Off : s.phase);
+        settled(m_want == Want::On && !m_leaving.isEmpty() && s.location == m_leaving && m_tries > kTries - m_lag ? Phase::Off : s.phase);
         emit changed();
         if (waiting && m_want == Want::Nothing) look(false);
     });
     if (waiting) return;
-    ask(QStringLiteral("region"), [this](const QString& v) { m_state.chosen = v; });
+    ask(QStringLiteral("region"), [this](const QString& v) {
+        if (m_later.isEmpty()) m_state.chosen = v;
+    });
     ask(QStringLiteral("vpnip"), [this](const QString& v) {
         m_state.addressIsVpn = !v.isEmpty() && v.compare(QLatin1String("Unknown"), Qt::CaseInsensitive) != 0;
         if (m_state.addressIsVpn) m_state.address = v;
+        const QString now = m_state.addressIsVpn ? v : QString();
+        if (now != m_ip && !m_unsure.isEmpty()) takePlace(std::exchange(m_unsure, QString()));   // connected anew by its own app
+        m_ip = now;
     });
     ask(QStringLiteral("pubip"), [this](const QString& v) {
         if (!m_state.addressIsVpn) m_state.address = v.compare(QLatin1String("Unknown"), Qt::CaseInsensitive) == 0 ? QString() : v;
@@ -285,7 +328,7 @@ void ExpressVpn::look(bool everything)
     if (m_places.isEmpty())
         question({QStringLiteral("get"), QStringLiteral("regions")}, 20000, [this](int code, const QString& out, const QString& err) {
             if (code != 0) {
-                emit message(QStringLiteral("ExpressVPN didn't list its locations: %1").arg(oneLine(err + out)), true);
+                emit message(QStringLiteral("ExpressVPN didn't list its locations: %1").arg(oneLine(err + out)), true, true);
                 return;
             }
             m_places = expressPlaces(out);
@@ -310,11 +353,28 @@ void ExpressVpn::look(bool everything)
         });
 }
 
-void ExpressVpn::connectTo(const QString& id)
+void ExpressVpn::takePlace(const QString& location)
 {
+    // "Smart (usa-washington-dc)": the place itself is in the brackets.
+    m_said = location;
+    QString at = location;
+    m_state.best = at.startsWith(QLatin1String("Smart"), Qt::CaseInsensitive);
+    if (at.endsWith(QLatin1Char(')')) && m_state.best) at = at.section(QLatin1Char('('), 1).chopped(1);
+    m_state.here.clear();
+    for (const Place& p : std::as_const(m_places))
+        if (p.id == at || p.name().compare(at, Qt::CaseInsensitive) == 0) m_state.here = p.id;
+    m_state.hereName = m_state.here.isEmpty() ? (at.contains(QLatin1Char(' ')) || at.isEmpty() ? at : expressPlace(at).name()) : placeName(m_state.here);
+    if (m_state.here.isEmpty()) m_state.here = at;
+}
+
+void ExpressVpn::connectTo(const QString& wanted)
+{
+    const QString id = wanted.isEmpty() ? m_later : wanted;
+    m_later.clear();
     if (m_sample) {
         if (!id.isEmpty()) m_state.chosen = id;
-        m_state.here = m_state.chosen == bestId() ? m_state.smart : m_state.chosen;
+        m_state.best = m_state.chosen == bestId();
+        m_state.here = m_state.best ? m_state.smart : m_state.chosen;
         m_state.hereName = placeName(m_state.here);
         m_state.phase = Phase::On;
         emit connectedTo(m_state.chosen);
@@ -325,8 +385,10 @@ void ExpressVpn::connectTo(const QString& id)
     changing();
     m_state.error.clear();
     if (!id.isEmpty()) m_state.chosen = id;
-    const bool smart = m_said.startsWith(QLatin1String("Smart"), Qt::CaseInsensitive), there = m_state.chosen == bestId() ? smart : !smart && m_state.here == m_state.chosen;
-    m_leaving = m_state.phase == Phase::On && !there ? m_said : QString();
+    m_going = m_state.chosen;
+    const bool there = m_state.chosen == bestId() ? m_state.best : !m_state.best && m_state.here == m_state.chosen;
+    m_leaving = m_state.phase == Phase::On && !there ? m_named : QString();
+    m_lag = m_named == m_said ? kOldTries : kSameTries;    // (else it may be the new one's name already)
     m_off = false;
     m_want = Want::On;
     m_tries = kTries;
@@ -386,14 +448,19 @@ void ExpressVpn::failed(const QString& what, const QString& text, const QString&
         m_want = Want::Nothing;
         m_state.running = false;
         showPhase(Phase::Off);
-        emit message(QStringLiteral("The ExpressVPN app isn't running: its tool can't connect without it."), false);
+        emit message(QStringLiteral("The ExpressVPN app isn't running, and it does the connecting."), false, true);
         return;
     }
     m_want = Want::Nothing;
     m_starts = 0;
-    if (says("not logged in")) m_state.signedIn = false;
-    if (says("admin") || says("denied") || says("elevat")) setError(QStringLiteral("Windows didn't allow it. Start " APP_NAME " as administrator for this, or use ExpressVPN's own window."));
-    else setError(QStringLiteral("It said: %1").arg(text.isEmpty() ? QStringLiteral("nothing (%1)").arg(what) : oneLine(text)));
+    if (says("not logged in")) {
+        m_state.signedIn = false;
+        setError(QStringLiteral("Sign in to ExpressVPN first."));
+    } else if (says("admin") || says("denied") || says("elevat")) {
+        setError(QStringLiteral("Windows didn't allow it. Start " APP_NAME " as administrator for this, or use ExpressVPN's own window."));
+    } else {
+        setError((what == QLatin1String("connect") ? QStringLiteral("It didn't connect. ") : QStringLiteral("It didn't disconnect. ")) + said(oneLine(text)));
+    }
     look(false);
 }
 
@@ -401,8 +468,11 @@ void ExpressVpn::choose(const QString& id)
 {
     if (id.isEmpty()) return;
     m_state.chosen = id;
+    // Its tool would name it as the one it is connected to.
+    const bool later = m_state.phase != Phase::Off || m_want != Want::Nothing;
+    m_later = later && !m_sample ? id : QString();
     emit changed();
-    if (m_sample) return;
+    if (m_sample || later) return;
     changing();
     run({QStringLiteral("set"), QStringLiteral("region"), id}, 15000, [this](int code, const QString& out, const QString& err) {
         if (code != 0) setError(QStringLiteral("The location wasn't changed: %1").arg(oneLine(err + out)));
@@ -444,14 +514,17 @@ void ExpressVpn::setApp(const QString& path, bool around)
 
 void ExpressVpn::setBackground(bool on)
 {
+    m_state.values.insert(backgroundKey(), on ? QStringLiteral("true") : QStringLiteral("false"));
+    emit changed();
     if (m_sample) return;
     run({QStringLiteral("background"), on ? QStringLiteral("enable") : QStringLiteral("disable")}, 20000, [this, on](int code, const QString& out, const QString& err) {
         if (code != 0) {
+            m_state.values.insert(backgroundKey(), on ? QStringLiteral("false") : QStringLiteral("true"));
             setError(QStringLiteral("That wasn't changed: %1").arg(oneLine(err + out)));
             return;
         }
         m_state.running = m_state.running || on;
-        emit message(on ? QStringLiteral("ExpressVPN connects without its app now.") : QStringLiteral("ExpressVPN needs its app again."), false);
+        emit message(on ? QStringLiteral("ExpressVPN connects without its app now.") : QStringLiteral("ExpressVPN connects only while its app is open again."), false);
         look(false);
     });
 }
@@ -463,7 +536,7 @@ void ExpressVpn::signIn(const QStringList& answers)
     auto* file = new QTemporaryFile(this);
     if (!file->open()) {
         delete file;
-        setError(QStringLiteral("Couldn't write the file its tool reads the code from."));
+        setError(QStringLiteral("The file that ExpressVPN reads the code from couldn't be written."));
         return;
     }
     file->write(answers.join(QLatin1Char('\n')).toUtf8() + '\n');
@@ -472,10 +545,10 @@ void ExpressVpn::signIn(const QStringList& answers)
     m_state.error.clear();
     m_state.signingIn = true;
     emit changed();
-    run({QStringLiteral("login"), QDir::toNativeSeparators(file->fileName())}, 120000, [this, file](int code, const QString& out, const QString& err) {
+    run({QStringLiteral("login"), QDir::toNativeSeparators(file->fileName())}, 120000, [this, file, answers](int code, const QString& out, const QString& err) {
         delete file;                                      // (and removes it)
         m_state.signingIn = false;
-        if (code != 0) setError(QStringLiteral("Not signed in: %1").arg(oneLine(err + out)));
+        if (code != 0) setError(refused(oneLine(err + out), answers.size() < 2 ? QStringLiteral("The activation code wasn't accepted.") : QStringLiteral("The email or the password wasn't accepted.")));
         else emit message(QStringLiteral("Signed in to ExpressVPN."), false);
         look(true);
     });
@@ -618,9 +691,13 @@ void Windscribe::look(bool everything)
         const WindscribeStatus s = windscribeStatus(out);
         if (!s.known) {
             if (m_want != Want::Nothing) settled(m_want == Want::On ? Phase::Off : Phase::On);
-            else if (const QString text = oneLine(err + out); !text.contains(QLatin1String("already running"))) setError(QStringLiteral("Its tool didn't say how it is: %1").arg(text));
+            else if (const QString text = oneLine(err + out); !text.contains(QLatin1String("already running"))) unanswered(text);
             return;
         }
+        answered();
+        // Another city in the middle of a connection: its own app has changed it.
+        if (m_want == Want::Nothing && (s.phase == Phase::Off || (s.phase == Phase::On && !m_city.isEmpty() && s.place != m_city))) m_to.clear();
+        m_city = s.phase == Phase::On ? s.place : QString();
         m_state.known = true;
         m_state.signedIn = s.signedIn;
         m_state.signingIn = s.signingIn;
@@ -637,14 +714,17 @@ void Windscribe::look(bool everything)
         m_state.dataMost = s.most;
         m_state.dataLeft = s.most >= 0 && s.used >= 0 ? qMax(0.0, s.most - s.used) : -1;
         m_state.update = s.update;
-        m_state.here.clear();
-        m_state.hereName.clear();
         if (s.phase == Phase::On) {
-            // It says the city only: the chosen location, when it is there; else the first one there.
+            // It says the city only: the location that was connected to from here, when it is there; else the first one there.
+            // (One that is only chosen meanwhile isn't it.)
+            m_state.here.clear();
             for (const Place& p : std::as_const(m_places))
-                if (p.city == s.place && (m_state.here.isEmpty() || p.id == m_state.chosen)) m_state.here = p.id;
-            if (m_state.chosen == bestId()) m_state.smart = m_state.here;
+                if (p.city == s.place && (m_state.here.isEmpty() || p.id == m_to)) m_state.here = p.id;
+            m_state.best = m_to == bestId();
+            if (m_state.best) m_state.smart = m_state.here;
             m_state.hereName = m_state.here.isEmpty() ? s.place : placeName(m_state.here);
+        } else if (m_want != Want::Off) {
+            nowhere();
         }
         if (!s.signInError.isEmpty()) m_state.error = s.signInError;
         if (!s.error.isEmpty() && m_want == Want::On && m_tries < kTries - 2) {
@@ -672,7 +752,8 @@ void Windscribe::connectTo(const QString& id)
 {
     if (!id.isEmpty()) m_state.chosen = id;
     if (m_sample) {
-        m_state.here = m_state.chosen == bestId() ? m_state.smart : m_state.chosen;
+        m_state.best = m_state.chosen == bestId();
+        m_state.here = m_state.best ? m_state.smart : m_state.chosen;
         m_state.hereName = placeName(m_state.here);
         m_state.phase = Phase::On;
         emit connectedTo(m_state.chosen);
@@ -692,6 +773,7 @@ void Windscribe::connectTo(const QString& id)
     // It names the city only.
     const QString now = m_state.phase == Phase::On ? m_places.isEmpty() || place(m_state.here).city.isEmpty() ? m_state.hereName : place(m_state.here).city : QString();
     m_leaving = m_state.chosen == bestId() || place(m_state.chosen).city == now ? QString() : now;
+    m_to = m_going = m_state.chosen.isEmpty() ? bestId() : m_state.chosen;
     m_want = Want::On;
     m_tries = kTries;
     showPhase(Phase::Connecting);
@@ -708,7 +790,7 @@ void Windscribe::connectTo(const QString& id)
         const QString text = oneLine(err + out);
         if (text.contains(QLatin1String("Not logged in"), Qt::CaseInsensitive)) m_state.signedIn = false;
         m_state.phase = Phase::Off;
-        setError(text.contains(QLatin1String("Not logged in"), Qt::CaseInsensitive) ? QStringLiteral("Sign in first.") : text);
+        setError(text.contains(QLatin1String("Not logged in"), Qt::CaseInsensitive) ? QStringLiteral("Sign in to Windscribe first.") : QStringLiteral("It didn't connect. ") + said(text));
     });
 }
 
@@ -733,7 +815,7 @@ void Windscribe::disconnectNow()
             return;
         }
         m_want = Want::Nothing;
-        setError(oneLine(err + out));
+        setError(QStringLiteral("It didn't disconnect. ") + said(oneLine(err + out)));
         look(false);
     });
 }
@@ -752,7 +834,7 @@ void Windscribe::setLock(bool on)
     if (m_sample) return;
     changing();
     run({QStringLiteral("firewall"), on ? QStringLiteral("on") : QStringLiteral("off")}, 30000, [this](int code, const QString& out, const QString& err) {
-        if (code != 0) setError(oneLine(err + out));
+        if (code != 0) setError(QStringLiteral("The firewall wasn't changed. ") + said(oneLine(err + out)));
         look(false);
     });
 }
@@ -775,11 +857,11 @@ void Windscribe::signIn(const QStringList& answers)
         m_state.signingIn = false;
         const QString text = oneLine(err + out);
         if (code != 0 && text.contains(QLatin1String("2FA"), Qt::CaseInsensitive)) {
-            m_state.error = text.contains(QLatin1String("Incorrect"), Qt::CaseInsensitive) ? QStringLiteral("That code wasn't right. Type the one your other device shows now.") : QStringLiteral("Type the code of your other device too.");
+            m_state.error = text.contains(QLatin1String("Incorrect"), Qt::CaseInsensitive) ? QStringLiteral("That code wasn't right. Type the one that your other device shows now.") : QStringLiteral("Type the code that your other device shows too.");
             emit changed();
             emit codeWanted();
         } else if (code != 0) {
-            setError(QStringLiteral("Not signed in: %1").arg(text.startsWith(QLatin1String("Error: ")) ? text.mid(7) : text));
+            setError(refused(text, QStringLiteral("The user name or the password wasn't accepted.")));
         } else {
             emit message(QStringLiteral("Signed in to Windscribe."), false);
         }
@@ -792,7 +874,7 @@ void Windscribe::signOut()
     if (m_sample) return;
     changing();
     run({QStringLiteral("logout")}, 60000, [this](int code, const QString& out, const QString& err) {
-        if (code != 0) setError(oneLine(err + out));
+        if (code != 0) setError(QStringLiteral("Signing out didn't work. ") + said(oneLine(err + out)));
         m_places.clear();
         emit placesChanged();
         look(true);

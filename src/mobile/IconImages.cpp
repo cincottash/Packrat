@@ -45,9 +45,19 @@ const QHash<QString, QString>& paths()
         {QStringLiteral("servers"), QStringLiteral("M5 4h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"
                                                    "M5 13h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM7 7.5h.01M7 16.5h.01")},
         {QStringLiteral("drive"), QStringLiteral("M5 13h14a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM5 13l2-8h10l2 8M7 16.5h.01")},
+        {QStringLiteral("activity"), QStringLiteral("M3 12h4l2.500-7 4 14 2.500-7h5")},   // the PC app's for Services
+        {QStringLiteral("redo"), QStringLiteral("M15 5l5 5-5 5M20 10H10a5 5 0 0 0 0 10h3")},
         {QStringLiteral("undo"), QStringLiteral("M9 5L4 10l5 5M4 10h10a5 5 0 0 1 0 10h-3")},
         {QStringLiteral("up"), QStringLiteral("M12 19V5M6 11l6-6 6 6")},
         {QStringLiteral("down"), QStringLiteral("M12 5v14M6 13l6 6 6-6")},
+        {QStringLiteral("left"), QStringLiteral("M19 12H5M11 6l-6 6 6 6")},
+        {QStringLiteral("right"), QStringLiteral("M5 12h14M13 6l6 6-6 6")},
+        {QStringLiteral("rename"), QStringLiteral("M12 8H3v8h9M20 8h1v8h-1M16 4v16M14 4h4M14 20h4")},
+        {QStringLiteral("letters"), QStringLiteral("M3 18l4-12 4 12M4.4 14h5.2M14 7h7l-7 10h7")},
+        {QStringLiteral("clock"), QStringLiteral("M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 7v5l3.500 2")},
+        {QStringLiteral("sizes"), QStringLiteral("M4 6h16M4 12h11M4 18h6")},
+        {QStringLiteral("power"), QStringLiteral("M12 3v9M7.500 5.700a8 8 0 1 0 9 0")},
+        {QStringLiteral("eyeoff"), QStringLiteral("M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0M4.5 19.5l15-15")},
         {QStringLiteral("upload"), QStringLiteral("M12 15V4M7 9l5-5 5 5M5 15v5h14v-5")},
         {QStringLiteral("phone"), QStringLiteral("M8 3h8a1.5 1.5 0 0 1 1.5 1.5v15A1.5 1.5 0 0 1 16 21H8a1.5 1.5 0 0 1-1.5-1.5v-15A1.5 1.5 0 0 1 8 3z"
                                                  "M12 7v7M9 11.5l3 3 3-3")},

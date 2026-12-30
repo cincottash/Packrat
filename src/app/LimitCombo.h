@@ -15,6 +15,8 @@ public:
     void setValue(int kib);
     void unitsChanged();
     static QString text(int kib, bool bits = false);       // "No Limit", "750 KB/s", "2 MB/s"; bits: "50 Mbit/s"
+    // A number as people type it: "2.5" and "2,5" are the same, "1,000" is a thousand where the system writes it so. 0: none.
+    static double typed(const QString& text);
     // Asks for a number (0: none was given). Tests put their own in its place.
     std::function<int(int now)> askOther;
 

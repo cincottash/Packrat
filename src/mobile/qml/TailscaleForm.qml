@@ -17,6 +17,7 @@ AppPage {
         const v = {}
         for (const f of form.fields) v[f.key] = f.value
         values = v
+        before = JSON.stringify(v)
         problem = ts.formProblem(values)
     }
     function put(key, value) {
@@ -33,8 +34,22 @@ AppPage {
         Qt.inputMethod.hide()
         ts.submitForm(values)
     }
-    function handleBack() { ts.leaveForm(); return false }
-    function backClicked() { ts.leaveForm(); win.goBack() }
+    // Leaving with something typed or chosen asks first.
+    property string before
+    function handleBack() {
+        if (!ts.formBusy && JSON.stringify(values) !== before) {
+            leaving.ask({ title: "Leave Without Saving?", text: "What you typed or chose here is lost then.", buttons: ["Stay", "Leave Without Saving"] })
+            return true
+        }
+        ts.leaveForm()
+        return false
+    }
+    function backClicked() { if (!handleBack()) win.goBack() }
+    dialogs: [leaving]
+    QuestionDialog {
+        id: leaving
+        onAnswered: (button) => { if (button === 1) { page.ts.leaveForm(); page.win.goBack() } }
+    }
     Connections {
         target: page.ts
         function onFormDone() { page.win.goBack() }
@@ -106,7 +121,7 @@ AppPage {
             width: parent.width
             visible: text.length > 0
             wrapMode: Text.Wrap
-            text: page.ts.formBusy ? "Asking Tailscale..." : page.ts.formError.length ? page.ts.formError : page.touched ? page.problem : ""
+            text: page.ts.formBusy ? "Asking Tailscale…" : page.ts.formError.length ? page.ts.formError : page.touched ? page.problem : ""
             color: page.ts.formBusy ? Theme.muted : page.ts.formError.length ? Theme.err : Theme.warn
         }
         PillButton {

@@ -15,6 +15,7 @@ namespace dash {
 
 // "ok", "warn", "err", "accent", "muted", "purple"; anything else: the text's color.
 QColor tone(const QPalette& pal, const QString& name);
+QColor dot(const QPalette& pal, const QString& name);     // the same for something small (themes::mark)
 // The text's color, thinned: for a bar's empty part, a line between rows, a row under the pointer.
 QColor thin(const QPalette& pal, double share);
 // A list in a card that is too low for it scrolls; no frame, never sideways.
@@ -41,8 +42,10 @@ public:
     explicit Rows(Look look, QWidget* parent = nullptr);
     void setRows(const QList<Row>& rows);
     const QList<Row>& rows() const { return m_rows; }
-    void setEmptyText(const QString& text);   // in place of the rows while there are none
+    // In place of the rows while there are none; link: under it, what helps ("Open the Jellyfin Page"), opened(key).
+    void setEmptyText(const QString& text, const QString& link = {}, const QString& key = {});
     void setPlain(bool on) { m_plain = on; }  // Table: the names aren't bold (a log's lines)
+    void setWhole(bool on) { m_whole = on; }  // only as many rows as fit, each as high as it should be (all of them are elsewhere)
     QString shownText() const;                // tests: every row's text
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -62,13 +65,15 @@ protected:
 private:
     int least() const;                       // a row's height in a low card; rowHeight(): in this one
     int rowHeight() const;
+    int shown() const;                       // how many of them are drawn
     int rowAt(int y) const;
     QFont strong() const;
 
     Look m_look;
-    bool m_plain = false;
+    bool m_plain = false, m_whole = false;
     QList<Row> m_rows;
-    QString m_empty;
+    QString m_empty, m_link, m_linkKey;
+    QRect linkRect() const;                  // where the link is drawn; empty: none
     int m_hover = -1, m_pressed = -1;
     mutable QList<bool> m_cut;               // rows with something shortened, as painted last
 };

@@ -10,8 +10,11 @@
 
 #include <functional>
 
+class ComposeEditor;
 class ContainersTab;
 class DockerTab;
+class ElideLabel;
+class FactsLine;
 class Notice;
 class PathCombo;
 class QFrame;
@@ -43,7 +46,7 @@ public:
     QList<Doing> doing() const override;
     void focusSearch() override;
     void unitsChanged() override;
-    bool canClose() override;
+    std::optional<Unfinished> unfinished() override;
     void log(const QString& text, bool detailed = false) override;    // the line at the bottom
 
     void serversChanged();
@@ -76,6 +79,7 @@ private:
     void connected(bool ok, const QString& error, const core::SshProfile& p);
     void editFile(const core::docker::Stack& s);
     void newStack();
+    void openEditor(ComposeEditor* e);
     void showAll();                           // the top, the notice or the tabs, the bottom
     void showBottom();
     void say(const QString& text, bool problem);
@@ -87,10 +91,11 @@ private:
     SshConnection* m_conn;
     DockerHost* m_docker;
     QMenu* m_menu;
-    bool m_connecting = false, m_connectedHere = false, m_firstTime = false, m_sample = false, m_checkedHere = false;
+    bool m_connecting = false, m_connectedHere = false, m_firstTime = false, m_asksSecret = false, m_signedIn = false, m_sample = false, m_checkedHere = false, m_refreshing = false;
     std::function<bool(const QString&)> m_inUse;
     QString m_error;                          // why it couldn't connect
-    QLabel *m_dot, *m_state, *m_facts;
+    QLabel *m_dot, *m_state;
+    FactsLine* m_facts;
     PathCombo* m_servers;
     QPushButton *m_connect, *m_disconnect;
     QFrame* m_banner;
@@ -102,9 +107,8 @@ private:
     QList<DockerTab*> m_tabs;
     ContainersTab* m_containers;
     StacksTab* m_stacks;
-    QLabel* m_bottom;
+    ElideLabel* m_bottom;
     QPushButton *m_stop, *m_clean, *m_check, *m_refresh;
-    QString m_said;                           // shown in the bottom line for a while
-    bool m_saidProblem = false;
-    QTimer m_saidTimer, m_again, m_loadTimer, m_lost, m_saveTimer;
+    QString m_wrong;                          // what didn't work: in the bottom line until something else is done
+    QTimer m_again, m_loadTimer, m_lost, m_saveTimer;
 };

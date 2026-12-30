@@ -23,8 +23,8 @@ A newer version installs over the one you have; its servers and settings stay.
 
 - **Files:** a list, or pictures with the posters of your films: spread two fingers to make them larger, pinch to go back.
   Hold one item to choose several; the bar at the bottom downloads them (whole folders too, into the phone's Download
-  folder), copies, moves or renames them. Upload from the phone, new folders and files, search, Properties. Deleting is off until you
-  allow it in Settings, and then goes to the server's Trash.
+  folder), copies, moves or renames them. Upload from the phone, new folders and files, search, Properties. Every drive of
+  the server is in the row at the top. Deleting is off until you allow it in Settings, and then goes to the server's Trash.
 - **Config Files:** finds `docker-compose.yml`, `.env` and similar files, and edits them with a row of the keys the
   phone's keyboard hides. **Save** keeps the version before it (**Undo the Last Save**) and offers to apply the change.
 - **[Docker](docker.md):** containers, stacks, images, volumes and networks: start, stop, update, logs, a console inside,
@@ -45,5 +45,8 @@ A newer version installs over the one you have; its servers and settings stay.
 Android cuts an app's connections a few seconds after you leave it. **Stay Connected in the Background** (asked once, and
 in Settings) keeps console sessions, uploads and downloads going. Android shows a notification as long as it does, with
 the progress of a transfer; **Disconnect** in it ends the connection.
+
+When the network goes away, the app says so and connects again by itself as soon as there is one; a console then begins a
+new session. An upload that was cut or stopped goes on where it was when you send the same file again.
 
 What it keeps and what it sends: **[Privacy policy](../PRIVACY.md)**.

@@ -57,17 +57,20 @@ public:
     void connectPeer(const QString& hash, const QString& host, int port);
 
 signals:
-    void networkChanged();                      // the VPN came or went, or the address peers see changed
+    void networkChanged();                      // the VPN came or went, the port or the address peers see changed
     void portChanged(int port);                 // the chosen port couldn't be used: the engine moved to this one
 
 private:
     void drain();                               // libtorrent's alerts: saved state, errors
     void checkNetwork();                        // only through the VPN: follow it as it comes and goes
     void applyAll();
+    void callAgainSoon();                       // peers just left aren't kept waiting a minute (a new port, Resume)
+    int m_callTurn = 0;                         // which of the callAgainSoon() calls is the last one
+    void movePort();                            // to m_opt.port while torrents run: their peers are found again at once
     void listenAgain();
     void moveToFreePort();
     void saveAll(bool wait);
-    QString addBytes(const QByteArray& data, const QString& savePath);
+    QString addBytes(const QByteArray& data, const QString& savePath, const QString& notOne);
     QString saveFolder(const QString& chosen) const;
 
     struct Impl;
@@ -79,6 +82,7 @@ private:
     static constexpr int kListenTries = 10;
     QTimer m_listenTimer;                       // the VPN's address couldn't be used yet: tried again
     int m_listenTries = 0;
+    int m_refused = 0;                          // the port that was said to be in use (once, not for each kind of address)
     bool m_waiting = false;
     QString m_vpnName, m_external;
     QStringList m_bound;

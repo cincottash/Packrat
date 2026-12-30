@@ -286,6 +286,8 @@ double fontScale()
     return failed() || f <= 0 ? 1.0 : double(f);
 }
 
+bool showsWhatWasCopied() { return QNativeInterface::QAndroidApplication::sdkVersion() >= 33; }
+
 bool tailscaleInstalled()
 {
     const QJniObject a = activity();
@@ -330,6 +332,7 @@ QByteArray seal(const QByteArray& plain) { return plain; }
 QByteArray unseal(const QByteArray& sealed) { return sealed; }
 bool hasScreenLock() { return false; }
 void askToUnlock(const QString&, const QString&, std::function<void(bool)> done) { done(true); }
+bool showsWhatWasCopied() { return false; }
 bool tailscaleInstalled() { return true; }
 void tailscaleTurn(bool) {}
 void openTailscale() {}

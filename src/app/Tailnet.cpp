@@ -11,6 +11,7 @@
 namespace {
 
 QString g_address = QStringLiteral("https://api.tailscale.com");
+const QString kUnknownKey = QStringLiteral("Tailscale doesn't know this key. Copy it again, or make a new one.");
 
 QByteArray json(const QJsonObject& o) { return QJsonDocument(o).toJson(QJsonDocument::Compact); }
 QString part(const QString& s) { return QString::fromLatin1(QUrl::toPercentEncoding(s)); }   // of a path
@@ -45,13 +46,13 @@ QString Tailnet::keyProblem(const QString& text)
     const QString k = text.trimmed();
     if (k.isEmpty()) return QStringLiteral("Paste the key first.");
     if (k.startsWith(QLatin1String("tskey-auth-")))
-        return QStringLiteral("That's an auth key: it signs a machine in, and can't show the network. Make an access token or a trust credential.");
+        return QStringLiteral("That's an auth key: it only signs a machine in. Follow the steps above for the right one.");
     if (!k.startsWith(QLatin1String("tskey-")))
-        return QStringLiteral("A key starts with \"tskey-\". For a trust credential, paste its secret, not its ID.");
+        return QStringLiteral("That isn't a key. A key starts with tskey-api- or tskey-client-.");
     for (const QChar c : k)
         if (c.isSpace()) return QStringLiteral("There's a space in it: copy the key again, whole.");
     if (!k.startsWith(QLatin1String("tskey-api-")) && !k.startsWith(QLatin1String("tskey-client-")))
-        return QStringLiteral("That's another kind of key. Make an access token or a trust credential.");
+        return QStringLiteral("That's another kind of key. Follow the steps above for the right one.");
     return {};
 }
 
@@ -110,6 +111,8 @@ void Tailnet::tryKey(const QString& key, Done done)
         if (a.ok()) {
             setKey(key);
             done(true, QString());
+        } else if (a.status == 401) {
+            done(false, kUnknownKey);
         } else if (a.status == 403) {
             done(false, scopes.isEmpty() ? QStringLiteral("Tailscale knows the key, but it may not see the machines.")
                                          : QStringLiteral("Tailscale knows the key, but it may not see the machines. When you make it, tick Read beside All."));
@@ -180,8 +183,7 @@ void Tailnet::withToken(std::function<void(const QString&)> then)
         QString error;
         m_token = o.value(QLatin1String("access_token")).toString();
         if (m_token.isEmpty()) {
-            error = status == 400 || status == 401 || status == 403 ? QStringLiteral("Tailscale doesn't take this key: it was removed there, or wasn't copied whole.")
-                                                                    : words(status, body, r->errorString());
+            error = status == 400 || status == 401 || status == 403 ? kUnknownKey : words(status, body, r->errorString());
         } else {
             m_tokenEnds = QDateTime::currentDateTimeUtc().addSecs(qMax(60, o.value(QLatin1String("expires_in")).toInt(3600) - 60));
             const QStringList scopes = o.value(QLatin1String("scope")).toString().split(QLatin1Char(' '), Qt::SkipEmptyParts);
@@ -200,7 +202,9 @@ void Tailnet::withToken(std::function<void(const QString&)> then)
 
 QString Tailnet::words(int status, const QByteArray& body, const QString& network)
 {
-    const QString said = core::ts::message(body);
+    QString said = core::ts::message(body);
+    if (!said.isEmpty()) said[0] = said.at(0).toUpper();     // as a sentence: "name already in use" stood there bare
+    if (!said.isEmpty() && !said.contains(QLatin1Char('\n')) && said.at(said.size() - 1).isLetterOrNumber()) said += QLatin1Char('.');
     const QString more = said.isEmpty() ? QString() : QStringLiteral(" It said: %1").arg(said.left(600));
     if (status == 0) return QStringLiteral("Tailscale's website didn't answer (%1).").arg(network);
     if (status == 401) return QStringLiteral("Tailscale doesn't take the key any more: it ran out, or was removed there. Make a new one.");

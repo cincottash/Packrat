@@ -1,5 +1,7 @@
 #include "PhoneServices.h"
 
+#include "core/Format.h"
+
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QRegularExpression>
@@ -24,10 +26,17 @@ PhoneServices::PhoneServices(PhoneStore& store, PhoneServer& server, std::functi
 QVariantList PhoneServices::list() const
 {
     QVariantList l;
-    for (const care::Service& s : m_list)
-        l << QVariantMap{{QStringLiteral("name"), s.title()}, {QStringLiteral("state"), s.name == m_working ? QStringLiteral("Working...") : s.state},
+    for (const care::Service& s : m_list) {
+        QString state = s.name == m_working ? QStringLiteral("Working…") : s.state;
+        if (s.name != m_working && s.running && s.since.isValid()) {
+            QString since = core::fmt::when(s.since);
+            if (since.startsWith(QLatin1String("Today")) || since.startsWith(QLatin1String("Yesterday"))) since[0] = since.at(0).toLower();
+            state = QStringLiteral("Running since %1").arg(since);
+        }
+        l << QVariantMap{{QStringLiteral("name"), s.title()}, {QStringLiteral("state"), state},
                          {QStringLiteral("running"), s.running}, {QStringLiteral("docker"), s.docker}, {QStringLiteral("working"), s.name == m_working},
                          {QStringLiteral("what"), s.docker ? s.image : QStringLiteral("System Service")}};
+    }
     return l;
 }
 

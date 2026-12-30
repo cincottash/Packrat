@@ -29,7 +29,8 @@ QStringList programArgs(const Options& o) { return rsyncArgs(o); }
 QStringList rsyncArgs(const Options& o)
 {
     // Folders 755 and files 644 on the server: a Windows drive seen from WSL says 777 for everything.
-    QStringList a = {QStringLiteral("-rltp"), QStringLiteral("--chmod=D755,F644"), QStringLiteral("--partial"),
+    // (--partial alone puts what is half-sent under the file's own name, over the complete one that is there.)
+    QStringList a = {QStringLiteral("-rltp"), QStringLiteral("--chmod=D755,F644"), o.again ? QStringLiteral("--partial-dir=.rsync-partial") : QStringLiteral("--partial"),
                      QStringLiteral("--protect-args"), QStringLiteral("--no-inc-recursive"), QStringLiteral("--info=progress2,name1")};
     const bool remote = o.destination.contains(QLatin1Char('@')) && o.destination.contains(QLatin1Char(':')) &&
                         !QRegularExpression(QStringLiteral("^[A-Za-z]:[\\\\/]")).match(o.destination).hasMatch();
@@ -41,7 +42,9 @@ QStringList rsyncArgs(const Options& o)
     }
     if (o.dryRun) a << QStringLiteral("--dry-run");
     if (o.removeSent) a << QStringLiteral("--remove-source-files");
-    for (QString rel : o.leaveOut) {
+    if (o.again) a << QStringLiteral("--ignore-times");
+    if (!o.only.isEmpty()) a << QStringLiteral("--from0") << QStringLiteral("--files-from=-");
+    for (QString rel : o.only.isEmpty() ? o.leaveOut : QStringList()) {
         // Anchored at the folder sent; rsync's wildcard characters in a name are taken as they are.
         rel = QDir::fromNativeSeparators(rel);
         static const QRegularExpression wild(QStringLiteral("([*?\\[\\\\])"));
@@ -53,9 +56,16 @@ QStringList rsyncArgs(const Options& o)
     return a;
 }
 
+QByteArray onlyList(const Options& o)
+{
+    QByteArray out;
+    for (const QString& rel : o.only) out += QDir::fromNativeSeparators(rel).toUtf8() + '\0';
+    return out;
+}
+
 bool parseProgress(const QString& line, Progress* p)
 {
-    static const QRegularExpression re(QStringLiteral("^\\s*([\\d,.]+)\\s+(\\d+)%\\s+(\\S+)\\s+(\\d+:\\d+:\\d+)"));
+    static const QRegularExpression re(QStringLiteral("^\\s*([\\d,.]+)\\s+(\\d+)%\\s+(\\S+)\\s+(\\d+:\\d+:\\d+)(?:\\s*\\([^)]*\\))?(.*)$"));
     const auto m = re.match(line);
     if (!m.hasMatch()) return false;
     QString bytes = m.captured(1);
@@ -64,7 +74,41 @@ bool parseProgress(const QString& line, Progress* p)
     p->percent = m.captured(2).toInt();
     p->speed = m.captured(3);
     p->timeLeft = m.captured(4);
+    p->after = m.captured(5).trimmed();
     return true;
+}
+
+QString printedName(const QString& printed)
+{
+    if (!printed.contains(QLatin1String("\\#"))) return printed;
+    const QByteArray in = printed.toUtf8();
+    QByteArray out;
+    const auto octal = [&in](qsizetype i) { return i < in.size() && in.at(i) >= '0' && in.at(i) <= '7'; };
+    for (qsizetype i = 0; i < in.size(); ++i) {
+        if (in.at(i) == '\\' && i + 4 < in.size() && in.at(i + 1) == '#' && octal(i + 2) && octal(i + 3) && octal(i + 4)) {
+            out += char((in.at(i + 2) - '0') * 64 + (in.at(i + 3) - '0') * 8 + (in.at(i + 4) - '0'));
+            i += 4;
+        } else {
+            out += in.at(i);
+        }
+    }
+    return QString::fromUtf8(out);
+}
+
+int secondsOf(const QString& timeLeft)
+{
+    const QStringList p = timeLeft.split(QLatin1Char(':'));
+    return p.size() == 3 ? p.at(0).toInt() * 3600 + p.at(1).toInt() * 60 + p.at(2).toInt() : -1;
+}
+
+QString tellingLine(const QStringList& lines)
+{
+    for (const char* cause : {"Permission denied (publickey", "Host key verification failed", "command not found", "No space left", "Permission denied"})
+        for (const QString& l : lines)
+            if (l.contains(QLatin1String(cause), Qt::CaseInsensitive)) return l;
+    for (const QString& l : lines)
+        if (!l.startsWith(QLatin1String("rsync error:"))) return l;
+    return lines.value(lines.size() - 1);
 }
 
 double speedOf(const QString& text)
@@ -85,10 +129,12 @@ QString explain(int exitCode, const QString& last)
         last.contains(QLatin1String("Host key verification failed"), Qt::CaseInsensitive))
 #ifdef Q_OS_WIN
         return QStringLiteral("rsync couldn't sign in to the server. It uses WSL's own SSH: a key in WSL's ~/.ssh that the "
-                              "server accepts (ssh-copy-id), as when rsync is run by hand.");
+                              "server accepts (ssh-copy-id), as when rsync is run by hand. Built-In Copy (SFTP) under Method "
+                              "works at once: it uses the sign-in from the Files page.");
 #else
         return QStringLiteral("rsync couldn't sign in to the server. It uses ssh: a key in ~/.ssh that the server accepts "
-                              "(ssh-copy-id, or Set Up Key Sign-In on the Files page), as when rsync is run by hand.");
+                              "(ssh-copy-id, or Set Up Key Sign-In on the Files page), as when rsync is run by hand. Built-In "
+                              "Copy (SFTP) under Method works at once: it uses the sign-in from the Files page.");
 #endif
     if (last.contains(QLatin1String("command not found"), Qt::CaseInsensitive) || exitCode == 127)
 #ifdef Q_OS_WIN
@@ -96,7 +142,9 @@ QString explain(int exitCode, const QString& last)
 #else
         return QStringLiteral("rsync isn't installed on the server.");
 #endif
-    if (last.contains(QLatin1String("No space left"), Qt::CaseInsensitive)) return QStringLiteral("The server's drive is full.");
+    if (last.contains(QLatin1String("No space left"), Qt::CaseInsensitive)) return QStringLiteral("The drive the files go to is full.");
+    if (last.contains(QLatin1String("Permission denied"), Qt::CaseInsensitive))
+        return QStringLiteral("Your user may not write to the folder the files go to.");
     switch (exitCode) {
     case 0: return {};
     case 20: return QStringLiteral("Stopped.");

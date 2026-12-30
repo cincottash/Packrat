@@ -57,6 +57,7 @@ public:
     bool isOpen() const { return m_open; }
     bool busy() const { return m_pending > 0; }
     const core::SshProfile& profile() const { return m_profile; }
+    void setProfile(const core::SshProfile& p) { m_profile = p; }   // another name or media folder: the same connection
     const core::SshRoute& route() const { return m_route; }     // the address in use, or used last
     QString fingerprint() const { return m_fingerprint; }       // of the server's key, once connected
     QString home() const { return m_home; }                     // the user's folder there, once connected

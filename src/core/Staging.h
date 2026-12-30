@@ -9,8 +9,10 @@
 
 #include "ReleaseName.h"
 
+#include <QHash>
 #include <QJsonObject>
 #include <QList>
+#include <QPair>
 #include <QString>
 #include <QStringList>
 #include <atomic>
@@ -24,6 +26,7 @@ struct StagedFile {
     qint64 bytes = 0;
     Release release;        // what its name says
     QStringList subtitles;  // subtitle files that belong to it (absolute)
+    bool half = false;      // the file itself says that it isn't complete (Unfinished.h)
 };
 
 // Every video file under folder, without samples and trailers, with its subtitles.
@@ -35,7 +38,11 @@ struct MediaMatch {
     QString imdbId;
     QString title;
     int year = 0;
+    int season = -1;                         // typed by hand for one file whose name doesn't say them; -1: the name's own
+    int episode = -1;
     bool isValid() const { return kind != Release::Unknown && !title.isEmpty(); }
+    bool sameTitle(const MediaMatch& o) const { return kind == o.kind && imdbId == o.imdbId && title == o.title && year == o.year; }
+    Release numbered(Release fromName) const;   // with the season and episode typed by hand, if any
     QJsonObject toJson() const;
     static MediaMatch fromJson(const QJsonObject& o);
 };
@@ -45,7 +52,7 @@ struct MediaMatch {
 QString jellyfinSafe(const QString& title);
 
 // The path inside the Ready folder, Jellyfin's standard naming. ext without a dot. Empty if it can't be named
-// (an episode without season or episode number).
+// (an episode without season or episode number, neither in its name nor typed by hand).
 QString jellyfinPath(const MediaMatch& m, const Release& r, const QString& ext, bool withImdbId);
 // A subtitle's name beside the video: "<video base>.<language>[.forced|.sdh].<ext>", the language read from the
 // subtitle's own name ("English.srt", "movie.eng.srt", "2_English.srt"); n > 1 adds ".n" for a second one alike.
@@ -56,22 +63,38 @@ struct ReadyItem {
     QString source;
     QString target;         // absolute
     qint64 bytes = 0;
+    QString before;         // what was made from it earlier (absolute): it gets the new name, so there is never a second one
 };
 
 struct ReadyResult {
-    int linked = 0, copied = 0, already = 0, failed = 0;
+    int linked = 0, copied = 0, already = 0, failed = 0, renamed = 0;
     QStringList created;    // files made (for Undo)
     QStringList folders;    // folders made (for Undo, removed if empty)
+    QList<QPair<QString, QString>> moved;   // files that got another name: from, to (for Undo)
     QStringList errors;
+    QHash<QString, QString> why;            // source -> why it isn't there now
+    bool stopped = false;
 };
 
 // Makes each target as a hard link to its source (same drive) or a copy. A target that already exists with the same
-// size counts as done; one with another size is left alone and reported. progress(doneBytes, totalBytes, file)
-// returns false to stop. Call it on a worker thread.
+// size counts as done; one with another size is left alone and reported, unless it was made from this source earlier (it is
+// `before`). progress(doneBytes, totalBytes, file) returns false to stop. Call it on a worker thread.
 ReadyResult makeReady(const QList<ReadyItem>& items, const std::function<bool(qint64, qint64, const QString&)>& progress);
 
 // Undo: removes the files a run made, then the folders it made that are now empty. Only paths recorded by the run
-// are touched; the downloaded files themselves never are. Returns how many files were removed.
-int undoReady(const QStringList& created, const QStringList& folders, QStringList* errors);
+// are touched; the downloaded files themselves never are. A file whose download is gone meanwhile (sources: made -> its
+// download) is the only one left: it stays, and errors says so. Returns how many files were removed.
+int undoReady(const QStringList& created, const QStringList& folders, const QHash<QString, QString>& sources, QStringList* errors);
+// Files that were given another name get the one before back (moved: from, to). Returns how many.
+int undoMoves(const QList<QPair<QString, QString>>& moved, QStringList* errors);
+
+// Both names stand for one and the same file (a hard link).
+bool sameFile(const QString& a, const QString& b);
+// What a made file holds is somewhere else too: it is a second name (hard link) of a file, or a copy of source, which is
+// still there. Only then it may be removed.
+bool isElsewhere(const QString& made, const QString& source);
+// The empty folders from here up go; the first one with something in it stays, a link to another folder too, and `root`
+// with everything above it.
+void removeEmptyFolders(QString folder, const QString& root = {});
 
 }  // namespace core

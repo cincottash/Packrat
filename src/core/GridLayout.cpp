@@ -139,6 +139,53 @@ Layout removed(const Layout& l, const QString& id, int columns)
     return tidy(out, columns);
 }
 
+Layout closed(const Layout& l, int columns, const QString& stays)
+{
+    Layout out = tidy(l, columns);
+    // As far to the left as nothing is in its way.
+    const auto leftOf = [&out](Cell c) {
+        for (Cell to = c; to.x > 0; c = to) {
+            --to.x;
+            if (!free(out, to)) break;
+        }
+        return c;
+    };
+    for (bool other = true; other;) {                   // (cards only go up, or left in their rows: this ends)
+        other = false;
+        Layout order = out;
+        sortByPlace(order);
+        for (const Cell& c : std::as_const(order)) {
+            if (c.fixed || c.id == stays) continue;
+            Cell to = leftOf(c);
+            bool found = false;
+            for (int y = 0; y < c.y && !found; ++y)
+                for (int x = 0; x + c.w <= columns && !found; ++x) {
+                    Cell up = c;
+                    up.x = x;
+                    up.y = y;
+                    if (!free(out, up)) continue;
+                    to = up;
+                    found = true;
+                }
+            if (to == c) continue;
+            out[indexOf(out, c.id)] = to;
+            other = true;
+        }
+        out = tidy(out, columns);
+        // The others are at their places: now the one that was put down, unless it is at the top beside some of them.
+        const int at = other ? -1 : indexOf(out, stays);
+        if (at < 0 || out.at(at).fixed) continue;
+        const Cell put = out.at(at);
+        if (put.y == 0 && std::any_of(out.cbegin(), out.cend(), [&put](const Cell& o) { return o.id != put.id && o.y < put.h; })) continue;
+        const Cell to = leftOf(put);
+        if (to == put) continue;
+        out[at] = to;
+        out = tidy(out, columns);
+        other = true;
+    }
+    return out;
+}
+
 Layout narrowed(const Layout& l, int from, int to)
 {
     // As they are read, each at the first place that has room. A card of half the width or more takes all of it, a

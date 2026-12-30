@@ -41,8 +41,8 @@ Get it from the Play Store, sign in with the same account, and allow the VPN con
 done: phone-in
 ### Keep the server signed in
 A sign-in ends after about 180 days. The server can't be reached from outside then, until someone signs in on it again.
-pc: On the Tailscale page, right-click your server and choose **Disable Key Expiry**. That needs [a key from Tailscale's website](#tailscale-key).
-phone: On the Tailscale screen, tap your server and turn on **Key Never Expires**. That needs [a key from Tailscale's website](#tailscale-key).
+pc: On the Tailscale page, right-click your server and choose **Sign-In Never Ends**. That needs [a key from Tailscale's website](#tailscale-key).
+phone: On the Tailscale screen, tap your server and turn on **Sign-In Never Ends**. That needs [a key from Tailscale's website](#tailscale-key).
 open: tailscale
 tip: Without a key, do it on the website: **Machines**, the three dots beside your server, **Disable key expiry**.
 done: never-expires

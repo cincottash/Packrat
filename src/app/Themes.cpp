@@ -1,6 +1,7 @@
 #include "Themes.h"
 
 #include "BaseStyle.h"
+#include "FileViews.h"
 
 #include <QApplication>
 #include <QColor>
@@ -9,6 +10,7 @@
 #include <QWidget>
 
 #include <algorithm>
+#include <optional>
 
 namespace themes {
 
@@ -79,7 +81,8 @@ QMenu::indicator:exclusive:checked:selected { image: url(@tick); }
 QMenu::right-arrow { image: url(@right); width: 12px; height: 12px; right: 6px; }
 QMenu::right-arrow:selected { image: url(@open); }
 /* A question or a message: what it is about first, larger; then the rest. */
-QMessageBox, QInputDialog { background: @card; }
+QMessageBox, QInputDialog, QDialog#ask { background: @card; }
+QDialog#ask QLabel[heading="true"] { font-size: 12pt; font-weight: 600; }
 QMessageBox QLabel, QInputDialog QLabel { background: transparent; }
 QMessageBox QLabel#qt_msgbox_label, QMessageBox QLabel#qt_msgbox_informativelabel { min-width: 400px; }
 QMessageBox QLabel#qt_msgbox_label[heading="true"] { font-size: 12pt; font-weight: 600; }
@@ -89,6 +92,7 @@ QFrame#header { border-bottom: 1px solid @border; }
 QFrame#bottomBar { border-top: 1px solid @border; }
 QFrame#card { background: @card; border: 1px solid @border; border-radius: 8px; }
 QFrame#card[held="true"] { border: 1px solid @accent; }
+QFrame#card[over="true"] { border-color: @muted; }   /* the list of cards, lying over them */
 QFrame#card QLabel, QFrame#card QCheckBox, QFrame#card QRadioButton { background: transparent; }
 QLabel#appTitle { font-size: 13pt; font-weight: 600; }
 QLabel#cardTitle { color: @muted; font-size: 8.5pt; font-weight: 700; letter-spacing: 0.6px; }
@@ -97,6 +101,8 @@ QLabel#value { font-weight: 600; }
 QLineEdit, QSpinBox, QDateTimeEdit, QComboBox, QKeySequenceEdit QLineEdit {
     background: @input; border: 1px solid @border; border-radius: 6px; padding: 5px 8px; }   /* as high as a button */
 QLineEdit:focus, QSpinBox:focus, QDateTimeEdit:focus, QComboBox:focus { border: 1px solid @accent; }
+QLineEdit[tone="err"], QLineEdit[tone="err"]:focus { border: 1px solid @err; }
+QLineEdit[wrong="true"], QPlainTextEdit[wrong="true"] { border: 1px solid @err; }
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QDateTimeEdit:disabled, QComboBox:disabled,
 QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled { color: @muted; }
 QComboBox:disabled { background: transparent; }
@@ -107,18 +113,18 @@ QComboBox::down-arrow { image: url(@down); width: 12px; height: 12px; }
 /* Date and time boxes (QDateEdit, QTimeEdit) are styled with the number boxes, arrows and buttons too. */
 QSpinBox::up-arrow, QDateTimeEdit::up-arrow { image: url(@up); width: 10px; height: 10px; }
 QSpinBox::down-arrow, QDateTimeEdit::down-arrow { image: url(@down); width: 10px; height: 10px; }
-QSpinBox::up-arrow:disabled, QSpinBox::down-arrow:disabled, QDateTimeEdit::up-arrow:disabled, QDateTimeEdit::down-arrow:disabled,
-QComboBox::down-arrow:disabled { image: none; }
+QSpinBox::up-arrow:disabled, QSpinBox::down-arrow:disabled, QDateTimeEdit::up-arrow:disabled, QDateTimeEdit::down-arrow:disabled { image: none; }
 QRadioButton::indicator { width: 12px; height: 12px; border: 2px solid @muted; border-radius: 8px; background: @input; }
 QRadioButton::indicator:hover { border-color: @accent; }
 QRadioButton::indicator:checked { width: 6px; height: 6px; border: 5px solid @accent; background: @accent_text; }
 QRadioButton::indicator:disabled { border-color: @border; background: @track; }
+QRadioButton::indicator:checked:disabled { border: 5px solid @muted; background: @input; }
 QComboBox QAbstractItemView { background: @card; border: 1px solid @border; selection-background-color: @accent;
     selection-color: @accent_text; }
 QSpinBox::up-button, QSpinBox::down-button, QDateTimeEdit::up-button, QDateTimeEdit::down-button { width: 16px; border: none; }
 QPushButton, QToolButton#tool { background: @card; border: 1px solid @border; border-radius: 6px; padding: 6px 14px; }
 QPushButton:hover, QToolButton#tool:hover { border-color: @accent; }
-QPushButton:disabled, QToolButton#tool:disabled { color: @muted; border-color: @border; }
+QPushButton:disabled, QToolButton#tool:disabled { background: transparent; color: @muted; border-color: @border; }
 QToolButton#tool { padding: 4px 14px 5px 14px; }
 /* Buttons with a menu have the arrow of the drop-downs, at the same place. */
 QToolButton::menu-indicator, QPushButton::menu-indicator { image: url(@down); width: 12px; height: 12px;
@@ -126,9 +132,13 @@ QToolButton::menu-indicator, QPushButton::menu-indicator { image: url(@down); wi
 QToolButton#tool[popupMode="1"], QToolButton#tool[popupMode="2"] { padding-left: 8px; padding-right: 26px; }
 QPushButton#primary { background: @accent; color: @accent_text; border: none; font-weight: 600; padding: 7px 22px; }
 QPushButton#primary:hover { background: @accent_hover; }
-QPushButton#primary:disabled { background: @track; color: @muted; }
-QPushButton#record { background: @err_bg; color: @err; border: 1px solid @err; font-weight: 600; padding: 7px 18px; }
-QPushButton#record:disabled { background: @track; color: @muted; border-color: @border; }
+QPushButton#primary:disabled { background: transparent; color: @muted; border: 1px solid @border; padding: 6px 21px; }   /* as all that are off */
+/* In the two rows of buttons of a narrow card (Docker's ButtonRows) there is less room around the words. */
+QPushButton[tight="true"] { padding-left: 10px; padding-right: 10px; }
+QPushButton#primary[tight="true"] { padding: 7px 12px; }
+QPushButton#primary[tight="true"]:disabled { padding: 6px 11px; }
+QPushButton#record { background: @err_bg; color: @err; border: 1px solid @err; font-weight: 600; padding: 6px 18px; }   /* (as high as the others) */
+QPushButton#record:disabled { background: transparent; color: @muted; border-color: @border; }
 QToolButton#link { border: none; color: @accent; padding: 2px 0; background: transparent; }
 /* The header's flat button that folds the sidebar: no taller than the header's text, so the header doesn't grow. */
 QToolButton#headerButton { border: none; border-radius: 5px; padding: 2px 6px; background: transparent; color: @text; }
@@ -148,7 +158,7 @@ QPlainTextEdit[words="true"] { font-family: "@family"; font-size: @sizept; }
 QTextEdit#activity { background: @log_bg; border: 1px solid @border; border-radius: 6px;
     font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; padding: 4px; }
 QTableView { background: @input; alternate-background-color: @log_bg; border: 1px solid @border; border-radius: 6px;
-    gridline-color: @border; selection-background-color: @accent; selection-color: @accent_text; outline: none; }
+    gridline-color: @border; selection-background-color: @chosen; selection-color: @text; outline: none; }   /* (as the Files page's rows) */
 QTableView::item { padding: 2px 6px; }
 QTreeView { background: @input; border: 1px solid @border; border-radius: 6px; outline: none; }
 QTreeView::item { padding: 2px 6px; }
@@ -163,15 +173,24 @@ QHeaderView::up-arrow, QHeaderView::down-arrow { image: none; width: 0; height: 
 QHeaderView { background: @card; border: none; border-bottom: 1px solid @border; border-top-left-radius: 5px; border-top-right-radius: 5px; }
 QTableCornerButton::section { background: @card; border: none; }
 QLabel#pill { border-radius: 11px; padding: 3px 12px; font-weight: 600; }
+/* A state that something can be done about: "Restart Needed". */
+QPushButton#pill { background: @warn_bg; color: @warn; border: 1px solid @warn_bg; border-radius: 6px; font-weight: 600; padding: 6px 14px; }
+QPushButton#pill:hover { border-color: @warn; }
+QPushButton#pill[tone="err"] { background: @err_bg; color: @err; border-color: @err_bg; }
+QPushButton#pill[tone="err"]:hover { border-color: @err; }
+QPushButton#pill[tone="idle"] { background: @track; color: @text; border-color: @track; }
+QPushButton#pill[tone="idle"]:hover { border-color: @accent; }
 QLabel#smallPill { border-radius: 9px; padding: 1px 9px; font-size: 9pt; }
 QLabel#pill[tone="ok"], QLabel#smallPill[tone="ok"] { color: @ok; background: @ok_bg; }
 QLabel#pill[tone="warn"], QLabel#smallPill[tone="warn"] { color: @warn; background: @warn_bg; }
 QLabel#pill[tone="err"], QLabel#smallPill[tone="err"] { color: @err; background: @err_bg; }
 QLabel#pill[tone="idle"], QLabel#smallPill[tone="idle"] { color: @muted; background: @track; }
+QLabel#pill[tone="busy"], QLabel#smallPill[tone="busy"] { color: @accent; background: @faint_accent; }
 QLabel#checkLine { background: transparent; }
 QLabel#checkLine[tone="ok"] { color: @ok; }
 QLabel#checkLine[tone="warn"] { color: @warn; }
 QLabel[tone="ok"] { color: @ok; }
+QLabel[tone="accent"] { color: @accent; }
 QLabel[tone="err"] { color: @err; }
 QLabel[tone="warn"] { color: @warn; }
 /* The scroll area, its viewport and what scrolls in it are see-through; not its scroll bars (a plain
@@ -182,8 +201,9 @@ QCheckBox, QRadioButton { spacing: 8px; }
 QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid @muted; border-radius: 4px; background: @input; }
 QCheckBox::indicator:hover { border-color: @accent; }
 QCheckBox::indicator:checked { background: @accent; border-color: @accent; image: url(@tick); }
+QCheckBox::indicator:indeterminate { background: @accent; border-color: @accent; image: url(@dash); }
 QCheckBox::indicator:disabled { background: @track; border-color: @border; }
-QCheckBox::indicator:checked:disabled { background: @muted; border-color: @muted; }
+QCheckBox::indicator:checked:disabled { background: @track; border-color: @border; image: url(@mark); }   /* (quieter than one that can be used) */
 /* Sliders. The :disabled rules need the three rules above them: Fusion's own slider looks the same disabled. */
 QSlider::groove:horizontal { height: 4px; background: @track; border-radius: 2px; }
 QSlider::sub-page:horizontal { background: @accent; border-radius: 2px; }
@@ -193,17 +213,28 @@ QSlider::handle:horizontal:disabled { background: @muted; }
 QToolTip { background: @card; color: @text; border: 1px solid @border; padding: 4px; }
 QProgressBar { background: @track; border: none; border-radius: 4px; max-height: 8px; min-height: 8px; color: transparent; }
 QProgressBar::chunk { background: @accent; border-radius: 4px; }
+QProgressBar[tone="muted"]::chunk { background: @muted; }
+QProgressBar[tone="ok"]::chunk { background: @ok; }
 QListView { background: @input; border: 1px solid @border; border-radius: 6px; outline: none; }
 QListView::item { border-radius: 4px; padding: 3px 4px; }
 /* The chosen row as in the tables (without these the text took the selection's color with no background behind it,
    which was invisible in light themes: the server's list, 2026-12-20). Lists with their own drawing (channels,
    sidebar) paint over this. */
 QListView::item:selected { background: @accent; color: @accent_text; }
+QListWidget#matchList { selection-color: @text; }
+QListWidget#matchList::item:selected { background: @chosen; color: @text; }   /* (as the tables' rows) */
 QListView::item:hover:!selected { background: @track; }
 QTabWidget::pane { border: 1px solid @border; border-radius: 6px; top: -1px; background: @card; padding: 10px; }
 QTabBar::tab { background: transparent; color: @muted; padding: 7px 12px; border: none; border-bottom: 2px solid transparent; }
 QTabBar::tab:selected { color: @text; border-bottom: 2px solid @accent; }
 QTabBar::tab:hover { color: @text; }
+/* More tabs than there is room for: two buttons at the right, as round and quiet as the others. */
+QTabBar::scroller { width: 24px; }
+QTabBar QToolButton { background: @card; border: 1px solid @border; border-radius: 6px; margin: 4px 1px; padding: 0; }
+QTabBar QToolButton:hover { background: @faint; }
+QTabBar QToolButton::right-arrow { image: url(@right); width: 12px; height: 12px; }
+QTabBar QToolButton::left-arrow { image: url(@left); width: 12px; height: 12px; }
+QTabBar QToolButton::right-arrow:disabled, QTabBar QToolButton::left-arrow:disabled { image: none; }
 QTabWidget > QWidget > QWidget QLabel, QTabWidget QCheckBox { background: transparent; }
 QLabel#banner { background: @warn_bg; color: @warn; border: 1px solid @warn_border; border-radius: 6px; padding: 6px 10px; }
 QLabel#emptyText { color: @muted; font-size: 11pt; background: transparent; }
@@ -223,6 +254,8 @@ QTabBar#fileTabs::tab { background: transparent; color: @muted; border: none; bo
     padding: 9px 6px 9px 12px; margin-right: 3px; }
 QTabBar#fileTabs::tab:selected { background: @bg; color: @text; }
 QTabBar#fileTabs::tab:hover:!selected { background: @faint; }
+QStackedWidget#terminals { background: @log_bg; border-bottom-left-radius: 7px; border-bottom-right-radius: 7px; }
+QTabBar#fileTabs[over="terminal"]::tab:selected { background: @log_bg; }
 QToolButton#fileTool, QToolButton#tabClose { border: none; border-radius: 7px; padding: 6px; background: transparent; color: @text; }
 QToolButton#tabClose { padding: 4px; border-radius: 5px; }
 QToolButton#fileTool:hover, QToolButton#fileTool:pressed, QToolButton#tabClose:hover { background: @track; }
@@ -234,6 +267,8 @@ QToolButton#fileTool[danger="true"] { color: @err; }
 QToolButton#primary { background: @accent; color: @accent_text; border: none; border-radius: 7px; font-weight: 600; padding: 7px 14px; }
 QToolButton#primary:hover { background: @accent_hover; }
 QToolButton#primary[popupMode="1"] { padding-right: 32px; }
+QToolButton#primary[popupMode="2"] { padding-right: 26px; }
+QToolButton#primary::menu-indicator { image: url(@menuarrow); }
 QToolButton#primary::menu-button { border: none; border-left: 1px solid @accent_hover; border-top-right-radius: 7px; border-bottom-right-radius: 7px; width: 22px; }
 QToolButton#primary::menu-button:hover { background: @accent_hover; }
 QToolButton#primary:disabled { background: @track; color: @muted; }
@@ -284,7 +319,7 @@ QLabel#quickCode { font-size: 24pt; font-weight: 700; letter-spacing: 5px; backg
 QListWidget#jellyMenu { background: transparent; border: none; border-radius: 0; }
 QListWidget#jellyMenu::item { border-radius: 6px; padding: 0 9px; color: @text; }
 QListWidget#jellyMenu::item:disabled { color: @muted; background: transparent; }
-QListWidget#jellyMenu::item:hover:!disabled { background: @faint; }
+QListWidget#jellyMenu::item:hover:!disabled:!selected { background: @faint; }
 QListWidget#jellyMenu::item:selected { background: @accent; color: @accent_text; }
 QLabel#vpnState { font-size: 14pt; font-weight: 600; background: transparent; }
 QLabel#guideTitle { font-size: 21pt; font-weight: 700; background: transparent; }
@@ -299,12 +334,22 @@ QLineEdit#guideSearch:focus { border-color: @accent; }
 QListWidget#guideContents { background: transparent; border: none; }
 QListWidget#guideContents::item { border-radius: 7px; padding: 0 10px; color: @text; }
 QListWidget#guideContents::item:disabled { color: @muted; padding: 0 10px 5px 10px; }
-QListWidget#guideContents::item:hover:!disabled { background: @faint; }
+QListWidget#guideContents::item:hover:!disabled:!selected { background: @faint; }
 QListWidget#guideContents::item:selected { background: @soft; color: @text; font-weight: 600; }
 )");
     // Cards as dark as the page (High Contrast): the chosen tab is told by its outline.
     const bool flat = t.c(QStringLiteral("bg")) == t.c(QStringLiteral("card"));
-    if (flat) s += QStringLiteral("QTabBar#fileTabs::tab:selected { border: 1px solid @border; border-bottom: none; }\n");
+    if (flat) {
+        s += QStringLiteral("QTabBar#fileTabs::tab:selected { border: 1px solid @border; border-bottom: none; }\n");
+        // ... and what can't be used now by a dashed line and grey letters (7 to 1): white ones a little less white looked alike.
+        s += QStringLiteral("QPushButton:disabled, QToolButton#tool:disabled, QPushButton#primary:disabled, QPushButton#record:disabled, QToolButton#primary:disabled"
+                            " { background: transparent; color: #949494; border: 1px dashed #949494; }\n"
+                            "QToolButton#link:disabled, QToolButton#fileTool:disabled, QMenu::item:disabled, QCheckBox:disabled, QRadioButton:disabled,"
+                            " QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled { color: #949494; }\n"
+                            "QLineEdit:disabled, QSpinBox:disabled, QComboBox:disabled { border: 1px dashed #949494; }\n");
+    }
+    else if (t.c(QStringLiteral("log_bg")) == t.c(QStringLiteral("card")))
+        s += QStringLiteral("QTabBar#fileTabs[over=\"terminal\"]::tab:selected { border: 1px solid @border; border-bottom: none; }\n");
     // The accent and the text, faint, over the background: a chosen button, a tab under the pointer.
     const auto over = [&t](const char* color, double part) {
         const QColor a(t.c(QString::fromLatin1(color))), b(t.c(QStringLiteral("bg")));
@@ -312,6 +357,8 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
         return QColor(mix(a.red(), b.red()), mix(a.green(), b.green()), mix(a.blue(), b.blue())).name();
     };
     s.replace(QStringLiteral("@soft"), over("accent", 0.28));
+    s.replace(QStringLiteral("@faint_accent"), over("accent", 0.16));
+    s.replace(QStringLiteral("@chosen"), fileviews::chosenColor(palette(t)).name());
     s.replace(QStringLiteral("@faint"), over("text", 0.07));
     s.replace(QStringLiteral("@scroll"), over("text", flat ? 0.6 : 0.24));
     s.replace(QStringLiteral("@accent_hover"), accentHover(t));
@@ -320,12 +367,15 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     std::sort(keys.begin(), keys.end(), [](const QString& a, const QString& b) { return a.size() > b.size(); });
     for (const QString& k : keys) s.replace(QLatin1Char('@') + k, t.colors.value(k));
     s.replace(QStringLiteral("@tick"), tick);
+    s.replace(QStringLiteral("@dash"), isLight(t.c("accent_text")) ? QStringLiteral(":/dash.svg") : QStringLiteral(":/dash_dark.svg"));
     s.replace(QStringLiteral("@mark"), isLight(t.c("text")) ? QStringLiteral(":/check.svg") : QStringLiteral(":/check_dark.svg"));
     s.replace(QStringLiteral("@family"), QApplication::font().family());
     s.replace(QStringLiteral("@size"), QString::number(QApplication::font().pointSizeF()));
     const bool darkTheme = !isLight(t.c("bg"));
     s.replace(QStringLiteral("@open"), isLight(t.c("accent_text")) ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));
+    s.replace(QStringLiteral("@menuarrow"), isLight(t.c("accent_text")) ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
     s.replace(QStringLiteral("@down"), darkTheme ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
+    s.replace(QStringLiteral("@left"), darkTheme ? QStringLiteral(":/left_light.svg") : QStringLiteral(":/left_dark.svg"));
     s.replace(QStringLiteral("@right"), darkTheme ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));
     s.replace(QStringLiteral("@up"), darkTheme ? QStringLiteral(":/up_light.svg") : QStringLiteral(":/up_dark.svg"));
     return s;
@@ -352,19 +402,51 @@ QPalette palette(const Theme& t)
     return pal;
 }
 
-void apply(const Theme& t, QWidget* only)
+QColor mark(const Theme& t, const QString& tone)
 {
-    s_now = &t;                            // what paints itself asks for it, in a preview too
+    const QColor c(t.c(tone));
+    if (tone != QLatin1String("warn") || QColor(t.c(QStringLiteral("bg"))).lightnessF() < 0.5) return c;
+    return QColor::fromHslF(0.108f, qBound(0.7f, float(c.hslSaturationF()), 0.95f), 0.45f);
+}
+
+void apply(const Theme& t)
+{
+    s_now = &t;
+    QApplication::setPalette(palette(t));
+    qApp->setStyleSheet(styleSheet(t));
+}
+
+static std::optional<QPalette> s_windowHad;   // before the preview
+
+void preview(const Theme& t, const QList<QWidget*>& parts)
+{
+    // What paints itself asks for the theme, for the app's palette or for its window's.
+    s_now = &t;
     const QPalette pal = palette(t);
-    if (only) {
-        // A preview, for one widget and all that is in it: what has the app's palette from its style sheet gets this one,
-        // and words without a color of their own too (they stayed white on a light theme's white).
-        only->setPalette(pal);
-        for (QWidget* w : only->findChildren<QWidget*>()) w->setPalette(pal);
-        only->setStyleSheet(QStringLiteral("QWidget { color: %1; }\n").arg(t.c(QStringLiteral("text"))) + styleSheet(t));
-    } else {
-        QApplication::setPalette(pal);
-        qApp->setStyleSheet(styleSheet(t));
+    QApplication::setPalette(pal);
+    QWidget* window = parts.first()->window();
+    if (!s_windowHad) s_windowHad = window->palette();
+    QPalette windows = pal;                // (as the style sheet's "QMainWindow { background }" makes it: these have the background)
+    for (const auto role : {QPalette::Base, QPalette::Button}) windows.setColor(role, pal.color(QPalette::Window));
+    window->setPalette(windows);
+    const QString sheet = styleSheet(t);
+    for (QWidget* w : parts) {
+        w->setAutoFillBackground(true);    // (the window under them still has the old color)
+        w->setPalette(pal);                // a style sheet's widgets take over nothing from the window by themselves
+        w->setStyleSheet(sheet);
+    }
+}
+
+void endPreview(const Theme& t, const QList<QWidget*>& parts)
+{
+    s_now = &t;
+    QApplication::setPalette(palette(t));
+    if (s_windowHad) parts.first()->window()->setPalette(*s_windowHad);
+    s_windowHad.reset();
+    for (QWidget* w : parts) {
+        w->setAutoFillBackground(false);
+        w->setPalette(QPalette());
+        w->setStyleSheet(QString());
     }
 }
 

@@ -24,7 +24,7 @@ AppPage {
             Toggle {
                 width: parent.width
                 text: "Allow Deleting From This Phone"
-                info: "Off: Files has no Delete button, and Docker removes nothing. On: both ask each time"
+                info: "Off: Files has no Trash button, and Docker removes nothing. On: both ask each time"
                 on: App.allowDelete
                 onToggledTo: (on) => App.allowDelete = on
             }

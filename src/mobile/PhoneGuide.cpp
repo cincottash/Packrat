@@ -1,5 +1,7 @@
 #include "PhoneGuide.h"
 
+#include "AndroidSystem.h"
+
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QJsonArray>
@@ -247,5 +249,5 @@ QString PhoneGuide::html(const QString& text, const QString& linkColor, const QS
 void PhoneGuide::copy(const QString& text)
 {
     QGuiApplication::clipboard()->setText(text);
-    emit said(QStringLiteral("Copied."));
+    if (!android_system::showsWhatWasCopied()) emit said(QStringLiteral("Copied."));
 }

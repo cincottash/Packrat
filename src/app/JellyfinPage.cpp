@@ -14,6 +14,7 @@
 #include "SidePanels.h"
 #include "TailscaleDialogs.h"
 #include "WrapRow.h"
+#include "core/Format.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -28,6 +29,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QStackedWidget>
@@ -72,7 +74,7 @@ QString placeOf(const QString& type)
     if (type == QLatin1String("Episode")) return q("episode");
     if (type == QLatin1String("Series") || type == QLatin1String("Season")) return q("show");
     for (const char* t : {"MusicAlbum", "BoxSet", "Playlist", "MusicArtist", "Person"})
-        if (type == QLatin1String(t)) return q("set");
+        if (type == QLatin1String(t)) return type == QLatin1String("Person") ? q("person") : q("set");
     for (const char* t : {"Folder", "CollectionFolder", "UserView", "PhotoAlbum", "AggregateFolder", "UserRootFolder"})
         if (type == QLatin1String(t)) return q("library");
     return q("title");
@@ -136,8 +138,8 @@ JellySignIn::JellySignIn(JellyfinClient& c, Settings& s, QWidget* parent) : QWid
     v->setContentsMargins(0, 0, 0, 0);
     v->addWidget(m_board);
     m_board->grid()->setRowHeights(46, 46);
-    m_board->add(Kind{.id = q("signin"), .name = q("Sign In to Jellyfin"), .usual = QRect(2, 0, 4, 6), .least = QSize(3, 5), .fill = [this](QVBoxLayout* l) { makeForm(l); }});
-    m_board->add(Kind{.id = q("found"), .name = q("Found on Your Network"), .usual = QRect(6, 0, 4, 6), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) { makeFound(l); }});
+    m_board->add(Kind{.id = q("signin"), .name = q("Sign In to Jellyfin"), .usual = QRect(2, 0, 4, 7), .least = QSize(3, 5), .fill = [this](QVBoxLayout* l) { makeForm(l); }});
+    m_board->add(Kind{.id = q("found"), .name = q("Found on Your Network"), .usual = QRect(6, 0, 4, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) { makeFound(l); }});
     m_board->start();
     connect(m_board, &Dashboard::changed, this, &JellySignIn::settingsChanged);
     connect(&c, &P::found, this, &JellySignIn::showFound);
@@ -150,20 +152,23 @@ JellySignIn::JellySignIn(JellyfinClient& c, Settings& s, QWidget* parent) : QWid
 
 void JellySignIn::makeForm(QVBoxLayout* l)
 {
-    auto* in = new QWidget;
-    auto* v = new QVBoxLayout(in);
+    auto* both = new QWidget;
+    auto* b = new QVBoxLayout(both);
+    b->setContentsMargins(0, 0, 0, 0);
+    b->setSpacing(0);
+    l->addWidget(dash::scrolled(both), 1);
+    m_form = new QWidget;
+    b->addWidget(m_form);
+    auto* v = new QVBoxLayout(m_form);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(4);
-    l->addWidget(dash::scrolled(in), 1);
-    const auto field = [this, v](const char* name, const char* hint) {
+    const auto field = [v](const char* name, const char* hint) {
         auto* t = label(q(name), "", false);
-        m_typed << t;
         v->addWidget(t);
         auto* e = new QLineEdit;
         e->setPlaceholderText(q(hint));
         e->setAccessibleName(q(name));
         t->setBuddy(e);
-        m_typed << e;
         v->addWidget(e);
         v->addSpacing(7);
         return e;
@@ -176,10 +181,11 @@ void JellySignIn::makeForm(QVBoxLayout* l)
     m_name->setText(m_s.jellyfinUser);
     m_stay = new QCheckBox(q("Stay Signed In"));
     m_stay->setChecked(m_s.jellyfinStay);
-    m_stay->setToolTip(QStringLiteral("The sign-in is kept in %1. Off: only until Packrat closes.").arg(secrets::where()));
-    m_typed << m_stay;
+    m_stay->setToolTip(q("Off: you are signed in only until Packrat closes."));
     v->addWidget(m_stay);
-    v->addSpacing(5);
+    v->addSpacing(2);
+    v->addWidget(label(QStringLiteral("The password goes only to your server. Packrat keeps the sign-in, not the password, in %1.").arg(secrets::where()), "muted"));
+    v->addSpacing(8);
     auto* row = new WrapRow(8);
     m_in = new QPushButton(q("Sign In"));
     m_in->setObjectName(q("primary"));
@@ -188,14 +194,33 @@ void JellySignIn::makeForm(QVBoxLayout* l)
     row->addWidget(m_quick);
     v->addLayout(row);
     v->addSpacing(4);
-    m_code = label({}, "quickCode", false);
-    m_code->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_code->hide();
-    v->addWidget(m_code);
     m_said = label({}, "muted");
     m_said->setTextInteractionFlags(Qt::TextSelectableByMouse);
     v->addWidget(m_said);
-    v->addStretch(1);
+
+    // Quick Connect: what to do with the code, the code, and that Packrat waits, in place of the fields.
+    m_waiting = new QWidget;
+    b->addWidget(m_waiting);
+    b->addStretch(1);
+    auto* w = new QVBoxLayout(m_waiting);
+    w->setContentsMargins(0, 0, 0, 0);
+    w->setSpacing(12);
+    w->addWidget(label(q("Type this code in Jellyfin on a device where you are signed in. There, click your picture, then Quick Connect.")));
+    m_code = label({}, "quickCode", false);
+    m_code->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    w->addWidget(m_code);
+    w->addWidget(label(q("Waiting for you to type it in… The code is good for ten minutes, and you are signed in here as soon as it is typed."), "muted"));
+    auto* end = new QHBoxLayout;
+    m_cancel = new QPushButton(q("Cancel"));
+    end->addWidget(m_cancel);
+    end->addStretch(1);
+    w->addLayout(end);
+    m_waiting->hide();
+    connect(m_cancel, &QPushButton::clicked, this, [this] {
+        m_c.stopQuickConnect();
+        busy(false);
+        m_quick->setFocus();
+    });
     connect(m_in, &QPushButton::clicked, this, [this] { press(false); });
     connect(m_quick, &QPushButton::clicked, this, [this] { press(true); });
     connect(m_stay, &QCheckBox::toggled, this, [this](bool on) {
@@ -204,6 +229,7 @@ void JellySignIn::makeForm(QVBoxLayout* l)
     });
     for (QLineEdit* e : {m_server, m_name, m_password}) {
         connect(e, &QLineEdit::textChanged, this, &JellySignIn::check);
+        connect(e, &QLineEdit::textEdited, this, [this] { say({}, {}); });      // what was wrong is being mended
         connect(e, &QLineEdit::returnPressed, this, [this] { press(false); });
     }
     connect(m_server, &QLineEdit::textEdited, this, &JellySignIn::showFound);
@@ -221,16 +247,21 @@ void JellySignIn::makeFound(QVBoxLayout* l)
     m_rows = new QVBoxLayout;
     m_rows->setSpacing(6);
     v->addLayout(m_rows);
-    m_none = label({}, "muted");
+    m_none = label(q("None yet. A server on another network doesn't answer here: type its address."), "muted");
     v->addWidget(m_none);
     auto* row = new QHBoxLayout;
+    row->setSpacing(12);
     m_look = new QPushButton(q("Look on the Network"));
     m_look->setToolTip(q("Asks every device on your network whether it is a Jellyfin server."));
-    connect(m_look, &QPushButton::clicked, this, [this] { m_c.look(true); });
+    connect(m_look, &QPushButton::clicked, this, [this] {
+        m_had = int(m_c.foundServers().size());
+        m_asks = true;
+        m_c.look(true);
+    });
     row->addWidget(m_look);
-    row->addStretch(1);
+    m_result = label({}, "muted");                                // beside the button: nothing moves when it comes
+    row->addWidget(m_result, 1);
     v->addLayout(row);
-    v->addWidget(label(QStringLiteral("The password goes only to your server. Packrat keeps the sign-in, not the password, in %1.").arg(secrets::where()), "muted"));
     v->addStretch(1);
     showFound();
 }
@@ -265,8 +296,11 @@ void JellySignIn::showFound()
     }
     for (int i = 0; i < m_rows->count(); ++i)
         if (auto* b = qobject_cast<QPushButton*>(m_rows->itemAt(i)->widget())) b->setChecked(m_server && m_server->text().trimmed() == b->property("address").toString());
-    m_none->setText(m_c.isLooking() ? q("Asking the network…") : q("None yet. A server on another network doesn't answer here: type its address."));
-    m_none->setVisible(all.isEmpty() || m_c.isLooking());
+    const int more = int(all.size()) - m_had;
+    m_none->setVisible(all.isEmpty());
+    if (m_c.isLooking()) m_result->setText(q("Asking the network…"));
+    else if (!m_asks) m_result->clear();                          // (looked at the likely places by itself)
+    else m_result->setText(all.isEmpty() ? q("No server answered.") : m_had == 0 ? core::fmt::countOf(all.size(), q("server found."), q("servers found.")) : more > 0 ? core::fmt::countOf(more, q("new server found."), q("new servers found.")) : q("Nothing new found."));
     m_look->setEnabled(!m_c.isLooking());
 }
 
@@ -275,7 +309,7 @@ void JellySignIn::check()
     if (!m_in) return;
     const bool server = !m_server->text().trimmed().isEmpty(), name = !m_name->text().trimmed().isEmpty();
     jellyparts::may(m_in, m_busy ? q("Asking Jellyfin…") : !server ? q("Type the server's address first.") : !name ? q("Type your Jellyfin user name first.") : QString());
-    jellyparts::may(m_quick, m_waits ? QString() : m_busy ? q("Asking Jellyfin…") : !server ? q("Type the server's address first.") : QString(), q("Six digits, typed on a device where you are signed in, instead of the password."));
+    jellyparts::may(m_quick, m_busy ? q("Asking Jellyfin…") : !server ? q("Type the server's address first.") : QString(), q("Six digits, typed on a device where you are signed in, instead of the password."));
 }
 
 void JellySignIn::busy(bool on, const QString& text)
@@ -284,9 +318,8 @@ void JellySignIn::busy(bool on, const QString& text)
     if (!on) m_waits = false;
     if (!m_in) return;
     for (QLineEdit* e : {m_server, m_name, m_password}) e->setEnabled(!on);
-    for (QWidget* w : std::as_const(m_typed)) w->setVisible(!m_waits);   // the code instead of them
-    m_code->setVisible(m_waits);
-    m_quick->setText(m_waits ? q("Cancel") : q("Use Quick Connect"));
+    m_form->setVisible(!m_waits);
+    m_waiting->setVisible(m_waits);
     say(text, {});
     check();
 }
@@ -304,21 +337,24 @@ void JellySignIn::say(const QString& text, const QString& t)
 }
 
 QString JellySignIn::told() const { return m_said ? m_said->text() : QString(); }
+QString JellySignIn::lookResult() const { return m_result ? m_result->text() : QString(); }
 QString JellySignIn::codeShown() const { return m_code && m_waits ? m_code->text() : QString(); }
 
 void JellySignIn::press(bool quick)
 {
-    if (!m_in) return;
-    if (quick && m_waits) {                                       // Cancel
-        m_c.stopQuickConnect();
-        return busy(false);
-    }
-    if (m_busy) return;
+    if (!m_in || m_busy) return;
     if (!quick && !m_in->isEnabled()) return say(m_in->toolTip(), q("err"));
     const auto done = [self = QPointer<JellySignIn>(this)](bool ok, const QString& why) {
         if (!self) return;
         self->busy(false);
-        if (!ok) return self->say(why, q("err"));
+        if (!ok) {
+            self->say(why, q("err"));
+            if (why == P::wrongPassword()) {                      // that is what is typed again
+                self->m_password->setFocus();
+                self->m_password->selectAll();
+            }
+            return;
+        }
         self->m_password->clear();
         emit self->settingsChanged();
     };
@@ -328,7 +364,8 @@ void JellySignIn::press(bool quick)
         if (!self) return;
         self->m_waits = true;
         self->m_code->setText(code);
-        self->busy(true, q("Type this code in Jellyfin on a device where you are signed in: click your picture there, then Quick Connect. Packrat is signed in by itself then."));
+        self->busy(true);
+        self->m_cancel->setFocus();
     }, done);
 }
 
@@ -357,11 +394,6 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(400);
     connect(&m_saveTimer, &QTimer::timeout, this, [this] { m_s.save(appdata::settingsFile()); });
-    m_saidTimer.setSingleShot(true);
-    connect(&m_saidTimer, &QTimer::timeout, this, [this] {
-        m_said.clear();
-        showHead();
-    });
     m_typed.setSingleShot(true);
     m_typed.setInterval(450);
 
@@ -378,13 +410,29 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_name = label({}, "value", false);
     m_about = label({}, "muted");
     m_about->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_restart = label(q("Restart needed"), "pill", false);
-    m_restart->setProperty("tone", q("warn"));
-    m_restart->setToolTip(q("Something was changed that only counts after Jellyfin restarts: More, Restart Jellyfin."));
+    m_restart = new QPushButton(q("Restart Needed"));
+    m_restart->setObjectName(q("pill"));
+    m_restart->setToolTip(q("Something was changed that takes effect after a restart. A click restarts Jellyfin; it asks first."));
+    m_restart->setCursor(Qt::PointingHandCursor);
     m_restart->hide();
+    connect(m_restart, &QPushButton::clicked, this, &JellyfinPage::askRestart);
+    m_now = new QPushButton(q("Try Again"));
+    m_now->setFocusPolicy(Qt::TabFocus);                          // (greyed for a moment, it would hand the caret to the search)
+    m_now->hide();
+    connect(m_now, &QPushButton::clicked, this, [this] {
+        m_now->setText(q("Trying…"));                             // for a moment at least: a refusal comes at once
+        m_now->setEnabled(false);
+        m_c->get(q("/System/Info/Public"), {}, [self = QPointer<JellyfinPage>(this)](const P::Answer& a) {
+            QTimer::singleShot(500, self, [self, a] {
+                self->m_now->setText(q("Try Again"));
+                self->m_now->setEnabled(true);
+                if (a.ok()) self->look();
+            });
+        });
+    });
     m_search = new QLineEdit;
-    m_search->setPlaceholderText(q("Search your media"));
-    m_search->setAccessibleName(q("Search your media"));
+    m_search->setPlaceholderText(q("Search Media"));
+    m_search->setAccessibleName(q("Search Media"));
     m_search->setClearButtonEnabled(true);
     m_search->setMinimumWidth(130);
     m_search->setMaximumWidth(230);
@@ -395,25 +443,14 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     h->addWidget(m_dot);
     h->addWidget(m_name);
     h->addWidget(m_about, 1);
+    h->addWidget(m_now);
     h->addWidget(m_restart);
     h->addWidget(m_search, 1);
     h->addWidget(m_browser);
     h->addWidget(m_customize);
     m_more = menus::moreButton(h, [this] { return moreMenu(); });
+    m_top->setMinimumHeight(2 * m_about->fontMetrics().lineSpacing() + 18);      // two lines of a problem fit in: the page stays where it is
     v->addWidget(m_top);
-
-    m_bannerCard = new QFrame;
-    m_bannerCard->setObjectName(q("card"));
-    auto* bh = new QHBoxLayout(m_bannerCard);
-    bh->setContentsMargins(14, 9, 10, 9);
-    m_banner = label({});
-    tone(m_banner, q("warn"));
-    bh->addWidget(m_banner, 1);
-    auto* now = new QPushButton(q("Try Again"));
-    bh->addWidget(now);
-    connect(now, &QPushButton::clicked, this, &JellyfinPage::look);
-    m_bannerCard->hide();
-    v->addWidget(m_bannerCard);
 
     m_stack = new QStackedWidget;
     v->addWidget(m_stack, 1);
@@ -433,8 +470,31 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_side->setMinimumWidth(kMenuLeast);
     m_side->setMaximumWidth(kMenuMost);
     m_places = new QStackedWidget;
+    // Over the page of a movie, a show ...: the way back, and where it is.
+    auto* column = new QWidget;
+    auto* cv = new QVBoxLayout(column);
+    cv->setContentsMargins(0, 0, 0, 0);
+    cv->setSpacing(8);
+    m_path = new QWidget;
+    m_crumbs = new QHBoxLayout(m_path);
+    m_crumbs->setContentsMargins(0, 0, 0, 0);
+    m_crumbs->setSpacing(2);
+    m_back = new QToolButton;
+    m_back->setObjectName(q("crumb"));
+    m_back->setText(q("Back"));
+    m_back->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_back->setIconSize(QSize(16, 16));
+    m_back->setCursor(Qt::PointingHandCursor);
+    m_back->setToolTip(q("Back to where you came from (Alt+Left, Backspace or Escape)."));
+    connect(m_back, &QToolButton::clicked, this, &JellyfinPage::back);
+    m_crumbs->addWidget(m_back);
+    m_crumbs->addSpacing(10);
+    m_crumbs->addStretch(1);
+    m_path->hide();
+    cv->addWidget(m_path);
+    cv->addWidget(m_places, 1);
     m_split->addWidget(m_side);
-    m_split->addWidget(m_places);
+    m_split->addWidget(column);
     m_split->setStretchFactor(0, 0);
     m_split->setStretchFactor(1, 1);
     m_sides = new SidePanels(s, q("jellyfin_menu"), this);
@@ -522,8 +582,15 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
         else if (part == P::Info) {
             showHead();
             showMenu();
+            emit statusChanged();                                 // the server's name
         }
     });
+    for (const Qt::Key key : {Qt::Key_Escape, Qt::Key_Backspace}) {
+        auto* s = new QShortcut(QKeySequence(key), m_body, nullptr, nullptr, Qt::WidgetWithChildrenShortcut);
+        s->setEnabled(false);                                     // only while the way back is shown
+        connect(s, &QShortcut::activated, this, &JellyfinPage::back);
+        m_backKeys << s;
+    }
 
     m_menu = new QMenu(q("&Jellyfin"), this);
     m_menu->addAction(q("&Refresh"), this, &JellyfinPage::look)->setShortcut(QKeySequence(Qt::Key_F5));
@@ -536,8 +603,8 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_menu->addAction(q("&Open in Browser"), this, [this] { if (m_c->isSignedIn()) m_browser->click(); });
     m_menu->addAction(q("C&ustomize Cards"), this, [this] { if (shown()) m_customize->click(); });
     m_menu->addAction(q("Reset &Layout"), this, [this] {
-        if (JellyPlace* p = shown()) p->board()->grid()->reset();
-        else m_signIn->board()->grid()->reset();
+        DashGrid* g = shown() ? shown()->board()->grid() : m_signIn->board()->grid();
+        if (!g->isLocked()) g->reset();
     });
     m_menu->addSeparator();
     m_menu->addAction(q("&Scan All Libraries"), this, &JellyfinPage::scanAll);
@@ -556,7 +623,7 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
         menus::setAvailable(a.at(7), m_c->isSignedIn(), in);
         menus::setAvailable(a.at(8), p, in);
         a.at(8)->setText(p && p->board()->customizing() ? q("Done C&ustomizing") : q("C&ustomize Cards"));
-        menus::setAvailable(a.at(9), !g->isUsual(), q("The cards are as they were at the start."));
+        menus::setAvailable(a.at(9), !g->isUsual() && !g->isLocked(), g->isLocked() ? q("The cards are locked: Lock Cards is on, at the top right.") : q("The cards are as they were at the start."));
         menus::setAvailable(a.at(11), m_c->state() == P::Ready && m_c->isAdmin(), m_c->state() == P::Ready ? q("Only administrators can do that.") : in);
         menus::setAvailable(a.at(13), m_c->isSignedIn(), q("Nobody is signed in."));
     });
@@ -575,7 +642,7 @@ JellyfinPage::~JellyfinPage()
 {
     qApp->removeEventFilter(this);
     // Its places ask through the client: they go first.
-    for (JellyPlace* p : std::as_const(m_made)) p->disconnect();
+    for (JellyPlace* p : std::as_const(m_made)) p->disconnect(this);
     m_c->disconnect();
 }
 
@@ -593,7 +660,7 @@ JellyPlace* JellyfinPage::made(const QString& kind)
     else if (kind == QLatin1String("title")) p = new TitlePlace(*m_c, m_s, *m_do);
     else if (kind == QLatin1String("episode")) p = new EpisodePlace(*m_c, m_s, *m_do);
     else if (kind == QLatin1String("show")) p = new ShowPlace(*m_c, m_s, *m_do);
-    else if (kind == QLatin1String("set")) p = new SetPlace(*m_c, m_s, *m_do);
+    else if (kind == QLatin1String("set") || kind == QLatin1String("person")) p = new SetPlace(*m_c, m_s, *m_do, kind == QLatin1String("person"));
     else p = jellyadmin::make(kind, *m_c, m_s, *m_do);
     if (!p) return nullptr;
     p->setProperty("kind", kind);
@@ -678,21 +745,30 @@ void JellyfinPage::showStop()
     m_places->setCurrentWidget(p);
     if (kind == QLatin1String("library")) {
         Item view = s.item;
+        const QString id = rest.section(QLatin1Char('/'), 0, 0);  // ("<id>/new": what was added last at the top)
         if (s.place != QLatin1String("item")) {
+            at = kind + QLatin1Char('/') + id;
             for (const Item& v : m_c->views())
-                if (plainId(v.id) == plainId(rest)) view = v;
+                if (plainId(v.id) == plainId(id)) view = v;
+            const auto gone = [this, &id] { return std::none_of(m_c->libraries().begin(), m_c->libraries().end(), [&id](const Library& l) { return plainId(l.id) == plainId(id); }); };
+            if (view.id.isEmpty() && m_c->has(P::Libraries) && gone()) {     // removed or renamed since: there is no such library any more
+                m_way.removeAt(m_at--);
+                if (m_at < 0) go(q("home"));
+                else showStop();
+                return;
+            }
             if (view.id.isEmpty()) {                              // one that this user doesn't see on Home
-                view.id = rest;
+                view.id = id;
                 view.type = q("CollectionFolder");
                 view.folder = true;
                 for (const Library& l : m_c->libraries()) {
-                    if (plainId(l.id) != plainId(rest)) continue;
+                    if (plainId(l.id) != plainId(id)) continue;
                     view.name = l.name;
                     view.collection = l.kind;
                 }
             }
         }
-        static_cast<LibraryPlace*>(p)->openLibrary(view);
+        static_cast<LibraryPlace*>(p)->openLibrary(view, s.place != QLatin1String("item") && rest.endsWith(QLatin1String("/new")));
     } else if (kind == QLatin1String("search")) {
         p->open(rest);
     } else if (kind == QLatin1String("show") && s.item.type == QLatin1String("Season")) {
@@ -737,6 +813,68 @@ void JellyfinPage::showStop()
         m_search->clear();
     }
     showHead();
+    showPath();
+}
+
+// "Back   TV Shows › Early Films › A Trip to the Moon": where a movie's or a show's page is, and the way back from it.
+void JellyfinPage::showPath()
+{
+    const bool item = m_at >= 0 && m_way.at(m_at).place == QLatin1String("item");
+    m_path->setVisible(item);
+    for (QShortcut* s : std::as_const(m_backKeys)) s->setEnabled(item && canGoBack());
+    if (!item) return;
+    const QColor ink = palette().color(QPalette::WindowText);
+    m_back->setIcon(icons::icon(q("back"), ink, 16));
+    m_back->setEnabled(canGoBack());
+    while (m_crumbs->count() > 3) {                               // (Back, the gap after it and the stretch at the end stay)
+        QLayoutItem* old = m_crumbs->takeAt(2);
+        if (QWidget* w = old->widget()) {
+            w->hide();
+            w->deleteLater();
+        }
+        delete old;
+    }
+    const auto put = [this](QWidget* w) { m_crumbs->insertWidget(m_crumbs->count() - 1, w); };
+    const auto crumb = [&](const QString& name, std::function<void()> run) {
+        if (m_crumbs->count() > 3) put(label(q("›"), "muted", false));
+        auto* b = new QToolButton;
+        b->setObjectName(q("crumb"));
+        b->setProperty("current", !run);
+        b->ensurePolished();
+        const QString text = b->fontMetrics().elidedText(name, Qt::ElideRight, 340);
+        b->setText(QString(text).replace(QLatin1Char('&'), QLatin1String("&&")));
+        if (text != name) b->setToolTip(name);
+        if (run) {
+            b->setCursor(Qt::PointingHandCursor);
+            connect(b, &QToolButton::clicked, this, run);
+        } else {
+            b->setAttribute(Qt::WA_TransparentForMouseEvents);
+            b->setFocusPolicy(Qt::NoFocus);
+        }
+        put(b);
+    };
+    // The last place that isn't a title: a library, a search, Home ...
+    for (int k = m_at - 1; k >= 0; --k) {
+        const QString from = m_way.at(k).place;
+        if (from == QLatin1String("item")) continue;
+        QString name = from.startsWith(QLatin1String("search/")) ? QStringLiteral("“%1”").arg(from.section(QLatin1Char('/'), 1)) : QString();
+        const QString entry = from.endsWith(QLatin1String("/new")) ? from.chopped(4) : from;
+        for (int i = 0; i < m_list->count() && name.isEmpty(); ++i)
+            if (m_list->item(i)->data(Qt::UserRole).toString() == entry) name = m_list->item(i)->text();
+        if (!name.isEmpty()) crumb(name, [this, from] { go(from); });
+        break;
+    }
+    const auto* now = qobject_cast<ItemPlace*>(m_places->currentWidget());
+    const Item i = now && !now->item().id.isEmpty() ? now->item() : m_way.at(m_at).item;
+    if (i.type == QLatin1String("Episode") && !i.series.isEmpty() && !i.seriesId.isEmpty())
+        crumb(i.series, [this, i] {
+            Item show;
+            show.id = i.seriesId;
+            show.type = q("Series");
+            show.name = i.series;
+            open(show);
+        });
+    crumb(i.name, {});
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -749,13 +887,11 @@ void JellyfinPage::showState()
     QWidget* w = state == P::SignedOut ? static_cast<QWidget*>(m_signIn) : views ? m_body : m_notice;
     m_top->setVisible(state != P::SignedOut);
     if (w == m_notice) {
-        const QString why = state == P::Away ? m_c->problem() : m_c->problemOf(P::Views);
-        m_noticeText->setText(why.isEmpty() ? q("Asking Jellyfin…") : why + (state == P::Away ? q("\n\nPackrat tries again by itself.") : QString()));
+        const QString why = m_c->isRestarting() ? QString() : state == P::Away ? m_c->problem() : m_c->problemOf(P::Views);
+        m_noticeText->setText(m_c->isRestarting() ? q("Jellyfin is restarting…") : why.isEmpty() ? q("Asking Jellyfin…") : why + (state == P::Away ? q("\n\nPackrat tries again by itself.") : QString()));
         m_again->setVisible(!why.isEmpty());
         m_elsewhere->setVisible(!why.isEmpty());
     }
-    m_banner->setText(QStringLiteral("%1 Packrat tries again by itself.").arg(m_c->problem()));
-    m_bannerCard->setVisible(state == P::Away && w == m_body);
     m_stack->setCurrentWidget(w);
     if (state == P::SignedOut && isVisible()) m_signIn->opened();
     if (w == m_body) {
@@ -764,12 +900,16 @@ void JellyfinPage::showState()
             m_homeOf = now;
             if (JellyPlace* old = m_made.take(q("home"))) {
                 m_places->removeWidget(old);
-                old->disconnect();
+                old->disconnect(this);                            // (only from here: signedOut() says why)
                 old->deleteLater();
             }
         }
         showMenu();
-        const int width = qBound(kMenuLeast, m_s.panelWidth(q("jellyfin_menu"), kMenuWidth), kMenuMost);
+        // (until it is sized by hand, a library's longer name makes it a little wider)
+        int longest = 0;
+        for (int i = 0; i < m_list->count(); ++i) longest = qMax(longest, m_list->fontMetrics().horizontalAdvance(m_list->item(i)->text()));
+        const int usual = qBound(kMenuWidth, longest + 66, 220);
+        const int width = qBound(kMenuLeast, m_s.panelWidth(q("jellyfin_menu"), usual), kMenuMost);
         const bool right = m_sides->onRight(q("menu"));
         if (m_side->width() != width && !m_split->property("sized").toBool()) {
             m_split->setProperty("sized", true);
@@ -794,20 +934,25 @@ void JellyfinPage::showHead()
 {
     const P::State state = m_c->state();
     const Info& i = m_c->info();
-    tone(m_dot, state == P::Ready ? q("ok") : q("warn"));
+    const bool restarting = m_c->isRestarting(), away = state == P::Away && !restarting;
+    tone(m_dot, state == P::Ready && !restarting ? q("ok") : q("warn"));
     m_name->setText(i.name.isEmpty() ? QUrl(m_c->address()).host() : i.name);
     m_name->setToolTip(m_c->address());
-    const QString in = m_c->user().isEmpty() ? QString() : QStringLiteral("signed in as %1").arg(m_c->user());
-    m_about->setText(!m_said.isEmpty() ? m_said : i.version.isEmpty() ? in : QStringList{QStringLiteral("Jellyfin %1").arg(shortVersion(i.version)), in}.join(q(", ")));
+    const bool warns = restarting || away, restart = i.restartNeeded && m_c->isAdmin() && !warns;
+    // (beside Restart Needed there is less room in a small window: the version is in the tooltip then)
+    const QString version = restart || i.version.isEmpty() ? QString() : QStringLiteral("Jellyfin %1").arg(shortVersion(i.version));
+    const QString in = m_c->user().isEmpty() ? QString() : (version.isEmpty() ? QStringLiteral("Signed in as %1") : QStringLiteral("signed in as %1")).arg(m_c->user());
+    m_about->setText(restarting ? q("Jellyfin is restarting. That takes about a minute.") : away ? QStringLiteral("%1 Packrat tries again by itself.").arg(m_c->problem())
+                     : version.isEmpty() ? in : QStringList{version, in}.join(q(", ")));
     m_about->setToolTip(i.version.isEmpty() ? QString() : QStringLiteral("Jellyfin %1").arg(i.version));
-    const bool bad = !m_said.isEmpty() && m_problem;
-    if (m_about->objectName() != (bad ? QString() : q("muted"))) {
-        m_about->setObjectName(bad ? QString() : q("muted"));
-        m_about->setProperty("tone", bad ? q("err") : QString());
+    if (m_about->objectName() != (warns ? QString() : q("muted"))) {
+        m_about->setObjectName(warns ? QString() : q("muted"));
+        m_about->setProperty("tone", warns ? q("warn") : QString());
         m_about->style()->unpolish(m_about);
         m_about->style()->polish(m_about);
     }
-    m_restart->setVisible(i.restartNeeded);
+    m_now->setVisible(away);
+    m_restart->setVisible(restart);
     const JellyPlace* p = shown();
     const bool on = p && p->board()->customizing();
     m_customize->setText(on ? q("Done") : q("Customize"));
@@ -846,9 +991,9 @@ void JellyfinPage::showMenu()
     if (!m_c->isAdmin()) return;
     auto* head = new QListWidgetItem(q("ADMIN"), m_list);
     QFont f = m_list->font();
-    f.setPointSizeF(f.pointSizeF() * 0.83);
-    f.setWeight(QFont::DemiBold);
-    f.setLetterSpacing(QFont::AbsoluteSpacing, 0.5);
+    f.setPointSizeF(f.pointSizeF() * 0.82);                       // as SOURCES and LIBRARY in the sidebar
+    f.setBold(true);
+    f.setLetterSpacing(QFont::AbsoluteSpacing, 0.6);
     head->setFont(f);
     head->setFlags(Qt::NoItemFlags);
     head->setSizeHint(QSize(60, 34));
@@ -862,13 +1007,14 @@ void JellyfinPage::signedOut()
     m_at = -1;
     m_homeOf.clear();
     m_menuOf.clear();
-    m_said.clear();
     m_search->clear();
     m_s.jellyfinPlace.clear();
-    // What somebody else's sign-in showed isn't there for the next one.
+    // What somebody else's sign-in showed isn't there for the next one. They are cut off from this page only: a plain
+    // disconnect() also took away what tells the style sheet that a widget is gone, and the next change of the theme went to
+    // the ones deleted here (a crash, 2026-12-30).
     for (JellyPlace* p : std::as_const(m_made)) {
         m_places->removeWidget(p);
-        p->disconnect();
+        p->disconnect(this);
         p->deleteLater();
     }
     m_made.clear();
@@ -877,12 +1023,7 @@ void JellyfinPage::signedOut()
 
 void JellyfinPage::say(const QString& text, bool problem)
 {
-    if (text.isEmpty()) return;
-    m_said = text;
-    m_problem = problem;
-    if (problem) tell(text, QStringLiteral("err"));
-    m_saidTimer.start(problem ? 20000 : 12000);
-    showHead();
+    if (!text.isEmpty()) tell(text, problem ? QStringLiteral("err") : QStringLiteral("ok"));
 }
 
 void JellyfinPage::log(const QString& text, bool detailed)
@@ -892,6 +1033,7 @@ void JellyfinPage::log(const QString& text, bool detailed)
 
 QString JellyfinPage::statusText() const
 {
+    if (m_c->isRestarting()) return q("● Jellyfin Is Restarting");
     switch (m_c->state()) {
     case P::SignedOut: return q("● Not Signed In");
     case P::Asking: return q("● Asking Jellyfin");
@@ -901,7 +1043,7 @@ QString JellyfinPage::statusText() const
     return QStringLiteral("● %1").arg(m_c->info().name.isEmpty() ? q("Jellyfin") : m_c->info().name);
 }
 
-QString JellyfinPage::statusTone() const { return m_c->state() == P::Ready ? q("ok") : m_c->state() == P::SignedOut ? q("idle") : q("warn"); }
+QString JellyfinPage::statusTone() const { return m_c->isRestarting() || m_c->state() == P::Asking ? q("busy") : m_c->state() == P::Ready && !m_c->isRestarting() ? q("ok") : m_c->state() == P::SignedOut ? q("idle") : q("warn"); }
 
 // ---------------------------------------------------------------------------------------------------------------
 // What can be done
@@ -945,6 +1087,15 @@ void JellyfinPage::scanAll()
     });
 }
 
+void JellyfinPage::askRestart()
+{
+    auto* d = new AskDialog(q("Restart Jellyfin"), q("Restart"), window(), true);
+    d->setBusyText(q("Asking Jellyfin…"));
+    d->say(q("Jellyfin is away for about a minute. Whatever is being watched stops."));
+    d->setWork([this](P::Done done) { m_c->restart(done); });
+    d->open();
+}
+
 QMenu* JellyfinPage::moreMenu()
 {
     auto* m = new QMenu(this);
@@ -960,15 +1111,13 @@ QMenu* JellyfinPage::moreMenu()
     m->addAction(q("&Refresh"), this, &JellyfinPage::look);
     jellyparts::add(m, q("&Scan All Libraries"), admin, [this] { scanAll(); }, q("Looks for new, changed and removed files in every library."));
     m->addSeparator();
-    jellyparts::add(m, q("Restart &Jellyfin…"), admin, [this, ask] {
-        ask(q("Restart Jellyfin"), q("Jellyfin is away for about a minute. Whatever is being watched stops."), q("Restart"), [this](P::Done done) { m_c->restart(done); });
-    });
+    jellyparts::add(m, q("Restart &Jellyfin…"), admin, [this] { askRestart(); });
     jellyparts::add(m, q("Shut &Down Jellyfin…"), admin, [this, ask] {
         ask(q("Shut Down Jellyfin"), q("Nobody can watch until Jellyfin is started again on the server itself. In Docker it starts again by itself when its restart policy says so."), q("Shut Down"), [this](P::Done done) { m_c->shutDown(done); });
     });
     m->addSeparator();
     const JellyPlace* p = shown();
-    jellyparts::add(m, q("Reset &Layout"), !p ? q("There are no cards right now.") : p->board()->grid()->isUsual() ? q("The cards are as they were at the start.") : QString(), [this] {
+    jellyparts::add(m, q("Reset &Layout"), !p ? q("There are no cards right now.") : p->board()->grid()->isLocked() ? q("The cards are locked: Lock Cards is on, at the top right.") : p->board()->grid()->isUsual() ? q("The cards are as they were at the start.") : QString(), [this] {
         if (JellyPlace* now = shown()) now->board()->grid()->reset();
     });
     m->addSeparator();
@@ -984,7 +1133,9 @@ void JellyfinPage::setCardsLocked(bool locked)
 
 void JellyfinPage::applyLook()
 {
-    if (m_c->isSignedIn()) showMenu();                            // its icons are drawn in the theme's colors
+    if (!m_c->isSignedIn()) return;
+    showMenu();                                                   // its icons are drawn in the theme's colors
+    showPath();
 }
 
 void JellyfinPage::resetView()
@@ -1012,16 +1163,16 @@ void JellyfinPage::focusSearch()
     }
 }
 
-bool JellyfinPage::canClose()
+std::optional<Page::Unfinished> JellyfinPage::unfinished()
 {
     for (auto it = m_made.cbegin(); it != m_made.cend(); ++it) {
         if (!it.value()->isBusy()) continue;
         QString name = it.key();
         for (const jellyadmin::Entry& e : jellyadmin::entries())
             if (e.id == it.key()) name = e.name;
-        return asks::sure(this, {q("Quit without saving?"), QStringLiteral("The changes on Jellyfin's page %1 aren't saved.").arg(name), q("Quit Without Saving"), true, q("Quit")});
+        return Unfinished{q("Quit without saving?"), QStringLiteral("The changes on Jellyfin's page %1 aren't saved.").arg(name), q("Quit Without Saving")};
     }
-    return true;
+    return std::nullopt;
 }
 
 void JellyfinPage::saveState() { keepWidth(); }
@@ -1067,6 +1218,10 @@ bool JellyfinPage::eventFilter(QObject* o, QEvent* e)
                 return true;
             }
         }
+    }
+    if (o == m_search && e->type() == QEvent::ShortcutOverride && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+        e->accept();                                              // the field's own, below
+        return true;
     }
     if (o == m_search && e->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
         m_typed.stop();

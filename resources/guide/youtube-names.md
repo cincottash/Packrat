@@ -9,10 +9,10 @@ Each video gets a folder with its title, and its thumbnail as the poster. For a 
 ## TV Episodes
 The channel becomes a show: one season per year, one episode per video. For a library of the type **Shows**.
 `Orbital Workshop/Season 2026/Orbital Workshop - S2026E121401 - Building a Rocket Stove.mkv`
-## Change it
-**Naming** is in each channel's **Channel Settings**. What new channels start with is in **Settings**, **New Channels**.
+## Change It
+**Naming** is in each channel's **Channel Settings**. What new channels start with is in **Settings**, **Library**.
 open: youtube
-## What Jellyfin gets with it
+## What Jellyfin Gets with It
 A small file beside each video holds its title, description and date. Jellyfin reads them from there and looks nothing up. In **Settings**, **Library** you can turn it off, and the thumbnails too.
 
 ## Next Steps

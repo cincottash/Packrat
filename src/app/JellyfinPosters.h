@@ -13,6 +13,12 @@ class QLabel;
 class QToolButton;
 class QVariantAnimation;
 
+namespace posters {
+// On a picture: a star when it's a favorite, a tick when it was watched. And what is drawn where there is no picture.
+void marks(QPainter* p, const QRectF& picture, const core::jelly::Item& i, const QPalette& pal);
+void noPicture(QPainter* p, const QRectF& picture, const core::jelly::Item& i, const QPalette& pal);
+}  // namespace posters
+
 class Posters : public QListView {
     Q_OBJECT
 public:
@@ -31,6 +37,7 @@ public:
     void setPosterWidth(int px);                             // Grid: about so wide
     int posterWidth() const { return m_width; }
     void setChosen(const QString& id);                       // marked: the season whose episodes are shown
+    void reveal(const QString& id);                          // scrolled to, in the middle of a row
 
     std::function<QMenu*(const core::jelly::Item&)> menuFor;
     std::function<QPair<QString, QString>(const core::jelly::Item&)> words;   // the two lines, when they aren't the usual ones
@@ -70,6 +77,7 @@ protected:
 private:
     double ratio() const { return m_shape == Tall ? 2.0 / 3.0 : m_shape == Square ? 1.0 : 16.0 / 9.0; }
     int textHeight() const;
+    int rowWidth() const;                                    // Grid: what the list has for its pictures
     void fit();
     void setHover(int row);
     void askMore();

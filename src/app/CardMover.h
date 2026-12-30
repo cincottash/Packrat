@@ -10,14 +10,15 @@
 //
 // Locks: Lock Cards (setLocked) keeps every card still, as in Red Dawn and Mandelscape. A card locked on its own
 // (setCardLocked; the user, 2026-12-20: "I want to be able to lock individual cards on the page. You can fix them in
-// place while keeping some unlocked") can't be picked up, and keeps its place in its column (the same number of cards
-// above it) while the others are moved around it.
+// place while keeping some unlocked") can't be picked up, and no card is put above it: what is let go there lands under
+// it. When a card above it leaves, it moves up.
 //
 // Traps it handles (Red Dawn, lessons-learned 14.1): once the dragged card is hidden it no longer gets the mouse on a
 // real desktop, so a small widget on the window takes the mouse (grabMouse) before the card hides, and lets it go at
 // the drop. (Not the outline: it changes column, and a widget given a new parent loses the grab.)
 #pragma once
 
+#include <QAbstractScrollArea>
 #include <QElapsedTimer>
 #include <QHash>
 #include <QList>
@@ -50,6 +51,7 @@ public:
     void setCardLocked(const QString& title, bool locked);     // this card alone
     bool cardLocked(const QString& title) const;
     bool canMove(const QString& title) const;                  // neither lock is on
+    void setMain(const QString& title) { m_main = title; }     // the card whose column is the wide one
 
     QStringList order(const QString& column) const;            // card titles, top to bottom
     QString columnOf(const QString& title) const;              // the column a card is in now
@@ -62,6 +64,7 @@ public:
     bool dragging() const { return m_dragging != nullptr; }
     bool hasCards(const QString& column) const;                // one that isn't hidden by its page
     QString heldCard() const;                                  // the dragged one's title
+    QWidget* spot() const { return m_spot; }                   // the dashed place that stands for the dragged card
     QString spotColumn() const;                                // the column the dragged card would land in ("" without a drag)
     void cancel();                                             // the drag: everything back where it was
     void settle();                                             // ... and every card at its place, not on its way there
@@ -71,6 +74,8 @@ signals:
     void moved();                                              // a card was let go in another place (any column)
     void started();                                            // a card was picked up
     void ended();                                              // ... and let go, moved or not
+    // It was let go where it couldn't stay: the locked card of this title would have got another side or width.
+    void refused(const QString& locked);
 
 protected:
     bool eventFilter(QObject* watched, QEvent* e) override;
@@ -88,9 +93,9 @@ private:
         QWidget* widget = nullptr;
         QWidget* area = nullptr;
     };
-    struct Plan {                  // a column during a drag: its locked cards stay at their places
-        QList<QPair<int, QWidget*>> fixed;   // place in the column, card
-        QList<QWidget*> free;                // the others, in order (not the dragged card)
+    struct Plan {                  // a column during a drag
+        QList<QWidget*> cards;     // from the top, without the dragged one
+        int least = 0;             // the dragged one can't come above this place: a locked card is there
     };
     struct Spot {                  // where the dragged card would land
         int column = -1, slot = 0;
@@ -110,13 +115,14 @@ private:
     bool movable(QFrame* card) const;
     void showDraggable(QFrame* card);
     void place(int column, const QList<QWidget*>& seq);       // the column's layout gets these, from the top
-    static QList<QWidget*> compose(const QList<QPair<int, QWidget*>>& fixed, const QList<QWidget*>& free);
     void pointerMoved(const QPointF& global);
     void release(const QPointF& global);
     void handlePending();
     void start(QFrame* card, const QPointF& pressGlobal);
     int slot(int plan, const QPoint& global) const;
     Spot spotAt(const QPoint& global);
+    Spot wantedAt(const QPoint& global);                       // without the locked cards
+    QString heldBy(const Spot& s) const;                       // the locked card that stands against it
     QRect page() const;                                        // both columns together, on the screen
     bool anyShown(const Plan& p) const;
     void track(const QPointF& global);
@@ -136,6 +142,8 @@ private:
     QPointF m_pressAt;
     QFrame* m_dragging = nullptr;
     bool m_locked = false;
+    QString m_main;
+    QString m_refused;                         // the locked card in the way of where the pointer is
     QList<Plan> m_plans;                       // one per column, made when the drag starts
     Spot m_origin, m_at;
     int m_originStretch = 0;
@@ -145,6 +153,7 @@ private:
     QPointF m_lastGlobal;
     QPointer<QWidget> m_ghost;
     QFrame* m_spot = nullptr;
+    QList<QPair<QPointer<QAbstractScrollArea>, Qt::ScrollBarPolicy>> m_bars;   // as they were before the drag
     QPointer<QWidget> m_grabber;               // holds the mouse for the whole drag
     QHash<QWidget*, Slide> m_slides;
     QPointF m_pending;

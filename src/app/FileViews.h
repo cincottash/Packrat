@@ -25,15 +25,16 @@ enum class FileView { Details, List, Small, Medium, Large, ExtraLarge, Columns, 
 namespace fileviews {
 QString key(FileView v);                                  // "details", "large"...: kept in the settings
 FileView fromKey(const QString& key, FileView otherwise = FileView::Details);
-QString title(FileView v);                                // "Details", "Large Icons"...
+QString title(FileView v);                                // "List", "Large Icons"...
 QList<FileView> all();
 bool isIcons(FileView v);                                 // Small to Extra Large
-// Ctrl+wheel: up is larger. Details, List, Small, Medium, Large, Extra Large; Columns counts as List, Gallery as the
-// largest.
+// Ctrl+wheel: up is larger. The list, Small, Medium, Large, Extra Large; Names Only and Columns are beside the list,
+// Gallery is the largest.
 FileView stepped(FileView from, int steps);
 // The colors of a chosen row or tile, and of the one under the pointer.
 QColor chosenColor(const QPalette& pal);
 QColor hoverColor(const QPalette& pal);
+QColor raised(const QColor& c, const QPalette& pal);   // what lies on it: a little nearer to the text
 }  // namespace fileviews
 
 class RemoteModel : public QAbstractTableModel {
@@ -62,8 +63,11 @@ public:
     QVariant data(const QModelIndex& index, int role) const override;
     QVariant headerData(int section, Qt::Orientation o, int role) const override;
     void setKindHeader(const QString& h, const QString& time = QStringLiteral("Modified"));   // the Trash: "Was In", "Deleted"
+    bool isHidden(int row) const;
     void setCut(const QSet<QString>& paths);                  // cut, not pasted yet: shown faint
     bool isCut(int row) const { return !m_cut.isEmpty() && m_cut.contains(pathAt(row)); }
+    void setMarks(const QStringList& patterns) { m_marks = patterns; }   // a search's words, marked in the names it found
+    const QStringList& marks() const { return m_marks; }
 
 private:
     QList<core::RemoteEntry> m_entries;
@@ -71,12 +75,14 @@ private:
     QString m_kindHeader = QStringLiteral("Type"), m_timeHeader = QStringLiteral("Modified");
     QString m_folder;
     QSet<QString> m_cut;
+    QStringList m_marks;
     bool m_parentRow = false;
 };
 
 class RemoteSort : public QSortFilterProxyModel {   // ".." first, then folders, like File Explorer; the filter box
 public:
     using QSortFilterProxyModel::QSortFilterProxyModel;
+    void resort();                                            // in order again (the list itself doesn't when rows come and go)
     void setFilterText(const QString& text);
     void setShowHidden(bool on);
     void setParentShown(bool on);                             // ".." (not among the icons)
@@ -89,6 +95,7 @@ protected:
 private:
     void refilter();
     QString m_text;
+    QStringList m_patterns;
     bool m_hidden = false;
     bool m_parent = true;
 };
@@ -126,6 +133,7 @@ struct FileHooks {
     std::function<bool(int sourceRow)> isFolderRow;
     // The buttons of the row under the pointer ("download", "rename", "trash"), and a click on one (the row is chosen).
     std::function<QStringList()> rowActions;
+    std::function<QString(const QString& action)> rowActionTip;
     std::function<void(const QString& action)> onRowAction;
     // The keys of a file manager: Enter opens, Backspace goes up, F2 renames, Delete to the Trash, Shift+Delete for
     // good, Alt+Enter Properties, Esc chooses nothing. false: not one of them.
@@ -144,8 +152,11 @@ public:
     int dropRow() const { return m_dropRow; }                 // tests: the row highlighted under a drag
     void setBottomRoom(int px);                               // the last rows can be scrolled out from under a bar over the list
     QRect actionRect(int row, int i) const;                   // the i-th button of a row, in the viewport
+    // The picture and the name: pulling them drags the item, pulling the rest of the row draws a selection box.
+    QRect handleRect(int row) const;
 
 protected:
+    bool viewportEvent(QEvent* e) override;
     void keyPressEvent(QKeyEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;
     void mouseMoveEvent(QMouseEvent* e) override;
@@ -193,6 +204,9 @@ public:
 
     // For the delegate
     void paintItem(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const;
+
+signals:
+    void stepped(bool right);                                 // Columns: the keys Right and Left
 
 protected:
     void keyPressEvent(QKeyEvent* e) override;
@@ -243,6 +257,7 @@ public:
     void setPeek(const QString& folder);                      // the folder chosen: its contents at the right; "": none
     void setShowHidden(bool on);
     void forget();                                            // disconnected
+    bool shows(const QString& folder) { return side(folder) != nullptr; }
     QStringList shown() const;                                // tests: the folders whose columns are there, left to right
 
 signals:
@@ -260,6 +275,7 @@ private:
     Side* side(const QString& folder);
     Side make(const QString& folder);
     void place();
+    void step(bool right);                                    // the keys Right and Left: into the chosen folder, back out of it
     const FileHooks* m_hooks;
     Thumbs* m_thumbs;
     QWidget* m_row;
@@ -268,6 +284,7 @@ private:
     QList<Side> m_sides;                                      // the folders above, from the top
     Side m_peek;
     QString m_folder;
+    QHash<QString, QString> m_last;                           // what was chosen in a folder one went back out of
     bool m_hidden = false;
 };
 

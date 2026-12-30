@@ -1,5 +1,7 @@
 #include "PhoneTailscale.h"
 
+#include "AndroidSystem.h"
+
 #include "app/TailnetSample.h"
 #include "core/Format.h"
 #include "core/ServerCare.h"
@@ -27,8 +29,8 @@ const QString kSecret = QStringLiteral("tailscale-key");
 constexpr int kKeySoon = 14;                 // days before the key's end that the screen says so
 const QString kPhone = QStringLiteral("this phone");
 
-QString dayOf(const QDateTime& t) { return t.isValid() ? QLocale::system().toString(t.toLocalTime().date(), QLocale::ShortFormat) : QString(); }
-QString timeOf(const QDateTime& t) { return t.isValid() ? QLocale::system().toString(t.toLocalTime(), QLocale::ShortFormat) : QString(); }
+QString dayOf(const QDateTime& t) { return t.isValid() ? core::fmt::when(t) : QString(); }
+QString timeOf(const QDateTime& t) { return t.isValid() ? core::fmt::moment(t) : QString(); }
 
 QVariantMap action(const char* key, const QString& text, const char* icon, const QString& whyNot = QString(), bool danger = false)
 {
@@ -241,9 +243,12 @@ QString PhoneTailscale::keyNotice() const
 QVariantList PhoneTailscale::keyKinds() const
 {
     QVariantList l;
-    for (const ts::KeyKind& k : ts::keyKinds())
-        l << QVariantMap{{QStringLiteral("title"), k.title}, {QStringLiteral("about"), k.about}, {QStringLiteral("steps"), k.steps},
+    for (const ts::KeyKind& k : ts::keyKinds()) {
+        QStringList steps = k.steps;
+        steps.last() += QStringLiteral(" It starts with %1.").arg(k.begins);
+        l << QVariantMap{{QStringLiteral("title"), k.title}, {QStringLiteral("about"), k.about}, {QStringLiteral("steps"), steps},
                          {QStringLiteral("page"), QLatin1String(k.page)}, {QStringLiteral("button"), k.button}};
+    }
     return l;
 }
 
@@ -333,13 +338,13 @@ QVariantMap PhoneTailscale::notices() const
     for (auto it = needsKey.begin(); it != needsKey.end(); ++it) {
         const Tailnet::Part first = partsOf(it.key()).first();
         all[it.key()] = !hasKey() ? it.value() : m_net.has(first) ? QString()
-                        : m_net.isLoading(first) || m_net.problem(first).isEmpty() ? QStringLiteral("Asking Tailscale...") : m_net.problem(first);
+                        : m_net.isLoading(first) || m_net.problem(first).isEmpty() ? QStringLiteral("Asking Tailscale…") : m_net.problem(first);
     }
     QString none;
     if (m_net.machines().isEmpty())
-        none = m_net.isLoading(Tailnet::Machines) ? QStringLiteral("Asking Tailscale...")
+        none = m_net.isLoading(Tailnet::Machines) ? QStringLiteral("Asking Tailscale…")
                : hasKey() ? m_net.problem(Tailnet::Machines)
-               : m_server.isOn() ? (m_network.serverTailscale().isEmpty() ? QStringLiteral("Asking your server...") : m_network.serverTailscale())
+               : m_server.isOn() ? (m_network.serverTailscale().isEmpty() ? QStringLiteral("Asking your server…") : m_network.serverTailscale())
                                  : QStringLiteral("Your machines are shown here once the app is connected to your server, or to Tailscale with a key.");
     else if (m_machines.isEmpty())
         none = QStringLiteral("No machines found.");
@@ -456,7 +461,7 @@ void PhoneTailscale::fillMachine()
         const core::SshProfile p = serverOf(m);
         QVariantList facts;
         for (const auto& f : ts::facts(m, p.name.isEmpty() ? QString() : QStringLiteral("%1 in " APP_NAME).arg(p.name), true)) {
-            const bool soon = f.first == QLatin1String("Sign-In Ends") && (m.expired() || m.expiresSoon());
+            const bool soon = f.first.startsWith(QLatin1String("Sign-In End")) && (m.expired() || m.expiresSoon());
             const bool copies = f.first == QLatin1String("Address") || f.first == QLatin1String("IPv6") || f.first == QLatin1String("Name");
             facts << QVariantMap{{QStringLiteral("name"), f.first}, {QStringLiteral("value"), f.second}, {QStringLiteral("copies"), copies},
                                  {QStringLiteral("tone"), soon ? QStringLiteral("warn") : f.first == QLatin1String("Status") && m.online ? QStringLiteral("ok") : QString()}};
@@ -483,7 +488,7 @@ void PhoneTailscale::test()
 {
     const Machine m = m_net.machine(m_open);
     if (m.name.isEmpty() || m.self || m.ip.isEmpty()) return;
-    setTest(QStringLiteral("Asking %1...").arg(m.name), 0);
+    setTest(QStringLiteral("Asking %1…").arg(m.name), 0);
     const int round = m_testRound;
     const core::SshProfile p = serverOf(m);
     if (!p.name.isEmpty()) {                                         // one of the app's servers: straight from this phone, at the port it signs in at
@@ -602,27 +607,27 @@ QVariantList PhoneTailscale::actions(const QString& kind, const QString& id) con
         if (!m.authorized) l << action("approve", QStringLiteral("Approve"), "check", core);
         l << action("copy", QStringLiteral("Copy Address"), "copy");
         if (!m.dnsName.isEmpty()) l << action("copyName", QStringLiteral("Copy Name"), "copy");
-        l << action("use", QStringLiteral("Use for Server..."), "servers", m.self ? QStringLiteral("It's this phone.") : m_store.servers().isEmpty() ? QStringLiteral("Add a server first.") : QString());
-        l << action("rename", QStringLiteral("Rename..."), "edit", core);
-        l << action("routes", QStringLiteral("Review Routes..."), "network", routes);
-        l << action("tags", QStringLiteral("Tags..."), "bookmark", core);
-        l << action("address", QStringLiteral("Change Address..."), "home", core);
-        l << action("share", QStringLiteral("Share..."), "open", m.external ? ts::kTheirs : !hasKey() ? core : m_net.isPersonal() ? QString()
+        l << action("use", QStringLiteral("Use for Server…"), "servers", m.self ? QStringLiteral("It's this phone.") : m_store.servers().isEmpty() ? QStringLiteral("Add a server first.") : QString());
+        l << action("rename", QStringLiteral("Rename…"), "rename", core);
+        l << action("routes", QStringLiteral("Review Routes…"), "network", routes);
+        l << action("tags", QStringLiteral("Tags…"), "bookmark", core);
+        l << action("address", QStringLiteral("Change Address…"), "home", core);
+        l << action("share", QStringLiteral("Share…"), "open", m.external ? ts::kTheirs : !hasKey() ? core : m_net.isPersonal() ? QString()
                        : QStringLiteral("Tailscale lets only an access token share a machine, not a trust credential."));
-        l << action("end", QStringLiteral("End Its Sign-In..."), "lock", key, true);
-        l << action("remove", QStringLiteral("Remove From Tailscale..."), "trash", core, true);
+        l << action("end", QStringLiteral("End Its Sign-In…"), "lock", key, true);
+        l << action("remove", QStringLiteral("Remove From Tailscale…"), "trash", core, true);
     } else if (kind == QLatin1String("use")) {
         const Machine m = m_net.machine(id);
         for (const core::SshProfile& p : m_store.servers()) l << choice(p.name, p.name, p.tailscaleHost == m.ip);
     } else if (kind == QLatin1String("service")) {
         const QString why = m_net.whyNot("services");
-        l << action("copy", QStringLiteral("Copy Address"), "copy") << action("copyName", QStringLiteral("Copy Name"), "copy") << action("change", QStringLiteral("Change..."), "edit", why)
-          << action("remove", QStringLiteral("Remove..."), "trash", why, true);
+        l << action("copy", QStringLiteral("Copy Address"), "copy") << action("copyName", QStringLiteral("Copy Name"), "copy") << action("change", QStringLiteral("Change…"), "edit", why)
+          << action("remove", QStringLiteral("Remove…"), "trash", why, true);
     } else if (kind == QLatin1String("nameserver") || kind == QLatin1String("split") || kind == QLatin1String("searchDomain")) {
         l << action("copy", QStringLiteral("Copy"), "copy") << action("remove", QStringLiteral("Remove"), "trash", m_net.whyNot("dns"), true);
     } else if (kind == QLatin1String("addNameserver")) {
         for (const ts::KnownResolver& k : ts::knownResolvers()) l << choice(k.name, QStringLiteral("%1 (%2)").arg(k.name, k.addresses.first()), false);
-        l << choice(QStringLiteral("other"), QStringLiteral("Another..."), false);
+        l << choice(QStringLiteral("other"), QStringLiteral("Another…"), false);
     } else if (kind == QLatin1String("user")) {
         ts::User u;
         for (const ts::User& one : m_net.users())
@@ -631,10 +636,10 @@ QVariantList PhoneTailscale::actions(const QString& kind, const QString& id) con
                             : u.type == QLatin1String("shared") ? QStringLiteral("Not a member: a machine was shared with them.") : m_net.whyNot("users");
         l << action("copy", QStringLiteral("Copy Email"), "copy", u.login.isEmpty() ? QStringLiteral("It isn't known.") : QString());
         if (u.status == QLatin1String("needs-approval")) l << action("approve", QStringLiteral("Approve"), "check", why);
-        l << action("role", QStringLiteral("Role..."), "key", why);
+        l << action("role", QStringLiteral("Role…"), "key", why);
         if (u.status == QLatin1String("suspended")) l << action("restore", QStringLiteral("Restore"), "undo", why);
-        else l << action("suspend", QStringLiteral("Suspend..."), "stop", why, true);
-        l << action("remove", QStringLiteral("Remove..."), "trash", why, true);
+        else l << action("suspend", QStringLiteral("Suspend…"), "stop", why, true);
+        l << action("remove", QStringLiteral("Remove…"), "trash", why, true);
     } else if (kind == QLatin1String("role")) {
         QString now;
         for (const ts::User& one : m_net.users())
@@ -658,14 +663,14 @@ QVariantList PhoneTailscale::actions(const QString& kind, const QString& id) con
         QString of;
         for (const ts::Key& k : m_net.keys())
             if (k.id == id) of = k.kind;
-        l << action("remove", QStringLiteral("Remove..."), "trash",
+        l << action("remove", QStringLiteral("Remove…"), "trash",
                     m_net.whyNot(of == QLatin1String("auth") ? "auth_keys" : of == QLatin1String("api") ? "api_access_tokens" : "oauth_keys"), true);
     } else if (kind == QLatin1String("webhook")) {
         const QString why = m_net.whyNot("webhooks");
-        l << action("test", QStringLiteral("Send a Test"), "upload", why) << action("remove", QStringLiteral("Remove..."), "trash", why, true);
+        l << action("test", QStringLiteral("Send a Test"), "upload", why) << action("remove", QStringLiteral("Remove…"), "trash", why, true);
     } else if (kind == QLatin1String("ownKey")) {
-        l << action("new", QStringLiteral("Use Another Key..."), "key") << action("site", QStringLiteral("Open Tailscale's Website"), "open")
-          << action("forget", QStringLiteral("Forget the Key..."), "trash", QString(), true);
+        l << action("new", QStringLiteral("Use Another Key…"), "key") << action("site", QStringLiteral("Open Tailscale's Website"), "open")
+          << action("forget", QStringLiteral("Forget the Key…"), "trash", QString(), true);
     }
     return l;
 }
@@ -693,7 +698,7 @@ void PhoneTailscale::once(const QString& title, const QString& text, const QStri
     m_ask(Question{title, text + QStringLiteral("\n\n") + secret, {}, {}, {QStringLiteral("Copy"), QStringLiteral("Close")}, false}, [this, secret](int button, const QString&) {
         if (button != 0) return;
         QGuiApplication::clipboard()->setText(secret);
-        emit said(QStringLiteral("Copied."));
+        if (!android_system::showsWhatWasCopied()) emit said(QStringLiteral("Copied."));
     });
 }
 
@@ -827,7 +832,7 @@ void PhoneTailscale::act(const QString& kind, const QString& id, const QString& 
         }
         if (key == QLatin1String("signInDays")) {
             f.title = QStringLiteral("How Long a Sign-In Lasts");
-            f.text = QStringLiteral("After that somebody signs in on the machine again. For a server, Key Never Expires is the better way.");
+            f.text = QStringLiteral("After that somebody signs in on the machine again. For a server, Sign-In Never Ends is the better way.");
             f.yes = QStringLiteral("Save");
             f.done = QStringLiteral("A new sign-in lasts that long now.");
             f.fields << numberField("days", QStringLiteral("Days"), m_net.options().value(QLatin1String("devicesKeyDurationDays")).toInt(180), QStringLiteral("1 to 180"));

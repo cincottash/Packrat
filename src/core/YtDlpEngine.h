@@ -5,6 +5,7 @@
 
 #include "Engine.h"
 
+#include <QJsonObject>
 #include <QHash>
 #include <QProcess>
 #include <functional>
@@ -26,7 +27,7 @@ public:
     bool isSample() const override { return false; }
     void setTools(const ToolPaths& t) { m_tools = t; }
     const ToolPaths& tools() const { return m_tools; }
-    void setWorkFolder(const QString& dir) { m_work = dir; }   // yt-dlp's info files, read and deleted at once
+    void setWorkFolder(const QString& dir);   // yt-dlp's info files, read and deleted at once
 
     void lookUp(const QString& url) override;
     void check(const Channel& c) override;
@@ -64,7 +65,7 @@ public:
     static int tidySubtitles(const QString& videoFile);
     // TV naming: "Show - S2013E090300 - Title [id].mkv" (and its own files) becomes "Show - S2013E090301 - Title.mkv",
     // the first place of that day not taken in the season's folder. Returns the place.
-    static int settleEpisode(QString* videoFile, const QString& videoId);
+    static int settleEpisode(QString* videoFile, const QString& videoId, bool replace = false);
     // fetchDetails' command line for some videos, and one line of its output: "[yta-info] <id> <seconds> <yyyymmdd>"
     // ("NA" for what yt-dlp doesn't know).
     static QStringList detailsArgs(const QStringList& videoIds, const EngineOptions& o);
@@ -87,6 +88,16 @@ private:
         QByteArray outBuf;
         bool cancelled = false;
     };
+    // Download Again: the file from before steps aside ("<file>.before") while the new one is fetched. It goes for good only
+    // when the new one is complete; after a failure, a pause or Stop it gets its name back, and after a crash at the next start
+    // (the list of them is in the work folder). yt-dlp's own --force-overwrites deletes the old file first: a download that
+    // failed then would have lost the video.
+    bool setAside(const QString& file);
+    bool putBack(const QString& file);            // false: not possible now (its drive is away), tried again later
+    void dropAside(const QString& file);
+    void putBackLeftOvers();
+    QJsonObject asides() const;                   // file -> its name meanwhile
+    void saveAsides(const QJsonObject& list) const;
     struct Listing;
     QProcess* newProcess();
     void list(const QString& baseUrl, std::function<void(bool, const Channel&, const QString&)> done);

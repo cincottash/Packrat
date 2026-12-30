@@ -17,6 +17,8 @@ struct QbtTorrent {
     double progress = 0, ratio = 0;
     int seeds = 0, peers = 0;
     QDateTime added;
+    bool knowsFiles = false;    // the engine told which files aren't complete ...
+    QStringList unfinished;     // ... these (absolute); else it is all of contentPath until isDone()
     bool isPaused() const;      // stopped or paused, in qBittorrent 4 or 5
     bool isDone() const { return progress >= 1.0; }
     QString stateText() const;  // plain words: "Downloading", "Seeding", "Paused", "Stalled"...
@@ -24,6 +26,10 @@ struct QbtTorrent {
 QList<QbtTorrent> parseQbtTorrents(const QByteArray& json);
 // "v5.0.3" -> 5
 int qbtMajorVersion(const QString& version);
+
+// What can't be a name at DuckDNS, in words; empty: fine. Several with commas. checked: only asked where it points, so any
+// address of the user's own will do ("home.example.org"); else DuckDNS is told, which knows only its own names.
+QString duckNameProblem(const QString& names, bool checked);
 
 struct TailscaleDevice {
     QString name, dnsName, ip, os;

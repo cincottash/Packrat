@@ -1,6 +1,8 @@
 #include "PathBar.h"
 
 #include "FileIcons.h"
+#include "FilesChrome.h"
+#include "core/NaturalOrder.h"
 #include "core/Ssh.h"
 
 #include <QAbstractItemView>
@@ -12,6 +14,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMimeData>
+#include <QPainter>
 #include <QStackedLayout>
 #include <QStringListModel>
 #include <QStyle>
@@ -68,12 +71,7 @@ PathBar::PathBar(QWidget* parent) : QFrame(parent)
     m_completer->setMaxVisibleItems(12);
     m_edit->setCompleter(m_completer);
     connect(m_edit, &QLineEdit::textEdited, this, [this](const QString& text) {
-        if (property("bad").toBool()) {
-            setProperty("bad", false);
-            m_edit->setToolTip(QString());
-            style()->unpolish(this);
-            style()->polish(this);
-        }
+        setBad(false);
         const QString folder = text.left(text.lastIndexOf(QLatin1Char('/')) + 1);
         if (m_asked && folder == m_suggestedFor) return;
         m_asked = true;
@@ -91,7 +89,14 @@ void PathBar::refuse(const QString& typed, const QString& why)
     edit();
     m_edit->setText(typed);
     m_edit->setToolTip(why);
-    setProperty("bad", true);
+    setBad(true);
+}
+
+void PathBar::setBad(bool on)
+{
+    if (property("bad").toBool() == on) return;
+    setProperty("bad", on);
+    if (!on) m_edit->setToolTip(QString());
     style()->unpolish(this);
     style()->polish(this);
 }
@@ -113,20 +118,22 @@ void PathBar::setPlace(const QString& name, const QString& icon)
 {
     setPath(QString());
     m_place->setText(name);
-    m_place->setIcon(icons::icon(icon, palette().color(QPalette::PlaceholderText), 16));
-    m_place->setIconSize(QSize(16, 16));
+    // The picture is wider than the icon: a little room before the name, which Qt doesn't leave.
+    QPixmap pm(QSize(24, 16) * devicePixelRatioF());
+    pm.setDevicePixelRatio(devicePixelRatioF());
+    pm.fill(Qt::transparent);
+    QPainter p(&pm);
+    p.drawPixmap(0, 0, icons::pixmap(icon, palette().color(QPalette::PlaceholderText), 16, devicePixelRatioF()));
+    p.end();
+    m_place->setIcon(pm);
+    m_place->setIconSize(QSize(24, 16));
     m_place->show();
 }
 
 void PathBar::edit()
 {
     m_asked = false;
-    if (property("bad").toBool()) {
-        setProperty("bad", false);
-        m_edit->setToolTip(QString());
-        style()->unpolish(this);
-        style()->polish(this);
-    }
+    setBad(false);
     m_edit->setText(m_path);
     m_stack->setCurrentWidget(m_edit);
     m_edit->setFocus();
@@ -136,6 +143,7 @@ void PathBar::edit()
 void PathBar::setPath(const QString& path)
 {
     m_path = path;
+    setBad(false);
     m_place->hide();
     if (editing()) m_stack->setCurrentWidget(m_crumbPage);
     rebuild();
@@ -155,7 +163,7 @@ void PathBar::setLook(bool quiet, const QString& serverName)
 void PathBar::dressRoot(QToolButton* b)
 {
     const bool text = m_quiet && !m_server.isEmpty();
-    b->setText(text ? m_server : QStringLiteral("/"));
+    b->setText(text ? PopMenu::plain(m_server) : QStringLiteral("/"));
     b->setToolButtonStyle(text ? Qt::ToolButtonTextOnly : Qt::ToolButtonIconOnly);
     b->setIconSize(QSize(16, 16));
     if (!text) b->setIcon(icons::icon(QStringLiteral("drive"), palette().color(QPalette::PlaceholderText), 16));
@@ -197,7 +205,7 @@ void PathBar::rebuild()
         const QString f = folders.at(i);
         auto* b = new QToolButton;
         b->setObjectName(QStringLiteral("crumb"));
-        b->setText(f == QLatin1String("/") ? QStringLiteral("/") : f.section(QLatin1Char('/'), -1));
+        b->setText(f == QLatin1String("/") ? QStringLiteral("/") : PopMenu::plain(f.section(QLatin1Char('/'), -1)));
         b->setToolTip(f == QLatin1String("/") ? QStringLiteral("The whole server (/)") : f);
         if (f == QLatin1String("/")) dressRoot(b);
         b->setProperty(kFolderProp, f);
@@ -224,14 +232,21 @@ void PathBar::rebuild()
 QMenu* PathBar::childrenMenu(const QString& folder, const QStringList& names)
 {
     if (m_childMenu) m_childMenu->deleteLater();
-    m_childMenu = new QMenu(this);
+    auto* menu = new PopMenu(this);
+    m_childMenu = menu;
     QStringList sorted = names;
-    std::sort(sorted.begin(), sorted.end(), [](const QString& a, const QString& b) { return a.compare(b, Qt::CaseInsensitive) < 0; });
+    std::sort(sorted.begin(), sorted.end(), [](const QString& a, const QString& b) { return core::naturalCompare(a, b) < 0; });
     for (const QString& n : std::as_const(sorted)) {
         const QString to = core::joinRemote(folder, n);
-        m_childMenu->addAction(n, this, [this, to] { emit openPath(to); });
+        QAction* a = menu->add(QStringLiteral("folder"), PopMenu::plain(n), [this, to] { emit openPath(to); });
+        if (to == m_path || m_path.startsWith(to + QLatin1Char('/'))) {   // the one that is open now
+            QFont f = menu->font();
+            f.setWeight(QFont::Bold);
+            a->setFont(f);
+            a->setIcon(icons::icon(QStringLiteral("folder"), icons::colorOf(core::files::Kind::Folder, window()->palette()), 16));
+        }
     }
-    if (sorted.isEmpty()) m_childMenu->addAction(QStringLiteral("No Folders Inside"))->setEnabled(false);
+    if (sorted.isEmpty()) menu->addAction(QStringLiteral("No Folders Inside"))->setEnabled(false);
     return m_childMenu;
 }
 
@@ -253,7 +268,7 @@ void PathBar::fit()
     if (!m_buttons.isEmpty()) {   // the folder shown is always there: a name too long for the bar is shortened
         QToolButton* last = m_buttons.last();
         const QString f = last->property(kFolderProp).toString();
-        const QString name = f == QLatin1String("/") ? last->text() : f.section(QLatin1Char('/'), -1);
+        const QString name = f == QLatin1String("/") ? last->text() : PopMenu::plain(f.section(QLatin1Char('/'), -1));
         last->setText(name);
         last->ensurePolished();
         if (const int over = last->sizeHint().width() + m_arrows.last()->sizeHint().width() - room; over > 0 && room > 0)
@@ -274,7 +289,7 @@ void PathBar::fit()
         m_arrows.at(i)->setVisible(shown);
         if (!shown) {
             const QString f = m_buttons.at(i)->property(kFolderProp).toString();
-            menu->addAction(f, this, [this, f] { emit openPath(f); });
+            menu->addAction(PopMenu::picture(QStringLiteral("folder")), PopMenu::plain(f), this, [this, f] { emit openPath(f); });
         }
     }
     m_more->setVisible(firstShown > 0);
@@ -297,12 +312,16 @@ bool PathBar::eventFilter(QObject* watched, QEvent* e)
 {
     if (watched == m_edit) {
         if (e->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(e)->key() == Qt::Key_Escape) {
+            setBad(false);
             m_stack->setCurrentWidget(m_crumbPage);
+            emit left();
             return true;
         }
         // (the list of suggestions takes the focus for a moment)
-        if (e->type() == QEvent::FocusOut && editing() && static_cast<QFocusEvent*>(e)->reason() != Qt::PopupFocusReason && !m_completer->popup()->isVisible())
+        if (e->type() == QEvent::FocusOut && editing() && static_cast<QFocusEvent*>(e)->reason() != Qt::PopupFocusReason && !m_completer->popup()->isVisible()) {
+            setBad(false);
             m_stack->setCurrentWidget(m_crumbPage);
+        }
         return false;
     }
     auto* b = qobject_cast<QToolButton*>(watched);

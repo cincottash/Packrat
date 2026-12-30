@@ -1,5 +1,6 @@
 #include "JellyfinPlaces.h"
 
+#include "DashParts.h"
 #include "Dashboard.h"
 #include "MenuHelp.h"
 #include "TailscaleDialogs.h"
@@ -13,12 +14,18 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPainter>
 #include <QProcess>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QRegularExpression>
+#include <QRegularExpressionValidator>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QStyle>
+#include <QStyledItemDelegate>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -32,6 +39,49 @@ QString q(const char* s) { return QString::fromUtf8(s); }
 constexpr int kAtMost = 150;                                      // songs or episodes given to a player at once
 
 bool isSeries(const Item& i) { return i.type == QLatin1String("Series"); }
+// What a title may be, in the list of Fix Match: its name and year in bold with who says so at the right, and in grey what it
+// is about.
+class MatchLook : public QStyledItemDelegate {
+public:
+    explicit MatchLook(const QList<Match>* all, QObject* parent) : QStyledItemDelegate(parent), m_all(all) {}
+    QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex&) const override { return QSize(200, QFontMetrics(o.font).height() * 3 + 18); }
+    void paint(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& at) const override
+    {
+        if (at.row() >= m_all->size()) return;
+        const Match& m = m_all->at(at.row());
+        const bool on = o.state & QStyle::State_Selected;
+        const QPalette& pal = o.palette;
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        if (on || (o.state & QStyle::State_MouseOver)) {
+            p->setPen(Qt::NoPen);
+            p->setBrush(on ? pal.color(QPalette::Highlight) : dash::thin(pal, 0.07));
+            p->drawRoundedRect(o.rect.adjusted(2, 1, -2, -1), 5, 5);
+        }
+        const QColor ink = on ? pal.color(QPalette::HighlightedText) : pal.color(QPalette::WindowText), pale = on ? ink : dash::tone(pal, QStringLiteral("muted"));
+        const QRect r = o.rect.adjusted(12, 7, -12, -7);
+        const QFontMetrics fm(o.font);
+        p->setPen(pale);
+        p->drawText(QRect(r.left(), r.top(), r.width(), fm.height()), Qt::AlignRight | Qt::AlignVCenter, m.from);
+        QFont bold = o.font;
+        bold.setWeight(QFont::DemiBold);
+        const int room = r.width() - fm.horizontalAdvance(m.from) - 16;
+        p->setFont(bold);
+        p->setPen(ink);
+        p->drawText(QRect(r.left(), r.top(), room, fm.height()), Qt::AlignLeft | Qt::AlignVCenter, QFontMetrics(bold).elidedText(at.data().toString(), Qt::ElideRight, room));
+        p->setFont(o.font);
+        p->setPen(pale);
+        // Two lines of it, the second cut off where it ends.
+        const QString about = m.about.isEmpty() ? QStringLiteral("No description.") : m.about.simplified();
+        const QRect two(r.left(), r.top() + fm.height() + 3, r.width(), fm.height() * 2);
+        p->drawText(two, Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, fm.elidedText(about, Qt::ElideRight, r.width() * 2 - 40));
+        p->restore();
+    }
+
+private:
+    const QList<Match>* m_all;
+};
+
 bool isMany(const Item& i) { return i.type == QLatin1String("MusicAlbum") || i.type == QLatin1String("Playlist") || i.type == QLatin1String("BoxSet") || i.type == QLatin1String("Season") || i.type == QLatin1String("MusicArtist"); }
 
 }  // namespace
@@ -197,6 +247,8 @@ void JellyActions::setPlayed(const Item& i, bool on)
         if (on) now.unplayed = 0;
         else if (now.folder) now.unplayed = qMax(1, now.children);
         emit self->changed(now);
+        const bool sound = i.type == QLatin1String("MusicAlbum") || i.type == QLatin1String("Audio");
+        emit self->said(QStringLiteral("%1 is marked as %2 now.").arg(i.name, sound ? on ? q("played") : q("not played") : on ? q("watched") : q("unwatched")), false);
     });
 }
 
@@ -208,6 +260,7 @@ void JellyActions::setFavorite(const Item& i, bool on)
         Item now = i;
         now.favorite = on;
         emit self->changed(now);
+        emit self->said(on ? QStringLiteral("%1 is one of your favorites now.").arg(i.name) : QStringLiteral("%1 isn't a favorite any more.").arg(i.name), false);
     });
 }
 
@@ -243,13 +296,20 @@ QMenu* JellyActions::menuFor(const Item& i)
         m->addAction(i.favorite ? q("Remove From &Favorites") : q("Add to &Favorites"), m, [this, i] { setFavorite(i, !i.favorite); });
         m->addSeparator();
         add(m, q("Show in F&iles"), m_c.isAdmin() || !i.path.isEmpty() ? QString() : q("Jellyfin tells the folder only to administrators."), [this, i] { showInFiles(i); }, q("Opens its folder on the Files page."));
-        const QString admin = m_c.isAdmin() ? QString() : q("Only an administrator can do that.");
-        if (canMatch(i)) add(m, q("Fix &Match…"), admin, [this, i] { fixMatch(i); }, q("Choose which title this is, when Jellyfin took it for another one."));
+    }
+    addOthers(m, i);
+    return m;
+}
+
+void JellyActions::addOthers(QMenu* m, const Item& i)
+{
+    const QString admin = m_c.isAdmin() ? QString() : q("Only administrators can do that.");
+    if (canMatch(i)) add(m, q("Fix &Match…"), admin, [this, i] { fixMatch(i); }, q("Choose which title this is, when Jellyfin took it for another one."));
+    if (i.type != QLatin1String("Person")) {
         add(m, q("&Refresh…"), admin, [this, i] { refresh(i); }, q("Jellyfin looks for its facts and pictures again."));
         m->addSeparator();
     }
-    m->addAction(q("Open in the &Browser"), m, [this, i] { openInBrowser(i.id); });
-    return m;
+    m->addAction(q("Open in &Browser"), m, [this, i] { openInBrowser(i.id); });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -287,15 +347,16 @@ void JellyActions::fixMatch(const Item& i)
 {
     auto* d = new AskDialog(QStringLiteral("Fix the Match of %1").arg(heading(i)), q("Use This One"), m_page->window());
     d->setObjectName(q("fixMatch"));
-    d->setBusyText(q("Jellyfin is fetching its facts and pictures…"));
+    d->setBusyText(q("Jellyfin is fetching its facts and pictures. That can take half a minute…"));
     d->setMinimumWidth(620);
     if (!i.path.isEmpty()) d->say(i.path, true);
     auto* form = new QFormLayout;
     auto* name = new QLineEdit(i.name);
     auto* year = new QLineEdit(i.year > 0 ? QString::number(i.year) : QString());
+    year->setValidator(new QRegularExpressionValidator(QRegularExpression(q("\\d{0,4}")), year));
     auto* id = new QLineEdit;
     id->setPlaceholderText(q("tt0017925, or its page's address"));
-    id->setToolTip(q("Finds exactly this one."));
+    id->setToolTip(q("Finds exactly this one, whatever the name is."));
     form->addRow(q("Name"), name);
     form->addRow(q("Year"), year);
     const bool video = i.type == QLatin1String("Movie") || i.type == QLatin1String("Series");
@@ -305,8 +366,10 @@ void JellyActions::fixMatch(const Item& i)
     look->setAutoDefault(false);
     auto* found = new QListWidget;
     found->setObjectName(q("matches"));
-    found->setMinimumHeight(230);
-    found->setWordWrap(true);
+    found->setMinimumHeight(250);
+    found->setMouseTracking(true);
+    found->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    found->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     auto* state = text(q("Search, then choose the right one."), "muted");
     auto* row = new QHBoxLayout;
     row->addWidget(state, 1);
@@ -315,25 +378,45 @@ void JellyActions::fixMatch(const Item& i)
     d->body()->addWidget(found, 1);
     d->setReady(false, q("Choose one in the list first."));
     auto matches = std::make_shared<QList<Match>>();
+    found->setItemDelegate(new MatchLook(matches.get(), found));
+    connect(found, &QObject::destroyed, this, [matches] {});      // (its look reads them as long as the list is there)
     const QPointer<AskDialog> open(d);
-    const auto search = [this, open, i, name, year, id, found, state, look, matches] {
+    const auto wrong = [state](const QString& why) {              // in red under the fields; empty: not any more
+        state->setText(why);
+        state->setObjectName(why.isEmpty() ? q("muted") : QString());
+        state->setProperty("tone", why.isEmpty() ? QVariant() : QVariant(q("err")));
+        state->style()->unpolish(state);
+        state->style()->polish(state);
+    };
+    const auto search = [this, open, i, name, year, id, found, state, look, matches, wrong] {
         QJsonObject info{{q("Name"), name->text().trimmed()}};
         if (year->text().trimmed().toInt() > 0) info[q("Year")] = year->text().trimmed().toInt();
         static const QRegularExpression imdb(q("tt\\d{5,}"));
-        if (const auto m = imdb.match(id->text()); m.hasMatch()) info[q("ProviderIds")] = QJsonObject{{q("Imdb"), m.captured()}};
+        const auto typed = imdb.match(id->text());
+        if (!id->text().trimmed().isEmpty() && !typed.hasMatch()) {
+            wrong(q("That isn't an IMDb ID. It looks like tt0017925, and it is in the address of the title's page."));
+            return id->setFocus();
+        }
+        if (typed.hasMatch()) info[q("ProviderIds")] = QJsonObject{{q("Imdb"), typed.captured()}};
+        else if (name->text().trimmed().isEmpty()) {
+            wrong(q("Type a name first."));
+            return name->setFocus();
+        }
+        wrong({});
         look->setEnabled(false);
         state->setText(q("Searching…"));
         m_c.send("POST", q("/Items/RemoteSearch/") + i.type, {}, QJsonDocument(QJsonObject{{q("SearchInfo"), info}, {q("ItemId"), i.id}, {q("IncludeDisabledProviders"), true}}).toJson(QJsonDocument::Compact),
-                 [open, found, state, look, matches](const JellyfinClient::Answer& a) {
+                 [open, found, state, look, matches, wrong, byId = typed.hasMatch(), byYear = info.contains(q("Year"))](const JellyfinClient::Answer& a) {
                      if (!open) return;
                      look->setEnabled(true);
-                     *matches = parseMatches(a.json());
                      found->clear();
+                     *matches = parseMatches(a.json());
                      for (const Match& m : std::as_const(*matches)) {
-                         auto* it = new QListWidgetItem(QStringLiteral("%1%2\n%3").arg(m.name, m.year > 0 ? QStringLiteral(" (%1)").arg(m.year) : QString(), m.about.isEmpty() ? m.from : m.about.left(150) + (m.about.size() > 150 ? q("…") : QString())), found);
+                         auto* it = new QListWidgetItem(m.name + (m.year > 0 ? QStringLiteral(" (%1)").arg(m.year) : QString()), found);
                          it->setToolTip(m.about);
                      }
-                     state->setText(!a.ok() ? a.error : matches->isEmpty() ? q("Nothing was found. Try less of the name, or leave the year out.") : q("Choose the right one."));
+                     if (!a.ok()) return wrong(a.error);
+                     state->setText(!matches->isEmpty() ? q("Choose the right one.") : byId ? q("Nothing has this IMDb ID.") : byYear ? q("Nothing was found. Try less of the name, or leave the year out.") : q("Nothing was found. Try less of the name."));
                  }, 60000);
     };
     connect(look, &QPushButton::clicked, d, search);
@@ -341,9 +424,20 @@ void JellyActions::fixMatch(const Item& i)
     d->okButton()->setAutoDefault(false);
     d->okButton()->setDefault(false);
     connect(found, &QListWidget::currentRowChanged, d, [d](int r) { d->setReady(r >= 0, q("Choose one in the list first.")); });
-    d->setWork([this, i, found, matches](JellyfinClient::Done done) {
+    connect(found, &QListWidget::itemActivated, d, [d] { if (d->okButton()->isEnabled()) d->okButton()->click(); });      // a double-click, or Enter
+    d->setWork([this, i, found, matches, others = QList<QPointer<QWidget>>{name, year, id, look, found}](JellyfinClient::Done said) {
         const int r = found->currentRow();
-        if (r < 0 || r >= matches->size()) return done(false, q("Choose one in the list first."));
+        if (r < 0 || r >= matches->size()) return said(false, q("Choose one in the list first."));
+        // Meanwhile nothing else can be chosen or searched for: the row that is marked is the one that is taken.
+        const auto may = [others](bool on) {
+            for (QWidget* w : others)
+                if (w) w->setEnabled(on);
+        };
+        may(false);
+        const JellyfinClient::Done done = [said, may](bool ok, const QString& why) {
+            may(true);
+            said(ok, why);
+        };
         m_c.send("POST", q("/Items/RemoteSearch/Apply/") + i.id, {{q("replaceAllImages"), q("true")}}, QJsonDocument(matches->at(r).all).toJson(QJsonDocument::Compact),
                  [self = QPointer<JellyActions>(this), done, i, title = matches->at(r).name](const JellyfinClient::Answer& a) {
                      done(a.ok(), a.error);
@@ -383,6 +477,15 @@ void JellyPlace::askAgain(JellyfinClient::Part p)
 {
     m_asked[p].start();
     m_c.load(p);
+}
+
+void JellyPlace::reveal(const QString& card)
+{
+    QFrame* c = m_board->grid()->card(card);
+    if (!c || m_board->grid()->columns() == DashGrid::kColumns) return;   // side by side: it is there already
+    const int high = m_board->area()->viewport()->height();
+    QScrollBar* bar = m_board->area()->verticalScrollBar();
+    if (const int need = c->y() + qMin(c->height(), high * 2 / 3) - high; need > bar->value()) bar->setValue(need);
 }
 
 void JellyPlace::look()

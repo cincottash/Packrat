@@ -33,7 +33,7 @@ AbstractButton {
                 color: b.ink
                 font.pixelSize: Theme.sp(12)
                 fontSizeMode: Text.HorizontalFit
-                minimumPixelSize: 9
+                minimumPixelSize: 10
                 elide: Text.ElideRight
             }
         }

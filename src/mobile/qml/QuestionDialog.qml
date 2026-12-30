@@ -5,11 +5,14 @@ import QtQuick.Layouts
 
 Popup {
     id: dialog
-    property var question: ({})               // title, text, input ("", "text", "password"), typed, buttons, danger
+    property var question: ({})               // title, text, input ("", "text", "password"), typed, buttons, danger, checked, trouble
+    property var check: null                  // what's wrong with what was typed (a function), when the question is a checked one
     property bool answered_: false
     signal answered(int button, string typed)
     readonly property int below: Math.max(App.safeBottom, App.keyboard)
-    readonly property real room: parent ? parent.height - App.safeTop - below - 24 : 600
+    readonly property real space: parent ? parent.height - App.safeTop - below : 624
+    readonly property int edge: space < 190 ? 4 : 12       // above and below it
+    readonly property real room: space - 2 * edge
     // Held sideways the keyboard leaves room for the box alone; its Done is the "yes", and without it all is back.
     readonly property bool tight: !!question.input && room < 190
 
@@ -23,13 +26,14 @@ Popup {
     height: Math.min(implicitHeight, room)
     implicitHeight: tight ? words.implicitHeight + 28 : words.implicitHeight + buttonGrid.implicitHeight + 60
     x: parent ? (parent.width - width) / 2 : 0
-    y: App.safeTop + 12 + Math.max(0, (room - height) / 2)
+    y: App.safeTop + edge + Math.max(0, (room - height) / 2)
     Overlay.modal: Rectangle { color: "#99000000" }
 
     function ask(q) {
         question = q
         answered_ = false
         box.text = q.typed || ""
+        box.wrong = q.trouble || ""
         // Before it opens: the box of an earlier question still has the focus in here, and would bring the keyboard up.
         if (!q.input) words.focus = true
         open()
@@ -42,6 +46,10 @@ Popup {
     }
     function give(button) {
         if (answered_) return
+        if (button === 0 && question.checked && check) {
+            box.wrong = check(box.text)
+            if (box.wrong) return box.focusBox()
+        }
         answered_ = true
         const typed = box.text
         box.text = ""
@@ -88,6 +96,7 @@ Popup {
                     id: box
                     width: parent.width
                     visible: !!dialog.question.input
+                    checked: !!dialog.question.checked && !dialog.tight
                     placeholder: dialog.tight ? dialog.question.title || "" : ""
                     echo: dialog.question.input === "password" ? TextInput.Password : TextInput.Normal
                     hints: dialog.question.input === "password" ? Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase

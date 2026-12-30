@@ -9,11 +9,11 @@ tip: YouTube changes often. **Settings**, **Download Tools**, **Update yt-dlp No
 open: youtube
 ## Unavailable
 The video is private, was taken down, or isn't shown in your country. Packrat can't get it.
-## Members only, or an age limit
+## Members Only, or an Age Limit
 Packrat needs the sign-in of a browser you use for YouTube. Choose it in **Settings**, **YouTube Sign-In**. Firefox can stay open meanwhile; Chrome, Edge, Brave and Vivaldi have to be closed.
 ## Deleted
 You downloaded it, and the file is gone from the folder now. It isn't downloaded again unless you tick it. Put the file back, and **Refresh From Disk** finds it.
-## A kind you left out
+## A Kind You Left Out
 Shorts or live streams missing? Look at **Include** above the list.
 
 ## Next Steps

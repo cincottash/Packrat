@@ -5,6 +5,7 @@
 #include <QDate>
 #include <QHash>
 #include <QRegularExpression>
+#include <QTimeZone>
 #include <QUrl>
 #include <QUrlQuery>
 #include <algorithm>
@@ -82,7 +83,7 @@ QString servicesCommand()
         "echo DOCKER; if command -v docker >/dev/null 2>&1; then "
         "docker ps -a --format '{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Image}}' 2>&1; fi; "
         "echo SYSTEMD; if command -v systemctl >/dev/null 2>&1; then "
-        "systemctl show jellyfin nginx qbittorrent-nox smbd tailscaled docker "
+        "TZ=UTC systemctl show jellyfin nginx qbittorrent-nox smbd tailscaled docker "
         "-p Id -p LoadState -p ActiveState -p ActiveEnterTimestamp 2>/dev/null; fi; true");
 }
 
@@ -99,9 +100,14 @@ QList<Service> parseServices(const QString& output)
             const QString active = unit.value(QStringLiteral("ActiveState"));
             s.running = active == QLatin1String("active");
             if (s.running) {
-                // "Mon 2026-12-07 10:12:13 CST" -> since when
+                // "Mon 2026-12-07 10:12:13 UTC" -> since when, by this device's clock (the server's may be in another time zone)
                 const QStringList t = unit.value(QStringLiteral("ActiveEnterTimestamp")).split(QLatin1Char(' '), Qt::SkipEmptyParts);
-                const QDate since = t.size() >= 2 ? QDate::fromString(t.at(1), Qt::ISODate) : QDate();
+                QDate since = t.size() >= 2 ? QDate::fromString(t.at(1), Qt::ISODate) : QDate();
+                const QTime at = t.size() >= 3 ? QTime::fromString(t.at(2), Qt::ISODate) : QTime();
+                if (since.isValid()) {
+                    s.since = t.value(3) == QLatin1String("UTC") ? QDateTime(since, at, QTimeZone::UTC).toLocalTime() : QDateTime(since, at);
+                    since = s.since.date();
+                }
                 s.state = since.isValid() ? QStringLiteral("Running since %1").arg(since.toString(QStringLiteral("M/d/yyyy"))) : QStringLiteral("Running");
             } else {
                 s.state = active == QLatin1String("failed") ? QStringLiteral("Failed")
@@ -133,9 +139,13 @@ QList<Service> parseServices(const QString& output)
                 since.remove(QRegularExpression(QStringLiteral("\\s*\\((un)?healthy\\)|\\s*\\(health: starting\\)"))).replace(QLatin1String("About a"), QLatin1String("a"));
                 s.state = (unhealthy ? QStringLiteral("Running, not healthy") : QStringLiteral("Running")) + QStringLiteral(", ") + since.toLower();
             } else {
-                s.state = state == QLatin1String("restarting") ? QStringLiteral("Restarting")
+                // The same words as for the container on the Docker page: "Exited (1) 2 hours ago". (137 and 143: somebody stopped it.)
+                static const QRegularExpression exited(QStringLiteral("^Exited \\((\\d+)\\)"));
+                const int code = exited.match(status).captured(1).toInt();
+                s.state = state == QLatin1String("exited") && code != 0 && code != 137 && code != 143 ? QStringLiteral("Ended With Error %1").arg(code)
+                          : state == QLatin1String("restarting") ? QStringLiteral("Keeps Restarting")
                           : state == QLatin1String("paused") ? QStringLiteral("Paused")
-                          : state == QLatin1String("created") ? QStringLiteral("Never started") : QStringLiteral("Stopped");
+                          : state == QLatin1String("created") ? QStringLiteral("Never Started") : QStringLiteral("Stopped");
             }
             all << s;
         } else if (section == QLatin1String("SYSTEMD")) {

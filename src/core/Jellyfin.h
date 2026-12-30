@@ -195,7 +195,8 @@ QString heading(const Item& i);               // an episode's series, else its o
 QString under(const Item& i);                 // "1926", "Season 1, Episode 4", "1987 to 1994"
 QString fullName(const Item& i);              // "Early Films, Season 1, Episode 4: A Trip to the Moon"
 QString kindName(const Item& i);              // "Movie", "Show", "Season"...
-QString facts(const Item& i);                 // "1 h 18 min, Comedy, rated 8.1"
+QString facts(const Item& i);                 // "1 h 18 min · PG · ★ 8.1 · Comedy"
+QString kindOfFile(const Item& i);            // "MP4": by its own ending; empty: not known
 QString language(const QString& code);        // "eng": "English"; an unknown one as it is
 QString videoText(const Item& i);             // "4K HEVC, HDR, 24 Mbit/s"
 QString soundText(const Item& i);             // "English, AAC 5.1"
@@ -207,6 +208,7 @@ QStringList heavy(const Item& i);
 struct Check {
     bool ok = false;
     QString text, tip;
+    bool bad = false;                         // it can't work like this
 };
 QList<Check> checks(const Item& i);           // matched, poster and facts, plays without converting
 QString countsText(const Counts& c, bool all = false);   // "1,204 movies, 86 shows"; all: with episodes and songs
@@ -216,12 +218,20 @@ QString libraryIcon(const QString& kind);     // the app's icon for it
 QList<QPair<QString, QString>> libraryKinds();   // name, Jellyfin's word: those a new library can have
 QString how(const Session& s);                // "Plays directly", "Converting"
 QString why(const Session& s);                // "Phone can't play its DTS sound", or what plays: "4K HEVC, 24 Mbit/s"
-QString triggerText(const QJsonObject& trigger);   // "Every day at 02:00"
+QString triggerText(const QJsonObject& trigger);   // "Every day at 2:00 AM"
 // The task that runs next by the clock, and when: the server's own time of day.
 QString nextTask(const QList<Task>& tasks, QString* at);
 QString taskState(const Task& t, const QDateTime& now);   // "Ran 2 h ago for 4 min", "Failed 2 h ago"
 QString ago(const QDateTime& t, const QDateTime& now);    // "now", "8 min ago", "yesterday", "3 weeks ago"
-QString roleText(const User& u);              // "Administrator", "User, off"
+QString agoIn(const QDateTime& t, const QDateTime& now);  // the same in a sentence: "just now", "yesterday"
+QString roleText(const User& u);              // "Administrator", "User"
+// What was typed: why it can't be a name, empty when it can; "Movies 2" while there are Movies; "4:30 PM" as a time.
+QString userNameProblem(const QString& name, const QStringList& others);
+QString libraryNameProblem(const QString& name, const QStringList& others);
+QString freeName(const QString& name, const QStringList& others);
+QTime readTime(const QString& typed);
+bool isAddress(const QString& text, bool range);   // "192.168.1.20"; range: "192.168.1.0/24" too
+bool fits(const QString& needs, const QString& server);   // a plugin made for that version, on this one
 QString librariesText(const User& u, const QList<Library>& all);   // "All", "Movies, Shows", "None"
 QString pluginState(const QString& status);   // "Restart": "After a Restart"
 QString tone(const QString& state);           // of a plugin's, an event's level: ok, warn, err, idle

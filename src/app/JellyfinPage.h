@@ -16,10 +16,12 @@ class JellyActions;
 class JellyPlace;
 class QCheckBox;
 class QFrame;
+class QHBoxLayout;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
+class QShortcut;
 class QSplitter;
 class QStackedWidget;
 class QToolButton;
@@ -37,6 +39,9 @@ public:
     void press(bool quick);                                       // Sign In, or Use Quick Connect
     QPushButton* signInButton() const { return m_in; }
     QPushButton* quickButton() const { return m_quick; }
+    QPushButton* cancelButton() const { return m_cancel; }        // while the code waits
+    QPushButton* lookButton() const { return m_look; }
+    QString lookResult() const;                                   // tests: what is said beside it
     QString told() const;                                         // tests: what the card says under its buttons
     QString codeShown() const;
 
@@ -55,12 +60,14 @@ private:
     Dashboard* m_board;
     QLineEdit *m_server = nullptr, *m_name = nullptr, *m_password = nullptr;
     QCheckBox* m_stay = nullptr;
-    QList<QWidget*> m_typed;                                      // the fields and their names
-    QPushButton *m_in = nullptr, *m_quick = nullptr, *m_look = nullptr;
-    QLabel *m_said = nullptr, *m_code = nullptr, *m_none = nullptr;
+    QWidget *m_form = nullptr, *m_waiting = nullptr;              // the fields; the code, in their place
+    QPushButton *m_in = nullptr, *m_quick = nullptr, *m_look = nullptr, *m_cancel = nullptr;
+    QLabel *m_said = nullptr, *m_code = nullptr, *m_none = nullptr, *m_result = nullptr;
     QVBoxLayout* m_rows = nullptr;
     QStringList m_shown;
-    bool m_busy = false, m_looked = false, m_waits = false;       // m_waits: for the code to be typed somewhere else
+    int m_had = 0;                                                // servers known before the network was asked
+    bool m_busy = false, m_looked = false, m_asks = false;        // m_asks: the user has pressed Look on the Network
+    bool m_waits = false;                                         // for the code to be typed somewhere else
 };
 
 class JellyfinPage : public Page {
@@ -80,7 +87,7 @@ public:
     void applyLook() override;
     void resetView() override;
     void focusSearch() override;
-    bool canClose() override;
+    std::optional<Unfinished> unfinished() override;
     void saveState() override;
     void log(const QString& text, bool detailed = false) override;
 
@@ -117,6 +124,7 @@ private:
     JellyPlace* made(const QString& kind);                        // made now if it wasn't yet; null: there is none
     void to(const Stop& s);                                       // a new stop on the way
     void showStop();
+    void showPath();
     void routed(const core::jelly::Item& i);
     void showState();
     void showHead();
@@ -126,6 +134,7 @@ private:
     void signedOut();
     void keepWidth();
     void scanAll();
+    void askRestart();
     QMenu* moreMenu();
 
     Settings& m_s;
@@ -133,11 +142,13 @@ private:
     JellyActions* m_do;
     QMenu* m_menu;
     QFrame *m_top, *m_side;
-    QLabel *m_dot, *m_name, *m_about, *m_restart, *m_banner, *m_noticeText;
-    QFrame* m_bannerCard;
+    QLabel *m_dot, *m_name, *m_about, *m_noticeText;
     QLineEdit* m_search;
-    QPushButton *m_browser, *m_customize, *m_again, *m_elsewhere;
-    QToolButton* m_more;
+    QPushButton *m_restart, *m_now, *m_browser, *m_customize, *m_again, *m_elsewhere;
+    QToolButton *m_more, *m_back;
+    QWidget* m_path;                                              // the way back, over the page of one title
+    QHBoxLayout* m_crumbs;
+    QList<QShortcut*> m_backKeys;
     QStackedWidget *m_stack, *m_places;
     QWidget *m_body, *m_notice;
     QSplitter* m_split;
@@ -148,8 +159,7 @@ private:
     QList<Stop> m_way;
     int m_at = -1;
     QString m_homeOf, m_menuOf;                                   // the libraries Home and the menu were made for
-    QTimer m_saveTimer, m_saidTimer, m_tick, m_typed;
+    QTimer m_saveTimer, m_tick, m_typed;
     QElapsedTimer m_sessionsAsked, m_countsAsked;
-    QString m_said;
-    bool m_problem = false, m_sample = false;
+    bool m_sample = false;
 };

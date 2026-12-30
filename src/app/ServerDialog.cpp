@@ -1,11 +1,12 @@
 #include "ServerDialog.h"
 
+#include "core/Format.h"
 #include "FileDialogs.h"
+#include "FilesChrome.h"
 #include "Net.h"
 #include "PathField.h"
 #include "core/SshKeys.h"
 
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -14,23 +15,25 @@
 #include <QFormLayout>
 #include <QPointer>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStyle>
 #include <QSysInfo>
 #include <QHBoxLayout>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QSpinBox>
+#include <QTimer>
 #include <QVBoxLayout>
 
 ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existingNames, QWidget* parent)
     : QDialog(parent), m_names(existingNames)
 {
-    setWindowTitle(p.name.isEmpty() ? QStringLiteral("Add Server") : QStringLiteral("Server Settings"));
+    setWindowTitle(p.name.isEmpty() ? QStringLiteral("Add a Server") : QStringLiteral("Server Settings"));
     auto* v = new QVBoxLayout(this);
     auto* form = new QFormLayout;
+    form->setHorizontalSpacing(14);
     m_name = new QLineEdit(p.name);
     m_name->setPlaceholderText(QStringLiteral("Media Server"));
     m_host = new QLineEdit(p.host);
@@ -54,9 +57,9 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     connect(m_host, &QLineEdit::textChanged, this, throughNow);
     connect(m_tailscale, &QLineEdit::textChanged, this, throughNow);
     throughNow();
-    m_port = new QSpinBox;
-    m_port->setRange(1, 65535);
-    m_port->setValue(p.port);
+    m_port = new QLineEdit(QString::number(p.port));
+    m_port->setPlaceholderText(QStringLiteral("22"));
+    m_port->setToolTip(QStringLiteral("Where the server listens for SSH: 22 unless it was changed there."));
     m_user = new QLineEdit(p.user);
     m_user->setPlaceholderText(QStringLiteral("User Name on the Server"));
     m_auth = new QComboBox;
@@ -67,21 +70,21 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     m_key = new PathField(QDir::toNativeSeparators(p.keyFile));
     m_key->setPlaceholderText(QDir::toNativeSeparators(core::SshSession::defaultKeyFile().isEmpty() ? QStringLiteral("Choose the Key File")
                                                                                                     : core::SshSession::defaultKeyFile()));
-    m_browse = new QPushButton(QStringLiteral("Browse…"));
+    m_browse = new QPushButton(QStringLiteral("Choose…"));
     auto* keyRow = new QWidget;
     auto* kr = new QHBoxLayout(keyRow);
     kr->setContentsMargins(0, 0, 0, 0);
     kr->addWidget(m_key, 1);
     kr->addWidget(m_browse);
     m_wslKey = p.wslKey;
-    m_keyNote = new QLabel;
+    m_keyNote = new ElideLabel(Qt::ElideMiddle);   // one line whatever it says: the window doesn't move while a path is typed
     m_keyNote->setObjectName(QStringLiteral("muted"));
-    m_keyNote->setWordWrap(true);
+    m_keyNote->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     m_setUpKey = new QPushButton(QStringLiteral("Set Up Key Sign-In…"));
     m_setUpKey->setToolTip(QStringLiteral("Signs in once with the password and adds this PC's key to the server, so no password is "
                                           "needed from then on. Makes the key (%1) if there's none; an existing key is used, never "
                                           "replaced. Also copies it into WSL for Transfer's rsync.")
-                               .arg(QDir::toNativeSeparators(core::sshkeys::defaultKeyPath())));
+                               .arg(core::fmt::breakable(QDir::toNativeSeparators(core::sshkeys::defaultKeyPath()))));
     // The button and the note on rows of their own: a wrapped note beside the button was cut off at the bottom.
     auto* setupRow = new QWidget;
     auto* sr = new QHBoxLayout(setupRow);
@@ -95,25 +98,34 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     m_media->setPlaceholderText(QStringLiteral("/srv/media"));
     m_media->setToolTip(QStringLiteral("The folder Jellyfin's libraries are in. The Files page opens there, and Transfer "
                                        "sends there."));
-    form->addRow(QStringLiteral("Name"), m_name);
-    form->addRow(QStringLiteral("Address"), m_host);
-    form->addRow(QStringLiteral("Tailscale Address"), m_tailscale);
-    form->addRow(QStringLiteral("Connect Through"), m_through);
-    form->addRow(QStringLiteral("Port"), m_port);
-    form->addRow(QStringLiteral("User"), m_user);
-    form->addRow(QStringLiteral("Sign In With"), m_auth);
-    form->addRow(QStringLiteral("Key File"), keyRow);
+    form->setLabelAlignment(Qt::AlignLeft | Qt::AlignTop);
+    form->setVerticalSpacing(8);
+    const auto label = [](const QString& text) {   // in line with the text of a field, also when a line comes in under it
+        auto* l = new QLabel(text);
+        l->setFixedHeight(QLineEdit().sizeHint().height());
+        l->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        return l;
+    };
+    form->addRow(label(QStringLiteral("Name")), withError(m_name, m_name));
+    form->addRow(label(QStringLiteral("Address")), withError(m_host, m_host));
+    form->addRow(label(QStringLiteral("Tailscale Address")), withError(m_tailscale, m_tailscale));
+    form->addRow(label(QStringLiteral("Connect Through")), m_through);
+    form->addRow(label(QStringLiteral("Port")), withError(m_port, m_port));
+    form->addRow(label(QStringLiteral("User")), withError(m_user, m_user));
+    form->addRow(label(QStringLiteral("Sign In With")), m_auth);
+    form->addRow(label(QStringLiteral("Key File")), withError(keyRow, m_key));
     form->addRow(QString(), m_keyNote);
     form->addRow(QString(), setupRow);
+    m_secretLabel->setFixedHeight(QLineEdit().sizeHint().height());
     form->addRow(m_secretLabel, m_secret);
-    form->addRow(QStringLiteral("Media Folder"), m_media);
+    form->addRow(label(QStringLiteral("Media Folder")), withError(m_media, m_media));
     v->addLayout(form);
     m_error = new QLabel;
     m_error->setProperty("tone", QStringLiteral("err"));
     m_error->setWordWrap(true);
     m_error->hide();
     v->addWidget(m_error);
-    auto* note = new QLabel(QStringLiteral("Passwords and key passphrases are kept in %1, never in a file.").arg(secrets::where()));
+    auto* note = new QLabel(QStringLiteral("Passwords stay in %1, never in a file.").arg(secrets::where()));
     note->setObjectName(QStringLiteral("muted"));
     note->setWordWrap(true);
     v->addWidget(note);
@@ -135,8 +147,52 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     resize(520, sizeHint().height());
 }
 
+QWidget* ServerDialog::withError(QWidget* row, QLineEdit* field)
+{
+    auto* box = new QWidget;
+    auto* v = new QVBoxLayout(box);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(4);
+    v->addWidget(row);
+    auto* line = new QLabel;
+    line->setProperty("tone", QStringLiteral("err"));
+    line->setWordWrap(true);
+    line->hide();
+    v->addWidget(line);
+    m_errors.insert(field, line);
+    connect(field, &QLineEdit::textEdited, this, &ServerDialog::allRight);
+    return box;
+}
+
+void ServerDialog::allRight()
+{
+    m_error->hide();
+    for (auto it = m_errors.cbegin(); it != m_errors.cend(); ++it) {
+        it.value()->hide();
+        if (!it.key()->property("bad").toBool()) continue;
+        it.key()->setProperty("bad", false);
+        it.key()->style()->unpolish(it.key());
+        it.key()->style()->polish(it.key());
+    }
+}
+
+void ServerDialog::refuse(QLineEdit* field, const QString& why)
+{
+    allRight();
+    if (QLabel* line = m_errors.value(field)) {
+        line->setText(why);
+        line->show();
+    }
+    field->setProperty("bad", true);
+    field->style()->unpolish(field);
+    field->style()->polish(field);
+    field->setFocus();
+    field->selectAll();
+}
+
 void ServerDialog::updateAuth()
 {
+    allRight();
     const QString a = m_auth->currentData().toString();
     m_key->setEnabled(a == QLatin1String("key"));
     m_browse->setEnabled(a == QLatin1String("key"));
@@ -154,26 +210,19 @@ void ServerDialog::updateKeyNote()
     const QString typed = QDir::fromNativeSeparators(m_key->text().trimmed());
     const QString key = typed.isEmpty() ? core::SshSession::defaultKeyFile() : typed;
     if (m_auth->currentData().toString() != QLatin1String("key"))
-        m_keyNote->setText(QStringLiteral("Set Up Key Sign-In switches to the SSH key, so no password is needed."));
+        m_keyNote->setText(QStringLiteral("With a key, no password is needed."));
     else if (key.isEmpty() || !QFileInfo::exists(key))
-        m_keyNote->setText(typed.isEmpty() ? QStringLiteral("No key on this PC yet: Set Up Key Sign-In makes one.")
-                                           : QStringLiteral("This key file doesn't exist."));
-    else
-        m_keyNote->setText(QStringLiteral("Signs in with %1.").arg(QDir::toNativeSeparators(key)));
+        m_keyNote->setText(typed.isEmpty() ? QStringLiteral("No key on this PC yet: Set Up Key Sign-In makes one.") : QStringLiteral("There is no such file yet."));
+    else   // (a file that was chosen stands in the field already)
+        m_keyNote->setText(typed.isEmpty() ? QStringLiteral("Signs in with %1.").arg(QDir::toNativeSeparators(key)) : QStringLiteral("Signs in with this key."));
 }
 
 void ServerDialog::setUpKey()
 {
     core::SshProfile p = profile();
-    QString e;
-    if (p.address().isEmpty()) e = QStringLiteral("Type the server's address first.");
-    else if (p.user.isEmpty()) e = QStringLiteral("Type the user name first.");
-    if (!e.isEmpty()) {
-        m_error->setText(e);
-        m_error->show();
-        return;
-    }
-    m_error->hide();
+    if (p.address().isEmpty()) return refuse(m_host, QStringLiteral("Type the server's address first."));
+    if (p.user.isEmpty()) return refuse(m_user, QStringLiteral("Type the user name first."));
+    allRight();
     const QString keyPath = keySetupPath(QDir::fromNativeSeparators(m_key->text().trimmed()));
     const QString password = askKeySetupPassword(this, p, keyPath, QString());
     if (password.isEmpty()) return;
@@ -208,19 +257,19 @@ QString keySetupPath(const QString& typed)
 
 QString askKeySetupPassword(QWidget* parent, const core::SshProfile& p, const QString& keyPath, const QString& why)
 {
-    bool ok = false;
-    const QString password = QInputDialog::getText(
-        parent, QStringLiteral("Set Up Key Sign-In"),
-        QStringLiteral("%5%1 is added to %2@%3, so no password is needed from then on.%4\nThe password is used this once and "
-                       "isn't kept.\n\nPassword for %2@%3:")
-            .arg(QFileInfo::exists(keyPath) ? QStringLiteral("This PC's key (%1)").arg(QDir::toNativeSeparators(keyPath))
-                                            : QStringLiteral("A new key for this PC (%1)").arg(QDir::toNativeSeparators(keyPath)),
-                 p.user, p.address(),
-                 QStandardPaths::findExecutable(QStringLiteral("wsl.exe")).isEmpty() ? QString()
-                                                                                      : QStringLiteral("\nA copy goes into WSL too, for Transfer's rsync."),
-                 why.isEmpty() ? QString() : why + QStringLiteral("\n\n")),
-        QLineEdit::Password, QString(), &ok);
-    return ok ? password : QString();
+    asks::Secret s;
+    s.title = QStringLiteral("Set Up Key Sign-In");
+    s.label = QStringLiteral("Password of %1 on %2").arg(p.user, p.address());
+    s.about = QStringLiteral("%5%1 is added to %2 on %3, so no password is needed from then on.%4 The password is used this once and isn't kept.")
+                  .arg(QFileInfo::exists(keyPath) ? QStringLiteral("This PC's key (%1)").arg(QDir::toNativeSeparators(keyPath))
+                                                  : QStringLiteral("A new key for this PC (%1)").arg(QDir::toNativeSeparators(keyPath)),
+                       p.user, p.address(),
+                       QStandardPaths::findExecutable(QStringLiteral("wsl.exe")).isEmpty() ? QString() : QStringLiteral(" A copy goes into WSL too, for Transfer's rsync."),
+                       why.isEmpty() ? QString() : why + QLatin1Char(' '));
+    s.once = true;
+    s.yes = QStringLiteral("Set Up");
+    const auto t = asks::secret(parent, s);
+    return t ? t->text : QString();
 }
 
 QString keySetupNote(const KeySetup& r)
@@ -331,7 +380,7 @@ core::SshProfile ServerDialog::profile() const
     p.host = m_host->text().trimmed();
     p.tailscaleHost = m_tailscale->text().trimmed();
     p.through = m_through->currentData().toString();
-    p.port = m_port->value();
+    p.port = m_port->text().trimmed().isEmpty() ? 22 : m_port->text().trimmed().toInt();
     p.user = m_user->text().trimmed();
     p.auth = m_auth->currentData().toString();
     p.keyFile = QDir::fromNativeSeparators(m_key->text().trimmed());
@@ -378,19 +427,86 @@ bool ServerDialog::secretTyped() const { return m_typed; }
 void ServerDialog::accept()
 {
     const core::SshProfile p = profile();
-    QString e;
-    if (p.name.isEmpty()) e = QStringLiteral("Give the server a name.");
-    else if (m_names.contains(p.name, Qt::CaseInsensitive)) e = QStringLiteral("Another server already has that name.");
-    else if (p.address().isEmpty()) e = QStringLiteral("Type the server's address.");
-    else if (p.user.isEmpty()) e = QStringLiteral("Type the user name to sign in with.");
-    else if (!p.mediaFolder.isEmpty() && !p.mediaFolder.startsWith(QLatin1Char('/')) && !p.mediaFolder.startsWith(QLatin1Char('~')))
-        e = QStringLiteral("The media folder is a path on the server, starting with /.");
-    if (!e.isEmpty()) {
-        m_error->setText(e);
-        m_error->show();
+    // The letters an address can have; more isn't checked: whether it is the right one shows when it is used.
+    static const QRegularExpression address(QStringLiteral("^[\\p{L}\\p{N}._:%\\[\\]-]+$"), QRegularExpression::UseUnicodePropertiesOption);
+    const auto wrong = [](const QString& a) {
+        return a.contains(QLatin1String("://")) ? QStringLiteral("Only the address, without what stands before it: %1").arg(a.section(QStringLiteral("://"), 1))
+               : a.contains(QLatin1Char('@'))   ? QStringLiteral("The user name has a field of its own; here only the address: %1").arg(a.section(QLatin1Char('@'), 1))
+                                                : QStringLiteral("That isn't an address. It looks like 192.168.1.20 or media.example.org.");
+    };
+    if (p.name.isEmpty()) return refuse(m_name, QStringLiteral("Give the server a name."));
+    if (m_names.contains(p.name, Qt::CaseInsensitive)) return refuse(m_name, QStringLiteral("Another server already has that name."));
+    if (p.address().isEmpty()) return refuse(m_host, QStringLiteral("Type the server's address."));
+    if (!p.host.isEmpty() && !address.match(p.host).hasMatch()) return refuse(m_host, wrong(p.host));
+    if (!p.tailscaleHost.isEmpty() && !address.match(p.tailscaleHost).hasMatch()) return refuse(m_tailscale, wrong(p.tailscaleHost));
+    bool number = true;
+    const int port = m_port->text().trimmed().isEmpty() ? 22 : m_port->text().trimmed().toInt(&number);
+    if (!number || port < 1 || port > 65535) return refuse(m_port, QStringLiteral("The port is a number from 1 to 65535, most often 22."));
+    if (p.user.isEmpty()) return refuse(m_user, QStringLiteral("Type the user name to sign in with."));
+    if (p.user.contains(QRegularExpression(QStringLiteral("[\\s@:]")))) return refuse(m_user, QStringLiteral("A user name has no blanks, no @ and no colon in it."));
+    if (p.auth == QLatin1String("key") && !p.keyFile.isEmpty() && !QFileInfo(p.keyFile).isFile())
+        return refuse(m_key, QStringLiteral("There is no such file on this PC. Choose the key, or leave the field empty for the usual one."));
+    if (!p.mediaFolder.isEmpty() && !p.mediaFolder.startsWith(QLatin1Char('/')) && !p.mediaFolder.startsWith(QLatin1Char('~')))
+        return refuse(m_media, QStringLiteral("The media folder is a path on the server, starting with /."));
+    QDialog::accept();
+}
+
+QString notSignedIn() { return QStringLiteral("Not signed in."); }
+QString notTrusted() { return QStringLiteral("Not connected: the server's key wasn't trusted."); }
+bool wasCancelled(const QString& error) { return error == notSignedIn() || error == notTrusted(); }
+bool wantsSecret(const core::SshProfile& p, const QString& error)
+{
+    if (error == notSignedIn()) return true;
+    return p.auth == QLatin1String("password") ? secretHelps(p, error, QString()) : error.contains(QLatin1String("passphrase"), Qt::CaseInsensitive);
+}
+
+namespace {
+QHash<QString, QString>& typedSecrets()
+{
+    static QHash<QString, QString> all;
+    return all;
+}
+QString typedKey(const core::SshProfile& p)
+{
+    return QStringList{p.name, p.auth, p.user, p.host, p.tailscaleHost, QString::number(p.port), p.keyFile}.join(QChar(0x1f));
+}
+}  // namespace
+
+QString serverSecret(const core::SshProfile& p)
+{
+    const QString typed = typedSecrets().value(typedKey(p));   // (it has worked, and later than a kept one)
+    return !typed.isEmpty() ? typed : secrets::load(serverSecretName(p));
+}
+
+void serverSecretWorked(const core::SshProfile& p, const QString& secret, bool keep)
+{
+    if (keep) secrets::save(serverSecretName(p), secret);
+    if (!secret.isEmpty()) typedSecrets().insert(typedKey(p), secret);
+    emit SignIns::all().worked(p.name);
+}
+
+void forgetTypedSecret(const core::SshProfile& p) { typedSecrets().remove(typedKey(p)); }
+
+SignIns& SignIns::all()
+{
+    static SignIns one;
+    return one;
+}
+
+void connectQuietly(SshConnection* conn, const core::SshProfile& p, std::function<void(bool, QString)> done)
+{
+    const QString secret = serverSecret(p);
+    if (secret.isEmpty() && p.auth == QLatin1String("password")) {
+        done(false, notSignedIn());
         return;
     }
-    QDialog::accept();
+    conn->open(p, secret, knownHostsFile(), false, [conn, p, secret, done](const SshConnection::Opened& o) {
+        if (!o.ok && wantsSecret(p, o.error) && serverSecret(p) != secret) {   // typed on another page meanwhile
+            connectQuietly(conn, p, done);
+            return;
+        }
+        done(o.ok, !o.ok && o.hostKey == core::SshSession::HostKey::Unknown ? notTrusted() : o.error);
+    });
 }
 
 void storeServer(QList<core::SshProfile>& servers, const core::SshProfile& p)
@@ -404,17 +520,17 @@ void storeServer(QList<core::SshProfile>& servers, const core::SshProfile& p)
 }
 
 void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* parent, std::function<void(bool, QString)> done,
-                   std::function<void(const core::SshProfile&)> updated)
+                   std::function<void(const core::SshProfile&)> updated, bool whileShown)
 {
     struct Try {
         // typed: the secret was typed now, not taken from the password store; keep: into the store once it has worked
         static void go(SshConnection* conn, core::SshProfile p, QWidget* parent, std::function<void(bool, QString)> done,
-                       std::function<void(const core::SshProfile&)> updated, QString secret, bool accept, int round, bool typed = false, bool keep = false)
+                       std::function<void(const core::SshProfile&)> updated, bool whileShown, QString secret, bool accept, int round, bool typed = false, bool keep = false)
         {
             QPointer<QWidget> w(parent);
-            conn->open(p, secret, knownHostsFile(), accept, [conn, p, w, done, updated, secret, accept, round, typed, keep](SshConnection::Opened o) {
+            conn->open(p, secret, knownHostsFile(), accept, [conn, p, w, done, updated, whileShown, secret, accept, round, typed, keep](SshConnection::Opened o) {
                 if (o.ok) {
-                    if (typed && keep) secrets::save(serverSecretName(p), secret);
+                    if (typed) serverSecretWorked(p, secret, keep);
                     done(true, QString());
                     return;
                 }
@@ -422,12 +538,13 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                     done(false, o.error);
                     return;
                 }
+                const bool unseen = whileShown && !w->isVisible();
                 if (o.hostKey == core::SshSession::HostKey::Unknown) {
-                    if (!askTrust(w, p, o.fingerprint)) {
-                        done(false, QStringLiteral("Not connected: the server's key wasn't trusted."));
+                    if (unseen || !askTrust(w, p, o.fingerprint)) {
+                        done(false, notTrusted());
                         return;
                     }
-                    go(conn, p, w, done, updated, secret, true, round + 1, typed, keep);
+                    go(conn, p, w, done, updated, whileShown, secret, true, round + 1, typed, keep);
                     return;
                 }
                 // Key sign-in that can't work yet: no key on this PC, or the server doesn't know the key (libssh2's
@@ -438,15 +555,15 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                 const bool unknownKey = o.error.contains(QLatin1String("combination invalid"), Qt::CaseInsensitive);
                 if (p.auth == QLatin1String("key") && (noKey || unknownKey)) {
                     const QString keyPath = keySetupPath(p.keyFile);
-                    const QString password = askKeySetupPassword(
+                    const QString password = unseen ? QString() : askKeySetupPassword(
                         w, p, keyPath,
                         noKey ? QStringLiteral("There's no SSH key on this PC yet, so key sign-in can't work. Set it up now?")
                               : QStringLiteral("%1 doesn't know this PC's key yet. Add it now?").arg(p.address()));
                     if (password.isEmpty()) {
-                        done(false, o.error);
+                        done(false, notSignedIn());
                         return;
                     }
-                    setUpKeySignIn(w, p, password, keyPath, secret, [conn, p, w, done, updated, round](KeySetup r) {
+                    setUpKeySignIn(w, p, password, keyPath, secret, [conn, p, w, done, updated, whileShown, round](KeySetup r) {
                         if (!r.ok) {
                             done(false, r.error);
                             return;
@@ -455,22 +572,23 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                         withKey.keyFile = r.keyPath;
                         if (r.wsl) withKey.wslKey = true;
                         if (updated) updated(withKey);
-                        go(conn, withKey, w, done, updated, r.made ? QString() : secrets::load(serverSecretName(p)), false, round + 1);
+                        go(conn, withKey, w, done, updated, whileShown, r.made ? QString() : serverSecret(p), false, round + 1);
                     });
                     return;
                 }
                 if (secretHelps(p, o.error, secret)) {
-                    const auto t = askSecret(w, p, secret, typed, keep);
+                    if (!secret.isEmpty()) forgetTypedSecret(p);
+                    const auto t = unseen ? std::nullopt : askSecret(w, p, secret, typed, keep);
                     if (!t) {
-                        done(false, o.error);
+                        done(false, notSignedIn());
                         return;
                     }
-                    go(conn, p, w, done, updated, t->text, accept, round + 1, true, t->keep);
+                    go(conn, p, w, done, updated, whileShown, t->text, accept, round + 1, true, t->keep);
                     return;
                 }
                 done(false, o.error);
             });
         }
     };
-    Try::go(conn, p, parent, done, updated, secrets::load(serverSecretName(p)), false, 0);
+    Try::go(conn, p, parent, done, updated, whileShown, serverSecret(p), false, 0);
 }

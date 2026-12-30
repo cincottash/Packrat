@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QColor>
 #include <QFont>
+#include <QHash>
 #include <QList>
 #include <QPoint>
 #include <QRectF>
@@ -53,6 +54,11 @@ public:
 
     void scrollBy(int lines);                            // > 0: back, into what has gone off the top
     void scrollToBottom();
+    // Lines longer than the screen (it was wider when they came): how many columns the longest one in view has, and the
+    // first column shown.
+    int widest() const;
+    int side() const { return m_side; }
+    void setSide(int column);
     void forgetScrollback();
     int scrolledBack() const { return m_scroll; }
     int canScrollBack() const { return int(m_scrollback.size()); }
@@ -66,6 +72,13 @@ public:
     QString selectedText() const;
     QString lineText(int line) const;                    // line < 0: scrolled off the top
     QString allText() const;                             // everything there is, scrolled off or not
+    // Chooses the newest place with this text (step 0), the next older (1) or newer (-1) one, and scrolls to it.
+    struct Found {
+        int at = 0, of = 0;                              // the "at"th of "of", counted from the newest; 0: nowhere
+    };
+    Found find(const QString& text, int step);
+    // The shell waits for a command, as far as the line with the cursor tells ("sam@media:~$ "). False: something runs.
+    bool atPrompt() const;
 
 private:
     static int onDamage(VTermRect rect, void* user);
@@ -76,7 +89,19 @@ private:
     static int onPopLine(int cols, VTermScreenCell* cells, void* user);
     static void onOutput(const char* s, size_t len, void* user);
 
+    // A line that was longer than the screen is now. The library cuts it off for good; its rest is kept here and shown
+    // again when there is room for it, as long as the line itself wasn't changed.
+    struct Cut {
+        QVector<VTermScreenCell> whole;
+        int at = 0;                                      // so many cells of it are on the library's screen
+    };
+    void keepLongLines(int columns);                     // before the screen gets narrower
+    bool stillThere(int row, const Cut& c) const;
+    void forgetChanged();
+    void moveLines(int by);                              // the screen's lines went up (-1) or down (1)
+
     VTermScreenCell cellAt(int line, int col) const;     // line < 0: scrollback
+    int lengthOf(int line) const;                        // its columns: the screen's, or more
     QColor color(const VTermColor& c, bool fg) const;
     bool selected(int line, int col) const;
     void update() { if (changed) changed(); }
@@ -90,7 +115,9 @@ private:
     bool m_cursorVisible = true;
     bool m_altScreen = false;
     QList<QVector<VTermScreenCell>> m_scrollback;
+    QHash<int, Cut> m_cut;                               // by the row they are on (not of a full-screen program)
     int m_scroll = 0;                                    // lines scrolled back
+    int m_side = 0;                                      // columns scrolled to the right
     QColor m_fg = Qt::white, m_bg = Qt::black, m_sel = QColor(80, 120, 200);
     QPoint m_selA{-1, -1}, m_selB{-1, -1};               // (col, line), line as in cellAtPoint
 };

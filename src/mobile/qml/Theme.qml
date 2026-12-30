@@ -11,7 +11,7 @@ QtObject {
     readonly property color muted: c.muted
     readonly property color soft: Qt.tint(text, Qt.alpha(bg, 0.16))         // a long text, beside bold names and headings
     readonly property color accent: c.accent
-    readonly property color link: c.accent_hover
+    readonly property color link: c.link                                    // the accent, as easy to read as the text (PhoneApp.cpp)
     readonly property color accentText: c.accent_text
     readonly property color input: c.input
     readonly property color track: c.track
@@ -21,6 +21,12 @@ QtObject {
     readonly property color warnBg: c.warn_bg
     readonly property color err: c.err
     readonly property color errBg: c.err_bg
+    readonly property color errText: c.err_text                             // on a red button
+    readonly property color chosenBg: c.chosen_bg                           // the chosen one in a row
+    readonly property color chosenText: c.chosen_text
+    readonly property color tagBg: c.tag_bg
+    readonly property color tagText: c.tag_text
+    readonly property color quiet: c.quiet                                  // muted, on the track's ground
 
     // A file's color by its kind (kindOf in PhoneFiles.cpp), the same as in the PC app.
     function kindColor(kind) {

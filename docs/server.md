@@ -36,7 +36,11 @@ or a quiet one with just your files. In the quiet one a bar comes up when someth
 - **Finding:** a filter as you type (Ctrl+K); Enter searches every folder below; Ctrl+H shows hidden files.
 - **Changing:** cut, copy, paste and duplicate, drag and drop onto folders, places or the path, Delete to the **Trash**
   (with **Restore**), Shift+Delete for good, **Undo** (Ctrl+Z), renaming several files at once (F2), new folders and
-  text files, **Compress** and **Extract**.
+  text files, **Compress** and **Extract**. Copies, uploads and downloads run in the background, with a list of them.
+- **Trash:** each drive has its own, as Linux desktops keep it (`.Trash-1000` at its top, `~/.local/share/Trash` for the
+  home folder's drive), so deleting a season takes no time and no room elsewhere. Where the user may not make a folder at
+  a drive's top there can't be one: then the app says how much would have to be copied to the system drive, and asks.
+  An administrator can make it once: `sudo install -d -m 700 -o USER /DRIVE/.Trash-$(id -u USER)`.
 - **With Windows:** drop files and folders from Explorer to upload them, drag items onto Explorer to download them.
 - **Details** (Alt+P): a picture, the text of a file, a video's length, what's in a folder and how big it is.
 - **Properties** (Alt+Enter): the size of a folder and how many files it holds, dates, free space, and the permissions and
@@ -44,7 +48,7 @@ or a quiet one with just your files. In the quiet one a bar comes up when someth
 
 ## Console
 
-**Console** opens terminal tabs on your servers.
+**Console** opens terminal tabs on your servers. A session that has ended connects again with Enter.
 
 ## On your phone
 

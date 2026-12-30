@@ -9,6 +9,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkDatagram>
 #include <QNetworkReply>
+#include <QSslError>
 #include <QSysInfo>
 #include <QThreadPool>
 #include <QUdpSocket>
@@ -46,6 +47,28 @@ JellyfinClient::JellyfinClient(Settings& s, QObject* parent) : QObject(parent), 
     m_quick.setInterval(2500);
     m_back.setInterval(15000);
     connect(&m_back, &QTimer::timeout, this, &JellyfinClient::whoAmI);
+    // Whether it was the certificate that a connection failed at, or whether nobody speaks https there.
+    connect(m_net, &QNetworkAccessManager::sslErrors, this, [](QNetworkReply* r, const QList<QSslError>&) { r->setProperty("certificate", true); });
+    m_follow.setSingleShot(true);
+    connect(&m_follow, &QTimer::timeout, this, [this] {
+        static constexpr int kWaits[] = {700, 1000, 2000, 4000, 8000, 15000};
+        QSet<QString> all, shown;
+        for (const Library& l : std::as_const(m_libraries)) all << plainId(l.id) + l.name;
+        for (const Item& v : std::as_const(m_views)) shown << plainId(v.id) + v.name;
+        const bool same = m_followed > 0 && shown.contains(all) && (shown - all - m_others).isEmpty();
+        if (same || m_followed >= int(std::size(kWaits)) || m_state != Ready) return;
+        load(Libraries);
+        load(Views);
+        load(Counts);
+        m_follow.start(kWaits[m_followed++]);
+    });
+    m_restart.setInterval(1500);
+    connect(&m_restart, &QTimer::timeout, this, [this] {
+        // It is noticed quickly that the server is gone, and that it is back.
+        if (m_state == Ready && m_restarted.elapsed() > 25000) return setRestarting(false);
+        if (m_restarted.elapsed() > 5 * 60 * 1000) return setRestarting(false);
+        whoAmI();
+    });
 }
 
 JellyfinClient::~JellyfinClient() { m_net->disconnect(this); }
@@ -97,10 +120,10 @@ QString JellyfinClient::words(int status, const QByteArray& body, int error, con
         switch (error) {
         case QNetworkReply::ConnectionRefusedError: return QStringLiteral("Nothing answers at %1.").arg(where);
         case QNetworkReply::HostNotFoundError: return QStringLiteral("There is no computer named %1.").arg(QUrl(address).host());
-        case QNetworkReply::SslHandshakeFailedError: return QStringLiteral("The certificate of %1 isn't trusted, or it doesn't speak https.").arg(where);
+        case QNetworkReply::SslHandshakeFailedError: return QStringLiteral("There is no secure connection to %1. Type its address with http:// in front.").arg(where);
         case QNetworkReply::OperationCanceledError:
         case QNetworkReply::TimeoutError: return QStringLiteral("%1 didn't answer in time.").arg(where);
-        case QNetworkReply::RemoteHostClosedError: return QStringLiteral("%1 hung up.").arg(where);
+        case QNetworkReply::RemoteHostClosedError: return QStringLiteral("%1 ended the connection. If Jellyfin was just started, wait a moment.").arg(where);
         default: return text;
         }
     }
@@ -127,6 +150,7 @@ JellyfinClient::Answer JellyfinClient::answerOf(QNetworkReply* r) const
     if (r->error() == QNetworkReply::TimeoutError || (r->error() == QNetworkReply::OperationCanceledError && a.status >= 200 && a.status < 300)) a.status = 0;   // (cut off in the middle)
     const QUrl u = r->request().url();
     if (!a.ok()) a.error = words(a.status, a.body, r->error(), r->errorString(), u.scheme() + q("://") + u.authority());
+    if (a.status == 0 && r->property("certificate").toBool()) a.error = QStringLiteral("This computer doesn't trust the certificate of %1. At home, type its address with http:// in front.").arg(u.authority());
     return a;
 }
 
@@ -147,9 +171,9 @@ void JellyfinClient::send(const QByteArray& verb, const QString& path, const Que
         return;
     }
     QNetworkRequest req = request(m_address, path, query, true, timeoutMs);
-    if (!body.isEmpty()) req.setHeader(QNetworkRequest::ContentTypeHeader, q("application/json"));
+    if (!body.isEmpty() || verb == "POST") req.setHeader(QNetworkRequest::ContentTypeHeader, q("application/json"));
     QNetworkReply* r = verb == "GET" ? m_net->get(req) : m_net->sendCustomRequest(req, verb, body);
-    connect(r, &QNetworkReply::finished, this, [this, r, then, verb, round = m_round] {
+    connect(r, &QNetworkReply::finished, this, [this, r, then, verb, path, round = m_round] {
         r->deleteLater();
         Answer a = answerOf(r);
         if (round != m_round) {                                    // signed in anew meanwhile
@@ -159,8 +183,13 @@ void JellyfinClient::send(const QByteArray& verb, const QString& path, const Que
             return then(a);
         }
         if (a.status == 401) {
+            // Jellyfin also says this of something that is turned off (Quick Connect): the sign-in has ended only when it
+            // doesn't know who is asking any more.
+            const bool me = path == QLatin1String("/Users/Me");
             then(a);
-            if (round == m_round) ended(a.error);
+            if (round != m_round) return;
+            if (me) ended(a.error);
+            else get(q("/Users/Me"), {}, [](const Answer&) {});
             return;
         }
         if (a.status != 0 && a.status != 503) {
@@ -196,8 +225,32 @@ void JellyfinClient::changeSettings(Part p, std::function<void(QJsonObject&)> ed
         if (p == Config && !o.contains(q("ActivityLogRetentionDays"))) o[q("ActivityLogRetentionDays")] = QJsonValue();
         edit(o);
         const QString path = p == Branding && atLeast(10, 11) ? q("/System/Configuration/Branding") : q(kPaths[p]);
-        change("POST", path, {}, o, {p}, done);
+        send("POST", path, {}, bytes(o), [this, p, done](const Answer& b) {
+            // (it looks whether the folders in them are there, and says only that something isn't)
+            if (done) done(b.ok(), b.status == 404 && (p == Config || p == Encoding) ? q("This folder doesn't exist on the server.") : b.error);
+            if (b.ok()) load(p);
+        }, 60000);
     });
+}
+
+void JellyfinClient::checkFolder(const QString& path, Done done)
+{
+    send("POST", q("/Environment/ValidatePath"), {}, bytes(QJsonObject{{q("Path"), path}, {q("IsFile"), false}, {q("ValidateWritable"), false}}),
+         [done](const Answer& a) { done(a.ok(), a.status == 404 ? q("This folder doesn't exist on the server.") : a.error); });
+}
+
+// A library that was added, renamed or removed is in the users' menus a moment later, on a busy server after some seconds:
+// both lists are asked for until they say the same.
+void JellyfinClient::followLibraries()
+{
+    QSet<QString> mine;
+    for (const Library& l : std::as_const(m_libraries)) mine << plainId(l.id) + l.name;
+    m_others.clear();
+    for (const Item& v : std::as_const(m_views))
+        if (!mine.contains(plainId(v.id) + v.name)) m_others << plainId(v.id) + v.name;
+    m_followed = 0;
+    m_follow.start(500);
+    load(Libraries);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -206,12 +259,27 @@ void JellyfinClient::changeSettings(Part p, std::function<void(QJsonObject&)> ed
 void JellyfinClient::setState(State s, const QString& problem)
 {
     if (s == m_state && problem == m_problem) return;
+    if (m_state == Away && s == Ready) m_restarting = false;       // it is back
+    if (s == SignedOut) m_restarting = false;
+    if (!m_restarting) m_restart.stop();
     m_state = s;
     m_problem = problem;
     if (s == Away) m_back.start();
     else m_back.stop();
     emit stateChanged();
 }
+
+void JellyfinClient::setRestarting(bool on)
+{
+    if (on == m_restarting) return;
+    m_restarting = on;
+    m_restarted.start();
+    if (on) m_restart.start();
+    else m_restart.stop();
+    emit stateChanged();
+}
+
+QString JellyfinClient::wrongPassword() { return q("The user name or the password is wrong."); }
 
 void JellyfinClient::wake()
 {
@@ -338,7 +406,7 @@ void JellyfinClient::signIn(const QString& typed, const QString& name, const QSt
         connect(r, &QNetworkReply::finished, this, [this, r, server, stay, done] {
             r->deleteLater();
             const Answer a = answerOf(r);
-            if (a.status == 401) return done(false, q("Jellyfin doesn't take this user name and password."));
+            if (a.status == 401) return done(false, wrongPassword());
             if (a.status == 403) return done(false, q("This account may not sign in: it is turned off or locked, or it may only be used at home."));
             if (!a.ok()) return done(false, a.error);
             const QJsonObject o = a.json().object();
@@ -416,6 +484,7 @@ void JellyfinClient::forget()
     m_problems.clear();
     m_sessions.clear();
     m_counts = {};
+    m_libraryCounts.clear();
     m_views.clear();
     m_libraries.clear();
     m_tasks.clear();
@@ -552,12 +621,15 @@ void JellyfinClient::setActivityCount(int n)
     load(Activity);
 }
 
+// What is wrong is said once, at the top of the page.
+QString JellyfinClient::later() { return q("This comes as soon as Jellyfin answers."); }
+
 void JellyfinClient::take(Part p, const Answer& a)
 {
     if (!a.ok()) {
         // What was there stays; the page says what is wrong. An older server simply doesn't have these two.
         const bool old = a.status == 404 && (p == Backups || p == Storage);
-        m_problems[p] = old ? q("This needs Jellyfin 10.11 or newer.") : a.error;
+        m_problems[p] = old ? q("This needs Jellyfin 10.11 or newer.") : a.status == 0 ? later() : a.error;
         return;
     }
     m_problems.remove(p);
@@ -566,9 +638,15 @@ void JellyfinClient::take(Part p, const Answer& a)
     switch (p) {
     case Info: m_info = parseInfo(d.object()); break;
     case Sessions: m_sessions = parseSessions(d); break;
-    case Counts: m_counts = parseCounts(d.object()); break;
+    case Counts:
+        m_counts = parseCounts(d.object());
+        countLibraries(true);
+        break;
     case Views: m_views = parseItems(d).items; break;
-    case Libraries: m_libraries = parseLibraries(d); break;
+    case Libraries:
+        m_libraries = parseLibraries(d);
+        countLibraries(false);
+        break;
     case Tasks: m_tasks = parseTasks(d); break;
     case Activity:
         m_activity = parseEvents(d);
@@ -594,6 +672,35 @@ void JellyfinClient::take(Part p, const Answer& a)
     case Branding: m_config[p] = d.object(); break;
     case PartCount: break;
     }
+}
+
+// The server counts all libraries of a kind together: where there are two, each is asked how much is in it.
+void JellyfinClient::countLibraries(bool again)
+{
+    static const QHash<QString, QList<QPair<QString, int core::jelly::Counts::*>>> kinds = {
+        {q("movies"), {{q("Movie"), &core::jelly::Counts::movies}}}, {q("tvshows"), {{q("Series"), &core::jelly::Counts::shows}, {q("Episode"), &core::jelly::Counts::episodes}}},
+        {q("music"), {{q("MusicAlbum"), &core::jelly::Counts::albums}, {q("Audio"), &core::jelly::Counts::songs}}}, {q("books"), {{q("Book"), &core::jelly::Counts::books}}},
+        {q("musicvideos"), {{q("MusicVideo"), &core::jelly::Counts::musicVideos}}}};
+    QHash<QString, int> same;
+    for (const Library& l : std::as_const(m_libraries)) ++same[l.kind];
+    for (const Library& l : std::as_const(m_libraries)) {
+        if (same.value(l.kind) < 2 || (!again && m_libraryCounts.contains(l.id))) continue;
+        if (!m_libraryCounts.contains(l.id)) m_libraryCounts.insert(l.id, {});
+        for (const auto& [type, number] : kinds.value(l.kind))
+            get(q("/Items"), {{q("userId"), m_userId}, {q("parentId"), l.id}, {q("recursive"), q("true")}, {q("includeItemTypes"), type}, {q("limit"), q("0")}}, [this, id = l.id, number](const Answer& a) {
+                if (!a.ok()) return;
+                m_libraryCounts[id].*number = a.json().object().value(QLatin1String("TotalRecordCount")).toInt();
+                emit changed(Counts);
+            });
+    }
+}
+
+QString JellyfinClient::countOf(const Library& l) const
+{
+    int same = 0;
+    for (const Library& x : m_libraries) same += x.kind == l.kind ? 1 : 0;
+    if (same < 2) return has(Counts) ? libraryCount(l, m_counts, 1) : QString();
+    return m_libraryCounts.contains(l.id) ? libraryCount(l, m_libraryCounts.value(l.id), 1) : QString();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -625,7 +732,13 @@ void JellyfinClient::playOn(const QString& session, const QString& item, qint64 
 
 void JellyfinClient::setPlayed(const QString& item, bool on, Done done) { change(on ? "POST" : "DELETE", q("/UserPlayedItems/") + item, {{q("userId"), m_userId}}, {}, {}, std::move(done)); }
 void JellyfinClient::setFavorite(const QString& item, bool on, Done done) { change(on ? "POST" : "DELETE", q("/UserFavoriteItems/") + item, {{q("userId"), m_userId}}, {}, {}, std::move(done)); }
-void JellyfinClient::restart(Done done) { change("POST", q("/System/Restart"), {}, {}, {}, std::move(done)); }
+void JellyfinClient::restart(Done done)
+{
+    change("POST", q("/System/Restart"), {}, {}, {}, [this, done](bool ok, const QString& why) {
+        if (done) done(ok, why);
+        if (ok && !m_sample) setRestarting(true);
+    });
+}
 void JellyfinClient::shutDown(Done done) { change("POST", q("/System/Shutdown"), {}, {}, {}, std::move(done)); }
 
 QString JellyfinClient::pageAddress(const QString& item) const

@@ -9,7 +9,7 @@ for: pc
 
 ## Steps
 ### Choose what and where
-Open **Transfer**. **Send From** is the Ready folder. Under **Send To**, choose your server and the folder on it, such as `/srv/media/Movies`.
+Open **Transfer**. **Send From** is the Ready folder. Under **Send To**, choose your server and the folder on it that holds your `Movies` and `TV` folders, such as `/srv/media`. The line below it says where films and shows land.
 open: transfer
 ### Look first
 Click **Preview** to see what would go where. Nothing is sent yet.
@@ -23,6 +23,10 @@ On the [Jellyfin](#jellyfin) page, open **Libraries** and click **Scan All Libra
 rsync is the fastest way and runs through WSL, Windows' own Linux. Without it, choose **Built-In Copy (SFTP)** under **Method**.
 ### Start Transfer stays grey
 The line beside it says why. **Send From** and **Send To** can't be the same folder, and with **Take Sent Files Out of the Folder** the files must be on a drive of this computer.
+### Everything has been sent
+Packrat remembers what it sent. To send a file once more, right-click it and choose **Send Again**.
+### The server's drive is full
+Packrat looks for room before it sends, and says how much is needed. Free some on the [Files](#files) page.
 ### Permission denied
 Your user may not write to that folder. Choose another one, or give your user the right to it on the server.
 

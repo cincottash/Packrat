@@ -12,6 +12,7 @@
 #include "core/Jellyfin.h"
 
 #include <QCache>
+#include <QElapsedTimer>
 #include <QHash>
 #include <QImage>
 #include <QJsonDocument>
@@ -59,6 +60,9 @@ public:
     void wake();                                                   // the sign-in that was kept is used from now on (the first time only)
     State state() const { return m_state; }
     bool isSignedIn() const { return m_state != SignedOut; }
+    bool isRestarting() const { return m_restarting; }             // it was told to, and isn't back yet
+    static QString later();                                        // for a card that has nothing to show while the server is away
+    static QString wrongPassword();                                // what signIn() says then
     QString problem() const { return m_problem; }                  // Away: why; SignedOut: why the sign-in ended, if it did
     bool isAdmin() const { return m_admin; }
     QString address() const { return m_address; }
@@ -88,6 +92,7 @@ public:
     const core::jelly::Counts& counts() const { return m_counts; }
     const QList<core::jelly::Item>& views() const { return m_views; }   // the libraries this user sees
     const QList<core::jelly::Library>& libraries() const { return m_libraries; }
+    QString countOf(const core::jelly::Library& l) const;          // "1,204 movies"; empty: not known (yet)
     const QList<core::jelly::Task>& tasks() const { return m_tasks; }
     const QList<core::jelly::Event>& activity() const { return m_activity; }
     int activityTotal() const { return m_activityTotal; }
@@ -113,6 +118,8 @@ public:
     void change(const QByteArray& verb, const QString& path, const Query& query, const QJsonValue& body, const QList<Part>& again, Done done);
     // Some values of one of the server's settings: the newest settings are fetched, changed and sent back.
     void changeSettings(Part p, std::function<void(QJsonObject&)> edit, Done done);
+    void checkFolder(const QString& path, Done done);              // is it there on the server
+    void followLibraries();                                        // after one was added, renamed or removed: until the menu has it too
 
     void command(const QString& session, const QString& what, Done done = {});   // "Pause", "Unpause", "Stop", "NextTrack"
     void say(const QString& session, const QString& text, Done done = {});
@@ -151,6 +158,8 @@ private:
     void whoAmI();
     void take(Part p, const Answer& a);
     void askServer(const QString& address, bool certain);
+    void countLibraries(bool again);
+    void setRestarting(bool on);
     void nextPictures();
 
     Settings& m_s;
@@ -168,12 +177,19 @@ private:
     QSet<QString> m_asked;                                         // addresses look() tried
     QUdpSocket* m_udp = nullptr;
     QTimer m_quick, m_back;                                        // Quick Connect asked again; is an away server back
+    QTimer m_restart;
+    QElapsedTimer m_restarted;
+    bool m_restarting = false;
     int m_quickRound = 0;
+    QTimer m_follow;
+    int m_followed = 0;
+    QSet<QString> m_others;                                        // in the menu, but not one of the libraries (live TV)
 
     QSet<int> m_has, m_loading, m_wanted;
     QHash<int, QString> m_problems;
     QList<core::jelly::Session> m_sessions;
     core::jelly::Counts m_counts;
+    QHash<QString, core::jelly::Counts> m_libraryCounts;           // of those that share their kind with another one
     QList<core::jelly::Item> m_views;
     QList<core::jelly::Library> m_libraries;
     QList<core::jelly::Task> m_tasks;

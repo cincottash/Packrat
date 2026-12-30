@@ -50,6 +50,7 @@ struct Machine {
     bool needsAttention(const QDateTime& now = QDateTime::currentDateTimeUtc()) const;
     QString statusText(const QDateTime& now = QDateTime::currentDateTime()) const;     // "Connected", "Seen Apr 9"
     QString keyText(const QDateTime& now = QDateTime::currentDateTime()) const;        // "June 27, 2027", "Never", "Ended April 9"
+    QString keyEndText() const;                         // the day alone
     QString routesText() const;                         // "None", "192.168.1.0/24, exit node"
     bool isAt(const QString& address) const;            // it's reached by this address or name
     QString key() const { return !id.isEmpty() ? id : !ip.isEmpty() ? ip : name; }      // what a list knows it by

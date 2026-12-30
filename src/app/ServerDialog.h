@@ -7,14 +7,14 @@
 #include "core/Ssh.h"
 
 #include <QDialog>
+#include <QHash>
 #include <functional>
 
-class QCheckBox;
+class ElideLabel;
 class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
-class QSpinBox;
 
 class ServerDialog : public QDialog {
     Q_OBJECT
@@ -27,6 +27,9 @@ public:
     void accept() override;
 
 private:
+    QWidget* withError(QWidget* row, QLineEdit* field);     // the row with a line under it for what is wrong there
+    void refuse(QLineEdit* field, const QString& why);      // says it there, and the keys go to the field
+    void allRight();                                        // no line any more
     void updateAuth();
     void updateKeyNote();
     void setUpKey();   // Set Up Key Sign-In (setUpKeySignIn below)
@@ -34,7 +37,7 @@ private:
     QLineEdit* m_host;
     QLineEdit* m_tailscale;
     QComboBox* m_through;
-    QSpinBox* m_port;
+    QLineEdit* m_port;
     QLineEdit* m_user;
     QComboBox* m_auth;
     QLineEdit* m_key;
@@ -44,7 +47,8 @@ private:
     QLineEdit* m_media;
     QLabel* m_error;
     QPushButton* m_setUpKey;
-    QLabel* m_keyNote;
+    ElideLabel* m_keyNote;
+    QHash<QLineEdit*, QLabel*> m_errors;
     bool m_setupRunning = false;   // Set Up Key Sign-In is running
     QStringList m_names;
     bool m_typed = false;
@@ -77,11 +81,37 @@ QString keySetupNote(const KeySetup& r);
 void setUpKeySignIn(QWidget* parent, const core::SshProfile& p, const QString& password, const QString& keyPath,
                     const QString& passphrase, std::function<void(KeySetup)> done, bool accept = false);
 
+// What a server is signed in to with: the password or key passphrase typed since the app was started, if it worked, else
+// the one kept in the password store. A typed one is only in memory, and only for this very address, port, user and way.
+QString serverSecret(const core::SshProfile& p);
+void serverSecretWorked(const core::SshProfile& p, const QString& secret, bool keep);
+void forgetTypedSecret(const core::SshProfile& p);
+
+// Tells every page that a server can be signed in to now, so those that wait for its password connect by themselves.
+class SignIns : public QObject {
+    Q_OBJECT
+public:
+    static SignIns& all();
+signals:
+    void worked(const QString& server);
+};
+
 // Connects conn to p: asks to trust a server seen for the first time, asks for a password or passphrase when none is
 // saved (and offers to keep it), offers Set Up Key Sign-In when key sign-in can't work yet (no key on this PC, or the
 // server doesn't know it), and tries again. updated(p) when the setup changed the server's settings (save them).
 // done(ok, error) on the window's thread.
+// Cancel in one of the questions: done() gets one of these as its error.
+QString notSignedIn();                  // "Not signed in."
+QString notTrusted();
+bool wasCancelled(const QString& error);
+// Does the server only want the password (or the key its passphrase)? Then a page says so (Notice::Server::asksSecret).
+bool wantsSecret(const core::SshProfile& p, const QString& error);
+// For a page that connects by itself when it's opened: with what is known, asking nothing. done()'s error is notTrusted()
+// for a server that was never connected to, notSignedIn() for one whose password nobody has typed yet (it isn't even
+// contacted then: a sign-in without a password would only be a refused one in its log).
+void connectQuietly(SshConnection* conn, const core::SshProfile& p, std::function<void(bool, QString)> done);
 // The server of that name in the list replaced by p (added if there's none).
 void storeServer(QList<core::SshProfile>& servers, const core::SshProfile& p);
+// whileShown: the questions only while parent can be seen; if it can't be by then, that's a Cancel.
 void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* parent, std::function<void(bool, QString)> done,
-                   std::function<void(const core::SshProfile&)> updated = {});
+                   std::function<void(const core::SshProfile&)> updated = {}, bool whileShown = false);

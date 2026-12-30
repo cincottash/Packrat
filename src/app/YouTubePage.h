@@ -18,7 +18,6 @@
 
 class QAction;
 class QActionGroup;
-class QCheckBox;
 class QComboBox;
 class QFrame;
 class QLabel;
@@ -30,14 +29,18 @@ class ActivityLog;
 class QProgressBar;
 class QPushButton;
 class QScrollArea;
-class QSpinBox;
+class QStackedWidget;
 class QToolButton;
 class QVBoxLayout;
 class Cards;
 class Net;
 class Shortcuts;
+class SteadyLines;
 class ThumbPreview;
 class Tools;
+namespace pagetable {
+class EmptyText;
+}
 class VideoFilter;
 class VideoModel;
 class VideoTable;
@@ -66,7 +69,8 @@ public:
     void resetView() override;
     void focusSearch() override;
     void selectAll() override;
-    bool canClose() override;
+    std::optional<Unfinished> unfinished() override;
+    void stopForQuit() override;
     void saveState() override;
     QList<Doing> doing() const override;
     void log(const QString& text, bool detailed = false) override;
@@ -75,7 +79,7 @@ public:
     void setChannels(const QList<core::Channel>& channels);
     void selectChannel(int index);
     void startDownload();
-    void hoverRowForShots(int row) { showPreview(row); }
+    void hoverRowForShots(int row) { showPreview(row); placePreview(row); }
     void openSettings(int page = 0);   // the Settings window, at this page
     void setShortcuts(Shortcuts* s) { m_shortcuts = s; }   // for the Settings window's Keyboard Shortcuts page
     void unitsChanged() override;
@@ -116,6 +120,12 @@ private:
     void showChannel();
     void loadChannelOptions();
     void channelOptionsChanged();
+    void checkFolder();                     // the red line under Save To, once a folder was typed or chosen
+    bool canSaveTo(const core::Channel& c) const;   // it has a folder, and nothing is known against it
+    // Keep: every video, or only the newest ones. Fewer than before deletes files, so it's asked first.
+    void fillKeep(int keep);
+    void keepPicked();
+    void useForNewChannels();
     void addChannel();
     void onLookedUp(const QString& url, const core::Channel& c);
     void onLookUpFailed(const QString& url, const QString& reason);
@@ -125,6 +135,7 @@ private:
     void applyEngineOptions();
     void writeChannelArt(const core::Channel& c);
     void onCheckFailed(const QString& channelId, const QString& reason);
+    void checkEnded();                      // the last of the channels has answered
     // Shorts' lengths and dates, looked up after a listing (YouTube's Shorts tab gives neither).
     void fetchMissingDetails(const core::Channel& c);
     void onDetailsFound(const QString& channelId, const QString& videoId, int seconds, const QDate& uploaded);
@@ -144,7 +155,9 @@ private:
     void copyLinks();                       // the selected videos' links, one per line
     QString whyNoChannel() const;           // empty when a channel is chosen
     QString whyNoFolder(const core::Channel* c) const;   // empty when the folder can be opened
-    void showPreview(int proxyRow);
+    void showPreview(int proxyRow);         // the pointer is over this row now (-1: over none)
+    void placePreview(int proxyRow);
+    bool previewFloats() const;             // no strip for it beside the columns: it comes beside the pointer
     void applyPreviewRoom();               // the free strip right of the columns, while thumbnails are shown
     int previewWidth() const;
     void updateSummary();
@@ -153,8 +166,11 @@ private:
     // Include changed: kinds turned on tick their videos not downloaded yet, kinds turned off untick them and hide.
     void setIncluded(const QStringList& kinds);
     void clearStatuses(const QList<int>& rows);   // source rows
+    void downloadAgain(const QList<int>& rows);
+    void openVideo(const QModelIndex& row);        // on YouTube
 
     // Downloads
+    void startOnly(const QSet<QString>& videoIds);   // these, whatever else is chosen
     void beginDownload();
     void pauseDownload();
     void stopDownload();
@@ -169,6 +185,7 @@ private:
     void saveSettingsSoon();
     void saveChannelsSoon();
     void finishUnattended(int code);
+    void logBad(const QString& text);       // red in Activity; no bubble
 
     std::function<bool(Said)> m_jellyfinScan;
     Settings& m_s;
@@ -177,6 +194,15 @@ private:
     Net* m_net = nullptr;
     QList<std::function<void()>> m_afterTools;   // waiting for the download tools
     bool m_startAfterCheck = false;              // the timed check downloads what it finds
+    bool m_checkByHand = false;                  // Check for New Videos was clicked: its outcome is told
+    int m_checked = 0, m_checkAdded = 0;         // of this round: channels that answered, videos found
+    QStringList m_checkFailed;                   // ... and the channels that couldn't be checked
+    QSet<QString> m_only;                        // the videos this run is for; empty: every chosen one
+    QSet<QString> m_again;                       // ... whose files are replaced
+    QHash<QString, QString> m_folderProblems;    // a Save To folder -> why nothing can be saved there
+    QString m_toolsLine;                         // what the download tools are doing
+    QString m_lastRun;                           // how the last download ended
+    bool m_bad = false;                          // log(): this line is about something that failed
     bool m_preparing = false;                    // Start clicked; the tools are being fetched or updated
     bool m_headless = false;                     // --update-all
     QTimer m_channelsSaveTimer;
@@ -196,6 +222,8 @@ private:
     QHash<QString, QHash<QString, QPair<int, QDate>>> m_pendingDetails;   // channel -> video -> length, date
     QSet<QString> m_detailsAsked;            // channels whose missing details were asked for in this run
     int m_unattendedWaits = 0;               // --update-all: half-seconds waited for Shorts' details at the end
+    QPushButton* m_chooseAll = nullptr;   // greyed out while the list shows nothing
+    QPushButton* m_chooseNone = nullptr;
     QPushButton* m_startBtn = nullptr;
     QPushButton* m_pauseBtn = nullptr;
     QPushButton* m_stopBtn = nullptr;
@@ -212,14 +240,14 @@ private:
     QWidget* m_optionsBody = nullptr;
     QLabel* m_optionsNote = nullptr;
     QLineEdit* m_csFolder = nullptr;
+    QLabel* m_folderNote = nullptr;
     QComboBox* m_csQuality = nullptr;
     QComboBox* m_csFormat = nullptr;
     QComboBox* m_csNaming = nullptr;
     QComboBox* m_csSubs = nullptr;
     QComboBox* m_csSponsors = nullptr;
-    QCheckBox* m_csKeep = nullptr;
-    QSpinBox* m_csKeepCount = nullptr;
-    QLabel* m_csKeepUnit = nullptr;
+    QComboBox* m_csKeep = nullptr;
+    QToolButton* m_asDefault = nullptr;
     bool m_loadingOptions = false;
 
     // Right column
@@ -239,11 +267,18 @@ private:
     VideoModel* m_model = nullptr;
     VideoFilter* m_filter = nullptr;
     ThumbPreview* m_preview = nullptr;
-    QLabel* m_emptyText = nullptr;
-    QLabel* m_summary = nullptr;
-    QLabel* m_progTitle = nullptr;
+    QTimer m_previewTimer;                   // it comes beside the pointer once that rests on a title
+    QPoint m_pointer;                        // over the list, as last seen
+    pagetable::EmptyText* m_emptyText = nullptr;
+    SteadyLines* m_summary = nullptr;
+    // The progress card: one of two pages, as high as the higher one, so nothing moves when a download starts or ends.
+    QStackedWidget* m_progPages = nullptr;
+    QLabel* m_idleTitle = nullptr;
+    QLabel* m_idleLine = nullptr;
+    SteadyLines* m_progLines = nullptr;      // a line for each download that may run at once
+    QStringList m_slots;                     // ... which video has which line
     QProgressBar* m_progBar = nullptr;
-    QLabel* m_progStats = nullptr;
+    SteadyLines* m_progStats = nullptr;
     QLabel* m_progBytes = nullptr;
     QLabel* m_banner = nullptr;
     ActivityLog* m_log = nullptr;

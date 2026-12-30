@@ -23,7 +23,7 @@ names and rules, the **Tailscale** page can do too, on the PC and on the phone.
 3. **In Packrat**, give the server its Tailscale address: on the PC, right-click the machine on the Tailscale page and
    choose **Use for Server**. The phone app finds it by itself once it has reached the server at home.
 4. **Keep the server signed in.** A sign-in ends after 180 days, and the server is then out of reach until somebody signs
-   in on it again. **Disable Key Expiry** in the server's menu (on the phone: **Key Never Expires**) switches that off.
+   in on it again. **Sign-In Never Ends** in the server's menu (on the phone: a switch) prevents that.
 
 To see that it works, turn Wi-Fi off on the phone and open the server's files.
 

@@ -112,8 +112,12 @@ void Net::jellyfinRefresh(const QString& server, const QString& key, std::functi
 
 namespace secrets {
 
+static bool s_hidden = false;
+void hideAll() { s_hidden = true; }
+
 QStringList places(const QString& name)
 {
+    if (s_hidden) return {QStringLiteral(APP_NAME " for pictures/") + name};
     QStringList p{QStringLiteral(APP_NAME "/") + name};
 #ifdef APP_OLD_NAME
     p << QStringLiteral(APP_OLD_NAME "/") + name;

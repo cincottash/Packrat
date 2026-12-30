@@ -18,7 +18,12 @@ struct Options {
     bool dryRun = false;       // list what would be sent, send nothing
     bool removeSent = false;   // take sent files out of the source folder
     QStringList leaveOut;      // files not sent, relative to the source ("Show/S01/E01.mkv")
+    // Written once more, also what is there with the same size and date. The file there is only replaced once the new one is
+    // complete: what is half-sent waits in a folder of its own beside it.
+    bool again = false;
+    QStringList only;          // these files and no others; their names go to rsync's input (onlyList)
 };
+QByteArray onlyList(const Options& o);
 QStringList rsyncArgs(const Options& o);   // rsync's own arguments
 // The arguments for wsl.exe: "--exec rsync ..." (no shell in between, so names with spaces and quotes are safe).
 QStringList wslArgs(const Options& o);
@@ -31,11 +36,17 @@ struct Progress {
     int percent = 0;
     QString speed;             // as rsync writes it: "11.23MB/s"
     QString timeLeft;          // "0:01:23"
+    QString after;             // a file's name that came right behind it, in the same line
 };
 // One line of --info=progress2: "  1,234,567  45%   11.23MB/s    0:00:12 (xfr#2, to-chk=5/9)".
 bool parseProgress(const QString& line, Progress* p);
+// A file's name as rsync prints it: "Am\\#303\\#251lie.mkv" is Amélie.mkv (letters its language settings don't know).
+QString printedName(const QString& printed);
 double speedOf(const QString& text);       // "11.23MB/s" -> bytes a second (rsync counts in 1024s); 0: not a speed
-// A plain-words reason for rsync's exit code (and its last error line).
+int secondsOf(const QString& timeLeft);    // "0:01:23" -> 83; -1: not a time
+// Of all lines rsync wrote about errors, the one that says what happened (the last ones only sum it up).
+QString tellingLine(const QStringList& lines);
+// A plain-words reason for rsync's exit code (and that line).
 QString explain(int exitCode, const QString& lastErrorLine);
 
 }  // namespace core::rsync

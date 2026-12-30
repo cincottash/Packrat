@@ -29,11 +29,12 @@ struct KnownResolver {
     QStringList addresses;
 };
 const QList<KnownResolver>& knownResolvers();
+QString resolverName(const QString& address);                          // "Cloudflare", or nothing
 
 // ---- A machine ----
 // usedFor: "Media Server in Packrat". all: also what's rarely wanted.
 QList<QPair<QString, QString>> facts(const Machine& m, const QString& usedFor, bool all);
-QString neverText(const Machine& m);                     // what its Key Never Expires switch means right now
+QString neverText(const Machine& m);                     // what its Sign-In Never Ends switch means right now
 extern const QString kTheirs;                            // why a machine shared by somebody else can't be changed
 // Every network it offers or is allowed to offer, without the exit node's two
 QStringList routesOffered(const Machine& m);
@@ -68,6 +69,7 @@ struct EventGroup {
     bool usual;                                          // ticked at first
 };
 const QList<EventGroup>& eventGroups();
+QString eventsText(const QStringList& events);           // what a webhook tells about: the groups' titles
 QList<QPair<QString, QString>> webhookKinds();           // key, shown
 
 // ---- The key this app is given ----
@@ -76,6 +78,7 @@ struct KeyKind {
     QStringList steps;
     const char* page;                                    // of Tailscale's website
     QString button;
+    QString begins;                                      // what a key of this kind starts with
 };
 const QList<KeyKind>& keyKinds();                        // Look and Change, Look Only
 

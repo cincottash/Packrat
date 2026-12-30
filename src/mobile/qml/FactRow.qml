@@ -8,7 +8,7 @@ AbstractButton {
     property bool line: true                  // a line under it
     signal copied(string text)
     width: parent ? parent.width : 0
-    implicitHeight: Math.max(44, name.implicitHeight + 18, value.implicitHeight + 18)
+    implicitHeight: Math.max(Theme.touch, name.implicitHeight + 18, value.implicitHeight + 18)
     enabled: !!fact.copies
     Accessible.name: fact.name + ": " + fact.value
     onClicked: copied(fact.value)

@@ -14,7 +14,7 @@ Open **Files** and click **Add a Server…**. Type a name you like, the address,
 open: server
 done: server-saved
 ### Set up sign-in without a password
-In the same window, click **Set Up Key Sign-In…** and type your server's password once. Packrat makes a key for this computer and adds it to the server. The password isn't kept.
+In the window with your server's address, click **Set Up Key Sign-In…** and type your server's password once. Packrat makes a key for this computer and adds it to the server. The password isn't kept.
 note: The first time, Packrat shows the server's own key and asks whether to trust it. On your home network, that's fine.
 done: server-key
 ### Connect

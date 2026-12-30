@@ -44,6 +44,8 @@ struct Secret {
     QString about;                                        // whose: "sam at 192.168.1.20"
     QString error;                                        // what was wrong with the last one
     bool keep = false;                                    // the box is ticked at first
+    bool once = false;                                    // needed this one time: no box to keep it
+    QString yes = {};                                     // the button; empty: "Sign In"
 };
 struct Typed {
     QString text;

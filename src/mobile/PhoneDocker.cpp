@@ -1,5 +1,7 @@
 #include "PhoneDocker.h"
 
+#include "AndroidSystem.h"
+
 #include "app/DockerSample.h"
 #include "core/Format.h"
 
@@ -18,7 +20,7 @@ const QString kOff = QStringLiteral("It isn't running.");
 const QString kNoCompose = QStringLiteral("Docker Compose isn't installed on the server.");
 const QString kNoFile = QStringLiteral("Docker doesn't say which file it was made from.");
 
-QString percent(double n) { return QStringLiteral("%1%").arg(n, 0, 'f', n < 9.95 ? 1 : 0); }
+QString percent(double n) { return core::fmt::percent(n, n < 9.95 ? 1 : 0); }
 QString names(const QStringList& l) { return l.join(QLatin1String(", ")); }
 QString stackKey(const Stack& s) { return QStringLiteral("stack:") + s.name; }
 QString ago(const QDateTime& t) { return t.isValid() ? QStringLiteral("%1 ago").arg(span(t.secsTo(QDateTime::currentDateTime()))) : QString(); }
@@ -164,7 +166,8 @@ void PhoneDocker::fillLists()
         if (!found({c->name, c->image, c->stack, c->service, portsText(*c)})) continue;
         QVariantList tags;
         for (const core::ts::Chip& one : chips(*c)) tags << chip(one.text, one.tone);
-        l << QVariantMap{{id, c->id}, {name, c->name}, {info, c->image}, {state, stateText(*c)}, {tone, stateTone(*c)}, {labels, tags}};
+        l << QVariantMap{{id, c->id}, {name, c->name}, {info, c->image}, {state, stateText(*c)}, {tone, stateTone(*c)}, {labels, tags},
+                         {QStringLiteral("running"), c->running()}};
     }
     if (put(&m_containers, l)) emit containersChanged();
 
@@ -287,7 +290,7 @@ void PhoneDocker::readVariables()
     const Container* c = m_d.host().container(m_open);
     if (!c || sample()) return;
     m_variables.clear();
-    m_variablesNote = QStringLiteral("Asking Docker...");
+    m_variablesNote = QStringLiteral("Asking Docker…");
     emit variablesChanged();
     m_d.ask(variablesCommand(m_d.host().cli, c->id), [this, id = c->id](const DockerHost::Answer& a) {
         if (id != m_open) return;
@@ -302,7 +305,7 @@ void PhoneDocker::readVariables()
 void PhoneDocker::copy(const QString& text)
 {
     QGuiApplication::clipboard()->setText(text);
-    emit said(QStringLiteral("Copied."));
+    if (!android_system::showsWhatWasCopied()) emit said(QStringLiteral("Copied."));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -333,12 +336,10 @@ void PhoneDocker::sure(const core::ts::Ask& ask, std::function<void()> yes, bool
 void PhoneDocker::type(const QString& title, const QString& text, const QString& typed, const QString& yes, std::function<QString(const QString&)> problem,
                        std::function<void(const QString&)> then)
 {
-    m_ask(Question{title, text, QStringLiteral("text"), typed, {yes, QStringLiteral("Cancel")}}, [=, this](int button, const QString& now) {
-        if (button != 0) return;
-        const QString wrong = problem(now.trimmed());
-        if (wrong.isEmpty()) then(now.trimmed());
-        else type(title, wrong, now, yes, problem, then);
-    });
+    m_ask(Question{title, text, QStringLiteral("text"), typed, {yes, QStringLiteral("Cancel")}, false, [problem](const QString& now) { return problem(now.trimmed()); }, {}},
+          [then](int button, const QString& now) {
+              if (button == 0) then(now.trimmed());
+          });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -354,18 +355,18 @@ QVariantList PhoneDocker::actions(const QString& kind, const QString& id) const
         const QString busy = m_d.doing(c->id).isEmpty() ? QString() : kBusy, off = c->running() ? QString() : kOff;
         const bool web = !webAddresses(*c, m_d.address()).isEmpty();
         if (web) l << line("web", QStringLiteral("Open Web Page"), "open");
-        if (c->alive()) l << line("stop", QStringLiteral("Stop..."), "stop", busy) << line("restart", QStringLiteral("Restart..."), "refresh", busy);
+        if (c->alive()) l << line("stop", QStringLiteral("Stop…"), "stop", busy) << line("restart", QStringLiteral("Restart…"), "refresh", busy);
         else l << line("start", QStringLiteral("Start"), "play", busy);
         if (c->state == QLatin1String("paused")) l << line("resume", QStringLiteral("Resume"), "play", busy);
         else if (c->running()) l << line("pause", QStringLiteral("Pause"), "pause", busy, QStringLiteral("Its programs stand still, and go on where they were"));
         l << line("log", QStringLiteral("Log"), "log");
         l << line("inside", QStringLiteral("Console Inside"), "console", off, QStringLiteral("A command line in the container"));
         l << line("variables", QStringLiteral("Variables"), "text", QString(), QStringLiteral("The settings it was started with"));
-        l << line("update", QStringLiteral("Update..."), "down", busy.isEmpty() ? whyNotUpdate(*c, h) : busy);
-        l << line("policies", QStringLiteral("Starts Again"), "undo", busy, restartText(c->restart));
-        l << line("rename", QStringLiteral("Rename"), "edit", !busy.isEmpty() ? busy : c->stack.isEmpty() ? QString() : QStringLiteral("Its name comes from the stack's file: container_name there."));
+        l << line("update", QStringLiteral("Update…"), "down", busy.isEmpty() ? whyNotUpdate(*c, h) : busy);
+        l << line("policies", QStringLiteral("Autostart…"), "power", busy, restartText(c->restart));
+        l << line("rename", QStringLiteral("Rename…"), "rename", !busy.isEmpty() ? busy : c->stack.isEmpty() ? QString() : QStringLiteral("Its name comes from the stack's file: container_name there."));
         l << line("copy", QStringLiteral("Copy Name"), "copy");
-        l << line("remove", QStringLiteral("Remove..."), "trash", busy.isEmpty() ? whyNotRemoving() : busy, QString(), true);
+        l << line("remove", QStringLiteral("Remove…"), "trash", busy.isEmpty() ? whyNotRemoving() : busy, QString(), true);
     } else if (kind == QLatin1String("stack")) {
         const Stack* s = h.stack(id);
         if (!s) return l;
@@ -377,14 +378,14 @@ QVariantList PhoneDocker::actions(const QString& kind, const QString& id) const
             return QString();
         };
         l << line("start", QStringLiteral("Start"), "play", busy, QStringLiteral("Starts what's off, and makes what's new or changed in its file"));
-        if (s->running) l << line("stop", QStringLiteral("Stop..."), "stop", busy);
-        if (!s->down()) l << line("restart", QStringLiteral("Restart..."), "refresh", busy);
-        l << line("update", QStringLiteral("Update..."), "down", first({busy, noFile}));
+        if (s->running) l << line("stop", QStringLiteral("Stop…"), "stop", busy);
+        if (!s->down()) l << line("restart", QStringLiteral("Restart…"), "refresh", busy);
+        l << line("update", QStringLiteral("Update…"), "down", first({busy, noFile}));
         l << line("edit", QStringLiteral("Edit File"), "edit", noFile);
         l << line("log", QStringLiteral("Log"), "log", first({busy, down}));
         if (!s->folder.isEmpty()) l << line("console", QStringLiteral("Open Its Folder in the Console"), "console");
         l << line("copy", QStringLiteral("Copy Path"), "copy", noFile);
-        l << line("takeDown", QStringLiteral("Take Down..."), "trash", first({busy, down, noFile, whyNotRemoving()}), QStringLiteral("Its containers go; volumes, folders and the file stay"), true);
+        l << line("takeDown", QStringLiteral("Take Down…"), "trash", first({busy, down, noFile, whyNotRemoving()}), QStringLiteral("Its containers go; volumes, folders and the file stay"), true);
     } else if (kind == QLatin1String("image")) {
         const Image* i = h.image(id);
         if (!i) return l;
@@ -392,20 +393,20 @@ QVariantList PhoneDocker::actions(const QString& kind, const QString& id) const
         l << line("pull", QStringLiteral("Download the Newest"), "down", !busy.isEmpty() ? busy : i->tags.isEmpty() ? QStringLiteral("It has no name any more: a newer one took it.") : QString());
         l << line("copy", QStringLiteral("Copy Name"), "copy");
         const QString used = whyNotRemove(*i);
-        l << line("remove", QStringLiteral("Remove..."), "trash", !busy.isEmpty() ? busy : used.isEmpty() ? whyNotRemoving() : used, QString(), true);
+        l << line("remove", QStringLiteral("Remove…"), "trash", !busy.isEmpty() ? busy : used.isEmpty() ? whyNotRemoving() : used, QString(), true);
     } else if (kind == QLatin1String("volume")) {
         const Volume* v = h.volume(id);
         if (!v) return l;
         l << line("copy", QStringLiteral("Copy Name"), "copy");
         if (!v->folder.isEmpty()) l << line("folder", QStringLiteral("Copy Its Folder"), "folder", QString(), v->folder);
         const QString used = whyNotRemove(*v);
-        l << line("remove", QStringLiteral("Remove..."), "trash", used.isEmpty() ? whyNotRemoving() : used, QString(), true);
+        l << line("remove", QStringLiteral("Remove…"), "trash", used.isEmpty() ? whyNotRemoving() : used, QString(), true);
     } else if (kind == QLatin1String("network")) {
         const Network* n = h.network(id);
         if (!n) return l;
         l << line("copy", QStringLiteral("Copy Name"), "copy");
         const QString used = whyNotRemove(*n);
-        l << line("remove", QStringLiteral("Remove..."), "trash", used.isEmpty() ? whyNotRemoving() : used, QString(), true);
+        l << line("remove", QStringLiteral("Remove…"), "trash", used.isEmpty() ? whyNotRemoving() : used, QString(), true);
     } else if (kind == QLatin1String("web")) {
         const Container* c = h.container(id);
         if (!c) return l;
@@ -422,12 +423,12 @@ QVariantList PhoneDocker::actions(const QString& kind, const QString& id) const
         const QString not_ = ready() ? QString() : QStringLiteral("Docker hasn't answered yet.");
         if (m_d.busy()) l << line("stopChange", QStringLiteral("Stop What's Running"), "stop", QString(), m_d.doingNow());
         l << line("updates", QStringLiteral("Check for Updates"), "refresh", !not_.isEmpty() ? not_ : m_d.checking() ? QStringLiteral("It's being checked.") : QString(), QStringLiteral("Asks the registries; downloads nothing"));
-        l << line("download", QStringLiteral("Download an Image"), "down", not_);
-        l << line("newStack", QStringLiteral("New Stack"), "plus", !not_.isEmpty() ? not_ : h.cli.compose.isEmpty() ? kNoCompose : QString());
-        l << line("newVolume", QStringLiteral("New Volume"), "plus", not_);
-        l << line("newNetwork", QStringLiteral("New Network"), "plus", not_);
+        l << line("download", QStringLiteral("Download an Image…"), "down", not_);
+        l << line("newStack", QStringLiteral("New Stack…"), "plus", !not_.isEmpty() ? not_ : h.cli.compose.isEmpty() ? kNoCompose : QString());
+        l << line("newVolume", QStringLiteral("New Volume…"), "plus", not_);
+        l << line("newNetwork", QStringLiteral("New Network…"), "plus", not_);
         l << line("measure", QStringLiteral("Measure the Volumes"), "drive", !not_.isEmpty() ? not_ : m_d.measuring() ? QStringLiteral("It's being measured.") : QString(), QStringLiteral("With a lot of files that takes a while"));
-        l << line("clean", QStringLiteral("Clean Up"), "trash", not_.isEmpty() ? whyNotRemoving() : not_, QStringLiteral("Choose what goes: stopped containers, unused images"));
+        l << line("clean", QStringLiteral("Clean Up…"), "trash", not_.isEmpty() ? whyNotRemoving() : not_, QStringLiteral("Choose what goes: stopped containers, unused images"));
     }
     return l;
 }
@@ -475,11 +476,10 @@ void PhoneDocker::act(const QString& kind, const QString& id, const QString& key
         if (key == QLatin1String("remove") && whyNotRemoving().isEmpty()) {
             const core::ts::Ask ask = askRemove(v);
             const QString name = v.nameless() ? v.name.left(12) : v.name;
-            m_ask(Question{ask.title, QStringLiteral("%1\n\nType %2 to be sure it's the right one.").arg(ask.text, name), QStringLiteral("text"), {}, {ask.yes, QStringLiteral("Cancel")}, true},
-                  [this, v, name](int button, const QString& typed) {
-                      if (button != 0) return;
-                      if (typed.trimmed() != name) emit said(QStringLiteral("That isn't its name: nothing was removed."));
-                      else m_d.removeVolume(v, told(QStringLiteral("%1 is removed.").arg(v.shownName())));
+            m_ask(Question{ask.title, QStringLiteral("%1\n\nType %2 to be sure it's the right one.").arg(ask.text, name), QStringLiteral("text"), {}, {ask.yes, QStringLiteral("Cancel")}, true,
+                           [name](const QString& typed) { return typed.trimmed() == name ? QString() : QStringLiteral("That isn't its name."); }, {}},
+                  [this, v](int button, const QString&) {
+                      if (button == 0) m_d.removeVolume(v, told(QStringLiteral("%1 is removed.").arg(v.shownName())));
                   });
         }
         return;
@@ -548,7 +548,7 @@ void PhoneDocker::actContainer(const Container& c, const QString& key)
     } else if (key == QLatin1String("update")) {
         sure(askUpdate(c, h, m_d.throughTailscale()), [this, c] { m_d.updateContainer(c, told(QStringLiteral("%1 has the newest image.").arg(c.name))); });
     } else if (key == QLatin1String("policies")) {
-        emit sheetWanted(QStringLiteral("Starts Again"), QStringLiteral("When does Docker start %1 by itself?").arg(c.name), QStringLiteral("policy"), c.id);
+        emit sheetWanted(QStringLiteral("Autostart"), QStringLiteral("When does Docker start %1 by itself?").arg(c.name), QStringLiteral("policy"), c.id);
     } else if (key == QLatin1String("rename")) {
         type(QStringLiteral("Rename %1").arg(c.name), QString(), c.name, QStringLiteral("Rename"), [this, c](const QString& n) {
             return n != c.name && m_d.host().container(n) ? QStringLiteral("A container has that name already.") : nameProblem(n);

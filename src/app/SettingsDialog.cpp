@@ -1,8 +1,10 @@
 #include "SettingsDialog.h"
 
+#include "KeysEdit.h"
 #include "AppData.h"
 #include "Choices.h"
 #include "FileDialogs.h"
+#include "FilesChrome.h"
 #include "LimitCombo.h"
 #include "Net.h"
 #include "PathField.h"
@@ -24,7 +26,6 @@
 #include <QStyle>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -717,9 +718,8 @@ QWidget* SettingsDialog::shortcutsPage()
     v->addWidget(note(QStringLiteral("Click a shortcut and press the new keys; the clear button removes it. In the menus, "
                                      "right-click a command to change its shortcut there. A page's commands work only while "
                                      "that page is shown, so two pages may use the same keys.")));
-    m_keySearch = new QLineEdit;
+    m_keySearch = new SearchBox;
     m_keySearch->setPlaceholderText(QStringLiteral("Search by Command, Menu or Keys"));
-    m_keySearch->setClearButtonEnabled(true);
     v->addWidget(m_keySearch);
     connect(m_keySearch, &QLineEdit::textChanged, this, &SettingsDialog::filterShortcuts);
     m_keyList = new QTreeWidget;
@@ -777,19 +777,28 @@ void SettingsDialog::fillShortcuts()
             f.setWeight(QFont::DemiBold);
             f.setLetterSpacing(QFont::AbsoluteSpacing, 1);
             head->setFont(0, f);
+            head->setSizeHint(0, QSize(0, QFontMetrics(f).height() + 16));   // (the first one would touch the line above it)
             head->setForeground(0, palette().color(QPalette::PlaceholderText));
         }
         auto* it = new QTreeWidgetItem(m_keyList, {c->label});
         it->setData(0, Qt::UserRole, c->id);
         if (!c->scope.isEmpty()) it->setToolTip(0, QStringLiteral("Works while its page is shown."));
-        auto* edit = new QKeySequenceEdit(c->keys);
-        edit->setMaximumSequenceLength(1);
-        edit->setClearButtonEnabled(true);
+        auto* edit = new KeysEdit(c->keys);
+        edit->onEscape = [this, edit, id = c->id] {          // the keys it had, and out of the field
+            const QSignalBlocker b(edit);
+            if (Command* back = m_shortcuts->find(id)) edit->setKeySequence(back->keys);
+            m_keyList->setFocus();
+        };
         edit->setProperty("commandId", c->id);
         it->setSizeHint(1, QSize(220, edit->sizeHint().height() + 6));
         m_keyList->setItemWidget(it, 1, edit);
         const QString id = c->id;
         connect(edit, &QKeySequenceEdit::editingFinished, this, [this, edit, id] {
+            if (edit->keySequence().isEmpty()) {     // only Ctrl or Shift was pressed: the keys it had
+                const QSignalBlocker b(edit);
+                if (Command* back = m_shortcuts->find(id)) edit->setKeySequence(back->keys);
+                return;
+            }
             const QString err = m_shortcuts->set(id, edit->keySequence());
             if (err.isEmpty()) {
                 m_message->hide();
@@ -801,8 +810,8 @@ void SettingsDialog::fillShortcuts()
                 edit->setKeySequence(back->keys);   // the keys it still has
             }
         });
-        connect(edit, &QKeySequenceEdit::keySequenceChanged, this, [this, id](const QKeySequence& k) {
-            if (k.isEmpty()) m_shortcuts->set(id, k);   // the clear button
+        connect(edit, &QKeySequenceEdit::keySequenceChanged, this, [this, edit, id](const QKeySequence& k) {
+            if (k.isEmpty() && !edit->typing()) m_shortcuts->set(id, {});   // the clear button
         });
     }
     filterShortcuts();

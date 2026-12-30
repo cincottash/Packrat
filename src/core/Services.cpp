@@ -31,6 +31,24 @@ QString QbtTorrent::stateText() const
     return s;
 }
 
+QString duckNameProblem(const QString& names, bool checked)
+{
+    static const QRegularExpression one(QStringLiteral("^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$"));
+    bool any = false;
+    for (const QString& part : names.split(QLatin1Char(','))) {
+        const QString given = part.trimmed();
+        if (given.isEmpty()) continue;
+        any = true;
+        QString name = given;
+        if (name.endsWith(QLatin1String(".duckdns.org"), Qt::CaseInsensitive)) name.chop(12);
+        const QStringList labels = name.split(QLatin1Char('.'));
+        for (const QString& label : labels)
+            if (!one.match(label).hasMatch()) return QStringLiteral("“%1” can't be a name at DuckDNS: it takes only letters, digits and hyphens.").arg(given);
+        if (labels.size() > 1 && !checked) return QStringLiteral("“%1” isn't one of DuckDNS' own names: type only the part before .duckdns.org.").arg(given);
+    }
+    return any ? QString() : QStringLiteral("Type the domain first: the part before .duckdns.org.");
+}
+
 QList<QbtTorrent> parseQbtTorrents(const QByteArray& json)
 {
     QList<QbtTorrent> out;

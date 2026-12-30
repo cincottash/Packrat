@@ -45,7 +45,7 @@ public:
     static void trimCache(const QString& folder, qint64 above, qint64 to);   // the oldest go first
 
 signals:
-    void arrived(const QString& path);                        // its picture is here, or it is known now that it has one
+    void arrived(const QString& path);                        // its picture is here, or it is known now that it has one, or none any more
 
 private:
     struct Want {
@@ -56,7 +56,8 @@ private:
     QString cacheFile(const core::files::Poster& p) const;
     void next();
     void forget(const QString& path);                         // in memory: it's another picture now
-    void done(const QString& path, int size, const QImage& img, bool fromServer);
+    void lose(const QString& path);                           // it has no picture any more
+    void done(const QString& path, int size, const core::files::Poster& of, const QImage& img, bool fromServer);
 
     QString m_cache;
     SshConnection* m_first = nullptr;

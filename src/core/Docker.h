@@ -40,6 +40,7 @@ struct Container {
     int restarts = 0;
     QString stack, service, folder;  // made by Compose: the project, the service in its file, the project's folder
     QStringList files;               // ... and its files
+    bool filesGone = false;          // ... which can't be read there (any more): nothing here can make it again
     QString networkOf;               // its network is another container's: that one's id
     QList<Port> ports;               // the published ones, each once
     QList<Mount> mounts;
@@ -49,8 +50,10 @@ struct Container {
     bool running() const { return state == QLatin1String("running"); }
     bool alive() const { return running() || state == QLatin1String("paused") || state == QLatin1String("restarting"); }
     bool failed() const;             // it ended with an error of its own (not because somebody stopped it)
+    bool unhealthy() const { return running() && health == QLatin1String("unhealthy"); }   // (one that's off isn't checked)
     bool needsAttention() const;
-    bool madeByCompose() const { return !stack.isEmpty() && !service.isEmpty() && !files.isEmpty(); }   // so it can be made again
+    bool madeByCompose() const { return !stack.isEmpty() && !service.isEmpty() && !files.isEmpty(); }
+    bool canBeMadeAgain() const { return madeByCompose() && !filesGone; }                  // by starting its stack
     bool carriesTailscale() const;   // it is the server's Tailscale: stopping it may cut the connection
     QString shortId() const { return id.left(12); }
 };
@@ -62,7 +65,9 @@ struct Stack {
     bool needsAttention = false;
     Newer newer = Newer::No;
     bool nameKnown = true;           // false: only its file was found, Compose names it when it starts
+    bool filesGone = false;          // its files can't be read there (any more)
     QString file() const { return files.value(0); }
+    bool hasFile() const { return !files.isEmpty() && !filesGone; }
     bool down() const { return total == 0; }      // only its file is there
 };
 
@@ -126,7 +131,7 @@ struct Host {
 struct Load {                        // of one container, right now
     double cpu = 0;                  // percent of one processor core
     qint64 memory = 0, memoryLimit = 0;
-    QString network, disk;           // "1.2 MB / 340 kB": in / out
+    QString network, disk;           // "1.2 MB in, 340 KB out", "212 GB read, 3.1 GB written"
 };
 
 struct Sizes {                       // what takes room
@@ -146,7 +151,8 @@ QString sizesCommand(const Cli& c);
 Sizes parseSizes(const QByteArray& output);
 qint64 parseSize(const QString& text);                      // "58.5MB", "688KiB"; -1: not a size
 void addSizes(Host& h, const Sizes& s);
-// Which images have a newer version in their registry: asks for their fingerprint there, downloads nothing.
+// Which images have a newer version in their registry: asks for their description there (one request each), whose
+// fingerprint tells; downloads nothing.
 QStringList updatable(const Host& h);                       // the image names worth asking about
 QString updatesCommand(const Cli& c, const QStringList& images);
 struct Updates {
@@ -194,28 +200,39 @@ struct Leftover {
     QString id, text, note;
     qint64 size = -1;                // -1: not known, or nothing to speak of
     bool usual = false;
+    bool forGood = false;            // it can't be had again from here: note says so, and only a tick of its own takes it
 };
 QList<Leftover> leftovers(const Host& h, const Sizes& s);
 QString leftoverText(Leftover::Kind k);                      // "Stopped Container"
 
 // A stack of one's own: its folder and its file are made, never over one that is there.
 QString newStackCommand(const QString& folder, const QByteArray& text);
-QByteArray newStackText();                                   // to start from
+// To start from: one program, named like the stack, on a port of the server that no container has.
+QByteArray newStackText(const QString& name = QString(), int port = 8085);
+int freePort(const Host& h, int from = 8085);
 
-// What a failed command means, in plain words, or Docker's own.
-QString errorText(const QString& output, const QString& user = QString());
-// How far a long command is, from its output so far: "Downloaded 3 of 7 parts", "web: Starting".
+// What a failed command means, in plain words; Docker's own after them (once) where those tell more. h: so that it can say
+// who has the name or the port that's taken.
+QString errorText(const QString& output, const QString& user = QString(), const Host* h = nullptr);
+// What is wrong with a compose file that Docker takes at first and refuses when it starts it: a restart that isn't one, and a
+// name or a port that a container outside of this stack has already. Empty: nothing found.
+QString fileWarning(const QString& text, const Host& h = {}, const QString& stack = QString());
+// How far a long command is, from its output so far: "3 of 7 parts downloaded", "starting web".
 QString progressText(const QByteArray& output);
 
 // ---- Words ----
 QString span(qint64 seconds);                                // "3 weeks", "1 minute"
-QString stateText(const Container& c, const QDateTime& now = QDateTime::currentDateTime());   // "Running, 3 weeks"
+QString stateWord(const Container& c);                       // "Running", "Ended With Error 1"
+QString stateSince(const Container& c, const QDateTime& now = QDateTime::currentDateTime());  // "3 weeks", "4 days ago"
+QString stateText(const Container& c, const QDateTime& now = QDateTime::currentDateTime());   // both: "Running, 3 weeks"
 QString stateTone(const Container& c);                       // ok, warn, err, idle
-QString stackText(const Stack& s);                           // "3 of 4 running"
+QString stackText(const Stack& s);                           // "3 of 4 Running"
+QString stackTone(const Stack& s, const Host& h);            // the one of its container that is worst off
+QString networkText(const Network& n);                       // "Stack media", "Docker's usual one"
 QString portsText(const Container& c);                       // "8096:80, 443"
 QString restartText(const QString& policy);
 struct Policy {
-    QString key, text, info;
+    QString key, text, info, said;                           // said: what's true once it's chosen, "%1 starts by itself..."
 };
 QList<Policy> policies();
 QList<ts::Chip> chips(const Container& c);
@@ -227,9 +244,12 @@ struct Variable {
     bool secret = false;                                     // a password or a token, by its name
 };
 QList<Variable> parseVariables(const QByteArray& json);
-QString nameProblem(const QString& name);                    // of a container, volume, network or stack; empty: fine
+QString nameProblem(const QString& name);                    // of a container, volume or network; empty: fine
+QString stackNameProblem(const QString& name);               // Compose is stricter
 QString imageProblem(const QString& image);
 QByteArray withoutColours(QByteArray log);                   // the colours some programs write into their logs
+// A log with --timestamps (UTC, to the billionth of a second): this PC's time, with the day if not all of it is from today.
+QString localTimes(const QString& log, const QDateTime& now = QDateTime::currentDateTime());
 
 // ---- Questions before something stops or is taken away ----
 // through: the app reaches the server through Tailscale right now

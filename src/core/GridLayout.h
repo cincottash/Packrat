@@ -28,6 +28,10 @@ Layout resized(const Layout& from, const QString& id, int w, int h, int columns)
 // A new card at the first place that has room for it, from the top.
 Layout added(const Layout& l, Cell c, int columns);
 Layout removed(const Layout& l, const QString& id, int columns);
+// The holes closed after a change: as they are read, each card goes to the first place above it that has room for it,
+// also beside where it is, and then to the left as far as nothing is there. stays: the card the user has just put
+// somewhere; it only moves straight up, and to the left unless it is at the top beside others.
+Layout closed(const Layout& l, int columns, const QString& stays = {});
 // The same cards in fewer columns (a narrow window).
 Layout narrowed(const Layout& l, int from, int to);
 

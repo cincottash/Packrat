@@ -47,6 +47,10 @@ void fields(Settings& s, F&& f)
     f("files_tabs", s.filesTabs);
     f("files_tab", s.filesTab);
     f("files_tabs_server", s.filesTabsServer);
+    f("files_server_tabs", s.filesServerTabs);
+    f("files_parent_row", s.filesParentRow);
+    f("files_download_to", s.filesDownloadTo);
+    f("files_upload_from", s.filesUploadFrom);
     f("files_activity", s.filesActivity);
     f("files_split", s.filesSplit);
     f("files_inner_split", s.filesInnerSplit);
@@ -79,6 +83,7 @@ void fields(Settings& s, F&& f)
     f("vpn", s.vpn);
     f("vpn_recent", s.vpnRecent);
     f("vpn_time", s.vpnTime);
+    f("vpn_background", s.vpnBackground);
     f("vpn_speed_tests", s.vpnSpeedTests);
     f("own_vpns", s.ownVpns);
     f("own_vpns_table_state", s.ownVpnsTableState);
@@ -127,6 +132,7 @@ void fields(Settings& s, F&& f)
     f("tables_keep_widths", s.tablesKeepWidths);
     f("staging_show", s.stagingShow);
     f("torrents_show", s.torrentsShow);
+    f("console_text_size", s.consoleTextSize);
     f("write_nfo", s.writeNfo);
     f("save_art", s.saveArt);
     f("embed_chapters", s.embedChapters);
@@ -237,7 +243,9 @@ bool Settings::load(const QString& path)
     pick(uploadedRange, {QStringLiteral("any"), QStringLiteral("week"), QStringLiteral("month"), QStringLiteral("year")}, d.uploadedRange);
     pick(startWith, {QStringLiteral("all"), QStringLiteral("newest10"), QStringLiteral("newest50"), QStringLiteral("none")}, d.startWith);
     pick(afterDownload, {QStringLiteral("nothing"), QStringLiteral("quit"), QStringLiteral("sleep"), QStringLiteral("shutdown")}, d.afterDownload);
-    pick(stagingShow, {QStringLiteral("all"), QStringLiteral("needs"), QStringLiteral("ready"), QStringLiteral("done")}, d.stagingShow);
+    pick(stagingShow, {QStringLiteral("all"), QStringLiteral("needs"), QStringLiteral("ready"), QStringLiteral("done"), QStringLiteral("clash"),
+                       QStringLiteral("sent"), QStringLiteral("out"), QStringLiteral("half")}, d.stagingShow);
+    consoleTextSize = qBound(7, consoleTextSize, 28);
     pick(torrentsShow, {QStringLiteral("all"), QStringLiteral("downloading"), QStringLiteral("done"), QStringLiteral("paused")}, d.torrentsShow);
     return true;
 }
@@ -268,6 +276,7 @@ void Settings::resetView()
     filesIconView = d.filesIconView;
     filesListView = d.filesListView;
     filesFolderViews.clear();
+    filesParentRow = d.filesParentRow;
     filesActivity = d.filesActivity;
     lockCards = d.lockCards;
     lockedCards = d.lockedCards;
@@ -282,6 +291,7 @@ void Settings::resetView()
     uploadedRange = d.uploadedRange;
     stagingShow = d.stagingShow;
     torrentsShow = d.torrentsShow;
+    consoleTextSize = d.consoleTextSize;
 }
 
 bool Settings::resetLayout()

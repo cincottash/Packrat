@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 
+#include "KeysEdit.h"
 #include "AppData.h"
 #include "Asks.h"
 #include "Cards.h"
@@ -30,7 +31,6 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
-#include <QKeySequenceEdit>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -250,10 +250,7 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     m_themePreviewTimer.setSingleShot(true);
     m_themePreviewTimer.setInterval(90);
     connect(&m_themePreviewTimer, &QTimer::timeout, this, [this] {
-        if (m_themePreviewing.isEmpty()) return;
-        themes::apply(themes::forChoice(m_themePreviewing), centralWidget());
-        if (auto* page = qobject_cast<Page*>(m_stack->currentWidget())) page->applyLook();
-        m_sidebar->viewport()->update();
+        if (!m_themePreviewing.isEmpty()) showThemePreview(themes::forChoice(m_themePreviewing));
     });
 
     auto* central = new QWidget;
@@ -320,6 +317,7 @@ MainWindow::~MainWindow()
 QWidget* MainWindow::buildHeader()
 {
     auto* header = new QFrame;
+    m_header = header;
     header->setObjectName(QStringLiteral("header"));
     auto* h = new QHBoxLayout(header);
     h->setContentsMargins(8, 8, 14, 8);
@@ -413,6 +411,7 @@ QWidget* MainWindow::buildSidebar()
     }
     // The open page clicked once more: the guide goes back to its first view.
     connect(m_sidebar, &QListWidget::itemClicked, this, [this] {
+        if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->takeKeyboard();
         if (std::exchange(m_sidebarChanged, false)) return;      // this click opened it
         if (auto* g = qobject_cast<GuidePage*>(m_stack->currentWidget())) g->showHome();
     });
@@ -635,7 +634,10 @@ void MainWindow::buildMenus()
         for (Page* pg : std::as_const(m_pages)) exists = exists || pg->key() == key;
         a->setEnabled(exists);
         if (!exists) a->setToolTip(QStringLiteral("Comes in a later build."));
-        connect(a, &QAction::triggered, this, [this, key] { showPage(key); });
+        connect(a, &QAction::triggered, this, [this, key] {
+            showPage(key);
+            if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->takeKeyboard();
+        });
         m_goActions.insert(key, a);
     }
     go->setToolTipsVisible(true);
@@ -777,14 +779,21 @@ QAction* MainWindow::addThemeAction(QMenu* menu, const QString& text, const QStr
 
 void MainWindow::applyTheme()
 {
-    QWidget* c = centralWidget();
-    if (c && !c->styleSheet().isEmpty()) {
-        c->setStyleSheet(QString());
-        c->setPalette(QPalette());
-        for (QWidget* w : c->findChildren<QWidget*>()) w->setPalette(QPalette());
-    }
-    themes::apply(themes::forChoice(m_s.theme));
+    const themes::Theme& t = themes::forChoice(m_s.theme);
+    if (!m_previewParts.isEmpty()) themes::endPreview(t, std::exchange(m_previewParts, {}));
+    themes::apply(t);
+    m_themeUsed = t.key;
     for (Page* p : std::as_const(m_pages)) p->applyLook();
+    m_sidebar->viewport()->update();
+}
+
+// What is seen of the window. The other pages, their hidden cards and dialogs have the theme once it is chosen.
+void MainWindow::showThemePreview(const themes::Theme& t)
+{
+    auto* page = qobject_cast<Page*>(m_stack->currentWidget());
+    if (m_previewParts.isEmpty()) m_previewParts = {menuBar(), m_header, m_sidebarHolder, page};
+    themes::preview(t, m_previewParts);
+    if (page) page->applyLook();
     m_sidebar->viewport()->update();
 }
 
@@ -799,7 +808,15 @@ void MainWindow::endThemePreview()
     m_themePreviewTimer.stop();
     if (m_themePreviewing.isEmpty()) return;
     m_themePreviewing.clear();
-    QTimer::singleShot(0, this, [this] { applyTheme(); });
+    // Once the click that closed the menu is through: it may have chosen the theme, then nothing is left to do.
+    QTimer::singleShot(0, this, [this] {
+        if (m_previewParts.isEmpty() || !m_themePreviewing.isEmpty()) return;
+        const themes::Theme& t = themes::forChoice(m_s.theme);
+        if (t.key != m_themeUsed) return applyTheme();
+        themes::endPreview(t, std::exchange(m_previewParts, {}));
+        if (auto* page = qobject_cast<Page*>(m_stack->currentWidget())) page->applyLook();
+        m_sidebar->viewport()->update();
+    });
 }
 
 bool MainWindow::followsOpacity(const QWidget* w) const { return w && w != this && w->isWindow(); }
@@ -926,9 +943,8 @@ void MainWindow::askShortcut(Command* c)
     auto* what = new QLabel(QStringLiteral("Press the new keys for %1.").arg(QString(c->label).remove(QStringLiteral("…"))));
     what->setWordWrap(true);
     lay->addWidget(what);
-    auto* edit = new QKeySequenceEdit(c->keys);
-    edit->setMaximumSequenceLength(1);
-    edit->setClearButtonEnabled(true);
+    auto* edit = new KeysEdit(c->keys);
+    edit->onEscape = [&d] { d.reject(); };
     lay->addWidget(edit);
     auto* error = new QLabel;
     error->setWordWrap(true);
@@ -1184,12 +1200,20 @@ void MainWindow::saveSettingsSoon() { m_saveTimer.start(); }
 
 void MainWindow::closeEvent(QCloseEvent* e)
 {
-    for (Page* p : std::as_const(m_pages)) {
-        if (!p->canClose()) {
-            e->ignore();
-            return;
+    // One question for all that isn't finished, and nothing stops before the answer.
+    QStringList what;
+    Page::Unfinished ask;
+    for (Page* p : std::as_const(m_pages))
+        if (const auto u = p->unfinished()) {
+            ask = *u;
+            what << QStringLiteral("%1: %2").arg(p->title(), u->what);
         }
+    if (what.size() > 1) ask = {QStringLiteral("Quit while %1 pages aren't finished?").arg(what.size()), what.join(QStringLiteral("\n\n")), QStringLiteral("Quit Anyway")};
+    if (!what.isEmpty() && !asks::sure(this, {ask.question, ask.what, ask.yes, true, QStringLiteral("Quit")})) {
+        e->ignore();
+        return;
     }
+    for (Page* p : std::as_const(m_pages)) p->stopForQuit();
     for (Page* p : std::as_const(m_pages)) p->saveState();
     m_s.geometry = saveGeometry();
     m_saveTimer.stop();

@@ -45,7 +45,7 @@ AppPage {
         x: Math.max(Theme.margin, (parent.width - Theme.widest) / 2)
         y: 2
         width: Math.min(parent.width - 2 * Theme.margin, Theme.widest)
-        height: Math.max(46, findBox.contentHeight + 22)
+        height: Math.max(Theme.touch, findBox.contentHeight + 22)
         radius: height / 2
         color: Theme.card
         border.width: findBox.activeFocus ? 2 : 1

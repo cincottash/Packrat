@@ -45,6 +45,7 @@ class PhoneApp : public QObject {
     Q_PROPERTY(QVariantList themes READ themeList CONSTANT)
     Q_PROPERTY(double fontScale READ fontScale NOTIFY fontScaleChanged)
 
+    Q_PROPERTY(bool ready READ ready NOTIFY insetsChanged)             // how large the phone's bars are is known: nothing shows before
     Q_PROPERTY(int safeTop READ safeTop NOTIFY insetsChanged)
     Q_PROPERTY(int safeBottom READ safeBottom NOTIFY insetsChanged)
     Q_PROPERTY(int safeLeft READ safeLeft NOTIFY insetsChanged)
@@ -92,6 +93,7 @@ public:
     QVariantList themeList() const;
     double fontScale() const { return m_fontScale; }
 
+    bool ready() const { return m_ready; }
     int safeTop() const { return m_bars.top(); }
     int safeBottom() const { return m_bars.bottom(); }
     int safeLeft() const { return m_bars.left(); }
@@ -129,8 +131,11 @@ public:
     void ask(const Question& q, Answer a);
 
     Q_INVOKABLE void answer(int id, int button, const QString& typed);
+    Q_INVOKABLE QString wrongWith(int id, const QString& typed) const;      // the open question's: what's wrong with what was typed
     Q_INVOKABLE void unlock();
-    // f: name, host, tailscale, user, port, media, password, trusted. Returns what's wrong with it, or nothing (saved).
+    // f: name, host, tailscale, user, port, media, password, trusted. Returns what's wrong with each of them (by its key).
+    Q_INVOKABLE QVariantMap checkServer(const QVariantMap& f) const;
+    // Returns what's wrong with it, or nothing (saved).
     Q_INVOKABLE QString saveServer(const QVariantMap& f, const QString& old);
     Q_INVOKABLE QVariantMap serverFields(const QString& name) const;
     Q_INVOKABLE void removeServer(const QString& name);
@@ -153,7 +158,9 @@ signals:
     void codeRead(const QVariantMap& fields);                           // Add a Server opens with these
 
 private:
+    void backToServer();
     void updateKeepOn();
+    void watchNetwork();                                      // the phone's own: lost, there again, another one
     void setLocked(bool on);
     void applyBars();
     void readTextSize();
@@ -171,6 +178,11 @@ private:
     PhoneStay m_stay;
     ScrollShot m_scrollShot;
 
+#ifdef Q_OS_ANDROID
+    bool m_ready = false;
+#else
+    bool m_ready = true;
+#endif
     QMargins m_bars;
     int m_keyboard = 0;
     double m_fontScale = 1;

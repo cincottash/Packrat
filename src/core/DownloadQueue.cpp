@@ -30,6 +30,9 @@ void DownloadQueue::start(const QList<Job>& jobs)
     if (m_state != State::Idle) return;
     m_pending = jobs;
     m_active.clear();
+    m_halted.clear();
+    m_partial.clear();
+    m_received = 0;
     m_total = int(jobs.size());
     m_ok = m_failed = 0;
     m_bytesTotal = m_bytesFinished = 0;
@@ -63,6 +66,10 @@ void DownloadQueue::pause()
     // Back to the front of the line, in the same order, so Resume starts them first.
     for (int i = int(m_active.size()) - 1; i >= 0; --i) m_pending.prepend(m_active.at(i).job);
     const QList<Active> was = m_active;
+    // What they have stays counted: the partial files are kept, and Resume goes on from there.
+    m_halted = was;
+    for (const Active& a : was)
+        if (a.done > 0) m_partial.insert(a.job.videoId, {a.done, a.total});
     m_active.clear();
     for (const Active& a : was) m_engine->cancel(a.job.videoId);
     emit changed();
@@ -72,6 +79,7 @@ void DownloadQueue::resume()
 {
     if (m_state != State::Paused) return;
     m_state = State::Running;
+    m_halted.clear();
     m_clock.start();
     m_samples.clear();       // speed is measured afresh; the estimate counts down from the paused one meanwhile
     sample();
@@ -84,6 +92,8 @@ void DownloadQueue::stop()
     if (m_state == State::Idle) return;
     const QList<Active> was = m_active;
     m_active.clear();
+    m_halted.clear();
+    m_partial.clear();
     m_pending.clear();
     m_pauseTimer.stop();
     m_state = State::Idle;
@@ -95,7 +105,7 @@ void DownloadQueue::stop()
 qint64 DownloadQueue::bytesTotal() const
 {
     qint64 t = m_bytesFinished;
-    for (const Job& j : m_pending) t += j.bytes;
+    for (const Job& j : m_pending) t += qMax(j.bytes, m_partial.value(j.videoId).second);
     for (const Active& a : m_active) t += qMax(a.total, a.job.bytes);
     return qMax(t, m_bytesTotal);
 }
@@ -104,7 +114,17 @@ qint64 DownloadQueue::bytesDone() const
 {
     qint64 d = m_bytesFinished;
     for (const Active& a : m_active) d += a.done;
+    for (const auto& had : m_partial) d += had.first;
     return d;
+}
+
+int DownloadQueue::percentOf(const QString& videoId) const
+{
+    const auto share = [](qint64 done, qint64 total) { return total > 0 ? int(qBound(qint64(0), done * 100 / total, qint64(100))) : 0; };
+    for (const Active& a : m_active)
+        if (a.job.videoId == videoId) return share(a.done, a.total);
+    const auto had = m_partial.constFind(videoId);
+    return had == m_partial.cend() ? -1 : share(had->first, had->second);
 }
 
 double DownloadQueue::speed() const
@@ -143,7 +163,9 @@ void DownloadQueue::fill()
         }
         Active a;
         a.job = m_pending.takeFirst();
-        a.total = a.job.bytes;
+        const auto had = m_partial.take(a.job.videoId);
+        a.done = had.first;
+        a.total = had.second > 0 ? had.second : a.job.bytes;
         m_active << a;
         m_sinceStart.start();
         emit jobStarted(a.job);
@@ -156,9 +178,9 @@ void DownloadQueue::sample()
     if (!m_clock.isValid()) return;
     const qint64 now = m_clockOffset + m_clock.elapsed();
     if (!m_samples.isEmpty() && now - m_samples.last().first < 200) {
-        m_samples.last().second = bytesDone();
+        m_samples.last().second = m_received;
     } else {
-        m_samples.append({now, bytesDone()});
+        m_samples.append({now, m_received});
     }
     while (m_samples.size() > 2 && now - m_samples.first().first > kEstimateWindowMs) m_samples.removeFirst();
 }
@@ -167,6 +189,9 @@ void DownloadQueue::onProgress(const QString& videoId, qint64 done, qint64 total
 {
     for (Active& a : m_active) {
         if (a.job.videoId != videoId) continue;
+        // The first number after a (re)start holds what was on the disk already: only what comes after it is speed.
+        if (a.heard && done > a.done) m_received += done - a.done;
+        a.heard = true;
         a.done = done;
         if (total > 0) a.total = total;
         sample();
@@ -185,6 +210,7 @@ void DownloadQueue::onFinished(const QString& videoId, const Outcome& outcome)
             const int attempt = m_attempts.value(videoId) + 1;
             if (attempt <= m_retries) {   // tried again at the end of the line
                 m_attempts.insert(videoId, attempt);
+                if (a.done > 0) m_partial.insert(videoId, {a.done, a.total});
                 m_pending.append(a.job);
                 emit jobRetrying(a.job, outcome.error, attempt);
                 fill();
@@ -194,7 +220,9 @@ void DownloadQueue::onFinished(const QString& videoId, const Outcome& outcome)
         }
         if (ok) {
             ++m_ok;
-            m_bytesFinished += outcome.bytes > 0 ? outcome.bytes : qMax(a.total, a.done);
+            const qint64 all = outcome.bytes > 0 ? outcome.bytes : qMax(a.total, a.done);
+            m_received += qMax<qint64>(0, all - a.done);
+            m_bytesFinished += all;
         } else {
             ++m_failed;
             m_bytesTotal -= a.job.bytes;   // a failed video no longer counts toward the run's size

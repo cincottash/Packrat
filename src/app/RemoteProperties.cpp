@@ -194,11 +194,13 @@ void RemoteProperties::setProps(const QList<core::remote::Props>& props)
     const bool unknown = closed > 0 && props.size() == 1;
     setRow(QStringLiteral("Size"), unknown ? cant : sizeText(bytes));
     setRow(QStringLiteral("Size on Disk"), unknown ? cant : sizeText(disk));
+    QStringList inside;
+    if (files > 0) inside << core::fmt::countOf(files, QStringLiteral("file"), QStringLiteral("files"));
+    if (folders > 0) inside << core::fmt::countOf(folders, QStringLiteral("folder"), QStringLiteral("folders"));
     if (m_values.contains(QStringLiteral("Contains")))
         setRow(QStringLiteral("Contains"), unknown ? cant
-                                                   : QStringLiteral("%1, %2%3").arg(core::fmt::countOf(files, QStringLiteral("file"), QStringLiteral("files")),
-                                                                                    core::fmt::countOf(folders, QStringLiteral("folder"), QStringLiteral("folders")),
-                                                                                    closed > 0 ? QStringLiteral(" (without those you may not look into)") : QString()));
+                                                   : QStringLiteral("%1%2").arg(inside.isEmpty() ? QStringLiteral("Nothing") : inside.join(QStringLiteral(", ")),
+                                                                                closed > 0 ? QStringLiteral(" (without those you may not look into)") : QString()));
     const core::remote::Props& first = props.first();
     if (props.size() == 1) {
         setRow(QStringLiteral("Modified"), dateText(first.modified));

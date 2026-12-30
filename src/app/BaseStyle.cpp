@@ -348,6 +348,7 @@ public:
     }
     void drawPrimitive(PrimitiveElement what, const QStyleOption* option, QPainter* p, const QWidget* widget) const override
     {
+        if (what == PE_FrameTabBarBase) return;            // a bright line beside the tabs, along the top of a card
         if (what == PE_IndicatorTabClose) {                // Fusion's is a small orange picture
             const bool over = option->state & State_MouseOver;
             QRectF r(0, 0, 14, 14);
@@ -363,8 +364,8 @@ public:
             icons::paint(p, QStringLiteral("close"), r, themeColor(over ? "text" : "muted", Qt::gray));
             return;
         }
-        if (what == PE_IndicatorItemViewItemCheck) {       // in a list: also on a chosen row, whose color is the box's own
-            const bool chosen = option->state & State_Selected, on = option->state & (State_On | State_NoChange);
+        if (what == PE_IndicatorItemViewItemCheck) {       // in a list: also on a chosen row, whose color is the box's own (not in tables)
+            const bool chosen = (option->state & State_Selected) && !(widget && widget->inherits("QTableView")), on = option->state & (State_On | State_NoChange);
             const QColor accent = themeColor("accent", Qt::blue), over = themeColor("accent_text", Qt::white);
             const QColor edge = !(option->state & State_Enabled) ? themeColor("border", Qt::gray) : chosen ? over : on ? accent : themeColor("muted", Qt::gray);
             QRectF r(0, 0, 15, 15);
@@ -382,7 +383,10 @@ public:
             return;
         }
         if (what == PE_FrameFocusRect) {                   // Fusion: a dull box behind the letters, like marked text
-            if (!(option->state & State_KeyboardFocusChange) || !widget) return;
+            // In a red question Enter presses Cancel: that button has the ring from the start, also when it was asked by a click.
+            const auto* push = qobject_cast<const QPushButton*>(widget);
+            const bool answers = push && push->isDefault() && push->objectName() != QLatin1String("record") && push->window()->isModal() && push->window()->findChild<QPushButton*>(QStringLiteral("record"));
+            if ((!(option->state & State_KeyboardFocusChange) && !answers) || !widget) return;
             const bool words = widget->inherits("QCheckBox") || widget->inherits("QRadioButton");
             if (!words && !widget->inherits("QAbstractButton")) return QProxyStyle::drawPrimitive(what, option, p, widget);
             const QString name = widget->objectName();
@@ -407,6 +411,20 @@ public:
         if ((metric == PM_IndicatorWidth || metric == PM_IndicatorHeight) && qobject_cast<const QAbstractItemView*>(widget)) return 16;
         return QProxyStyle::pixelMetric(metric, option, widget);
     }
+    void drawControl(ControlElement what, const QStyleOption* option, QPainter* p, const QWidget* widget) const override
+    {
+        if (what != CE_RubberBand) return QProxyStyle::drawControl(what, option, p, widget);
+        const QColor accent = themeColor("accent", option->palette.color(QPalette::Highlight));   // thin, and clear enough to read through
+        QColor inside = accent;
+        inside.setAlpha(34);
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setPen(QPen(accent, 1));
+        p->setBrush(inside);
+        p->drawRoundedRect(QRectF(option->rect).adjusted(0.5, 0.5, -0.5, -0.5), 3, 3);
+        p->restore();
+    }
+
     int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override
     {
         if (hint == QStyle::SH_UnderlineShortcut) return 0;   // Fusion underlines every shortcut letter all the time

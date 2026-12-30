@@ -4,10 +4,14 @@
 
 #include <QEvent>
 #include <QLocale>
+#include <QPainter>
 #include <QScrollBar>
 #include <QSignalBlocker>
+#include <QTextBlock>
 #include <QTextBlockFormat>
 #include <QTextCursor>
+#include <QTextLayout>
+#include <QtMath>
 #include <QTextDocument>
 #include <QTime>
 
@@ -18,6 +22,7 @@ const QString kGap = QStringLiteral("  ");
 
 ActivityLog::ActivityLog(QWidget* parent) : QTextEdit(parent)
 {
+    setAccessibleDescription(nothingYet());
     setObjectName(QStringLiteral("activity"));
     setReadOnly(true);
     setUndoRedoEnabled(false);
@@ -31,6 +36,33 @@ ActivityLog::ActivityLog(QWidget* parent) : QTextEdit(parent)
         if (m_follow) bar->setValue(most);
         m_follow = bar->value() >= most - 2;
     });
+}
+
+QString ActivityLog::nothingYet() { return QStringLiteral("Nothing has happened yet. What this page does is written down here."); }
+
+// (QTextEdit's own placeholder is one line, and cut in a narrow card)
+void ActivityLog::paintEvent(QPaintEvent* e)
+{
+    QTextEdit::paintEvent(e);
+    if (!document()->isEmpty()) return;
+    QPainter p(viewport());
+    p.setPen(palette().color(QPalette::PlaceholderText));
+    p.drawText(viewport()->rect().adjusted(2, 2, -2, -2), Qt::AlignTop | Qt::AlignLeft | Qt::TextWordWrap, nothingYet());
+}
+
+// The view holds whole lines: scrolled to its end, the first one isn't cut in half.
+void ActivityLog::wholeLines()
+{
+    const QTextLayout* l = document()->firstBlock().layout();
+    const int line = l && l->lineCount() > 0 ? qCeil(l->lineAt(0).height()) : fontMetrics().lineSpacing();
+    const int rest = qMax(0, contentsRect().height() - qRound(document()->documentMargin())) % qMax(1, line);   // (the margin after the last one)
+    if (rest != viewportMargins().bottom()) setViewportMargins(0, 0, 0, rest);
+}
+
+void ActivityLog::resizeEvent(QResizeEvent* e)
+{
+    QTextEdit::resizeEvent(e);
+    wholeLines();
 }
 
 void ActivityLog::add(const QString& text, const QString& tone)
@@ -69,6 +101,7 @@ void ActivityLog::write(const Entry& e)
     if (!e.time.isEmpty()) c.insertText(e.time + kGap, time);
     c.insertText(e.text, words);
     m_writing = false;
+    if (document()->blockCount() == 1) wholeLines();           // (how high a line is is known now)
     if (m_follow) verticalScrollBar()->setValue(verticalScrollBar()->maximum());
 }
 

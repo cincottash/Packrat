@@ -20,7 +20,7 @@ class PhoneDocker : public QObject {
     Q_PROPERTY(bool loading READ loading NOTIFY changed)
     Q_PROPERTY(bool sample READ sample NOTIFY changed)
     Q_PROPERTY(QString problem READ problem NOTIFY changed)          // why there is nothing to see, or nothing new
-    Q_PROPERTY(QString summary READ summary NOTIFY changed)          // "4 of 5 containers running"
+    Q_PROPERTY(QString summary READ summary NOTIFY changed)          // "4 of 5 running": it stands beside three buttons
     Q_PROPERTY(QString facts READ facts NOTIFY loadsChanged)         // "Docker 29.1.3, CPU 14%, memory 2.1 GB"
     Q_PROPERTY(bool checking READ checking NOTIFY updatesChanged)
     Q_PROPERTY(QString updates READ updates NOTIFY updatesChanged)   // what the last check for updates came to
@@ -57,7 +57,7 @@ public:
     bool loading() const { return m_d.looking(); }
     bool sample() const { return m_d.sample(); }
     QString problem() const { return m_d.problem(); }
-    QString summary() const { return ready() ? m_d.host().summary() : QString(); }
+    QString summary() const { return ready() ? m_d.host().summary().remove(QStringLiteral(" containers")) : QString(); }
     QString facts() const;
     bool checking() const { return m_d.checking(); }
     QString updates() const { return m_d.checkedForUpdates() ? m_d.updatesText() : QString(); }

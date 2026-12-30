@@ -12,10 +12,13 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QScrollBar>
+#include <QStyleOption>
 #include <QStyledItemDelegate>
 #include <QToolButton>
 #include <QToolTip>
 #include <QVariantAnimation>
+
+#include <cmath>
 
 using namespace core::jelly;
 
@@ -65,6 +68,49 @@ QFont strong(QFont f)
     return f;
 }
 
+}  // namespace
+
+namespace posters {
+
+void noPicture(QPainter* p, const QRectF& pic, const Item& i, const QPalette& pal)
+{
+    const double size = qBound(20.0, qMin(pic.width(), pic.height()) / 3, 52.0);
+    const char* icon = i.type == QLatin1String("Series") || i.type == QLatin1String("Season") || i.type == QLatin1String("Episode") ? "tv"
+                       : i.type.startsWith(QLatin1String("Music")) || i.type == QLatin1String("Audio") ? "music" : i.type == QLatin1String("Person") || i.type == QLatin1String("MusicArtist") ? "person" : i.folder ? "folder" : "video";
+    icons::paint(p, QString::fromLatin1(icon), QRectF(pic.center().x() - size / 2, pic.center().y() - size / 2, size, size), dash::tone(pal, QStringLiteral("muted")));
+}
+
+void marks(QPainter* p, const QRectF& pic, const Item& i, const QPalette& pal)
+{
+    if (i.favorite) {
+        const QRectF r(pic.left() + 6, pic.top() + 6, 20, 20);
+        p->setPen(Qt::NoPen);
+        p->setBrush(QColor(0, 0, 0, 165));
+        p->drawEllipse(r);
+        QPolygonF star;
+        for (int k = 0; k < 10; ++k) {
+            const double a = -M_PI / 2 + k * M_PI / 5, far = k % 2 ? 2.7 : 6.3;
+            star << r.center() + QPointF(std::cos(a) * far, std::sin(a) * far + 0.4);
+        }
+        p->setBrush(QColor(255, 205, 72));
+        p->drawPolygon(star);
+    }
+    if (i.played) {
+        const QRectF r(pic.right() - 25, pic.top() + 6, 19, 19);
+        const QColor green = dash::tone(pal, QStringLiteral("ok"));
+        p->setPen(Qt::NoPen);
+        p->setBrush(green);
+        p->drawEllipse(r);
+        p->setBrush(Qt::NoBrush);
+        p->setPen(QPen(qGray(green.rgb()) > 125 ? QColor(8, 26, 14) : QColor(Qt::white), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p->drawPolyline(QPolygonF{r.center() + QPointF(-4, 0.5), r.center() + QPointF(-1, 3.5), r.center() + QPointF(4.5, -3)});
+    }
+}
+
+}  // namespace posters
+
+namespace {
+
 class PosterDelegate : public QStyledItemDelegate {
 public:
     explicit PosterDelegate(Posters* p) : QStyledItemDelegate(p), m_v(p) {}
@@ -91,16 +137,15 @@ public:
             QBrush b(pm);
             b.setTransform(QTransform::fromTranslate(pic.x() + (pic.width() - pm.width() * s) / 2, pic.y() + (pic.height() - pm.height() * s) / 2).scale(s, s));
             p->fillPath(shape, b);
-        } else {
-            const int size = qBound(20, qMin(pic.width(), pic.height()) / 3, 52);
-            const char* icon = i.type == QLatin1String("Series") || i.type == QLatin1String("Season") || i.type == QLatin1String("Episode") ? "tv"
-                               : i.type.startsWith(QLatin1String("Music")) || i.type == QLatin1String("Audio") ? "music" : i.type == QLatin1String("Person") || i.type == QLatin1String("MusicArtist") ? "person" : i.folder ? "folder" : "video";
-            icons::paint(p, QString::fromLatin1(icon), QRectF(pic.center().x() - size / 2.0, pic.center().y() - size / 2.0, size, size), dash::tone(pal, QStringLiteral("muted")));
+        } else if (over) {
+            p->fillPath(shape, dash::thin(pal, 0.09));           // (a dark veil would make it look like the card behind it)
         }
+        const bool plays = i.plays() || i.type == QLatin1String("Series");
+        if (pm.isNull() && !(over && plays)) posters::noPicture(p, pic, i, pal);
         const QColor accent = pal.color(QPalette::Highlight), onAccent = pal.color(QPalette::HighlightedText);
         if (over) {
-            p->fillPath(shape, QColor(0, 0, 0, 96));
-            if (i.plays() || i.type == QLatin1String("Series")) {
+            if (!pm.isNull()) p->fillPath(shape, QColor(0, 0, 0, 96));
+            if (plays) {
                 const QRect r = m_v->playOf(pic);
                 p->setPen(Qt::NoPen);
                 p->setBrush(r.contains(m_v->pointer()) ? accent : QColor(0, 0, 0, 150));
@@ -130,16 +175,8 @@ public:
             p->setBrush(accent);
             p->drawRoundedRect(QRectF(bar.x(), bar.y(), qMax(4.0, bar.width() * done), bar.height()), 2, 2);
         }
-        if (i.played) {
-            const QRectF r(pic.right() - 24, pic.top() + 6, 19, 19);
-            const QColor green = dash::tone(pal, QStringLiteral("ok"));
-            p->setPen(Qt::NoPen);
-            p->setBrush(green);
-            p->drawEllipse(r);
-            p->setBrush(Qt::NoBrush);
-            p->setPen(QPen(qGray(green.rgb()) > 125 ? QColor(8, 26, 14) : QColor(Qt::white), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-            p->drawPolyline(QPolygonF{r.center() + QPointF(-4, 0.5), r.center() + QPointF(-1, 3.5), r.center() + QPointF(4.5, -3)});
-        } else if (i.unplayed > 0 && i.folder) {
+        posters::marks(p, pic, i, pal);
+        if (!i.played && i.unplayed > 0 && i.folder) {
             const QString n = QString::number(i.unplayed);
             const QFont f = strong(smaller(o.font));
             const QFontMetrics fm(f);
@@ -155,7 +192,7 @@ public:
         if (keys || chosen) {
             p->setPen(QPen(accent, 2));
             p->setBrush(Qt::NoBrush);
-            p->drawRoundedRect(QRectF(pic).adjusted(-2, -2, 2, 2), 8, 8);
+            p->drawRoundedRect(QRectF(pic).adjusted(1, 1, -1, -1), 6, 6);
         }
         const auto [first, second] = m_v->linesOf(i);
         const QFont bold = strong(o.font), small = smaller(o.font);
@@ -224,6 +261,7 @@ Posters::Posters(JellyfinClient& c, Shape shape, Way way, QWidget* parent) : QLi
     connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, [this] {
         placeArrows();
         askMore();
+        if (m_at.x() >= 0) setHover(indexAt(m_at).row());     // another one is under the pointer now
     });
     connect(horizontalScrollBar(), &QScrollBar::rangeChanged, this, &Posters::placeArrows);
 }
@@ -294,6 +332,20 @@ void Posters::setChosen(const QString& id)
     viewport()->update();
 }
 
+void Posters::reveal(const QString& id)
+{
+    for (int row = 0; row < m_model->all.size(); ++row) {
+        if (m_model->all.at(row).id != id) continue;
+        if (m_way == Grid) return scrollTo(m_model->index(row), EnsureVisible);
+        // In the middle of the row, with what comes before and after it at its sides (once the row has its places).
+        QTimer::singleShot(0, this, [this, id] {
+            for (int k = 0; k < m_model->all.size(); ++k)
+                if (m_model->all.at(k).id == id) horizontalScrollBar()->setValue(k * gridSize().width() - (viewport()->width() - gridSize().width()) / 2);
+        });
+        return;
+    }
+}
+
 QPair<QString, QString> Posters::linesOf(const Item& i) const
 {
     if (words) return words(i);
@@ -302,9 +354,19 @@ QPair<QString, QString> Posters::linesOf(const Item& i) const
 
 int Posters::textHeight() const { return kLine + QFontMetrics(strong(font())).height() + QFontMetrics(smaller(font())).height() + 2; }
 
+// The list lays its rows out as if its scroll bar were there (else they would jump when it comes), and with the width that
+// the style tells for one: with any other number a poster too many was counted, and a wide strip stayed empty.
+int Posters::rowWidth() const
+{
+    QStyleOption o;
+    o.initFrom(this);
+    const int frame = style()->styleHint(QStyle::SH_ScrollView_FrameOnlyAroundContents) ? style()->pixelMetric(QStyle::PM_DefaultFrameWidth, &o) * 2 : 0;
+    return maximumViewportSize().width() - (verticalScrollBarPolicy() == Qt::ScrollBarAsNeeded ? style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, verticalScrollBar()) + frame : 0);
+}
+
 void Posters::fit()
 {
-    const QSize room = viewport()->size();
+    const QSize room(m_way == Grid ? rowWidth() : viewport()->width(), viewport()->height());
     QSize cell;
     if (m_way == Row) {
         const int h = qBound(54, room.height() - textHeight() - 4, 460);
@@ -325,7 +387,8 @@ void Posters::fit()
     viewport()->update();
 }
 
-QRect Posters::pictureOf(const QRect& cell) const { return QRect(cell.topLeft() + QPoint(2, 3), m_picture - QSize(2, 0)); }
+// It starts where its card's title does (so the ring of the chosen one is drawn on it, not around it).
+QRect Posters::pictureOf(const QRect& cell) const { return QRect(cell.topLeft() + QPoint(0, 3), m_picture); }
 
 QRect Posters::playOf(const QRect& picture) const
 {
@@ -352,16 +415,22 @@ void Posters::placeArrows()
     const QScrollBar* b = horizontalScrollBar();
     const bool over = underMouse() || m_left->underMouse() || m_right->underMouse();
     const int y = 3 + (m_picture.height() - m_left->height()) / 2;
-    const QColor ink = palette().color(QPalette::WindowText);
-    for (QToolButton* a : {m_left, m_right})
-        if (a->property("ink").toString() != ink.name()) {
-            a->setProperty("ink", ink.name());
-            a->setIcon(icons::icon(a->property("drawing").toString(), ink, 18));
-        }
     m_left->move(4, y);
     m_right->move(width() - m_right->width() - 4, y);
-    m_left->setVisible(over && b->value() > 0);
-    m_right->setVisible(over && b->value() < b->maximum());
+    // At the end the arrow under the pointer stays, greyed: gone, its next click would open the title below it.
+    const auto show = [&](QToolButton* a, bool goes) {
+        const QColor ink = goes ? palette().color(QPalette::WindowText) : dash::tone(palette(), QStringLiteral("muted"));
+        const QString look = ink.name() + (goes ? QLatin1Char('+') : QLatin1Char('-'));
+        if (a->property("look").toString() != look) {
+            a->setProperty("look", look);
+            a->setIcon(icons::icon(a->property("drawing").toString(), ink, 18));
+            a->setCursor(goes ? Qt::PointingHandCursor : Qt::ArrowCursor);
+            a->setToolTip(goes ? a == m_left ? QStringLiteral("Back") : QStringLiteral("More of them") : a == m_left ? QStringLiteral("This is the first one.") : QStringLiteral("This is the last one."));
+        }
+        a->setVisible(over && b->maximum() > 0 && (goes || a->underMouse()));
+    };
+    show(m_left, b->value() > 0);
+    show(m_right, b->value() < b->maximum());
 }
 
 void Posters::slide(int direction)
@@ -520,6 +589,10 @@ void Posters::changeEvent(QEvent* e)
 
 bool Posters::viewportEvent(QEvent* e)
 {
+    if (e->type() == QEvent::Leave) {                         // (onto an arrow too: that is a part of this list, but not of a picture)
+        m_at = QPoint(-1, -1);
+        setHover(-1);
+    }
     if (e->type() == QEvent::ToolTip) {
         auto* h = static_cast<QHelpEvent*>(e);
         const int row = indexAt(h->pos()).row();
@@ -529,8 +602,10 @@ bool Posters::viewportEvent(QEvent* e)
             if (i.plays() && playOf(pic).contains(h->pos())) QToolTip::showText(h->globalPos(), QStringLiteral("Play"), viewport());
             else if (dotsOf(pic).contains(h->pos())) QToolTip::showText(h->globalPos(), QStringLiteral("Everything else that can be done with it"), viewport());
             else {
-                const QString what = facts(i);
-                QToolTip::showText(h->globalPos(), what.isEmpty() ? fullName(i) : fullName(i) + QLatin1Char('\n') + what, viewport());
+                // What isn't under the picture already: the facts, and a name that is cut there.
+                const QString what = facts(i), name = fullName(i);
+                const bool cut = QFontMetrics(strong(font())).horizontalAdvance(linesOf(i).first) > pic.width() || linesOf(i).first != name;
+                QToolTip::showText(h->globalPos(), QStringList{cut || !what.isEmpty() ? name : QString(), what}.join(QLatin1Char('\n')).trimmed(), viewport());
             }
         } else {
             QToolTip::hideText();

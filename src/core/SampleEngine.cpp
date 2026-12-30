@@ -89,6 +89,7 @@ QList<Channel> sampleChannels(const ChannelOptions& defaults)
     a.videos[5].status = Status::Failed;
     a.videos[5].note = QStringLiteral("YouTube refused the download (HTTP error 403). It's tried again on the next run.");
     a.videos[12].status = Status::Unavailable;
+    a.videos[12].chosen = false;
     a.videos[12].note = QStringLiteral("For channel members only.");
     a.videos[0].isNew = a.videos[1].isNew = true;
     out << a;

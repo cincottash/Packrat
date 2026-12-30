@@ -133,21 +133,31 @@ void Thumbs::look(const QString& folder, const QList<core::RemoteEntry>& entries
             forget(it.key());
         m_posters.insert(it.key(), it.value());
     }
+    // What has no picture any more: its .jpg was moved away, renamed or deleted. (Folders: once the server said what is in them.)
+    QStringList dirs;
+    for (const core::RemoteEntry& e : entries) {
+        const QString path = core::joinRemote(folder, e.name);
+        if (own.contains(path)) continue;
+        if (e.isDir) dirs << path;
+        else lose(path);
+    }
     const bool folders = std::any_of(entries.cbegin(), entries.cend(), [](const core::RemoteEntry& e) { return e.isDir; });
     SshConnection* c = line();
     if (!folders || !c) return;
     const int round = m_round;
     QPointer<Thumbs> self(this);
     ++m_looking;
+    // null: the server didn't answer, so what is known stays.
     c->run<QString>([folder](core::SshSession& s) {
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(core::files::findPostersCommand(folder), &out, nullptr, &code, &err);
-        return QString::fromUtf8(out);
-    }, [self, folder, round](const QString& out) {
+        if (!s.exec(core::files::findPostersCommand(folder), &out, nullptr, &code, &err)) return QString();
+        return QString::fromUtf8(out) + QLatin1Char('\n');
+    }, [self, folder, dirs, round](const QString& out) {
         if (!self || round != self->m_round) return;
         --self->m_looking;
+        if (out.isNull()) return;
         const QHash<QString, core::files::Poster> found = core::files::parsePosters(folder, out);
         for (auto it = found.cbegin(); it != found.cend(); ++it) {
             const auto was = self->m_posters.constFind(it.key());
@@ -156,7 +166,17 @@ void Thumbs::look(const QString& folder, const QList<core::RemoteEntry>& entries
             self->m_posters.insert(it.key(), it.value());
             emit self->arrived(it.key());
         }
+        for (const QString& d : dirs)
+            if (!found.contains(d)) self->lose(d);
     });
+}
+
+void Thumbs::lose(const QString& path)
+{
+    if (m_given.contains(path) || m_posters.remove(path) == 0) return;
+    forget(path);
+    m_wanted.removeIf([&path](const Want& w) { return w.path == path; });
+    emit arrived(path);
 }
 
 QPixmap Thumbs::picture(const QString& path, int height)
@@ -202,7 +222,7 @@ void Thumbs::next()
             m_wanted.removeAt(i);
             m_asked << key(w.path, w.size);
             ++m_running;
-            QThreadPool::globalInstance()->start([self, w, file, round] {
+            QThreadPool::globalInstance()->start([self, w, p, file, round] {
                 QImage img;
                 QFile f(file);
                 if (f.open(QIODevice::ReadOnly)) {
@@ -211,8 +231,8 @@ void Thumbs::next()
                     b.open(QIODevice::ReadOnly);
                     img = decode(&b, w.size);
                 }
-                QMetaObject::invokeMethod(qApp, [self, w, img, round] {
-                    if (self && round == self->m_round) self->done(w.path, w.size, img, false);
+                QMetaObject::invokeMethod(qApp, [self, w, p, img, round] {
+                    if (self && round == self->m_round) self->done(w.path, w.size, p, img, false);
                 }, Qt::QueuedConnection);
             });
             continue;
@@ -241,13 +261,13 @@ void Thumbs::next()
                 if (f.open(QIODevice::WriteOnly) && large.save(&f, large.hasAlphaChannel() ? "PNG" : "JPG", large.hasAlphaChannel() ? -1 : 86)) f.commit();
             }
             return smaller(large, w.size);
-        }, [self, w, round](const QImage& img) {
-            if (self && round == self->m_round) self->done(w.path, w.size, img, true);
+        }, [self, w, p, round](const QImage& img) {
+            if (self && round == self->m_round) self->done(w.path, w.size, p, img, true);
         });
     }
 }
 
-void Thumbs::done(const QString& path, int size, const QImage& img, bool fromServer)
+void Thumbs::done(const QString& path, int size, const core::files::Poster& of, const QImage& img, bool fromServer)
 {
     --m_running;
     if (fromServer) {
@@ -256,7 +276,10 @@ void Thumbs::done(const QString& path, int size, const QImage& img, bool fromSer
     }
     const QString k = key(path, size);
     m_asked.remove(k);
-    if (img.isNull()) {
+    const core::files::Poster now = m_posters.value(path);
+    if (now.path != of.path || now.size != of.size || now.modified != of.modified) {
+        emit arrived(path);   // it has another picture meanwhile, or none: whoever shows it asks again
+    } else if (img.isNull()) {
         m_failed << k;
     } else {
         const QPixmap pm = QPixmap::fromImage(img);

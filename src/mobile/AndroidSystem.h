@@ -28,6 +28,7 @@ double fontScale();                                    // the phone's own text s
 void setLightSystemBars(bool light);                   // dark icons in the bars on a light theme
 void keepScreenOn(bool on);
 void showToast(const QString& text);
+bool showsWhatWasCopied();                             // Android 13 and newer say it themselves, in a bubble of their own
 
 // The Back button (and gesture).
 void onBack(std::function<void()> back);

@@ -7,12 +7,29 @@
 #include <QFrame>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QTabBar>
+#include <QTimer>
 #include <QToolButton>
 #include <functional>
 
 class QHBoxLayout;
-class QMenu;
+class QMimeData;
+
+// A menu that comes up at a click. A right-click in it does nothing (else it would run the command under the pointer).
+class PopMenu : public QMenu {
+public:
+    explicit PopMenu(QWidget* parent) : QMenu(parent) { setToolTipsVisible(true); }
+    PopMenu* sub(const QString& title, const QString& icon = {});   // a menu in this one
+    // A command with its icon and its keys. danger: what it does can't be undone.
+    QAction* add(const QString& icon, const QString& text, std::function<void()> run, const QKeySequence& keys = {}, bool danger = false);
+    static QIcon picture(const QString& icon, bool danger = false);   // a command's icon in a menu, in the theme's colors
+    static QString plain(QString text) { return text.replace(QLatin1Char('&'), QStringLiteral("&&")); }   // a name's & is no shortcut
+
+protected:
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+};
 
 // A flat button with a line icon (and a text beside it); checked: tinted, its icon in the accent color.
 class ToolIcon : public QToolButton {
@@ -100,15 +117,23 @@ public:
     void remove(int i);
     int count() const { return m_bar->count(); }
     int current() const { return m_bar->currentIndex(); }
+    void setCloseTip(const QString& tip) { m_closeTip = tip; }
+    void setAlwaysClosable(bool on) { m_always = on; fitCloseButtons(); }   // the last tab has a × too
+    void setFaint(int i, bool on);                // one that is over: its icon and name in grey
     void setCurrent(int i) { m_bar->setCurrentIndex(i); }
     QTabBar* bar() const { return m_bar; }
+    static QString shortened(const QString& text, const QFontMetrics& fm, int width);   // what fits of a tab's name; a number at its end stays
     ToolIcon* plus() const { return m_plus; }
+    // Things can be let go on a tab, and one held over a tab for a moment brings it to the front.
+    void setDrops(std::function<bool(int i, const QMimeData* d)> takes, std::function<void(int i, const QMimeData* d, Qt::DropAction a)> onDrop,
+                  std::function<Qt::DropAction(const QMimeData* d, Qt::KeyboardModifiers keys)> action);
 
 signals:
     void currentChanged(int i);
     void moved(int from, int to);
     void closeWanted(int i);
     void newWanted();
+    void menuWanted(int i, const QPoint& at);     // a right-click on a tab
 
 protected:
     bool eventFilter(QObject* o, QEvent* e) override;
@@ -118,9 +143,18 @@ protected:
 private:
     void fitCloseButtons();
     void redrawIcons();
+    bool dragEvent(QEvent* e);
+    void setOver(int i);                          // the tab something is held over; -1: none
     QTabBar* m_bar;
+    std::function<bool(int, const QMimeData*)> m_takes;
+    std::function<void(int, const QMimeData*, Qt::DropAction)> m_onDrop;
+    std::function<Qt::DropAction(const QMimeData*, Qt::KeyboardModifiers)> m_action;
+    QTimer m_wait;
+    int m_over = -1;
     ToolIcon* m_plus;
     QStringList m_icons;
+    QString m_closeTip = QStringLiteral("Close This Tab (Ctrl+W)");
+    bool m_always = false;
 };
 
 // "2 chosen, 13.1 GB   Download  Copy  Move  Rename  Trash  x", floating over the folder (the quiet look, which has no

@@ -59,6 +59,7 @@ void DockerHost::setServer(Look way, const core::SshProfile& p, const QString& s
         m_load.clear();
     }
     m_doing.clear();
+    m_far.clear();
     m_problem.clear();
     // What was under way there goes on by itself, and is looked at again. (Of another server's, nothing is said any more.)
     if (m_look) m_jobs.removeIf([this](const JobPtr& j) { return j->server != serverKey(); });
@@ -69,9 +70,18 @@ void DockerHost::setServer(Look way, const core::SshProfile& p, const QString& s
         tell(j);
         run(j, core::job::followCommand(j->id));
     }
+    const QList<Ending> ends = std::exchange(m_ending, {}) + std::exchange(m_nextEnding, {});
     emit working();
     emit changed();
+    for (const Ending& end : ends) end();
     if (m_look) look();
+}
+
+void DockerHost::whenSeen(Ending end)
+{
+    if (!m_look) return end();
+    m_nextEnding << std::move(end);
+    look();
 }
 
 void DockerHost::look()
@@ -82,17 +92,22 @@ void DockerHost::look()
         return;
     }
     m_looking = true;
+    m_ending = std::exchange(m_nextEnding, {});
     emit changed();
     m_look(lookCommand(m_known), [this, round = m_round](const Answer& a) {
         if (round != m_round) return;
         m_looking = false;
+        const QList<Ending> ends = std::exchange(m_ending, {});
         if (!a.ran) {
             m_problem = a.error.isEmpty() ? QStringLiteral("The server didn't answer.") : a.error;
+            m_again = false;
             emit changed();
+            for (const Ending& end : ends + std::exchange(m_nextEnding, {})) end();
             return;
         }
         m_problem.clear();
         took(parseLook(a.out, m_profile.user));
+        for (const Ending& end : ends) end();
         if (m_again) {
             m_again = false;
             look();
@@ -188,14 +203,20 @@ void DockerHost::checkForUpdates()
     });
 }
 
+int DockerHost::newer() const
+{
+    return int(std::count_if(m_host.containers.begin(), m_host.containers.end(), [](const Container& c) { return c.newer != Newer::No; }));
+}
+
 QString DockerHost::updatesText() const
 {
     if (!m_updates.problem.isEmpty()) return m_updates.problem;
-    const auto n = std::count_if(m_host.containers.begin(), m_host.containers.end(), [](const Container& c) { return c.newer != Newer::No; });
-    QString t = n ? QStringLiteral("There's an update for %1.").arg(core::fmt::countOf(n, QStringLiteral("container"), QStringLiteral("containers")))
-                  : QStringLiteral("Everything is up to date.");
-    if (!m_updates.unknown.isEmpty()) t += QStringLiteral(" Couldn't be asked about: %1.").arg(m_updates.unknown.join(QLatin1String(", ")));
-    return t;
+    const int n = newer();
+    const QString found = QStringLiteral("%1 found").arg(core::fmt::countOf(n, QStringLiteral("update"), QStringLiteral("updates")));
+    const QStringList& no = m_updates.unknown;
+    if (no.isEmpty()) return n ? found + QLatin1Char('.') : QStringLiteral("Everything is up to date.");
+    const QString which = no.size() == 1 ? no.first() : no.size() <= 3 ? no.join(QLatin1String(", ")) : QStringLiteral("%1 and %2 more").arg(no.mid(0, 2).join(QLatin1String(", "))).arg(no.size() - 2);
+    return n ? QStringLiteral("%1. These couldn't be checked: %2.").arg(found, which) : QStringLiteral("No updates found, but these couldn't be checked: %1.").arg(which);
 }
 
 double DockerHost::cpu() const
@@ -215,6 +236,12 @@ qint64 DockerHost::memory() const
 // Changing
 
 QString DockerHost::doing(const QString& key) const { return m_doing.value(key); }
+QString DockerHost::doingHere(const QString& key) const
+{
+    const QString all = m_doing.value(key);
+    if (all.isEmpty()) return {};
+    return (all.startsWith(QLatin1String("Taking down")) ? QStringLiteral("Taking Down") : all.section(QLatin1Char(' '), 0, 0)) + QStringLiteral("…");
+}
 QString DockerHost::doingNow() const
 {
     // They run one after the other: the one that has something to tell is the one that runs.
@@ -324,9 +351,10 @@ void DockerHost::run(const JobPtr& j, const QString& command)
 void DockerHost::tell(const JobPtr& j)
 {
     QString far = progressText(core::job::text(j->out));
-    if (j->late) far = QStringLiteral("nearly done, stopping now would leave it half done");
+    if (j->late) far = QStringLiteral("nearly done, ending it now would leave it half done");
     if (j->waits) far = QStringLiteral("goes on, waiting for the connection");
     m_doing.insert(j->key, far.isEmpty() ? j->doing : j->doing + QStringLiteral(": ") + far);
+    m_far.insert(j->key, far);
     emit working();
 }
 
@@ -352,15 +380,19 @@ void DockerHost::ended(const JobPtr& j, const Answer& a)
         else ask(forget, [](const Answer&) {});
     }
     m_jobs.removeOne(j);
-    m_doing.remove(j->key);
-    emit working();
-    look();
-    if (!j->done) return;
-    if (a.good()) return j->done(true, QString::fromUtf8(out).trimmed());
-    j->done(false, !a.ran ? a.error
-                   : gone ? QStringLiteral("The connection was lost, and how it ended isn't known. The list shows what's there now.")
-                   : a.code == core::job::kStopped ? QStringLiteral("Stopped.")
-                                                   : errorText(QString::fromUtf8(out + '\n' + a.err), m_profile.user));
+    const bool ok = a.good();
+    const QByteArray all = out + '\n' + a.err;
+    whenSeen([this, j, ok, gone, ran = a.ran, code = a.code, error = a.error, out, all] {
+        m_doing.remove(j->key);
+        m_far.remove(j->key);
+        emit working();
+        if (!j->done) return;
+        if (ok) return j->done(true, QString::fromUtf8(out).trimmed());
+        j->done(false, !ran ? error
+                       : gone ? QStringLiteral("The connection was lost, and how it ended isn't known. The list shows what's there now.")
+                       : code == core::job::kStopped ? QStringLiteral("It was cancelled.")
+                                                     : errorText(QString::fromUtf8(all), m_profile.user, &m_host));
+    });
 }
 
 void DockerHost::stopChange()
@@ -409,8 +441,8 @@ void DockerHost::pull(const QString& image, Done done) { change(QStringLiteral("
 void DockerHost::removeImage(const Image& i, Done done) { change(QStringLiteral("image:") + i.id, QStringLiteral("Removing %1").arg(i.name()), removeImageCommand(m_host.cli, i), std::move(done)); }
 void DockerHost::removeVolume(const Volume& v, Done done) { change(QStringLiteral("volume:") + v.name, QStringLiteral("Removing %1").arg(v.shownName()), removeVolumeCommand(m_host.cli, v.name), std::move(done)); }
 void DockerHost::removeNetwork(const Network& n, Done done) { change(QStringLiteral("network:") + n.id, QStringLiteral("Removing %1").arg(n.name), removeNetworkCommand(m_host.cli, n.id), std::move(done)); }
-void DockerHost::createVolume(const QString& name, Done done) { change(QStringLiteral("volume:") + name, QStringLiteral("Making %1").arg(name), createVolumeCommand(m_host.cli, name), std::move(done)); }
-void DockerHost::createNetwork(const QString& name, Done done) { change(QStringLiteral("network:") + name, QStringLiteral("Making %1").arg(name), createNetworkCommand(m_host.cli, name), std::move(done)); }
+void DockerHost::createVolume(const QString& name, Done done) { change(QStringLiteral("volume:") + name, QStringLiteral("Creating %1").arg(name), createVolumeCommand(m_host.cli, name), std::move(done)); }
+void DockerHost::createNetwork(const QString& name, Done done) { change(QStringLiteral("network:") + name, QStringLiteral("Creating %1").arg(name), createNetworkCommand(m_host.cli, name), std::move(done)); }
 
 void DockerHost::clean(const Clean& what, Done done)
 {

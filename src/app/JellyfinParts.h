@@ -7,6 +7,7 @@
 #include "Settings.h"
 
 #include <QHash>
+#include <QPointer>
 #include <QWidget>
 
 #include <functional>
@@ -50,11 +51,13 @@ public:
     ListTable* table() const { return m_table; }
     QString chosen() const;                                       // its id; empty: none, or several
     QStringList all() const { return pagetable::selectedIds(m_table); }
-    void choose(const QString& id);
+    void choose(const QString& id);                               // and scrolled to
+    void chooseFirst();                                           // the first one as they are sorted now
     void focusSearch();
     bool hasSearch() const { return m_search != nullptr; }
     QHBoxLayout* top() const { return m_top; }                    // beside the search field: buttons
     std::function<QMenu*(const QString& id)> menuFor;
+    std::function<void(const QString& id)> rename, remove;        // F2 and Delete, where they do something
 
 signals:
     void chosenChanged();
@@ -79,7 +82,8 @@ private:
 
 // Some values of a JSON object as lines: switches, boxes to type in, drop-downs. What isn't shown stays as it is.
 struct Field {
-    enum Type { Switch, Text, Secret, Number, Choice, Lines, Words, Ticks };   // Lines: a list, one in each line; Words: a text
+    // Lines: a list, one in each line; Words: a text; Code: one in the log's font.
+    enum Type { Switch, Text, Secret, Number, Choice, Lines, Words, Code, Ticks };
     Type type = Text;
     QString key;                                                  // "EnableHttps"; inside another object: "TrickplayOptions.Interval"
     QString title, note = {};
@@ -87,6 +91,8 @@ struct Field {
     int least = 0, most = 65535;                                  // Number: typed, such as a port
     QString hint = {};                                            // in an empty box
     std::function<QString(double)> say = {};                      // Choice: the values are numbers, and this is how one looks ("3 min")
+    QString usual = {};                                           // Choice: what nothing stands for ("auto")
+    std::function<QString(const QJsonObject&)> off = {};          // why it can't be changed with these values of the others; empty: it can
 };
 
 class Form : public QWidget {
@@ -96,6 +102,7 @@ public:
     void setValues(const QJsonObject& now);                       // what was changed here and not saved yet stays
     void setChoices(const QString& key, const QList<QPair<QString, QString>>& choices);
     void put(QJsonObject& into) const;                            // what was changed here
+    void change(const QJsonObject& draft);                        // ... and back into the form, as if it was changed again
     bool isChanged() const;
     void undo();
     void saved();                                                 // what is shown is on the server now
@@ -104,22 +111,28 @@ public:
     QWidget* editor(const QString& key) const { return m_editors.value(key); }
     QPushButton* saveButton() const { return m_save; }
     QPushButton* undoButton() const { return m_undo; }
-    std::function<QString(const QJsonObject&)> check;             // of the changed values together
+    // What is wrong with the changed values together: the field and why. Empty: nothing.
+    std::function<QPair<QString, QString>(const QJsonObject&)> check;
+    // Said when it was saved, of what was changed; empty: "Saved."
+    std::function<QString(const QStringList& keys)> good;
+    QStringList changedKeys() const;
 
 signals:
     void changed();
     void saveWanted();
 
 private:
-    void fill(const Field& f);
+    void fill(const Field& f, const QJsonObject& from);
     bool isChanged(const Field& f) const;
     void edited();
+    QPair<QString, QString> wrong() const;
     QJsonValue valueOf(const Field& f) const;
     static QList<QCheckBox*> ticksOf(QWidget* w);
     QList<Field> m_fields;
     QHash<QString, QWidget*> m_editors;
     QJsonObject m_now;
     QPushButton *m_save, *m_undo;
+    QPointer<QWidget> m_last;                                     // changed last: the keys go back there after Save
     QLabel* m_said;
     bool m_filling = false, m_busy = false, m_known = false;
 };
@@ -150,8 +163,10 @@ private:
 vpnparts::SwitchLine* switchLine(const QString& title, const QString& note = {});   // its switch is in line with the boxes under it
 // A button for a card: a name, its look ("", "primary", "record") and what it does.
 QPushButton* button(QLayout* into, const QString& text, std::function<void()> run, const char* look = "", const QString& tip = {});
+void roomFor(QPushButton* b, const QStringList& texts);          // it stays as wide as the longest of the words it will have
 // May it be pressed; else why not, as its tooltip.
 void may(QWidget* w, const QString& whyNot, const QString& usual = {});
+void tint(QLabel* l, const QString& tone);                        // "": muted; "err", "warn", "ok"
 QAction* add(QMenu* m, const QString& text, const QString& whyNot, std::function<void()> run, const QString& tip = {});
 QLabel* text(const QString& t, const char* look = "");            // a wrapped line of text
 

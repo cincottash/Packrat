@@ -6,7 +6,9 @@
 #include "Page.h"
 #include "Settings.h"
 
+#include <QElapsedTimer>
 #include <QProcess>
+#include <QSet>
 #include <QTimer>
 #include <atomic>
 #include <memory>
@@ -14,8 +16,10 @@
 class QCheckBox;
 class QComboBox;
 class QLabel;
+class QStackedWidget;
 class QLineEdit;
 class ActivityLog;
+class QFrame;
 class QProgressBar;
 class QPushButton;
 class QRadioButton;
@@ -25,7 +29,9 @@ class QStandardItem;
 class QStandardItemModel;
 class Cards;
 class ListTable;
+class PathField;
 class SshConnection;
+namespace pagetable { class EmptyText; }
 
 class TransferPage : public Page {
     Q_OBJECT
@@ -43,15 +49,20 @@ public:
     bool activityShown() const override;
     void resetView() override;
     void unitsChanged() override;
+    void applyLook() override;
     void selectAll() override;
-    bool canClose() override;
+    std::optional<Unfinished> unfinished() override;
+    void stopForQuit() override;
     void saveState() override;
     QList<Doing> doing() const override;
     void log(const QString& text, bool detailed = false) override;
 
     QString source() const;                 // the folder sent
     void serversChanged();                  // the Files page's servers changed
-    void listFiles();
+    void listFiles();                       // Refresh: the folder is read again, files left out are listed again too
+    void look();                            // the same by itself: what is there already keeps its status
+    void sendAgain();                       // the chosen files are written once more by the next run, also over what is there
+    void dropped(const QPoint& at, const QStringList& paths);   // files or a folder let go over the page
     void start(bool dryRun, bool ask = true);
     void stop();
     void leaveOutSelected();                // Remove from the List: the chosen files aren't sent (until Refresh)
@@ -64,6 +75,7 @@ signals:
 
 protected:
     bool eventFilter(QObject* watched, QEvent* e) override;
+    void showEvent(QShowEvent* e) override;
 
 private:
     QWidget* buildLeft();
@@ -71,7 +83,10 @@ private:
     QWidget* buildBottom();
     void buildMenu();
     void updateButtons();
-    QString problem(bool complete) const;   // why nothing can be sent now; complete: also what takes a look at the disks
+    enum class At { Page, From, Server, Folder };   // where the reason belongs: at the button, or right under a field
+    QString problem(bool complete, At* at = nullptr) const;   // why nothing can be sent now; complete: also what takes a look at the disks
+    void read(bool quiet);
+    QString methodNote() const;             // under Method
     void startRsync(bool dryRun, const QString& host);
     void findRoute(bool dryRun);
     void startSftp();
@@ -81,13 +96,28 @@ private:
     void showSummary();                     // "3 files, 1.2 GB, in D:\…"
     void done(bool ok, const QString& message, bool dryRun);
     bool takesOut() const;                  // Take Sent Files Out is ticked
-    void dropGone();                        // takes files off the list that aren't in the folder any more
+    void keepSent(const QString& from);     // remembers what has arrived, and takes away the folders this has emptied
+    void saySpeed(qint64 done, double speed, qint64 left);   // the line under the progress bar; left: seconds, -1: not known
+    void idle();                            // PROGRESS speaks of no transfer any more
     const core::SshProfile* server() const;
+    bool withRsync() const;
+    QString readyFolder() const;            // the Staging page's
+    QString usualOnServer() const;          // the folder on the server while none is typed
+    QString placeOf(const QString& relative) const;   // where a file goes, as SentFiles keeps it
+    QString placeName() const;              // "/srv/media on Media Server"
+    QString landsText(bool going = false) const;              // "Films land in /srv/media/Movies, shows in /srv/media/TV."
+    QStringList tops(bool going = false) const;               // the folders at the top of what is in the list
+    QRect fieldAt(const QWidget* field, const QWidget* button) const;   // a folder's field with its name and its button
+    bool overSendTo(const QPoint& at) const;
+    void markKnown();                       // the files that went there before
+    void markHalves();                      // ... and those that are still being downloaded: they are never sent
+    QString halfStatus(int row, bool own, QString* why);
+    QStringList halves() const;
+    int waiting() const;                    // how many files aren't known to be there
     QString target() const;                 // the folder sent to, on the server or here
     void saveSettingsSoon();
     // The files' rows, by their place in the model (the folder's order), whatever order the list shows
-    static QStandardItem* statusItem(const QString& text);
-    void setStatus(int row, const QString& text);
+    void setStatus(int row, const QString& text, const QString& tip = {});
     QString statusOf(int row) const;
     QString pathOf(int row) const;
     void updateEmptyText();
@@ -101,9 +131,23 @@ private:
     bool m_running = false;
     bool m_dryRun = false;
     bool m_takesOut = false;                // the running transfer takes the sent files out of the folder
+    QString m_runFrom, m_runTo;             // the running transfer's folders, whatever is chosen meanwhile
+    QStringList m_named;                    // what rsync has named: the files it sends
+    qint64 m_sent = 0, m_moved = 0;         // of the running transfer: done, and really sent by it
+    QElapsedTimer m_clock;
+    QStringList m_tops;                     // the folders at the top of the folder sent, with what is left out of the list
+    QStackedWidget* m_progressPages = nullptr;   // nothing is sent, or how far it is
+    QLabel* m_idleTitle = nullptr;
+    QLabel* m_idleLine = nullptr;
+    QSet<QString> m_whole;                  // files that aren't half (path, size, time): not looked at again
+    QStringList m_halves;                   // of the running transfer: the files that aren't complete
+    QSet<QString> m_again;                  // of the running transfer: the files that are written once more
+    QStringList m_only;                     // ... then rsync is only for these; empty: it looks at all of them
+    qint64 m_goal = 0;                      // ... and how much it sends altogether
+    QString m_fromBad;                      // what is wrong with it
     int m_kept = 0;                         // files that were there already: they stay in the folder
     QByteArray m_buf;
-    QString m_lastError;
+    QStringList m_errors;
     QStringList m_wouldSend;
     QStringList m_leftOut;                  // taken out of the list: rsync leaves them out too
     qint64 m_total = 0;
@@ -111,13 +155,19 @@ private:
     double m_speed = 0;
 
     QScrollArea* m_leftScroll = nullptr;
-    QLineEdit* m_from = nullptr;
+    PathField* m_from = nullptr;
+    QPushButton* m_fromBrowse = nullptr;
+    QFrame* m_filesCard = nullptr;
     QRadioButton* m_toServer = nullptr;
     QRadioButton* m_toFolder = nullptr;
     QComboBox* m_serverCombo = nullptr;
     QPushButton* m_addServer = nullptr;     // instead of it while there is none
-    QLineEdit* m_onServer = nullptr;     // the folder on the server
+    PathField* m_onServer = nullptr;     // the folder on the server
     QLineEdit* m_to = nullptr;           // the folder on this computer, or a mounted one
+    QLabel *m_fromLine = nullptr, *m_serverLine = nullptr, *m_folderLine = nullptr;   // red, right under their fields
+    QLabel *m_serverLands = nullptr, *m_folderLands = nullptr;
+    QLabel* m_onServerName = nullptr;
+    QList<QWidget*> m_fields;               // greyed while files are being sent
     QWidget *m_serverPart = nullptr, *m_folderPart = nullptr;
     QPushButton* m_toBrowse = nullptr;
     QComboBox* m_method = nullptr;
@@ -126,7 +176,7 @@ private:
     ListTable* m_files = nullptr;
     QStandardItemModel* m_fileModel = nullptr;
     QSortFilterProxyModel* m_fileSort = nullptr;
-    QLabel* m_emptyText = nullptr;
+    pagetable::EmptyText* m_emptyText = nullptr;
     QLabel* m_summary = nullptr;
     QLabel* m_current = nullptr;
     QProgressBar* m_bar = nullptr;
