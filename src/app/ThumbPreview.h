@@ -1,4 +1,5 @@
-// The hovered video's picture, title and details, shown in the list's right-hand side. It never takes clicks.
+// The hovered video's picture, title and details, shown in the list's right-hand side, or beside the pointer where the list has
+// no room for it. It never takes clicks.
 // Until the real thumbnails are fetched (with the real engine) it draws a stand-in picture.
 #pragma once
 

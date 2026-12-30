@@ -1,5 +1,6 @@
 #include "VideoModel.h"
 
+#include "ProgressCell.h"
 #include "core/Format.h"
 
 #include <QFont>
@@ -11,7 +12,6 @@ void VideoModel::setChannel(core::Channel* c)
 {
     beginResetModel();
     m_ch = c;
-    m_progress.clear();
     m_ids = currentIds();
     endResetModel();
 }
@@ -51,6 +51,20 @@ void VideoModel::setProgress(const QString& videoId, int percent)
     else m_progress.insert(videoId, percent);
     const int r = rowOf(videoId);
     if (r >= 0) emit dataChanged(index(r, State), index(r, State));
+}
+
+void VideoModel::clearProgress()
+{
+    m_progress.clear();
+    m_paused = false;
+    if (rowCount() > 0) emit dataChanged(index(0, State), index(rowCount() - 1, State));
+}
+
+void VideoModel::setPaused(bool paused)
+{
+    if (m_paused == paused) return;
+    m_paused = paused;
+    if (rowCount() > 0) emit dataChanged(index(0, State), index(rowCount() - 1, State));
 }
 
 void VideoModel::setDataUnit(const QString& unit)
@@ -104,11 +118,12 @@ QString VideoModel::statusText(const core::Video& v) const
     case Status::Failed: return QStringLiteral("✕ Failed");
     case Status::Unavailable: return QStringLiteral("– Unavailable");
     case Status::Deleted: return QStringLiteral("Deleted");
-    case Status::Waiting: return QStringLiteral("Waiting");
-    case Status::Downloading: {
-        const int pct = m_progress.value(v.id, 0);
-        return QStringLiteral("↓ ") + core::fmt::percent(pct);
+    case Status::Waiting: {
+        const int pct = m_progress.value(v.id, -1);
+        if (pct < 0) return QStringLiteral("Waiting");
+        return (m_paused ? QStringLiteral("Paused, %1") : QStringLiteral("Waiting, %1")).arg(core::fmt::percent(pct));
     }
+    case Status::Downloading: return QStringLiteral("Downloading, %1").arg(core::fmt::percent(m_progress.value(v.id, 0)));
     default: return v.chosen ? QStringLiteral("To Download") : QString();
     }
 }
@@ -118,7 +133,12 @@ QVariant VideoModel::data(const QModelIndex& index, int role) const
     const core::Video* v = videoAt(index.row());
     if (!v) return {};
     const int col = index.column();
+    // Under way, or paused half-done: a bar instead of the words (ProgressCell.h).
+    const bool bar = col == State && (v->status == Status::Downloading || (v->status == Status::Waiting && m_progress.contains(v->id)));
     switch (role) {
+    case progresscell::kShareRole: return bar ? QVariant(m_progress.value(v->id, 0) / 100.0) : QVariant();
+    case progresscell::kNumberRole: return bar ? QVariant(core::fmt::percent(m_progress.value(v->id, 0))) : QVariant();
+    case progresscell::kToneRole: return v->status == Status::Downloading ? QStringLiteral("accent") : QStringLiteral("muted");
     case Qt::DisplayRole:
         switch (col) {
         case Title: return v->title;
@@ -139,7 +159,7 @@ QVariant VideoModel::data(const QModelIndex& index, int role) const
         if (col == State) {
             if (v->status == Status::Done && m_ok.isValid()) return m_ok;
             if (v->status == Status::Failed && m_err.isValid()) return m_err;
-            if ((v->status == Status::Unavailable || v->status == Status::None || v->status == Status::Deleted) && m_muted.isValid()) return m_muted;
+            if (v->status != Status::Done && v->status != Status::Failed && m_muted.isValid()) return m_muted;
         }
         if (!v->chosen && m_muted.isValid() && col != State) return m_muted;
         break;
@@ -151,14 +171,21 @@ QVariant VideoModel::data(const QModelIndex& index, int role) const
         }
         break;
     case Qt::ToolTipRole:
+        if (bar) {
+            const QString pct = core::fmt::percent(m_progress.value(v->id, 0));
+            if (v->status == Status::Downloading) return QStringLiteral("Downloading: %1 so far.").arg(pct);
+            return m_paused ? QStringLiteral("Paused at %1. Resume Download goes on from there.").arg(pct)
+                            : QStringLiteral("Waiting. It has %1 already and goes on from there.").arg(pct);
+        }
         if (col == State && !v->note.isEmpty()) return v->note;
-        if (col == State && v->status == Status::None && v->chosen) return QStringLiteral("Downloaded on the next Start.");
+        if (col == State && v->status == Status::None && v->chosen) return QStringLiteral("Start Download gets it.");
+        if (col == State && v->status == Status::Waiting) return QStringLiteral("Its turn comes after the ones before it.");
         if (col == Title) {
             QString t = v->title;
             if (v->kind == core::Kind::Short) t += QStringLiteral("\nA Short.");
             else if (v->kind == core::Kind::Stream) t += QStringLiteral("\nA live stream.");
             if (v->isNew) t += QStringLiteral("\nNew: found by the last check.");
-            if (!v->chosen) t += QStringLiteral("\nLeft out: tick it to add it to the library.");
+            if (!v->chosen) t += QStringLiteral("\nLeft out: choose it to add it to the library.");
             return t;
         }
         if (col == Type) {
@@ -190,13 +217,31 @@ QVariant VideoModel::data(const QModelIndex& index, int role) const
 bool VideoModel::setData(const QModelIndex& index, const QVariant& value, int role)
 {
     if (!m_ch || role != Qt::CheckStateRole || index.column() != Title) return false;
-    core::Video& v = m_ch->videos[index.row()];
     const bool on = value.toInt() == Qt::Checked;
-    if (v.chosen == on) return false;
-    v.chosen = on;
-    emit dataChanged(this->index(index.row(), 0), this->index(index.row(), ColumnCount - 1));
-    emit chosenChanged();
+    if (m_ch->videos.at(index.row()).chosen == on) return false;
+    choose({index.row()}, on);
     return true;
+}
+
+void VideoModel::choose(const QList<int>& rows, bool on)
+{
+    if (!m_ch) return;
+    int first = -1, last = -1;
+    for (const int r : rows) {
+        if (r < 0 || r >= m_ch->videos.size()) continue;
+        core::Video& v = m_ch->videos[r];
+        if (on && rows.size() > 1 && v.status == Status::Unavailable) continue;
+        if (v.chosen != on) {
+            first = first < 0 ? r : qMin(first, r);
+            last = qMax(last, r);
+            core::choose(v, on);
+        } else {
+            v.byHand = on ? 1 : -1;   // it was so already, and now it's meant so
+        }
+    }
+    if (first < 0) return;
+    emit dataChanged(index(first, 0), index(last, ColumnCount - 1));
+    emit chosenChanged();
 }
 
 QVariant VideoModel::headerData(int section, Qt::Orientation o, int role) const
@@ -218,7 +263,7 @@ QVariant VideoModel::headerData(int section, Qt::Orientation o, int role) const
     if (role == Qt::InitialSortOrderRole)
         return int(section == Uploaded || section == Length || section == Size ? Qt::DescendingOrder : Qt::AscendingOrder);
     if (role == Qt::ToolTipRole && section == Title)
-        return QStringLiteral("Ticked videos are part of the library and downloaded on Start.");
+        return QStringLiteral("The chosen videos, with a tick, are part of the library: Start Download gets them.");
     if (role == Qt::ToolTipRole && section == Type)
         return QStringLiteral("Video, Short or Live. Include, above the list, chooses which kinds the channel downloads.");
     return {};

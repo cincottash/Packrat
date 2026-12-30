@@ -5,6 +5,7 @@
 #include <libtorrent/create_torrent.hpp>
 #include <libtorrent/load_torrent.hpp>
 #include <libtorrent/magnet_uri.hpp>
+#include <libtorrent/peer_info.hpp>
 #include <libtorrent/read_resume_data.hpp>
 #include <libtorrent/session.hpp>
 #include <libtorrent/session_params.hpp>
@@ -44,6 +45,8 @@ struct BuiltinTorrents::Impl {
     // A complete torrent counts as done only once its data is on disk: libtorrent keeps written pieces in memory
     // for a while, and Staging must never copy a file that is still partly in memory.
     QSet<QString> flushing, onDisk;
+    // Complete when they were saved: finished in an earlier run. They stay so while their files are looked at again.
+    QSet<QString> before;
 };
 
 namespace {
@@ -54,6 +57,13 @@ QString hexOf(const lt::sha1_hash& h)
 }
 
 QString text(const std::string& s) { return QString::fromStdString(s); }
+
+QString nameOf(const lt::torrent_handle& h)
+{
+    if (!h.is_valid()) return QStringLiteral("A torrent");
+    const QString n = text(h.status(lt::torrent_handle::query_name).name);
+    return n.isEmpty() ? QStringLiteral("A torrent") : QStringLiteral("“%1”").arg(n);
+}
 
 // bound: only through the VPN, its addresses (listened on and connected from); waiting: the VPN is off, so the
 // engine listens nowhere (and the session is paused besides).
@@ -90,6 +100,8 @@ lt::settings_pack pack(const BuiltinOptions& o, const QStringList& bound, bool w
     return p;
 }
 
+bool moving(int bytesPerSecond) { return bytesPerSecond >= 1024; }
+
 // What qBittorrent's Web UI would call the state, so the page shows both engines the same way.
 QString stateOf(const lt::torrent_status& st)
 {
@@ -103,9 +115,9 @@ QString stateOf(const lt::torrent_status& st)
     case lt::torrent_status::checking_files:
     case lt::torrent_status::checking_resume_data: return QStringLiteral("checkingDL");
     case lt::torrent_status::downloading_metadata: return QStringLiteral("metaDL");
-    case lt::torrent_status::downloading: return st.download_payload_rate > 0 ? QStringLiteral("downloading") : QStringLiteral("stalledDL");
+    case lt::torrent_status::downloading: return moving(st.download_payload_rate) ? QStringLiteral("downloading") : QStringLiteral("stalledDL");
     case lt::torrent_status::finished:
-    case lt::torrent_status::seeding: return st.upload_payload_rate > 0 ? QStringLiteral("uploading") : QStringLiteral("stalledUP");
+    case lt::torrent_status::seeding: return moving(st.upload_payload_rate) ? QStringLiteral("uploading") : QStringLiteral("stalledUP");
     default: return QStringLiteral("downloading");
     }
 }
@@ -122,9 +134,11 @@ core::QbtTorrent toTorrent(const lt::torrent_status& st)
     t.downloaded = st.total_wanted_done;
     // Not st.progress: while files are checked, that's the check's progress, and a torrent would look done too soon.
     t.progress = st.is_seeding ? 1.0 : st.total_wanted > 0 ? double(st.total_wanted_done) / double(st.total_wanted) : 0.0;
-    t.dlSpeed = st.download_payload_rate;
-    t.upSpeed = st.upload_payload_rate;
-    t.eta = st.download_payload_rate > 0 ? (st.total_wanted - st.total_wanted_done) / st.download_payload_rate : -1;
+    // The rates fade out slowly after the last byte: less than 1 KB/s is nothing, and a time left of weeks says nothing.
+    t.dlSpeed = moving(st.download_payload_rate) && !st.is_seeding ? st.download_payload_rate : 0;
+    t.upSpeed = moving(st.upload_payload_rate) ? st.upload_payload_rate : 0;
+    t.eta = t.dlSpeed > 0 ? (st.total_wanted - st.total_wanted_done) / t.dlSpeed : -1;
+    if (t.eta > 7 * 24 * 3600) t.eta = -1;
     t.ratio = st.all_time_download > 0 ? double(st.all_time_upload) / double(st.all_time_download) : 0.0;
     t.seeds = st.num_seeds;
     t.peers = qMax(0, st.num_peers - st.num_seeds);
@@ -153,8 +167,8 @@ void writeResume(const QString& dir, const lt::add_torrent_params& p)
 QString addParams(lt::session& s, lt::add_torrent_params atp, const QString& folder)
 {
     const lt::sha1_hash best = atp.ti ? atp.ti->info_hashes().get_best() : atp.info_hashes.get_best();
-    if (s.find_torrent(best).is_valid()) return QStringLiteral("That torrent is already in the list.");
-    QDir().mkpath(folder);
+    if (s.find_torrent(best).is_valid()) return TorrentEngine::hasItAlready();
+    if (!QDir().mkpath(folder)) return QStringLiteral("The folder %1 can't be created. Choose another one in Save To.").arg(QDir::toNativeSeparators(folder));
     atp.save_path = QDir::toNativeSeparators(folder).toStdString();
     lt::error_code ec;
     s.add_torrent(std::move(atp), ec);
@@ -205,6 +219,62 @@ void BuiltinTorrents::moveToFreePort()
 void BuiltinTorrents::applyAll()
 {
     if (d->ses) d->ses->apply_settings(pack(m_opt, m_bound, m_waiting));
+}
+
+// libtorrent closes its sockets for a new port, and the connections that ran over them. By itself it asks the same peers again
+// only after a minute, or never where a tracker tells its peers only every half an hour: downloads stood still "for good".
+void BuiltinTorrents::movePort()
+{
+    if (!d->ses) return;
+    std::vector<std::pair<lt::torrent_handle, std::vector<lt::tcp::endpoint>>> were;
+    for (const lt::torrent_handle& h : d->ses->get_torrents()) {
+        if (!h.is_valid() || bool(h.flags() & lt::torrent_flags::paused)) continue;
+        std::vector<lt::peer_info> peers;
+        h.get_peer_info(peers);
+        std::vector<lt::tcp::endpoint> at;
+        for (const lt::peer_info& p : peers)
+            if (p.flags & lt::peer_info::local_connection) at.push_back(p.remote_endpoint());   // those this PC called: their port is theirs
+        were.emplace_back(h, std::move(at));
+    }
+    // Every connection ends properly first. Left open, they hung on the port that was gone, and nothing came in any more.
+    if (!m_waiting) d->ses->pause();
+    applyAll();
+    callAgainSoon();
+    m_refused = 0;
+    const auto again = [this, were] {
+        if (!d->ses || m_waiting) return;   // (waiting for the VPN: paused until it is there)
+        d->ses->resume();
+        for (const auto& [h, at] : were) {
+            if (!h.is_valid()) continue;
+            for (const lt::tcp::endpoint& ep : at) h.connect_peer(ep);
+            h.force_reannounce(0, -1, lt::torrent_handle::ignore_min_interval);
+            if (!m_opt.loopbackOnly) h.force_dht_announce();
+        }
+    };
+    QTimer::singleShot(1500, this, again);
+    QTimer::singleShot(6000, this, again);
+    QTimer::singleShot(2500, this, [this] {
+        if (d->ses && !m_waiting && m_bound.isEmpty() && listenPort() <= 0) moveToFreePort();   // the port is in use
+        emit networkChanged();   // the port it listens on now
+    });
+}
+
+// For half a minute, peers that were just left are called again at once instead of after a minute (libtorrent's patience): after
+// a new port, and after Resume, where a torrent with few peers said "Stalled" for that long.
+void BuiltinTorrents::callAgainSoon()
+{
+    if (!d->ses) return;
+    const auto wait = [this](int seconds) {
+        if (!d->ses) return;
+        lt::settings_pack p;
+        p.set_int(lt::settings_pack::min_reconnect_time, seconds);
+        d->ses->apply_settings(p);
+    };
+    wait(1);
+    const int turn = ++m_callTurn;
+    QTimer::singleShot(30000, this, [this, wait, turn] {
+        if (turn == m_callTurn) wait(lt::default_settings().get_int(lt::settings_pack::min_reconnect_time));
+    });
 }
 
 void BuiltinTorrents::checkNetwork()
@@ -285,6 +355,7 @@ int BuiltinTorrents::listenPort() const { return d->ses ? int(d->ses->listen_por
 void BuiltinTorrents::setOptions(const BuiltinOptions& o)
 {
     const bool vpnBefore = m_opt.vpnOnly;
+    const bool moved = o.port != m_opt.port;
     m_opt = o;
     if (!d->ses) return;
     if (o.vpnOnly && !vpnBefore && !o.loopbackOnly) {
@@ -301,7 +372,8 @@ void BuiltinTorrents::setOptions(const BuiltinOptions& o)
         }
         return;
     }
-    applyAll();
+    if (moved) movePort();
+    else applyAll();
     checkNetwork();
 }
 
@@ -366,8 +438,13 @@ void BuiltinTorrents::start(Done done)
         lt::error_code ec;
         lt::add_torrent_params atp = lt::read_resume_data(lt::span<char const>(b.constData(), b.size()), ec);
         if (ec) {
-            emit message(QStringLiteral("A saved torrent couldn't be read (%1): %2").arg(fi.fileName(), text(ec.message())));
+            emit trouble(QStringLiteral("A saved torrent couldn't be read (%1): %2").arg(fi.fileName(), text(ec.message())));
             continue;
+        }
+        if (atp.completed_time > 0) {
+            const lt::sha1_hash best = atp.ti ? atp.ti->info_hashes().get_best() : atp.info_hashes.get_best();
+            d->before.insert(hexOf(best));
+            d->onDisk.insert(hexOf(best));
         }
         d->ses->async_add_torrent(std::move(atp));
         ++picked;
@@ -408,6 +485,7 @@ void BuiltinTorrents::stop()
     d->ses.reset();
     d->flushing.clear();
     d->onDisk.clear();
+    d->before.clear();
     m_waiting = false;
     m_bound.clear();
     m_vpnName.clear();
@@ -451,7 +529,7 @@ void BuiltinTorrents::drain()
         if (const auto* rd = lt::alert_cast<lt::save_resume_data_alert>(a)) {
             if (rd->handle.is_valid()) writeResume(d->resumeDir, rd->params);
         } else if (const auto* at = lt::alert_cast<lt::add_torrent_alert>(a)) {
-            if (at->error) emit message(QStringLiteral("A torrent couldn't be added: %1").arg(text(at->error.message())));
+            if (at->error) emit trouble(QStringLiteral("A torrent couldn't be added: %1").arg(text(at->error.message())));
             else at->handle.save_resume_data(lt::torrent_handle::save_info_dict);
         } else if (const auto* m = lt::alert_cast<lt::metadata_received_alert>(a)) {
             m->handle.save_resume_data(lt::torrent_handle::save_info_dict);   // a magnet link's details arrived
@@ -473,12 +551,25 @@ void BuiltinTorrents::drain()
             const QString hash = hexOf(rm->info_hashes.get_best());
             d->flushing.remove(hash);
             d->onDisk.remove(hash);
+            d->before.remove(hash);
             QFile::remove(d->resumeDir + QLatin1Char('/') + hash + QStringLiteral(".resume"));
+        } else if (const auto* left = lt::alert_cast<lt::torrent_delete_failed_alert>(a)) {
+            // Files of somebody else in its folder stay, and so does the folder: that's right, not a trouble.
+            if (left->error == boost::system::errc::directory_not_empty) emit message(QStringLiteral("The removed torrent's folder stays: it has other files in it."));
+            else emit trouble(QStringLiteral("Not all files of a removed torrent could be deleted: %1").arg(text(left->error.message())));
         } else if (lt::alert_cast<lt::listen_failed_alert>(a) && !m_bound.isEmpty() && m_listenTries < kListenTries) {
             if (!m_listenTimer.isActive()) m_listenTimer.start();
-        } else if (lt::alert_cast<lt::torrent_error_alert>(a) || lt::alert_cast<lt::file_error_alert>(a)
-                   || lt::alert_cast<lt::listen_failed_alert>(a)) {
-            emit message(text(a->message()));
+        } else if (const auto* lf = lt::alert_cast<lt::listen_failed_alert>(a)) {
+            if (int(lf->port) == m_refused) continue;   // said already: one alert comes for each kind of address
+            m_refused = int(lf->port);
+            if (m_bound.isEmpty()) emit trouble(QStringLiteral("Port %1 can't be used: %2.").arg(m_refused).arg(text(lf->error.message())));
+            else emit trouble(QStringLiteral("The VPN's address %1 can't be used, so nothing is sent or received: %2.").arg(text(lf->address.to_string()), text(lf->error.message())));
+        } else if (lt::alert_cast<lt::listen_succeeded_alert>(a)) {
+            emit networkChanged();   // the port in the page's line
+        } else if (const auto* te = lt::alert_cast<lt::torrent_error_alert>(a)) {
+            emit trouble(QStringLiteral("%1 stopped: %2").arg(nameOf(te->handle), text(te->error.message())));
+        } else if (const auto* fe = lt::alert_cast<lt::file_error_alert>(a)) {
+            emit trouble(QStringLiteral("%1: %2 couldn't be written or read: %3").arg(nameOf(fe->handle), QDir::toNativeSeparators(text(fe->filename())), text(fe->error.message())));
         }
     }
 }
@@ -494,6 +585,15 @@ void BuiltinTorrents::torrents(std::function<void(bool, QList<core::QbtTorrent>,
     const auto flags = lt::torrent_handle::query_name | lt::torrent_handle::query_save_path;
     for (const lt::torrent_status& st : d->ses->get_torrent_status([](const lt::torrent_status&) { return true; }, flags)) {
         core::QbtTorrent t = toTorrent(st);
+        if (d->before.contains(t.hash)) {
+            if (st.state == lt::torrent_status::checking_files || st.state == lt::torrent_status::checking_resume_data) {
+                t.progress = 1.0;
+                if (t.state == QLatin1String("checkingDL")) t.state = QStringLiteral("checkingUP");
+            } else if (!t.isDone()) {   // its files aren't all there any more
+                d->before.remove(t.hash);
+                d->onDisk.remove(t.hash);
+            }
+        }
         if (t.isDone() && !d->onDisk.contains(t.hash)) {
             // Complete in memory: written to disk first (cache_flushed_alert in drain), done after that.
             if (!d->flushing.contains(t.hash)) {
@@ -522,6 +622,7 @@ void BuiltinTorrents::pause(const QStringList& hashes, Done done)
 void BuiltinTorrents::resume(const QStringList& hashes, Done done)
 {
     if (!d->ses) return done(false, QStringLiteral("The built-in engine isn't running."));
+    callAgainSoon();
     for (const lt::torrent_handle& h : find(*d->ses, hashes)) {
         h.set_flags(lt::torrent_flags::auto_managed);
         h.resume();
@@ -553,7 +654,7 @@ void BuiltinTorrents::addUrls(const QStringList& urls, const QString& savePath, 
     if (url.startsWith(QLatin1String("magnet:"), Qt::CaseInsensitive)) {
         lt::error_code ec;
         lt::add_torrent_params atp = lt::parse_magnet_uri(url.toStdString(), ec);
-        if (ec) return next(QStringLiteral("That magnet link couldn't be read: %1").arg(text(ec.message())));
+        if (ec) return next(QStringLiteral("This magnet link is broken: a part of it is missing. Copy it again from its page."));
         return next(addParams(*d->ses, std::move(atp), saveFolder(savePath)));
     }
     // A link to a .torrent file: fetch it, then add it like a file. Only through the VPN: the fetch is an ordinary web
@@ -574,9 +675,18 @@ void BuiltinTorrents::addUrls(const QStringList& urls, const QString& savePath, 
     QNetworkReply* r = m_net->get(req);
     connect(r, &QNetworkReply::finished, this, [this, r, savePath, next] {
         r->deleteLater();
-        if (r->error() != QNetworkReply::NoError) return next(QStringLiteral("The .torrent file didn't download: %1").arg(r->errorString()));
+        switch (r->error()) {
+        case QNetworkReply::NoError: break;
+        case QNetworkReply::HostNotFoundError: return next(QStringLiteral("%1 wasn't found: check the link.").arg(r->url().host()));
+        case QNetworkReply::ConnectionRefusedError:
+        case QNetworkReply::OperationCanceledError:   // (it took too long)
+        case QNetworkReply::TimeoutError: return next(QStringLiteral("%1 doesn't answer now.").arg(r->url().host()));
+        case QNetworkReply::ContentNotFoundError:
+        case QNetworkReply::ContentGoneError: return next(QStringLiteral("There is no .torrent file behind this link any more."));
+        default: return next(QStringLiteral("The .torrent file didn't download: %1").arg(r->errorString()));
+        }
         if (!d->ses) return next(QStringLiteral("The built-in engine isn't running."));
-        next(addBytes(r->readAll(), savePath));
+        next(addBytes(r->readAll(), savePath, QStringLiteral("There is no .torrent file behind this link.")));
     });
 }
 
@@ -585,15 +695,15 @@ void BuiltinTorrents::addFile(const QString& torrentFile, const QString& savePat
     if (!d->ses) return done(false, QStringLiteral("The built-in engine isn't running."));
     QFile f(torrentFile);
     if (!f.open(QIODevice::ReadOnly)) return done(false, QStringLiteral("%1 couldn't be read.").arg(QDir::toNativeSeparators(torrentFile)));
-    const QString error = addBytes(f.readAll(), savePath);
+    const QString error = addBytes(f.readAll(), savePath, QStringLiteral("%1 isn't a .torrent file, or it's damaged.").arg(QFileInfo(torrentFile).fileName()));
     done(error.isEmpty(), error);
 }
 
-QString BuiltinTorrents::addBytes(const QByteArray& data, const QString& savePath)
+QString BuiltinTorrents::addBytes(const QByteArray& data, const QString& savePath, const QString& notOne)
 {
     lt::error_code ec;
     lt::add_torrent_params atp = lt::load_torrent_buffer(lt::span<char const>(data.constData(), data.size()), ec, lt::load_torrent_limits{});
-    if (ec) return QStringLiteral("That isn't a .torrent file (%1).").arg(text(ec.message()));
+    if (ec) return notOne;
     return addParams(*d->ses, std::move(atp), saveFolder(savePath));
 }
 

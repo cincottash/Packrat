@@ -11,6 +11,9 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QProcessEnvironment>
+#include <QSaveFile>
+#include <QTimer>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -345,7 +348,7 @@ QString YtDlpEngine::outputTemplate(const Job& job)
         .arg(folder, escapeTemplate(show));
 }
 
-int YtDlpEngine::settleEpisode(QString* videoFile, const QString& videoId)
+int YtDlpEngine::settleEpisode(QString* videoFile, const QString& videoId, bool replace)
 {
     const QFileInfo fi(*videoFile);
     const QString base = fi.completeBaseName();
@@ -375,6 +378,8 @@ int YtDlpEngine::settleEpisode(QString* videoFile, const QString& videoId)
         const QString tail = sib.fileName().mid(base.size());
         if (!tail.startsWith(QLatin1Char('.')) && !tail.startsWith(QLatin1String("-thumb."))) continue;
         const QString to = dir.filePath(newBase + tail);
+        // Download Again: the subtitles, picture and info of the version before make room (never a video).
+        if (replace && QFileInfo::exists(to) && !kVideo.contains(QFileInfo(to).suffix().toLower())) remover()(to, true);
         if (QFileInfo::exists(to) || !QFile::rename(sib.absoluteFilePath(), to)) continue;
         if (sib.absoluteFilePath() == fi.absoluteFilePath()) *videoFile = QDir::fromNativeSeparators(to);
     }
@@ -533,9 +538,91 @@ bool YtDlpEngine::parseProgress(const QString& line, qint64* done, qint64* total
     return *done >= 0;
 }
 
+void YtDlpEngine::setWorkFolder(const QString& dir)
+{
+    m_work = dir;
+    putBackLeftOvers();
+}
+
+QJsonObject YtDlpEngine::asides() const
+{
+    QFile f(QDir(m_work).filePath(QStringLiteral("set-aside.json")));
+    return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
+}
+
+void YtDlpEngine::saveAsides(const QJsonObject& list) const
+{
+    QDir().mkpath(m_work);
+    QSaveFile f(QDir(m_work).filePath(QStringLiteral("set-aside.json")));
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(list).toJson());
+    f.commit();
+}
+
+bool YtDlpEngine::setAside(const QString& file)
+{
+    if (file.isEmpty() || !QFileInfo::exists(file)) return true;   // nothing there to replace
+    QString aside = file + QStringLiteral(".before");
+    for (int n = 2; QFileInfo::exists(aside); ++n) aside = QStringLiteral("%1.before%2").arg(file).arg(n);
+    QJsonObject list = asides();
+    list.insert(file, aside);
+    saveAsides(list);   // first: after a crash right here it's known where the file is
+    if (asides().value(file).toString() == aside && QFile::rename(file, aside)) return true;
+    list.remove(file);
+    saveAsides(list);
+    return false;
+}
+
+bool YtDlpEngine::putBack(const QString& file)
+{
+    QJsonObject list = asides();
+    const QString aside = list.value(file).toString();
+    if (aside.isEmpty()) return true;
+    if (!QFileInfo::exists(aside)) {
+        if (!QFileInfo(file).absoluteDir().exists()) return false;
+    } else if (QFileInfo::exists(file)) {
+        // Both are there: the app ended between the new file's arrival and the old one's end. Neither is deleted unasked.
+        const QString said = QStringLiteral("“%1” is there twice since a download was cut short: the version from before is beside it, as “%2”.")
+                                 .arg(QFileInfo(file).fileName(), QFileInfo(aside).fileName());
+        QTimer::singleShot(0, this, [this, said] { emit notice(said); });   // (at the app's start nobody listens yet)
+    } else if (!QFile::rename(aside, file)) {
+        return false;
+    }
+    list.remove(file);
+    saveAsides(list);
+    return true;
+}
+
+void YtDlpEngine::dropAside(const QString& file)
+{
+    QJsonObject list = asides();
+    const QString aside = list.value(file).toString();
+    if (aside.isEmpty()) return;
+    if (QFileInfo::exists(aside) && !remover()(aside, true)) return;   // still listed: it isn't lost sight of
+    list.remove(file);
+    saveAsides(list);
+}
+
+void YtDlpEngine::putBackLeftOvers()
+{
+    QSet<QString> now;
+    for (const Run* r : std::as_const(m_runs)) now << r->job.replaces;
+    for (const QString& file : asides().keys())
+        if (!now.contains(file)) putBack(file);
+}
+
 void YtDlpEngine::start(const Job& job)
 {
     if (m_runs.contains(job.videoId)) return;
+    if (!job.replaces.isEmpty()) {
+        putBackLeftOvers();
+        if (!setAside(job.replaces)) {
+            Outcome o;
+            o.error = QStringLiteral("The file it has now can't be replaced: another program has it open.");
+            QTimer::singleShot(0, this, [this, id = job.videoId, o] { emit finished(id, o); });
+            return;
+        }
+    }
     auto* r = new Run;
     r->job = job;
     r->proc = newProcess();
@@ -601,7 +688,9 @@ void YtDlpEngine::onDone(Run* r, int exitCode)
                 r->file = found;
             }
         }
-        if (!r->file.isEmpty() && QFileInfo::exists(r->file)) {
+        const bool again = !r->job.replaces.isEmpty();
+        // (A file that replaces another one has to have something in it.)
+        if (!r->file.isEmpty() && QFileInfo::exists(r->file) && (!again || QFileInfo(r->file).size() > 0)) {
             if (exitCode != 0) {
                 const QString err = lastError(r->errors);
                 emit detail(QStringLiteral("“%1” arrived, but not everything with it: %2").arg(r->job.title, err));
@@ -609,7 +698,7 @@ void YtDlpEngine::onDone(Run* r, int exitCode)
             o.code = Outcome::Ok;
             o.file = QDir::fromNativeSeparators(r->file);
             int place = r->job.placeOnDay;
-            if (r->job.options.naming == QLatin1String("tv")) place = settleEpisode(&o.file, id);
+            if (r->job.options.naming == QLatin1String("tv")) place = settleEpisode(&o.file, id, again);
             tidySubtitles(o.file);
             o.bytes = QFileInfo(o.file).size();
             QFile f(info);
@@ -630,6 +719,10 @@ void YtDlpEngine::onDone(Run* r, int exitCode)
                 emit notice(o.error);
         }
         QFile::remove(info);
+    }
+    if (!r->job.replaces.isEmpty()) {
+        if (o.code == Outcome::Ok && !o.file.isEmpty() && QFileInfo(o.file).size() > 0) dropAside(r->job.replaces);
+        else putBack(r->job.replaces);
     }
     r->proc->deleteLater();
     delete r;
@@ -655,7 +748,7 @@ void YtDlpEngine::cancel(const QString& videoId)
     Run* r = m_runs.value(videoId);
     if (!r) return;
     r->cancelled = true;
-    killTree(r->proc, false);
+    killTree(r->proc, !r->job.replaces.isEmpty());   // (waited for: the file from before gets its name back at once)
 }
 
 void YtDlpEngine::cancelAll()

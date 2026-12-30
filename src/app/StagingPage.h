@@ -120,7 +120,8 @@ public:
 
     QString stagingFolder() const;
     QString readyFolder() const;
-    void showFolder(const QString& folder);               // read this folder (Torrents' Open in Staging)
+    // Read this folder (Torrents' Open in Staging); mark: the file or folder in it whose videos are then selected and in view.
+    void showFolder(const QString& folder, const QString& mark = QString());
     void refresh();                                       // read the folder again (on a worker thread)
     bool busy() const { return m_scanning || m_working; }
     void addToReady(bool ask = true, const QList<int>& only = {});   // only: these rows (else all that are to be added)
@@ -155,6 +156,8 @@ private:
 
     void read(bool quiet);
     void onScanned(int generation, const QList<StagingRow>& rows);
+    void selectMarked();
+    QString m_mark;                                       // what showFolder() was asked to select
     void computeTargets();
     QList<core::ReadyItem> itemsOf(const StagingRow& r) const;   // the video and its subtitles, with their names
     QString madeFrom(const QString& key) const;

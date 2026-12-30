@@ -203,6 +203,8 @@ QSlider::handle:horizontal:disabled { background: @muted; }
 QToolTip { background: @card; color: @text; border: 1px solid @border; padding: 4px; }
 QProgressBar { background: @track; border: none; border-radius: 4px; max-height: 8px; min-height: 8px; color: transparent; }
 QProgressBar::chunk { background: @accent; border-radius: 4px; }
+QProgressBar[tone="muted"]::chunk { background: @muted; }
+QProgressBar[tone="ok"]::chunk { background: @ok; }
 QListView { background: @input; border: 1px solid @border; border-radius: 6px; outline: none; }
 QListView::item { border-radius: 4px; padding: 3px 4px; }
 /* The chosen row as in the tables (without these the text took the selection's color with no background behind it,

@@ -6,10 +6,10 @@
 #include <QDialogButtonBox>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLineEdit>
 #include <QLocale>
 #include <QPushButton>
 #include <QSignalBlocker>
-#include <QSpinBox>
 #include <QVBoxLayout>
 #include <QWheelEvent>
 
@@ -89,15 +89,28 @@ void LimitCombo::unitsChanged() { fill(); }
 // The page scrolls, and the limit stays as it is, when the wheel is turned over it.
 void LimitCombo::wheelEvent(QWheelEvent* e) { e->ignore(); }
 
+double LimitCombo::typed(const QString& text)
+{
+    QString t = text.trimmed();
+    bool ok = false;
+    double v = QLocale::system().toDouble(t, &ok);
+    if (!ok) v = t.replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+    return ok && v > 0 ? v : 0;
+}
+
 int LimitCombo::ask(int now)
 {
     QDialog d(window());
     d.setWindowTitle(m_title);
     auto* v = new QVBoxLayout(&d);
-    v->setSpacing(12);
+    v->setContentsMargins(18, 16, 18, 16);
+    v->setSpacing(8);
     auto* h = new QHBoxLayout;
-    h->addWidget(new QLabel(QStringLiteral("No more than")));
-    auto* number = new QSpinBox;
+    h->setSpacing(8);
+    auto* label = new QLabel(QStringLiteral("No more than"));
+    auto* number = new QLineEdit;
+    label->setBuddy(number);
+    h->addWidget(label);
     auto* unit = new QComboBox;
     if (m_wholeMBs) {
         unit->addItem(QStringLiteral("MB/s"), 1024.0);
@@ -106,25 +119,44 @@ int LimitCombo::ask(int now)
         unit->addItem(QStringLiteral("MB/s"), 1024.0);
         unit->addItem(QStringLiteral("Mbit/s"), 1e6 / 8 / 1024);
     }
-    number->setRange(1, m_wholeMBs ? 1000 : 1000000);
     number->setMinimumWidth(110);
     // It starts with the limit there is now, in the unit it's said in.
-    const int which = m_wholeMBs ? 0 : inBits() ? 2 : now > 0 && now % 1024 != 0 ? 0 : 1;
+    const int which = m_wholeMBs ? 0 : inBits() ? 2 : now > 0 && now % 1024 != 0 && now * 10 % 1024 != 0 ? 0 : 1;
     unit->setCurrentIndex(which);
-    if (now > 0) number->setValue(qMax(1, qRound(now / unit->currentData().toDouble())));
+    const double was = now > 0 ? qRound(now / unit->currentData().toDouble() * 100) / 100.0 : 1;
+    number->setText(QLocale::system().toString(was, 'g', 10).remove(QLocale::system().groupSeparator()));
     h->addWidget(number, 1);
     h->addWidget(unit);
     v->addLayout(h);
+    auto* wrong = new QLabel;                              // its line is there from the start: the window stays as high as it is
+    wrong->setProperty("tone", QStringLiteral("err"));
+    v->addWidget(wrong);
     auto* buttons = new QDialogButtonBox;
     QPushButton* set = buttons->addButton(QStringLiteral("Set Limit"), QDialogButtonBox::AcceptRole);
     set->setObjectName(QStringLiteral("primary"));
     set->setDefault(true);
     buttons->addButton(QDialogButtonBox::Cancel);
+    v->addSpacing(4);
     v->addWidget(buttons);
     connect(buttons, &QDialogButtonBox::accepted, &d, &QDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+    const auto check = [=, this] {
+        const double n = typed(number->text());
+        const double kib = n * unit->currentData().toDouble();
+        QString bad;
+        if (n <= 0) bad = QStringLiteral("Type a number above 0, such as 2.5.");
+        else if (m_wholeMBs && n != qRound(n)) bad = QStringLiteral("Only whole MB/s are possible here.");
+        else if (kib > kMost) bad = QStringLiteral("That's more than any connection has.");
+        wrong->setText(number->text().trimmed().isEmpty() ? QString() : bad);
+        set->setEnabled(bad.isEmpty());
+        set->setToolTip(bad);
+    };
+    connect(number, &QLineEdit::textChanged, &d, check);
+    connect(unit, &QComboBox::currentIndexChanged, &d, check);
+    check();
     number->setFocus();
     number->selectAll();
+    d.resize(360, d.sizeHint().height());
     if (d.exec() != QDialog::Accepted) return 0;
-    return qBound(1, qRound(number->value() * unit->currentData().toDouble()), kMost);
+    return qBound(1, qRound(typed(number->text()) * unit->currentData().toDouble()), kMost);
 }

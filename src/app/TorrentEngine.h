@@ -16,6 +16,9 @@ public:
     using Done = std::function<void(bool ok, QString error)>;
     using QObject::QObject;
 
+    // What add...() says to a torrent it has already: no fault, so not in red.
+    static QString hasItAlready() { return QStringLiteral("That torrent is already in the list."); }
+
     virtual QString name() const = 0;        // shown: "qBittorrent v5.0.3", "Built-In Engine"
     virtual void start(Done done) = 0;       // sign in, or start the session
     virtual void stop() {}                   // the page disconnects: the built-in engine saves and stops
@@ -30,5 +33,6 @@ public:
     virtual void defaultSavePath(std::function<void(QString)> done) = 0;
 
 signals:
-    void message(const QString& text);       // something for the Activity log (an error, a finished torrent)
+    void message(const QString& text);       // something for the Activity log
+    void trouble(const QString& text);       // ... that went wrong: red there
 };

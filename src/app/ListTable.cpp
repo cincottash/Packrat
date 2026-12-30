@@ -192,8 +192,9 @@ void ListTable::setColumns(const ListColumns& columns, QByteArray* state, QStrin
     // leaves room for a sort arrow beside the text).
     disconnect(hh, &QHeaderView::sectionHandleDoubleClicked, this, nullptr);
     connect(hh, &QHeaderView::sectionHandleDoubleClicked, this, &ListTable::fitToContents);
-    connect(hh, &QHeaderView::sectionResized, this, [this](int section, int, int width) {
-        if (m_loading || m_fitting || width <= 0) return;   // (0: Qt hides a column again that had made room, after new rows)
+    connect(hh, &QHeaderView::sectionResized, this, [this](int section, int before, int width) {
+        // (0: away or back, not dragged. When the rows are sorted again, Qt hides the hidden columns once more and says so like this.)
+        if (m_loading || m_fitting || before <= 0 || width <= 0) return;
         if (section >= 0 && section < m_want.size()) m_want[section] = width;
         setDragged(section, true);
         if (section == m_cols.fill) setFit(false);   // dragged by hand: that width stays

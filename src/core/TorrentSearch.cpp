@@ -4,7 +4,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QUrl>
+#include <QUrlQuery>
 #include <QXmlStreamReader>
+
+#include <algorithm>
 
 namespace core::search {
 
@@ -41,6 +44,60 @@ bool parseNovaLine(const QString& line, Result* r)
     const qint64 when = f.value(7).toLongLong(&ok);
     r->published = ok && when > 0 ? QDateTime::fromSecsSinceEpoch(when) : QDateTime();
     return !r->name.isEmpty();
+}
+
+namespace {
+bool isHex(const QString& s, qsizetype size)
+{
+    return s.size() == size && std::all_of(s.begin(), s.end(), [](QChar c) { return (c >= QLatin1Char('0') && c <= QLatin1Char('9')) || (c >= QLatin1Char('a') && c <= QLatin1Char('f')); });
+}
+
+// Older links have the hash in 32 letters instead of 40 hex digits.
+QString fromBase32(const QString& s)
+{
+    if (s.size() != 32) return {};
+    QByteArray out;
+    quint64 bits = 0;
+    int have = 0;
+    for (const QChar c : s) {
+        const char l = c.toLatin1();
+        const int v = l >= 'a' && l <= 'z' ? l - 'a' : l >= '2' && l <= '7' ? l - '2' + 26 : -1;
+        if (v < 0) return {};
+        bits = (bits << 5) | quint64(v);
+        have += 5;
+        if (have < 8) continue;
+        have -= 8;
+        out += char((bits >> have) & 0xff);
+    }
+    return QString::fromLatin1(out.toHex());
+}
+}  // namespace
+
+Magnet parseMagnet(const QString& link)
+{
+    Magnet m;
+    const QString l = link.trimmed();
+    if (!l.startsWith(QLatin1String("magnet:?"), Qt::CaseInsensitive)) return m;
+    QString v2;
+    const auto items = QUrlQuery(l.mid(8)).queryItems(QUrl::FullyDecoded);
+    for (const auto& [key, value] : items) {
+        const QString k = key.toLower();
+        if (k == QLatin1String("dn") && m.name.isEmpty()) {
+            m.name = QString(value).replace(QLatin1Char('+'), QLatin1Char(' ')).trimmed();
+        } else if (k == QLatin1String("xl")) {
+            m.bytes = qMax<qint64>(0, value.toLongLong());
+        } else if (k == QLatin1String("xt") || k.startsWith(QLatin1String("xt."))) {
+            const QString what = value.toLower();
+            if (what.startsWith(QLatin1String("urn:btih:"))) {
+                const QString h = what.mid(9);
+                m.hash = isHex(h, 40) ? h : fromBase32(h);
+            } else if (what.startsWith(QLatin1String("urn:btmh:1220")) && isHex(what.mid(13), 64)) {
+                v2 = what.mid(13, 40);   // the engines' lists have the first 20 bytes of it
+            }
+        }
+    }
+    if (!v2.isEmpty()) m.hash = v2;
+    return m;
 }
 
 QList<Plugin> parseCapabilities(const QByteArray& xml)

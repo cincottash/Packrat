@@ -21,7 +21,7 @@ In **Channel Settings**, choose the folder under **Save To**, then the **Quality
 Click **Start Download**. Several videos download at once, and a failed one is tried again.
 ### Keep it up to date
 **Check for New Videos** finds what's new and ticks it. In **Settings**, **Downloads**, Packrat can do that every few hours while it's open.
-tip: **Keep Only the Newest** in Channel Settings keeps, for example, only the last 20 videos of a news channel.
+tip: **Keep Videos** in Channel Settings can keep only the newest 20, for a news channel. Packrat asks first and says how many older ones go to the Recycle Bin after the next download.
 
 ## If It Doesn't Work
 ### The Shorts have no date

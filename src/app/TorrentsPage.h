@@ -9,6 +9,7 @@
 #include "core/TorrentSearch.h"
 
 #include <QAbstractTableModel>
+#include <QHash>
 #include <QSortFilterProxyModel>
 #include <QTimer>
 #include <functional>
@@ -21,16 +22,20 @@ class QLineEdit;
 class ActivityLog;
 class QPushButton;
 class QScrollArea;
-class QSpinBox;
 class QTableView;
 class BuiltinTorrents;
+class DropZone;
 class LimitCombo;
 class ListTable;
 class Cards;
 class QbtClient;
 class QVBoxLayout;
+class SteadyLines;
 class TorrentEngine;
 class TorrentSearcher;
+namespace pagetable {
+class EmptyText;
+}
 
 class TorrentModel : public QAbstractTableModel {
     Q_OBJECT
@@ -38,7 +43,9 @@ public:
     enum Column { Name, Size, Progress, Down, Up, Eta, State, Ratio, ColumnCount };
     enum Role { SortRole = Qt::UserRole + 1, ProgressRole, FilterRole };
     using QAbstractTableModel::QAbstractTableModel;
-    void setTorrents(const QList<core::QbtTorrent>& t);   // keeps rows in place when only numbers change
+    void setTorrents(const QList<core::QbtTorrent>& t);   // rows come and go one by one: what is chosen stays chosen
+    // The size a search result or a magnet link gave, shown until the torrent's own details are there.
+    void knowSize(const QString& hash, qint64 bytes);
     const core::QbtTorrent* at(int row) const { return row >= 0 && row < m_list.size() ? &m_list.at(row) : nullptr; }
     int rowCount(const QModelIndex& parent = {}) const override;
     int columnCount(const QModelIndex& parent = {}) const override;
@@ -46,7 +53,10 @@ public:
     QVariant headerData(int section, Qt::Orientation o, int role) const override;
 
 private:
+    qint64 sizeOf(const core::QbtTorrent& t) const { return t.size > 0 ? t.size : m_sizes.value(t.hash, 0); }
+    QString tipOf(const core::QbtTorrent& t, int column) const;
     QList<core::QbtTorrent> m_list;
+    QHash<QString, qint64> m_sizes;
 };
 
 // The Search card's results (qBittorrent's search plugins).
@@ -113,7 +123,7 @@ public:
     TorrentSearcher* searcher() const { return m_searcher; }
 
 signals:
-    void openInStaging(const QString& folder);
+    void openInStaging(const QString& folder, const QString& what);   // what: the torrent's file or folder in it
     void refreshed();                       // the list arrived (tests)
     void searchFinished(int total);         // tests
 
@@ -121,6 +131,10 @@ protected:
     void showEvent(QShowEvent* e) override;
     void hideEvent(QHideEvent* e) override;
     bool eventFilter(QObject* watched, QEvent* e) override;
+    // .torrent files and magnet links dropped anywhere on the page are added.
+    void dragEnterEvent(QDragEnterEvent* e) override;
+    void dragLeaveEvent(QDragLeaveEvent* e) override;
+    void dropEvent(QDropEvent* e) override;
 
 private:
     QWidget* buildLeft();
@@ -133,8 +147,20 @@ private:
     void removeSelected();
     void addLink();
     void addFile();
+    void addTorrentFile(const QString& file);
+    void added(const QString& name, bool ok, const QString& said);   // the answer to a link, a file and a search result
+    void whenReady(const QString& what, std::function<void()> then); // at once, or (asked first) after the engine has started
+    void selectTorrent(const QString& hash);
+    bool has(const QString& hash) const;
+    void mainThing();                       // a double-click or Enter on a torrent
+    void portTyped();
+    void showPort();
+    void showStatus(const QString& text, bool bad = false);          // the line under Connect / Start Engine
+    void logBad(const QString& text);       // what the page says in red already, in red in Activity too
+    void evenLabels();                      // the fields of both engines begin at the same place
     void updateButtons();
     void updateEmptyText();
+    void updateSearchText();
     void saveSettingsSoon();
     void applyBuiltinOptions();
     void chooseSaveFolder();
@@ -151,6 +177,8 @@ private:
     QAction* m_removeAct = nullptr;         // Remove…: the Tools menu's and the list's (Delete there)
     bool m_connected = false;
     bool m_connecting = false;
+    bool m_byItself = false;                // it connects at the app's start: nobody clicked, so nothing is red
+    QList<std::function<void()>> m_afterConnect;
     QString m_defaultSave;
     QList<core::QbtTorrent> m_last;
 
@@ -160,7 +188,8 @@ private:
     QLabel* m_qbtNote = nullptr;
     QLabel* m_ltNote = nullptr;
     QComboBox* m_connection = nullptr;      // any connection, or only through the VPN
-    QSpinBox* m_port = nullptr;
+    QLineEdit* m_port = nullptr;
+    QLabel* m_portNote = nullptr;
     LimitCombo* m_downLimit = nullptr;
     LimitCombo* m_upLimit = nullptr;
     QLineEdit* m_url = nullptr;
@@ -169,14 +198,16 @@ private:
     QPushButton* m_connectBtn = nullptr;
     QLabel* m_status = nullptr;
     QLineEdit* m_link = nullptr;
+    QLabel* m_linkNote = nullptr;
+    DropZone* m_drop = nullptr;
     QComboBox* m_saveTo = nullptr;
     QComboBox* m_filterCombo = nullptr;
     QLineEdit* m_search = nullptr;
     ListTable* m_table = nullptr;
     TorrentModel* m_model = nullptr;
     QSortFilterProxyModel* m_filter = nullptr;
-    QLabel* m_summary = nullptr;
-    QLabel* m_emptyText = nullptr;
+    SteadyLines* m_summary = nullptr;
+    pagetable::EmptyText* m_emptyText = nullptr;
     ActivityLog* m_log = nullptr;
     QPushButton* m_pauseBtn = nullptr;
     QPushButton* m_resumeBtn = nullptr;
@@ -184,7 +215,6 @@ private:
     QPushButton* m_stagingBtn = nullptr;
     QTimer m_poll;
     QTimer m_saveTimer;
-    QColor m_accent, m_track;
 
     // Search
     TorrentSearcher* m_searcher = nullptr;
@@ -195,7 +225,9 @@ private:
     QComboBox* m_plugin = nullptr;
     QPushButton* m_searchBtn = nullptr;
     ListTable* m_results = nullptr;
-    QLabel* m_searchNote = nullptr;
+    SteadyLines* m_searchNote = nullptr;
+    pagetable::EmptyText* m_noResults = nullptr;
+    QString m_searched, m_searchProblem;    // the words last searched for, and why that didn't work
     bool m_pluginsAsked = false;            // the plugin list was asked for (first shown)
     void buildSearch(QVBoxLayout* body);
     void fillPlugins();

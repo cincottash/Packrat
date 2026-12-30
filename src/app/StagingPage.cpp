@@ -748,10 +748,11 @@ QString StagingPage::stagingFolder() const
     return m_folderCombo && m_folderCombo->count() > 0 ? m_folderCombo->itemData(0).toString() : QString();
 }
 
-void StagingPage::showFolder(const QString& folder)
+void StagingPage::showFolder(const QString& folder, const QString& mark)
 {
     const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(folder));
     if (clean.isEmpty()) return;
+    m_mark = mark.isEmpty() ? QString() : QDir::cleanPath(QDir::fromNativeSeparators(mark));
     int i = m_folderCombo->findData(clean);
     if (i < 0) {
         m_folderCombo->insertItem(0, QDir::toNativeSeparators(clean), clean);
@@ -901,8 +902,31 @@ void StagingPage::onScanned(int generation, const QList<StagingRow>& rows)
     else if (fresh > 0)
         log(QStringLiteral("%1 in %2.").arg(core::fmt::countOf(fresh, QStringLiteral("new video"), QStringLiteral("new videos")), QDir::toNativeSeparators(stagingFolder())));
     m_quiet = false;
+    selectMarked();
     updateButtons();
     emit refreshed();
+}
+
+// The torrent chosen on the Torrents page: its videos are selected, the first of them in view.
+void StagingPage::selectMarked()
+{
+    if (m_mark.isEmpty()) return;
+    const QString mark = std::exchange(m_mark, QString());
+    const Qt::CaseSensitivity cs = Qt::CaseInsensitive;
+    QItemSelection chosen;
+    int first = -1;
+    for (int r = 0; r < m_filter->rowCount(); ++r) {
+        const int row = m_filter->mapToSource(m_filter->index(r, 0)).row();
+        const QString path = QDir::cleanPath(QDir::fromNativeSeparators(m_model->rows().at(row).file.path));
+        if (path.compare(mark, cs) != 0 && !path.startsWith(mark + QLatin1Char('/'), cs)) continue;
+        chosen.select(m_filter->index(r, 0), m_filter->index(r, m_filter->columnCount() - 1));
+        if (first < 0) first = r;
+    }
+    if (first < 0) return;
+    m_table->selectionModel()->select(chosen, QItemSelectionModel::ClearAndSelect);
+    m_table->selectionModel()->setCurrentIndex(m_filter->index(first, 0), QItemSelectionModel::NoUpdate);
+    m_table->scrollTo(m_filter->index(first, 0), QAbstractItemView::PositionAtCenter);
+    m_table->setFocus();
 }
 
 // What the app itself made from a file, in the Ready folder of now and still there; empty: nothing.

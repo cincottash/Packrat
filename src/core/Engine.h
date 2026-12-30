@@ -20,6 +20,7 @@ struct Job {
     int placeOnDay = 1;          // the video's place among the channel's uploads that day (episode numbers)
     bool addDate = false;        // title naming: an earlier video has the same title, so " (upload date)" is added
     bool addId = false;          // ... and the same date too, so " [id]" as well
+    QString replaces;            // Download Again: the file it has now, replaced only once the new one is complete
     QString target;              // a guess of the file's path without extension, from the listed upload date
 };
 

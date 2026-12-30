@@ -8,6 +8,8 @@
 #include <QString>
 #include <QStringList>
 
+#include <functional>
+
 namespace core {
 
 // What kind of upload a video is: YouTube lists them on the channel's Videos, Shorts and Live tabs.
@@ -34,6 +36,7 @@ struct Video {
     QString note;                         // why it failed or isn't available
     QString file;                         // the downloaded file, once there is one
     bool isNew = false;                   // found by the last check (not saved)
+    int byHand = 0;                       // ticked (1) or unticked (-1) by hand: Include leaves that as it is
 };
 
 // Where and how one channel is downloaded. New channels start from the defaults in the Settings window.
@@ -69,6 +72,7 @@ struct Channel {
     int count(Status s) const;
     int chosenCount() const;              // ticked, of the kinds the channel includes
     int toDownload() const;               // ticked, included and not downloaded yet
+    bool wants(const Video& v) const;     // ... this one is
     int leftOut(Kind k) const;            // videos of a kind the channel doesn't include (0 if it does)
     qint64 bytesToDownload() const;
     Video* find(const QString& videoId);
@@ -95,8 +99,8 @@ int findExisting(Channel& c);
 int findMissing(Channel& c);
 
 // Include changed to these kinds: a kind turned on ticks its videos that aren't downloaded yet (not the ones deleted
-// by hand or unavailable), a kind turned off unticks its videos not downloaded (files already there stay). Returns
-// how many videos changed.
+// or unticked by hand, nor unavailable ones), a kind turned off unticks its videos not downloaded (files already there
+// stay). Returns how many videos changed.
 int setIncluded(Channel& c, const QStringList& kinds);
 
 // Clear Status: a failed, unavailable or deleted video goes back to no status (and no note). Downloaded,
@@ -116,9 +120,19 @@ struct Outcome {
 };
 void applyOutcome(Channel& c, const QString& videoId, const Outcome& o);
 
-// After a download: with "keep only the newest N", the downloaded videos past the newest N are deleted (the
-// video file and the files beside it that share its name). Returns the titles deleted.
-QStringList keepNewest(Channel& c);
+// Keep only the newest N, after a download: deletes what pastNewest() lists, each video with the files beside it that are its
+// own. Returns the titles deleted; "stuck" gets those that couldn't be (open in a player), which stay as they are.
+QStringList keepNewest(Channel& c, QStringList* stuck = nullptr);
+// The downloaded videos past the newest "keep", newest first: exactly the ones keepNewest() would delete now. Left out, so never
+// deleted: videos without a known date, files outside of the channel's folder, and files that aren't surely this channel's.
+QList<const Video*> pastNewest(const Channel& c, int keep);
+// How a file is removed: into the Recycle Bin (the Trash on Linux), so it can be taken back. Where there is none (a network
+// drive), it only goes if gone for good is right too: the version from before, once Download Again has the new one.
+// The tests put a function here that moves it aside, so that they delete nothing.
+std::function<bool(const QString& file, bool orForGood)>& remover();
+
+// Ticked by hand: a video that failed, isn't available or was deleted is tried again, so what the last try said goes.
+void choose(Video& v, bool on);
 
 // The channel list, saved as channels.json in the app data folder (written in one go: never half a file).
 QList<Channel> loadChannels(const QString& path, const ChannelOptions& defaults);

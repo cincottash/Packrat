@@ -25,6 +25,8 @@ public:
     void start(const QString& query, const QString& category, const QString& plugin);
     void stop();
     bool running() const { return m_running; }
+    enum class End { Done, Stopped, TooLong };       // how the last search ended
+    End end() const { return m_end; }
 
     static QString novaFolder();                     // qBittorrent's search plugins ("" when none)
     static QString python();                         // "py" or "python3" ... ("" when none)
@@ -45,5 +47,6 @@ private:
     QTimer m_poll, m_limit;
     int m_qbtId = -1, m_offset = 0, m_total = 0;
     bool m_running = false;
+    End m_end = End::Done;
     QString m_novaForTests;
 };

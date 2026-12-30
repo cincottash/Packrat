@@ -117,15 +117,17 @@ void ThumbPreview::paintEvent(QPaintEvent*)
     small.setPointSizeF(font().pointSizeF() * 0.85);
     small.setBold(true);
     p.setFont(small);
-    const QString len = core::fmt::length(m_video.seconds);
-    const QFontMetrics sfm(small);
-    QRect badge(0, 0, sfm.horizontalAdvance(len) + 10, sfm.height() + 2);
-    badge.moveBottomRight(pic.bottomRight() - QPoint(6, 6));
-    QPainterPath bp;
-    bp.addRoundedRect(badge, 4, 4);
-    p.fillPath(bp, QColor(0, 0, 0, 190));
-    p.setPen(Qt::white);
-    p.drawText(badge, Qt::AlignCenter, len);
+    if (m_video.seconds > 0) {   // (not known yet: no badge, never 0:00)
+        const QString len = core::fmt::length(m_video.seconds);
+        const QFontMetrics sfm(small);
+        QRect badge(0, 0, sfm.horizontalAdvance(len) + 10, sfm.height() + 2);
+        badge.moveBottomRight(pic.bottomRight() - QPoint(6, 6));
+        QPainterPath bp;
+        bp.addRoundedRect(badge, 4, 4);
+        p.fillPath(bp, QColor(0, 0, 0, 190));
+        p.setPen(Qt::white);
+        p.drawText(badge, Qt::AlignCenter, len);
+    }
 
     QFont bold = font();
     bold.setBold(true);

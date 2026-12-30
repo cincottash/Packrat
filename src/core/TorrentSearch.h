@@ -42,6 +42,14 @@ QList<Plugin> parseCapabilities(const QByteArray& xml);
 QList<Result> parseQbtResults(const QByteArray& json, bool* running, int* total);
 QList<Plugin> parseQbtPlugins(const QByteArray& json);
 
+// What a magnet link says about its torrent: the hash it is known by in the engines' lists (40 hex digits, "" when it's broken),
+// its name and its size as far as they are in it.
+struct Magnet {
+    QString hash, name;
+    qint64 bytes = 0;
+};
+Magnet parseMagnet(const QString& link);
+
 // The site's short name for the list ("thepiratebay.org").
 QString siteName(const QString& url);
 

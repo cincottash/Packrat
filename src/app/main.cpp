@@ -98,8 +98,8 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
 {
     auto* torrents = new TorrentsPage(s);
     auto* network = new NetworkPage(s);
-    QObject::connect(torrents, &TorrentsPage::openInStaging, staging, [staging, window](const QString& folder) {
-        staging->showFolder(folder);
+    QObject::connect(torrents, &TorrentsPage::openInStaging, staging, [staging, window](const QString& folder, const QString& what) {
+        staging->showFolder(folder, what);
         if (*window) (*window)->showPage(QStringLiteral("staging"));
     });
     auto* server = new ServerPage(s);

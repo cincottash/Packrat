@@ -22,7 +22,11 @@ public:
     core::Channel* channel() const { return m_ch; }
     void refresh();                             // the channel's videos changed (rows stay if only their states did)
     void refreshVideo(const QString& videoId);
-    void setProgress(const QString& videoId, int percent);   // -1: no longer downloading
+    void setProgress(const QString& videoId, int percent);   // kept while paused; -1: no longer downloading
+    void clearProgress();                       // the run is over
+    void setPaused(bool paused);                // half-done videos: "Paused, 49%" instead of "Waiting, 49%"
+    // Ticks or unticks these rows in one go. Several at once: the ones that can't be downloaded stay out.
+    void choose(const QList<int>& rows, bool on);
     void setDataUnit(const QString& unit);
     void setColors(const QColor& ok, const QColor& err, const QColor& muted);
     const core::Video* videoAt(int row) const;
@@ -44,7 +48,8 @@ private:
     QStringList currentIds() const;
     core::Channel* m_ch = nullptr;
     QStringList m_ids;                          // the videos the rows show, in order (as of the last reset)
-    QHash<QString, int> m_progress;
+    QHash<QString, int> m_progress;             // video id -> percent (of any channel)
+    bool m_paused = false;
     QString m_unit = QStringLiteral("auto");
     QColor m_ok, m_err, m_muted;
 };
