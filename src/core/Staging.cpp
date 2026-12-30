@@ -1,6 +1,7 @@
 #include "Staging.h"
 
 #include "Folders.h"
+#include "Unfinished.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -107,9 +108,11 @@ QList<StagedFile> scanStaging(const QString& folder, const std::atomic_bool* sto
     while (it.hasNext()) {
         if (stop && *stop) return {};
         const QFileInfo fi(it.next());
-        const QString ext = fi.suffix().toLower();
+        // "Film.mkv.part" is a film that is still being downloaded: listed, so that it is known, but as unfinished.
+        const QString whole = half::finishedName(fi.fileName());
+        const QString ext = whole.isEmpty() ? fi.suffix().toLower() : QFileInfo(whole).suffix().toLower();
         if (videoExts().contains(ext)) {
-            if (!isExtra(fi)) videos << fi;
+            if (!isExtra(fi) && (whole.isEmpty() || !QFileInfo::exists(fi.absolutePath() + QLatin1Char('/') + whole))) videos << fi;
         } else if (subtitleExts().contains(ext)) {
             subsByDir[fi.absolutePath()] << fi.absoluteFilePath();
         }
@@ -123,7 +126,9 @@ QList<StagedFile> scanStaging(const QString& folder, const std::atomic_bool* sto
         // The folder that names it: the top folder inside the staging folder (the torrent's), else its own.
         const QString rel = root.relativeFilePath(f.path);
         const QString top = rel.contains(QLatin1Char('/')) ? rel.section(QLatin1Char('/'), 0, 0) : QString();
-        f.release = parseRelease(v.fileName(), top.isEmpty() ? QString() : top);
+        const QString whole = half::finishedName(v.fileName());
+        f.half = half::saysSo(f.path) || half::hasGaps(f.path);
+        f.release = parseRelease(whole.isEmpty() ? v.fileName() : whole, top.isEmpty() ? QString() : top);
         // Subtitles: beside it with the same start of the name, or in a "Subs" folder next to it (for a single video
         // in that folder, every subtitle there is its; for several, the ones whose name holds its name).
         const QString base = v.completeBaseName();
@@ -402,8 +407,9 @@ int undoReady(const QStringList& created, const QStringList& folders, const QHas
             if (errors) *errors << QStringLiteral("%1 stays in the Ready folder: its download isn't there any more, or is another file now.").arg(QFileInfo(f).fileName());
             continue;
         }
-        if (QFile::remove(f)) ++removed;
-        else if (errors) *errors << QStringLiteral("Can't remove %1.").arg(QDir::toNativeSeparators(f));
+        const QString why = removeFile(f);
+        if (why.isEmpty()) ++removed;
+        else if (errors) *errors << QStringLiteral("%1 is still in the Ready folder: %2.").arg(QFileInfo(f).fileName(), why);
     }
     // Deepest folders first; only empty ones go.
     QStringList dirs = folders;

@@ -7,6 +7,7 @@
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "FileDrop.h"
+#include "HalfFiles.h"
 #include "LimitCombo.h"
 #include "MenuHelp.h"
 #include "Net.h"
@@ -1266,6 +1267,7 @@ void TorrentsPage::disconnectEngine()
     const bool wasBuiltin = m_engine == m_lt && (m_connected || m_connecting);
     m_connected = m_connecting = false;
     m_poll.stop();
+    HalfFiles::all().away(engineKey());
     m_engine->stop();
     m_afterConnect.clear();
     m_last.clear();
@@ -1299,6 +1301,7 @@ void TorrentsPage::refresh()
         if (!ok) {
             m_connected = false;
             m_poll.stop();
+            HalfFiles::all().away(engineKey());
             m_last.clear();
             m_model->setTorrents({});
             m_summary->setParts({kNoList}, {});
@@ -1315,6 +1318,7 @@ void TorrentsPage::refresh()
                 if (o.hash == t.hash && !o.isDone() && t.isDone() && !o.state.startsWith(QLatin1String("checking"))) finished << t;
         for (const QbtTorrent& t : std::as_const(finished)) log(QStringLiteral("Finished: “%1”. Open in Staging names it for Jellyfin.").arg(t.name));
         m_last = list;
+        HalfFiles::all().look(engineKey(), list);              // Staging and Transfer don't offer what isn't complete
         m_model->setTorrents(list);
         qint64 down = 0, up = 0;
         int runs = 0, still = 0, waiting = 0, paused = 0, bad = 0, complete = 0;

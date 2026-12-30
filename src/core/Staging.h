@@ -26,6 +26,7 @@ struct StagedFile {
     qint64 bytes = 0;
     Release release;        // what its name says
     QStringList subtitles;  // subtitle files that belong to it (absolute)
+    bool half = false;      // the file itself says that it isn't complete (Unfinished.h)
 };
 
 // Every video file under folder, without samples and trailers, with its subtitles.

@@ -49,6 +49,7 @@ struct BuiltinTorrents::Impl {
     QSet<QString> flushing, onDisk;
     // Complete when they were saved: finished in an earlier run. They stay so while their files are looked at again.
     QSet<QString> before;
+    QHash<QString, QSet<int>> complete;   // a torrent -> its files that were complete at the last look
 };
 
 namespace {
@@ -589,6 +590,29 @@ void BuiltinTorrents::drain()
     }
 }
 
+// The files of a torrent that can't be used yet. A file counts as complete only when it was so at the look before too: its
+// last piece is on its way to the disk for a moment.
+static QStringList unfinishedFiles(const lt::torrent_status& st, const core::QbtTorrent& t, QSet<int>& complete)
+{
+    const std::shared_ptr<const lt::torrent_info> info = st.handle.torrent_file();
+    if (!info) return {};                                      // (a magnet link's details aren't here yet: no files either)
+    const bool checking = t.state.startsWith(QLatin1String("checking"));
+    std::vector<std::int64_t> have;
+    if (!checking) st.handle.file_progress(have, lt::torrent_handle::piece_granularity);
+    const lt::file_storage& files = info->files();
+    QStringList out;
+    QSet<int> now;
+    for (const lt::file_index_t i : files.file_range()) {
+        if (files.pad_file_at(i)) continue;
+        const int n = static_cast<int>(i);
+        const bool whole = n < int(have.size()) && have[std::size_t(n)] >= files.file_size(i);
+        if (whole && (t.state != QLatin1String("finishing") || complete.contains(n))) now.insert(n);
+        if (!whole || !complete.contains(n)) out << QDir::cleanPath(QDir::fromNativeSeparators(text(files.file_path(i, st.save_path))));
+    }
+    complete = now;
+    return out;
+}
+
 void BuiltinTorrents::torrents(std::function<void(bool, QList<core::QbtTorrent>, QString)> done)
 {
     if (!d->ses) {
@@ -619,6 +643,9 @@ void BuiltinTorrents::torrents(std::function<void(bool, QList<core::QbtTorrent>,
             t.state = QStringLiteral("finishing");
             t.eta = -1;
         }
+        t.knowsFiles = true;
+        if (t.isDone()) d->complete.remove(t.hash);
+        else t.unfinished = unfinishedFiles(st, t, d->complete[t.hash]);
         out << t;
     }
     done(true, out, QString());
@@ -650,6 +677,7 @@ void BuiltinTorrents::remove(const QStringList& hashes, bool deleteFiles, Done d
     if (!d->ses) return done(false, QStringLiteral("The built-in engine isn't running."));
     for (const lt::torrent_handle& h : find(*d->ses, hashes)) {
         const QString hash = hexOf(h.info_hashes().get_best());
+        d->complete.remove(hash);
         d->ses->remove_torrent(h, deleteFiles ? lt::session::delete_files : lt::remove_flags_t{});
         QFile::remove(d->resumeDir + QLatin1Char('/') + hash + QStringLiteral(".resume"));
     }

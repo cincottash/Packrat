@@ -6,6 +6,7 @@
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "FileDrop.h"
+#include "HalfFiles.h"
 #include "ListTable.h"
 #include "MenuHelp.h"
 #include "PageTable.h"
@@ -18,6 +19,7 @@
 #include "Themes.h"
 #include "core/Folders.h"
 #include "core/Format.h"
+#include "core/Unfinished.h"
 #include "core/RemoteOps.h"
 #include "core/Rsync.h"
 #include "core/SshKeys.h"
@@ -91,7 +93,9 @@ void sayAt(QLabel* line, const QString& text)
 
 const QString kSent = QStringLiteral("✓ Sent"), kThere = QStringLiteral("✓ Already There"), kFailed = QStringLiteral("✕ Failed"),
               kWaiting = QStringLiteral("Waiting"), kSending = QStringLiteral("Sending"), kStopped = QStringLiteral("Stopped");
+const QString kHalf = QStringLiteral("Still Downloading"), kPartOnly = QStringLiteral("Not Complete");
 bool hasArrived(const QString& status) { return status == kSent || status == kThere; }
+bool isHalf(const QString& status) { return status == kHalf || status == kPartOnly; }   // never sent
 QString files(qsizetype n) { return core::fmt::countOf(n, QStringLiteral("file"), QStringLiteral("files")); }
 
 // A typed folder as Windows names it (D:\\Media); one of WSL (/mnt/d/Media) stays as it is.
@@ -261,6 +265,7 @@ QWidget* TransferPage::buildLeft()
         markKnown();
         updateButtons();
     };
+    connect(&HalfFiles::all(), &HalfFiles::changed, this, &TransferPage::look);   // complete now: its size is another too
     m_serverPart->setVisible(m_toServer->isChecked());
     m_folderPart->setVisible(m_toFolder->isChecked());
     connect(m_onServer, &QLineEdit::editingFinished, this, [this] { m_s.transferTo = m_onServer->typed(); saveSettingsSoon(); updateButtons(); });
@@ -498,6 +503,8 @@ void TransferPage::showSummary()
     }
     QString text = QStringLiteral("%1, %2, in %3").arg(files(m_fileModel->rowCount()), core::fmt::size(m_total), core::fmt::breakable(QDir::toNativeSeparators(from)));
     if (!m_leftOut.isEmpty()) text += QStringLiteral(" (%1 left out: Refresh lists them again)").arg(files(m_leftOut.size()));
+    else if (const qsizetype half = halves().size(); half > 0)
+        text += half == 1 ? QStringLiteral(". 1 is still being downloaded and isn't sent.") : QStringLiteral(". %1 are still being downloaded and aren't sent.").arg(core::fmt::count(half));
     else if (m_fileModel->rowCount() > 0) text += QStringLiteral(". The Delete key leaves out the chosen ones.");
     m_summary->setText(text);
 }
@@ -625,7 +632,10 @@ void TransferPage::read(bool quiet)
             setStatus(m_fileModel->rowCount() - 1, was.first, was.second);
         }
         m_files->resortNow();
+        markHalves();
         markKnown();
+    } else {
+        markHalves();
     }
     showSummary();
     updateEmptyText();
@@ -638,6 +648,7 @@ void TransferPage::markKnown()
 {
     if (m_running || !m_fileModel || !m_remove) return;
     for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+        if (isHalf(statusOf(i))) continue;
         const SentFiles::One* one = SentFiles::all().sentTo(placeOf(pathOf(i)), m_fileModel->item(i, 1)->data(kSortRole).toLongLong());
         if (one) setStatus(i, statusOf(i) == kThere ? kThere : kSent, QStringLiteral("Sent on %1.").arg(core::fmt::moment(one->when)));
         else if (SentFiles::all().wantsAgain(placeOf(pathOf(i)))) setStatus(i, statusOf(i) == kFailed || statusOf(i) == kStopped ? statusOf(i) : kWaiting, QStringLiteral("It is sent once more, also when it is there already."));
@@ -646,11 +657,56 @@ void TransferPage::markKnown()
     emit badgeChanged();
 }
 
+// Half a film never goes to the server, by whatever name it is in this folder.
+void TransferPage::markHalves()
+{
+    if (m_running) return;
+    for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+        QString why;
+        if (const QString half = halfStatus(i, &why); !half.isEmpty()) setStatus(i, half, why);
+        else if (isHalf(statusOf(i))) setStatus(i, kWaiting);
+    }
+}
+
+// A file whose download isn't complete, and why; empty: it can be sent. Files that were whole once aren't looked at again
+// until they change.
+QString TransferPage::halfStatus(int row, QString* why)
+{
+    const QString file = QDir(source()).filePath(pathOf(row));
+    if (core::half::saysSo(file)) {
+        *why = QStringLiteral("Its name says that it is still being downloaded. It isn't sent.");
+        return kHalf;
+    }
+    const bool own = core::onOwnDrive(source());               // (asking a share for every file would take long)
+    if (const auto h = own ? HalfFiles::all().ofLink(file) : HalfFiles::all().of(file)) {
+        *why = HalfFiles::all().why(*h);
+        return h->cutOff ? kPartOnly : kHalf;
+    }
+    if (!own) return {};
+    const QFileInfo f(file);
+    const QString known = file + QLatin1Char('|') + QString::number(f.size()) + QLatin1Char('|') + QString::number(f.lastModified().toMSecsSinceEpoch());
+    if (m_whole.contains(known)) return {};
+    if (core::half::hasGaps(file)) {
+        *why = QStringLiteral("Parts of this file are missing: its download was never finished. It isn't sent.");
+        return kPartOnly;
+    }
+    m_whole.insert(known);
+    return {};
+}
+
 int TransferPage::waiting() const
 {
     int n = 0;
-    for (int i = 0; i < m_fileModel->rowCount(); ++i) n += !hasArrived(statusOf(i));
+    for (int i = 0; i < m_fileModel->rowCount(); ++i) n += !hasArrived(statusOf(i)) && !isHalf(statusOf(i));
     return n;
+}
+
+QStringList TransferPage::halves() const
+{
+    QStringList out;
+    for (int i = 0; i < m_fileModel->rowCount(); ++i)
+        if (isHalf(statusOf(i))) out << pathOf(i);
+    return out;
 }
 
 void TransferPage::sendAgain()
@@ -681,7 +737,7 @@ void TransferPage::setStatus(int row, const QString& text, const QString& tip)
     st->setData(text.toLower(), kSortRole);
     const themes::Theme& t = themes::forChoice(m_s.theme);
     const QString color = hasArrived(text) ? QStringLiteral("ok") : text == kFailed ? QStringLiteral("err") : text == kSending ? QStringLiteral("accent")
-                        : text == kWaiting ? QStringLiteral("muted") : QString();
+                        : text == kWaiting || isHalf(text) ? QStringLiteral("muted") : QString();
     st->setData(color.isEmpty() ? QVariant() : QVariant(QColor(t.c(color))), Qt::ForegroundRole);
 }
 
@@ -907,6 +963,8 @@ QString TransferPage::problem(bool complete, At* at) const
         if (share || !core::onOwnDrive(source()))
             return QStringLiteral("Send From is on a network drive, which can be the server's own folder: untick Take Sent Files Out of the Folder.");
     }
+    if (const qsizetype half = halves().size(); half > 0 && half == m_fileModel->rowCount())
+        return half == 1 ? QStringLiteral("This file isn't completely downloaded yet.") : QStringLiteral("These files aren't completely downloaded yet.");
     if (waiting() == 0 && !(takesOut() && withRsync()))
         return QStringLiteral("Everything has been sent. To send a file again, right-click it.");
     if (withRsync() && !wslAvailable())
@@ -962,10 +1020,12 @@ void TransferPage::start(bool dryRun, bool ask)
     if (m_running || !m_startBtn->isEnabled()) return;
     const bool toServer = m_toServer->isChecked();
     const core::SshProfile* p = server();
+    markHalves();                                              // (a download may have begun or ended since the list was read)
     QString why = problem(true);                               // the disks may have changed since the buttons were set
     if (why.isEmpty() && !toServer && !dryRun) {               // room for it, before anything is sent
         qint64 needs = 0;
         for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+            if (isHalf(statusOf(i))) continue;
             const qint64 size = m_fileModel->item(i, 1)->data(kSortRole).toLongLong();
             if (QFileInfo(placeOf(pathOf(i))).size() != size || SentFiles::all().wantsAgain(placeOf(pathOf(i)))) needs += size;
         }
@@ -981,7 +1041,11 @@ void TransferPage::start(bool dryRun, bool ask)
     m_again.clear();
     m_only.clear();
     m_goal = 0;
+    m_halves = halves();
+    qint64 all = 0;
     for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+        if (isHalf(statusOf(i))) continue;
+        all += m_fileModel->item(i, 1)->data(kSortRole).toLongLong();
         if (SentFiles::all().wantsAgain(placeOf(pathOf(i)))) m_again.insert(pathOf(i));
         if (hasArrived(statusOf(i))) continue;
         m_only << pathOf(i);
@@ -989,12 +1053,12 @@ void TransferPage::start(bool dryRun, bool ask)
     }
     if (m_again.isEmpty() || !withRsync()) {
         m_only.clear();
-        m_goal = m_total;
+        m_goal = all;
     }
     if (ask && !dryRun) {
         qint64 bytes = 0;
         for (int i = 0; i < m_fileModel->rowCount(); ++i)
-            if (!hasArrived(statusOf(i))) bytes += m_fileModel->item(i, 1)->data(kSortRole).toLongLong();
+            if (!hasArrived(statusOf(i)) && !isHalf(statusOf(i))) bytes += m_fileModel->item(i, 1)->data(kSortRole).toLongLong();
         const int fresh = waiting();
         QStringList more;
         if (const QString lands = landsText(); !lands.isEmpty()) more << lands;
@@ -1004,6 +1068,8 @@ void TransferPage::start(bool dryRun, bool ask)
             more << (m_again.size() == fresh ? QStringLiteral("What is there now is only replaced once the new file is complete.")
                                              : QStringLiteral("%1 sent once more; what is there now is only replaced once the new file is complete.")
                                                    .arg(m_again.size() == 1 ? QStringLiteral("1 of them is") : QStringLiteral("%1 of them are").arg(core::fmt::count(m_again.size()))));
+        if (!m_halves.isEmpty())
+            more << (m_halves.size() == 1 ? QStringLiteral("1 file is still being downloaded and isn't sent.") : QStringLiteral("%1 files are still being downloaded and aren't sent.").arg(core::fmt::count(m_halves.size())));
         if (!asks::sure(this, {fresh > 0 ? QStringLiteral("Send %1 (%2) to %3?").arg(files(fresh), core::fmt::size(bytes), core::fmt::breakable(placeName()))
                                          : QStringLiteral("Send the files to %1 again?").arg(core::fmt::breakable(placeName())),
                                more.join(QStringLiteral("\n\n")), QStringLiteral("Start Transfer"), false, QStringLiteral("Start Transfer")}))
@@ -1027,7 +1093,8 @@ void TransferPage::start(bool dryRun, bool ask)
     m_bar->setValue(0);
     m_current->setText(dryRun ? QStringLiteral("Asking rsync what it would send…") : QStringLiteral("Starting…"));
     m_stats->setText(QStringLiteral(" "));
-    for (int i = 0; i < m_fileModel->rowCount(); ++i) setStatus(i, dryRun ? QStringLiteral("Checking") : kWaiting);
+    for (int i = 0; i < m_fileModel->rowCount(); ++i)
+        if (!isHalf(statusOf(i))) setStatus(i, dryRun ? QStringLiteral("Checking") : kWaiting);
     updateButtons();
     if (!withRsync()) startSftp();
     else if (toServer && p->routes().size() > 1) findRoute(dryRun);
@@ -1068,7 +1135,7 @@ void TransferPage::startRsync(bool dryRun, const QString& host)
     o.source = source();
     o.dryRun = dryRun;
     o.removeSent = m_takesOut;
-    o.leaveOut = m_leftOut;   // taken out of the list
+    o.leaveOut = m_leftOut + m_halves;   // taken out of the list, or not complete
     o.again = !m_again.isEmpty();
     o.only = m_only;
     if (toServer) {
@@ -1177,16 +1244,19 @@ void TransferPage::startSftp()
     const QString from = source();
     const bool remove = m_takesOut;
     QStringList files;
+    QList<int> rows;                                           // their rows in the list
     QSet<int> again;                                           // written once more, whatever is there
     for (int i = 0; i < m_fileModel->rowCount(); ++i) {
-        if (m_again.contains(pathOf(i))) again.insert(i);
+        if (isHalf(statusOf(i))) continue;
+        if (m_again.contains(pathOf(i))) again.insert(int(files.size()));
         files << pathOf(i);
+        rows << i;
     }
     log(QStringLiteral("Sending to %1 with the built-in copy…").arg(placeName()));
     m_stop = std::make_shared<std::atomic_bool>(false);
     auto stop = m_stop;
     QPointer<TransferPage> self(this);
-    connectServer(m_conn, p, this, [this, self, files, again, from, folder, remove, stop, place = core::fmt::breakable(placeName())](bool ok, const QString& error) {
+    connectServer(m_conn, p, this, [this, self, files, rows, again, from, folder, remove, stop, place = core::fmt::breakable(placeName())](bool ok, const QString& error) {
         if (!self) return;
         if (!ok || *stop) {
             m_conn->close();
@@ -1194,9 +1264,9 @@ void TransferPage::startSftp()
             return;
         }
         m_clock.start();                                       // (the questions of signing in aren't sending)
-        const qint64 total = m_total;
+        const qint64 total = m_goal;
         m_current->setText(QStringLiteral("Looking at what is there already…"));
-        m_conn->run<Copied>([self, files, again, from, folder, remove, stop, total, place](core::SshSession& s) {
+        m_conn->run<Copied>([self, files, rows, again, from, folder, remove, stop, total, place](core::SshSession& s) {
             Copied out;
             const auto freeNow = [&s, folder]() -> qint64 {        // -1: not known
                 QString at = folder;
@@ -1243,9 +1313,9 @@ void TransferPage::startSftp()
                 const QFileInfo was(local);
                 const qint64 size = was.size();
                 const QDateTime changed = was.lastModified();
-                QMetaObject::invokeMethod(qApp, [self, i, rel, place] {
+                QMetaObject::invokeMethod(qApp, [self, row = rows.at(i), rel, place] {
                     if (!self) return;
-                    self->setStatus(i, kSending);
+                    self->setStatus(row, kSending);
                     self->m_sending = rel;
                     self->m_current->setText(QStringLiteral("Sending %1 to %2").arg(core::fmt::breakable(rel.section(QLatin1Char('/'), -1)), place));
                 }, Qt::QueuedConnection);
@@ -1300,10 +1370,10 @@ void TransferPage::startSftp()
                     }
                     if (!out.halt.isEmpty()) err = out.halt;
                 }
-                QMetaObject::invokeMethod(qApp, [self, i, ok, sent, kept, stopped, err] {
+                QMetaObject::invokeMethod(qApp, [self, row = rows.at(i), ok, sent, kept, stopped, err] {
                     if (!self) return;
                     self->m_kept += kept;
-                    self->setStatus(i, stopped ? kStopped : !ok ? kFailed : sent ? kThere : kSent, ok || stopped ? QString() : err);
+                    self->setStatus(row, stopped ? kStopped : !ok ? kFailed : sent ? kThere : kSent, ok || stopped ? QString() : err);
                 }, Qt::QueuedConnection);
                 if (!ok && !stopped) out.errors << QStringLiteral("%1: %2").arg(rel, err);
                 if (!out.halt.isEmpty()) break;
@@ -1340,13 +1410,15 @@ void TransferPage::done(bool ok, const QString& message, bool dryRun)
     if (dryRun) {
         const QSet<QString> would(m_wouldSend.cbegin(), m_wouldSend.cend());
         int n = 0;
+        const qsizetype all = m_fileModel->rowCount() - m_halves.size();
         for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+            if (isHalf(statusOf(i))) continue;
             const bool sends = would.contains(pathOf(i));
             setStatus(i, !ok ? kWaiting : sends ? QStringLiteral("Would Send") : kThere);
             n += sends;
         }
         m_current->setText(!ok ? QStringLiteral("Preview failed.") : n == 0 ? QStringLiteral("Preview: everything is there already.")
-                           : n == m_fileModel->rowCount() ? QStringLiteral("Preview: %1 would be sent.").arg(files(n))
+                           : n == all ? QStringLiteral("Preview: %1 would be sent.").arg(files(n))
                                                           : QStringLiteral("Preview: %1 would be sent; the rest is already there.").arg(files(n)));
         m_bar->setValue(0);
         if (ok) log(m_current->text());
@@ -1376,7 +1448,7 @@ void TransferPage::done(bool ok, const QString& message, bool dryRun)
             there += now == kThere;
             failed += now == kFailed;
         }
-        const int all = m_fileModel->rowCount();
+        const int all = m_fileModel->rowCount() - int(m_halves.size());
         keepSent(m_runFrom);
         read(true);                                            // without what was taken out, with what came meanwhile
         QString said;

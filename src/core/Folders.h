@@ -26,4 +26,8 @@ qint64 freeSpace(const QString& folder);
 // Such a folder can be the very one on the server that files are sent to.
 bool onOwnDrive(const QString& folder);
 
+// Removes one file. Why it can't, in words and as the end of a sentence ("it is open in another program"); empty: it is gone.
+// A file that is open here (a torrent that is shared) says so.
+QString removeFile(const QString& path);
+
 }  // namespace core
