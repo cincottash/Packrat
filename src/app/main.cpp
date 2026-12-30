@@ -3,6 +3,7 @@
 #include "ConsolePage.h"
 #include "GuidePage.h"
 #include "MainWindow.h"
+#include "Net.h"
 #include "NetworkPage.h"
 #include "Dashboard.h"
 #include "OverviewPage.h"
@@ -266,6 +267,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
         fprintf(stderr, "Can't make a temporary app data folder\n");
         return 2;
     }
+    secrets::hideAll();
     Settings s;
     if (cli.isSet(QStringLiteral("theme"))) {
         s.theme = cli.value(QStringLiteral("theme"));

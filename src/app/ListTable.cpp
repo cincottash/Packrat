@@ -41,7 +41,7 @@ protected:
         p->save();
         QHeaderView::paintSection(p, in, i);
         p->restore();
-        const qreal x = right ? in.right() - 6 - words - 12 : in.left() + 10 + words + 6;
+        const qreal x = right ? in.right() - 10 - words - 6 - 8 : in.left() + 10 + words + 6;
         const bool up = sortIndicatorOrder() == Qt::AscendingOrder;
         const qreal y = r.center().y() + 2;
         p->save();
