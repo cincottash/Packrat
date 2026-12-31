@@ -564,6 +564,7 @@ void DashGrid::setCardLocked(const QString& id, bool locked)
             c.y = m_now.at(i).y;
         }
     updateCard(id);
+    if (m_edges) update();
     arrange(true, true);
     keep();
 }
@@ -574,6 +575,7 @@ void DashGrid::setLocked(bool locked)
     const bool other = locked != m_locked;
     m_locked = locked;
     for (const Cell& c : std::as_const(m_layout)) updateCard(c.id);
+    if (m_edges) update();                                // the bars between the cards are there only while they can be dragged
     if (!other || locked || !m_started) return;
     if (!std::exchange(m_gaps, false)) return arrange(true);
     const Layout was = m_layout;                          // the gap of a card that was folded or taken away meanwhile closes now
