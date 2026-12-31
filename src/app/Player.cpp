@@ -321,6 +321,17 @@ void Player::seek(double at, bool exact)
     if (exact && m_film && m_step == Playing) m_film->report(*m_engine, true);
 }
 
+void Player::goTo(double at)
+{
+    if (!m_film) return;
+    if (m_step == Failed) {
+        m_wanted = at;
+        return again();
+    }
+    if (m_step == Opening && m_retry.isActive()) m_wanted = at;   // the next try begins there
+    else seek(at);
+}
+
 QString Player::nameOf(const VideoEngine::Track& t, bool sound)
 {
     core::jelly::Item one;

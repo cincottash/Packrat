@@ -237,7 +237,7 @@ PlayerCards::PlayerCards(Dashboard* board, Player& p, const QString& page) : QOb
     }});
     board->add(Kind{.id = q("chapters"), .name = q("Chapters"), .usual = QRect(8, 4, 4, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
         l->addWidget(m_chapters = new FilmList, 1);
-        connect(m_chapters, &FilmList::chosen, this, [this](const QString& key) { m_p.seek(key.toDouble()); });
+        connect(m_chapters, &FilmList::chosen, this, [this](const QString& key) { m_p.goTo(key.toDouble()); });
         connect(m_chapters, &FilmList::clickedOn, this, &PlayerCards::giveKeys);
         showLists();
     }});

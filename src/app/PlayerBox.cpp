@@ -441,8 +441,8 @@ void PlayerBox::showState()
         small = QStringLiteral("It starts %1.").arg(when);
         first = q("Play Now");
         second = q("Stay Here");
-    } else if (over && !next.isEmpty()) {
-        second = q("Play the Next One");
+    } else if (over) {
+        if (!next.isEmpty()) second = q("Play the Next One");
         first = q("Play Again");
     } else if (step == Player::Opening || (playing && m_p.engine() && m_p.engine()->waiting() && !m_p.paused())) {
         words = step != Player::Opening ? q("Waiting for the server…") : m_p.words().isEmpty() ? q("Opening…") : m_p.words();
