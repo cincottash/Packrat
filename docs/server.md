@@ -104,7 +104,8 @@ its time zone isn't this PC's, the window says so.
   itself, shows them before it writes, and never touches a line that isn't its own. When the table was changed in the
   meantime, nothing is written. The last five tables as they were before are in `~/.local/share/packrat/crontab-before`.
 - The command runs with the same surroundings as when you sign in, and never twice at once. How the last ten runs ended and
-  the end of what they said stay on the server: **Show Output…**. While the Console is open, a run that failed is told.
+  the end of what they said stay on the server: **Show Output…**. A run that failed is told while Packrat
+  runs: on the Console itself, or in the [list of jobs](jobs.md) while another page is open.
 - A line that somebody took out or changed on the server is shown as such, not put back.
 - **Turn Schedule Off** takes the lines out and keeps the times here. **Remove…** takes out the lines with the command.
 - A command with `sudo` that needs a password can't run on a schedule; the window says so. A server without `crontab` needs

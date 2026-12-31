@@ -2,6 +2,7 @@
 
 #include "AppData.h"
 #include "FileIcons.h"
+#include "Jobs.h"
 #include "ReadOnly.h"
 #include "Asks.h"
 #include "CardBoard.h"
@@ -161,7 +162,10 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     });
     m_lookTimer.setInterval(5 * 60 * 1000);
     connect(&m_lookTimer, &QTimer::timeout, this, [this] {
-        if (isVisible() && !m_host->sample()) m_host->lookAll();
+        if (m_host->sample()) return;
+        // Not looked at: only for what is to be told.
+        const auto& all = m_s.savedCommands.commands;
+        if (isVisible() || std::any_of(all.cbegin(), all.cend(), [](const core::commands::Command& c) { return c.plan && c.plan->on && c.plan->tell != QLatin1String("never"); })) m_host->lookAll();
     });
     m_lookTimer.start();
 
@@ -823,7 +827,18 @@ void ConsolePage::tellRuns(const QString& server)
             const core::cron::Result res = core::cron::resultOf(r);
             const bool bad = res.tone == QLatin1String("warn"), say = c.plan->tell == QLatin1String("always") || (bad && c.plan->tell == QLatin1String("fail"));
             if (!say) continue;
-            if (!isVisible()) return;                         // it is told once somebody can see it
+            if (!isVisible()) {                               // another page is open, or none: into the list of jobs, and told from there
+                Jobs::Job j;
+                j.id = QStringLiteral("schedule/%1/%2").arg(c.id).arg(r.start);
+                j.page = this->key();
+                j.icon = QStringLiteral("clock");
+                j.title = c.name;
+                Jobs::it()->set(this, j);
+                const QString said = QStringLiteral("%1, %2: %3").arg(server, core::cron::dayAndTime(QDateTime::fromSecsSinceEpoch(r.start, core::cron::zoneOf(st->look))), res.text);
+                if (bad) Jobs::it()->failed(j.id, said, QStringLiteral("“%1” failed on its schedule").arg(c.name));
+                else Jobs::it()->done(j.id, said, QStringLiteral("“%1” ran on its schedule").arg(c.name));
+                break;                                        // (the newest is enough)
+            }
             if (text.isEmpty() || (bad && tone == QLatin1String("ok"))) {
                 text = QStringLiteral("“%1” ran on %2, %3: %4.").arg(c.name, server, core::cron::dayAndTime(QDateTime::fromSecsSinceEpoch(r.start, core::cron::zoneOf(st->look))), res.text);
                 tone = res.tone;

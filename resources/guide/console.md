@@ -31,7 +31,7 @@ Put a name in braces and Packrat asks for it before the command runs. For Contai
 command: docker restart {Container}
 ## pc: Let the Server Run It by Itself
 **On a Schedule…** in a command's menu, for example every Sunday at 4:00. The server does it, also while this PC is off. Packrat shows the lines it adds to your crontab there before it writes them, and never touches the others.
-A clock marks these commands: a red one means that the last run ended with an error, or that the lines are no longer there. **Show Output…** shows what it said.
+A clock marks these commands: a red one means that the last run ended with an error, or that the lines are no longer there. **Show Output…** shows what it said. While another page is open, a failed run comes into the list of jobs, and Packrat tells you.
 ## phone: Keep Commands You Use Often
 **Saved Commands** in the menu types them in for you. They run when you tap Enter.
 ## A Command That Won't End
