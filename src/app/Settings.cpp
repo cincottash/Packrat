@@ -135,6 +135,10 @@ void fields(Settings& s, F&& f)
     f("docker_server", s.dockerServer);
     f("docker_connects", s.dockerConnects);
     f("docker_stacks", s.dockerStacks);
+    f("space_server", s.spaceServer);
+    f("space_places", s.spacePlaces);
+    f("space_connects", s.spaceConnects);
+    f("space_tab", s.spaceTab);
     f("tables_keep_widths", s.tablesKeepWidths);
     f("staging_show", s.stagingShow);
     f("torrents_show", s.torrentsShow);

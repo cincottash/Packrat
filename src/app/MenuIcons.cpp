@@ -26,11 +26,13 @@ QString iconOf(const QString& text)
         add("paste", {"Paste"});
         add("duplicate", {"Duplicate"});
         add("rename", {"Rename"});
-        add("trash", {"Move to the Trash", "Delete Permanently", "Trash", "Remove Channel", "Remove", "Clean Up"});
+        add("into", {"Go Into"});
+        add("space", {"Scan"});
+        add("trash", {"Move to Trash", "Move to the Trash", "Delete Permanently", "Trash", "Remove Channel", "Remove", "Clean Up"});
         add("info", {"Properties"});
         add("link", {"Copy Path", "Copy Video Links"});
         add("restore", {"Undo", "Undo Last Run", "Reset Layout"});
-        add("folder", {"New Folder", "Open Library Folder", "Open Channel Folder", "Open Staging Folder", "Open Ready Folder"});
+        add("folder", {"Show in Files", "Choose Folder", "New Folder", "Open Library Folder", "Open Channel Folder", "Open Staging Folder", "Open Ready Folder"});
         add("file", {"Add .torrent File"});
         add("text", {"New Text File"});
         add("upload", {"Upload Files", "Upload Folder"});
@@ -42,7 +44,7 @@ QString iconOf(const QString& text)
         add("console", {"Open Console Here"});
         add("back", {"Back", "Previous Tab"});
         add("forward", {"Forward", "Go", "Next Tab"});
-        add("up", {"Folder Above", "Move Up"});
+        add("up", {"Folder Above", "Move Up", "Go Up"});
         add("down", {"Move Down"});
         add("home", {"Home Folder", "Home"});
         add("drive", {"System Drive"});
@@ -51,7 +53,7 @@ QString iconOf(const QString& text)
         add("network", {"Open Channel on YouTube", "Open in Browser", "Open the Website"});
         add("play", {"Start Download", "Start Transfer", "Resume"});
         add("pause", {"Pause Download", "Pause"});
-        add("stop", {"Stop Download", "Stop Transfer", "Stop Engine"});
+        add("stop", {"Stop", "Stop Download", "Stop Transfer", "Stop Engine"});
         add("clock", {"After Download"});
         add("staging", {"Open in Staging"});
         add("minus", {"Smaller Text"});

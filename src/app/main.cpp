@@ -9,6 +9,7 @@
 #include "OverviewPage.h"
 #include "TorrentsPage.h"
 #include "ServerPage.h"
+#include "SpacePage.h"
 #include "TransferPage.h"
 #include "Settings.h"
 #include "SettingsDialog.h"
@@ -198,6 +199,21 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         if (cards->isShown(QStringLiteral("vpn"))) vpn->look();
         if (cards->isShown(QStringLiteral("tailscale")) || cards->isShown(QStringLiteral("connections"))) tailscale->lookForGuide();
     });
+    auto* space = new SpacePage(s);
+    QObject::connect(server, &ServerPage::serversChanged, space, &SpacePage::serversChanged);
+    QObject::connect(network, &NetworkPage::serverEdited, space, &SpacePage::serversChanged);
+    QObject::connect(tailscale, &TailscalePage::serverEdited, space, &SpacePage::serversChanged);
+    QObject::connect(docker, &DockerPage::serverEdited, space, &SpacePage::serversChanged);
+    QObject::connect(overview, &OverviewPage::serverEdited, space, &SpacePage::serversChanged);
+    QObject::connect(space, &SpacePage::serverEdited, server, &ServerPage::serversEdited);
+    QObject::connect(space, &SpacePage::serversWanted, server, &ServerPage::addServer);
+    QObject::connect(space, &SpacePage::serverEditWanted, server, &ServerPage::editServer);
+    space->setInUse([server, &s](const QString& name) { return server->isConnected() && s.currentServer == name; });
+    space->setHeld([server](const QString& name, const QStringList& paths) { return server->whyHeld(name, paths); });
+    QObject::connect(space, &SpacePage::filesWanted, server, [server, window](const QString& name, const QString& path) {
+        if (*window) (*window)->showPage(QStringLiteral("server"));
+        server->showPath(name, path);
+    });
     auto* guide = new GuidePage(s);
     guide->setState([&s, guide, server, torrents, tailscale, docker](const QString& name) { return guideState(name, guide->isVisible(), s, server, torrents, tailscale, docker); });
     QObject::connect(guide, &GuidePage::pageWanted, guide, [window](const QString& key) {
@@ -221,9 +237,10 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(server, &ServerPage::guideWanted, guide, showGuide);
     QObject::connect(overview, &OverviewPage::guideWanted, guide, showGuide);
     QObject::connect(docker, &DockerPage::guideWanted, guide, showGuide);
+    QObject::connect(space, &SpacePage::guideWanted, guide, showGuide);
     QObject::connect(console, &ConsolePage::guideWanted, guide, showGuide);
     overview->setPages({youtube, torrents, server, transfer, staging, docker});
-    return {torrents, transfer, server, overview, console, network, vpn, tailscale, docker, jellyfin, guide};
+    return {torrents, transfer, server, space, overview, console, network, vpn, tailscale, docker, jellyfin, guide};
 }
 
 // The made-up channels are saved to the library folder of the settings, or to the system's Videos folder.
@@ -332,6 +349,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
         if (auto* tp = qobject_cast<TailscalePage*>(p)) tp->showSampleForScreenshot(cli.value(QStringLiteral("tailscale-tab")).toInt());
         if (auto* dp = qobject_cast<DockerPage*>(p)) dp->showSampleForScreenshot(cli.value(QStringLiteral("docker-tab")).toInt());
         if (auto* op = qobject_cast<OverviewPage*>(p)) op->showSampleForScreenshot();
+        if (auto* sp = qobject_cast<SpacePage*>(p)) sp->showSampleForScreenshot(cli.value(QStringLiteral("space-tab")).toInt());
         if (auto* vp = qobject_cast<VpnPage*>(p)) vp->showSampleForScreenshot(cli.value(QStringLiteral("vpn")), cli.value(QStringLiteral("vpn-tab")), cli.value(QStringLiteral("vpn-state")));
         if (auto* jp = qobject_cast<JellyfinPage*>(p)) jp->showSampleForScreenshot(cli.value(QStringLiteral("jellyfin")));
         if (auto* gp = qobject_cast<GuidePage*>(p); gp && cli.isSet(QStringLiteral("guide-article"))) gp->showArticle(cli.value(QStringLiteral("guide-article")));
@@ -489,6 +507,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("vpn-state"), QStringLiteral("With --screenshot --page vpn: on, off, signin or missing."), QStringLiteral("state"), QStringLiteral("on")});
     cli.addOption({QStringLiteral("jellyfin"), QStringLiteral("With --screenshot --page jellyfin: home, library/movies, search/keaton, item/The General, users ... or sign-in."), QStringLiteral("place"), QStringLiteral("home")});
     cli.addOption({QStringLiteral("docker-tab"), QStringLiteral("With --screenshot: the Docker page's tab (0: Containers ... 4: Networks)."), QStringLiteral("number")});
+    cli.addOption({QStringLiteral("space-tab"), QStringLiteral("With --screenshot: What Takes Up Space's tab (0: Tree View, 1: File View)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("tailscale-tab"), QStringLiteral("With --screenshot: the Tailscale page's tab (0: Machines ... 6: Settings)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("guide-article"), QStringLiteral("With --screenshot --page guide: the article shown (server, anywhere ...)."), QStringLiteral("id")});
     cli.addOption({QStringLiteral("settings-page"), QStringLiteral("With --screenshot: the Settings window at this page."), QStringLiteral("n")});

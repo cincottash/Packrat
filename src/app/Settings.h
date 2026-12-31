@@ -153,6 +153,12 @@ struct Settings {
     // Stacks seen on each server, so that one taken down stays in the list: "server<tab>name<tab>folder<tab>files"
     QStringList dockerStacks;
 
+    // What Takes Up Space (its own page)
+    QString spaceServer;                 // by name; empty: the Files page's
+    QStringList spacePlaces;             // what is scanned on each server: "server<tab>folder, or * for all drives<tab>its name"
+    bool spaceConnects = false;          // the page connects by itself when it's opened (after the first time); it never scans by itself
+    int spaceTab = 0;                    // Tree View, File View
+
     // Torrents: qBittorrent's Web UI (its password in the credential store) or the built-in engine (libtorrent)
     QString torrentEngine = QStringLiteral("qbittorrent");   // qbittorrent, builtin
     QString qbtUrl = QStringLiteral("http://localhost:8080");

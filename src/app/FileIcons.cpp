@@ -51,6 +51,8 @@ const QHash<QString, QString>& all()
         {QStringLiteral("back"), QStringLiteral("M19 12H5M11 18l-6-6 6-6")},
         {QStringLiteral("forward"), QStringLiteral("M5 12h14M13 6l6 6-6 6")},
         {QStringLiteral("up"), QStringLiteral("M12 19V5M6 11l6-6 6 6")},
+        {QStringLiteral("into"), QStringLiteral("M13 4.5h6.5v15H13M4 12h10.5M10.5 8l4 4-4 4")},
+        {QStringLiteral("space"), QStringLiteral("M10.5 4.2a8.2 8.2 0 1 0 9.3 9.3h-9.3zM14.5 3.6a8.2 8.2 0 0 1 5.9 5.9h-5.9z")},
         {QStringLiteral("refresh"), QStringLiteral("M20 11a8 8 0 1 0-1.5 5.5M20 5v6h-6")},
         {QStringLiteral("search"), QStringLiteral("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20.5 20.5L16 16")},
         {QStringLiteral("right"), QStringLiteral("M9 6l6 6-6 6")},

@@ -182,6 +182,7 @@ QString whyNoFind(const Page* page)
 {
     if (!page) return {};
     if (page->key() == QLatin1String("guide") || page->key() == QLatin1String("vpn")) return {};   // they open the place with their search
+    if (page->key() == QLatin1String("space") && page->findChild<QTabBar*>()->isVisible()) return {};
     for (const QLineEdit* f : page->findChildren<QLineEdit*>())
         if (f->placeholderText().startsWith(QLatin1String("Search")) && f->isVisible() && f->isEnabled()) return {};
     return QStringLiteral("There is nothing to search here.");
@@ -191,7 +192,8 @@ QString whyNoFind(const Page* page)
 QString whyNoSelectAll(const Page* page)
 {
     static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"), QStringLiteral("transfer"), QStringLiteral("server")};
-    if (!page || !with.contains(page->key())) return QStringLiteral("There is no list here to choose several things in.");
+    const bool files = page && page->key() == QLatin1String("space") && page->findChild<QWidget*>(QStringLiteral("spaceFiles"))->isVisible();   // its ticks
+    if (!page || !(with.contains(page->key()) || files)) return QStringLiteral("There is no list here to choose several things in.");
     for (const QAbstractItemView* v : page->findChildren<QAbstractItemView*>())
         if (v->isVisible() && v->isEnabled() && v->selectionMode() == QAbstractItemView::ExtendedSelection && v->model() && v->model()->rowCount(v->rootIndex()) > 0) return {};
     return QStringLiteral("The list is empty.");
@@ -213,7 +215,9 @@ struct Planned {
 
 const Planned kPages[] = {   // the icon of each has its key's name (FileIcons.cpp)
     {"SOURCES", "youtube", "YouTube"},    {"SOURCES", "torrents", "Torrents"}, {"LIBRARY", "staging", "Staging"},
-    {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},      {"SYSTEM", "overview", "Overview"},
+    {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},
+    {"TOOLS", "space", "What Takes Up Space"},
+    {"SYSTEM", "overview", "Overview"},
     {"SYSTEM", "console", "Console"},     {"SYSTEM", "network", "Network"},    {"SYSTEM", "vpn", "VPN"},
     {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},      {"SYSTEM", "jellyfin", "Jellyfin"},
     {"SYSTEM", "guide", "Guide"},
