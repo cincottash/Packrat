@@ -388,6 +388,11 @@ void LibraryCheckPage::chooseMatch(Finding f)
     a.db = appdata::folder().isEmpty() ? QString() : QDir(appdata::folder()).filePath(q("imdb/titles.sqlite"));
     a.imdbInFolders = false;
     a.onServer = true;
+    a.newPath = [f](const core::MediaMatch& m) {                          // the name alone: which folder it gets, the window of Rename says
+        Finding x = f;
+        x.match = m;
+        return newName(x).section(QLatin1Char('/'), -1);
+    };
     const auto got = MatchDialog::ask(this, a);
     if (!got || got->automatic) return;
     m_checker->setMatch(f.id, got->match, got->match.numbered(f.release));

@@ -131,6 +131,17 @@ bool ServerPage::heldBack(const QStringList& paths, bool changes)
     return true;
 }
 
+bool ServerPage::staysPut(const QStringList& paths, const QString& verb)
+{
+    for (const QString& p : paths) {
+        const QString why = remote::staysPut(p, m_home);
+        if (why.isEmpty()) continue;
+        tell(QStringLiteral("%1 can't be %2 here. %3").arg(named({p}), verb, why), QStringLiteral("warn"));
+        return true;
+    }
+    return false;
+}
+
 // Done, in Activity and in the bubble, there with something to do about it.
 void ServerPage::said(const QString& text, const QString& action, std::function<void()> run)
 {
@@ -354,7 +365,7 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
                  .arg(named(sources) + (sources.size() == 1 ? QStringLiteral(" is") : QStringLiteral(" are")), folderName(destFolder), sources.size() == 1 ? QStringLiteral("it") : QStringLiteral("them")));
         return;
     }
-    if (heldBack(sources, move)) return;
+    if ((move && staysPut(sources, QStringLiteral("moved"))) || heldBack(sources, move)) return;
     const QSet<QString> dirs = m_clipDirs;
     const Picked was = picked();
     QStringList called;
@@ -872,7 +883,7 @@ void ServerPage::trashSelection()
 void ServerPage::trashPaths(const QStringList& paths)
 {
     if (refused()) return;
-    if (paths.isEmpty() || !m_conn->isOpen() || heldBack(paths, true)) return;
+    if (paths.isEmpty() || !m_conn->isOpen() || staysPut(paths, QStringLiteral("moved to the Trash")) || heldBack(paths, true)) return;
     const Picked was = picked();
     Job job;
     job.items = named(paths);
@@ -996,7 +1007,7 @@ void ServerPage::deleteSelectedForever()
     const bool inTrash = m_view == View::Trash;
     const QList<remote::TrashItem> trashed = selectedTrash();
     const QStringList paths = chosenPaths();
-    if (heldBack(inTrash ? trashFiles(trashed) : paths, true)) return;
+    if ((!inTrash && staysPut(paths, QStringLiteral("deleted"))) || heldBack(inTrash ? trashFiles(trashed) : paths, true)) return;
     QSet<QString> dirs;
     int folders = 0;
     for (const RemoteEntry& e : sel) {
@@ -1024,6 +1035,7 @@ void ServerPage::deleteSelectedForever()
     struct R {
         QStringList gone, errors;
         QString why;
+        qint64 part = 0;                                      // of a folder that could only be deleted in part: how many items went
     };
     m_jobs->add<R>(j, [paths, dirs](core::SshSession& s, const FileJobs::Control& c) {
         R r;
@@ -1031,6 +1043,7 @@ void ServerPage::deleteSelectedForever()
             if (c.stopped()) break;
             QString err;
             bool ok = true;
+            qint64 went = 0;
             if (dirs.contains(p)) {
                 // Never into another drive that is mounted in the folder. Not known: nothing is deleted.
                 QByteArray out;
@@ -1040,13 +1053,21 @@ void ServerPage::deleteSelectedForever()
                 if (!looked) err = QStringLiteral("The app couldn't look whether another drive is mounted in it.");
                 else if (!drives.isEmpty()) err = QStringLiteral("The drive %1 is mounted in it.").arg(drives.first());
                 ok = looked && drives.isEmpty();
+                // Nor half of it: what this user may not empty is found before anything goes.
+                if (ok && s.look(remote::mayNotEmptyCommand(p), &out, nullptr, &code, nullptr) && code == 0) {
+                    if (const QString no = remote::parseMayNotEmpty(QString::fromUtf8(out)); !no.isEmpty()) {
+                        err = QStringLiteral("Nothing of it was deleted: this user may not take anything out of %1.").arg(no);
+                        ok = false;
+                    }
+                }
             }
-            if (ok) ok = dirs.contains(p) ? s.removeTree(p, &err) : s.removeFile(p, &err);
+            if (ok) ok = dirs.contains(p) ? s.removeTree(p, &err, &went) : s.removeFile(p, &err);
             if (ok) {
                 r.gone << p;
                 continue;
             }
             r.errors << p;
+            r.part += went;
             if (r.why.isEmpty()) r.why = plainWhy(err);
         }
         return r;
@@ -1056,7 +1077,9 @@ void ServerPage::deleteSelectedForever()
             if (r.errors.isEmpty()) said(text);
             else log(text);
         }
-        if (!r.errors.isEmpty()) problem(QStringLiteral("Couldn't delete %1. %2").arg(named(r.errors), r.why));
+        if (r.part > 0) problem(QStringLiteral("Only a part of %1 was deleted: %2 gone for good, the rest is still there. %3")
+                                    .arg(named(r.errors), core::fmt::countOf(r.part, QStringLiteral("item is"), QStringLiteral("items are")), r.why));
+        else if (!r.errors.isEmpty()) problem(QStringLiteral("Couldn't delete %1. %2").arg(named(r.errors), r.why));
         QStringList folders;
         for (const QString& p : paths) folders << core::parentRemote(p);
         changedOnServer(folders, {}, was);
@@ -1233,6 +1256,7 @@ void ServerPage::restoreSelection()
                 m_selectAfter = namesIn(core::parentRemote(now.first()), now);
                 openFolder(core::parentRemote(now.first()));
             });
+        if (m_view == View::Trash) m_wantKeys = true;             // (its button is grey now: the list has the keys, Ctrl+Z among them)
         changedOnServer(folders, now, picked());
         countTrash();
         lookAtDrives();
@@ -1369,7 +1393,7 @@ void ServerPage::renameSelection()
 {
     if (refused()) return;
     const QList<RemoteEntry> sel = selectedEntries();
-    if (sel.isEmpty() || !m_conn->isOpen() || m_view == View::Trash || heldBack(chosenPaths(), true)) return;
+    if (sel.isEmpty() || !m_conn->isOpen() || m_view == View::Trash || staysPut(chosenPaths(), QStringLiteral("renamed")) || heldBack(chosenPaths(), true)) return;
     const Picked was = picked();
     QList<QPair<QString, QString>> pairs;
     if (sel.size() == 1) {

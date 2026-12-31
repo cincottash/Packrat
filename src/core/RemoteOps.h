@@ -110,6 +110,13 @@ QString trashListCommand();
 // Which drives are mounted at or below a folder: one line "MOUNT<tab><where>" each. (Links in its path are followed.)
 QString mountedInCommand(const QString& folder);
 QStringList parseMountedIn(const QString& output);
+// The first folder that this user may not empty, looked at before a folder is deleted for good: one line "NO<tab><where>".
+// (Else half of it would be gone before the server says no.)
+QString mayNotEmptyCommand(const QString& folder);
+QString parseMayNotEmpty(const QString& output);
+// Why an item is never moved, renamed or deleted: the home folder of who is signed in (the key is in it), what holds it,
+// and the folders of the system itself. Empty: it may.
+QString staysPut(const QString& path, const QString& home);
 QString trashCountCommand();                                      // prints how many there are (quick: no sizes)
 QList<TrashItem> parseTrashList(const QString& output);
 // Back where it was (not over a file that's there now: the restore then fails and says so).

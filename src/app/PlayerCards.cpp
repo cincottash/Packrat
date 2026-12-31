@@ -5,6 +5,7 @@
 #include "PlayerBox.h"
 #include "WrapRow.h"
 
+#include "PathCombo.h"
 #include <QComboBox>
 #include <QFormLayout>
 #include <QLabel>
@@ -215,10 +216,8 @@ PlayerCards::PlayerCards(Dashboard* board, Player& p, const QString& page) : QOb
         form->setVerticalSpacing(8);
         form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
         for (const auto& [id, name] : {std::pair{"subtitles", "Subtitles"}, {"sound", "Sound"}, {"quality", "Quality"}, {"speed", "Speed"}}) {
-            auto* b = new QComboBox;
+            QComboBox* b = new PathCombo(6, nullptr, Qt::ElideRight);
             b->setObjectName(QStringLiteral("player_") + q(id) + q("_box"));
-            b->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-            b->setMinimumContentsLength(6);
             b->setAccessibleName(q(name));
             b->view()->viewport()->installEventFilter(this);
             form->addRow(q(name), b);

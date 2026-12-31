@@ -217,6 +217,7 @@ void BackupPage::makeBoard()
         if (!ids.isEmpty()) m_id = ids.contains(now) ? now : ids.first();
         m_chosen = !m_runner->backups().isEmpty() && m_id != m_runner->backups().first().id();
         m_byHand = false;
+        m_runner->lookIfOlder(10);                                // (compared with the server as it is now)
         showAgainst();
         showBottom();
     });
@@ -559,7 +560,7 @@ void BackupPage::showWhen()
     m_keep->setCurrentIndex(qMax(0, m_keep->findData(m_s.backupKeep)));
     m_tell->clear();
     m_tell->addItem(q("Only When It Fails"), q("failed"));
-    m_tell->addItem(q("When It Is Done, Too"), q("always"));
+    m_tell->addItem(q("Every Time"), q("always"));
     m_tell->addItem(q("Never"), q("never"));
     m_tell->setCurrentIndex(qMax(0, m_tell->findData(m_s.backupTell)));
 
@@ -663,6 +664,7 @@ void BackupPage::showAgainst()
     if (b && snap) {
         m_against = compare(b->manifest, snap->manifest);
         m_againstHead->setText(m_against.text());
+        m_againstHead->setToolTip(q("The server as it was at %1. It is looked at again when a backup is chosen or this page is opened.").arg(QLocale(QLocale::English).toString(snap->manifest.made.time(), q("h:mm AP"))));
     } else {
         m_against = {};
         m_againstHead->setText({});
@@ -846,6 +848,7 @@ void BackupPage::showEvent(QShowEvent* e)
     Page::showEvent(e);
     if (m_jelly && !m_runner->sample()) m_jelly->wake();
     m_runner->seen();
+    m_runner->lookIfOlder(30);
     const core::SshProfile* p = m_runner->server();
     if (!p || m_runner->sample() || m_runner->isOpen() || m_runner->isConnecting() || m_runner->isFirstTime() || m_runner->asksSecret()) return;
     if (m_s.backupConnects || (m_inUse && m_inUse(p->name))) QTimer::singleShot(0, this, [this] { if (isVisible() && !m_runner->isOpen()) m_runner->connectNow(true); });

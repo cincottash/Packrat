@@ -304,6 +304,11 @@ Wanted BackupRunner::wanted(const QStringList& parts) const
     return w;
 }
 
+void BackupRunner::lookIfOlder(int seconds)
+{
+    if (m_now && !m_reading && m_now->manifest.made.secsTo(now()) > seconds) lookAgain();
+}
+
 void BackupRunner::lookAgain()
 {
     if (!m_open || m_sample || m_work != Work::None) return;

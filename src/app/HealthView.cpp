@@ -160,11 +160,13 @@ public:
         for (QWidget* w : {r.head, r.when, r.tell}) w->setParent(this);
         m_rows << r;
     }
-    void place(bool narrow)
+    // One line for each rule; narrow: its two boxes under its name; stacked: these below each other, too.
+    enum Way { Wide, Narrow, Stacked };
+    void place(Way way)
     {
-        m_narrow = narrow;
+        const bool narrow = way != Wide, stacked = way == Stacked;
+        m_way = way;
         while (QLayoutItem* it = m_grid->takeAt(0)) delete it;
-        for (int row = 0; row < m_grid->rowCount(); ++row) m_grid->setRowMinimumHeight(row, 0);
         int at = 0;
         m_heads.at(1)->setVisible(!narrow);
         m_heads.at(2)->setVisible(!narrow);
@@ -185,12 +187,12 @@ public:
                     c->setMinimumWidth(narrow ? words + 44 : 96);
                 }
             ++at;
+            if (r.head->layout()) r.head->layout()->setContentsMargins(0, narrow ? 8 : 0, 0, 0);      // nearer to its own boxes than to the ones above it
             if (narrow) {
-                m_grid->setRowMinimumHeight(at, r.head->sizeHint().height() + 8);      // nearer to its own boxes than to the ones above it
-                m_grid->addWidget(r.head, at, 0, 1, 2, Qt::AlignBottom);
+                m_grid->addWidget(r.head, at, 0, 1, 2);
                 ++at;
-                m_grid->addWidget(r.when, at, 0);
-                m_grid->addWidget(r.tell, at, 1);
+                m_grid->addWidget(r.when, at, 0, 1, stacked ? 2 : 1);
+                m_grid->addWidget(r.tell, stacked ? ++at : at, stacked ? 0 : 1, 1, stacked ? 2 : 1);
             } else {
                 m_grid->addWidget(r.head, at, 0);
                 m_grid->addWidget(r.when, at, 1);
@@ -203,9 +205,25 @@ public:
     int least() const
     {
         int n = 0;
-        for (const Row& r : m_rows) n = qMax(n, qMax(r.head->minimumSizeHint().width(), r.when->minimumSizeHint().width() + r.tell->minimumSizeHint().width() + 10));
+        for (const Row& r : m_rows) n = qMax(n, qMax(r.head->minimumSizeHint().width(), qMax(r.when->minimumSizeHint().width(), r.tell->minimumSizeHint().width())));
         return n + 22;
     }
+    int narrowAt() const                                                 // ... and below this the two boxes haven't theirs beside each other
+    {
+        int a = 0, b = 0;
+        const auto words = [](QWidget* w, bool shorter) {
+            const auto* c = qobject_cast<QComboBox*>(w);
+            int n = 0;
+            for (int i = 0; c && i < c->count(); ++i) n = qMax(n, c->fontMetrics().horizontalAdvance(shorter ? QString::fromLatin1(kShort[i]) : c->itemText(i)));
+            return n + 44;
+        };
+        for (const Row& r : m_rows) {
+            a = qMax(a, words(r.when, false));
+            b = qMax(b, words(r.tell, true));
+        }
+        return a + b + 30;
+    }
+    Way wayFor(int w) const { return w >= wideAt() ? Wide : w >= narrowAt() ? Narrow : Stacked; }
     int wideAt() const                                                   // from here on all three have their place in one line
     {
         int a = 0, b = 0, c = 0;
@@ -213,7 +231,7 @@ public:
             a = qMax(a, r.head->sizeHint().width());
             b = qMax(b, r.when->sizeHint().width());
             const QFontMetrics fm = r.tell->fontMetrics();      // (as with its long words)
-            c = qMax(c, r.tell->sizeHint().width() + (m_narrow ? fm.horizontalAdvance(QLatin1String(kBoth[0])) - fm.horizontalAdvance(QLatin1String(kShort[0])) : 0));
+            c = qMax(c, r.tell->sizeHint().width() + (m_way != Wide ? fm.horizontalAdvance(QLatin1String(kBoth[0])) - fm.horizontalAdvance(QLatin1String(kShort[0])) : 0));
         }
         return a + b + c + 44;
     }
@@ -224,7 +242,7 @@ protected:
     void resizeEvent(QResizeEvent* e) override
     {
         QFrame::resizeEvent(e);
-        if (const bool narrow = width() < wideAt(); narrow != m_narrow) place(narrow);
+        if (const Way way = wayFor(width()); way != m_way) place(way);
     }
 
 private:
@@ -232,7 +250,7 @@ private:
     QList<QLabel*> m_heads;
     QFrame* m_line;
     QList<Row> m_rows;
-    bool m_narrow = false;
+    Way m_way = Wide;
 };
 
 // A box whose words are shortened before it pushes the card wider.
@@ -1156,7 +1174,7 @@ void HealthView::buildRules(QVBoxLayout* v)
         m_rules.insert(int(i.kind), r);
         list->add({head, r.when, r.tell});
     }
-    list->place(false);
+    list->place(RuleList::Wide);
     v->addWidget(list);
 
     v->addSpacing(12);
@@ -1231,7 +1249,7 @@ void HealthView::fillRules()
         const QString off = !why.isEmpty() ? why : QStringLiteral("Tick the rule first.");
         menus::setAvailable(r.when, why.isEmpty() && now.on, off);
         menus::setAvailable(r.tell, why.isEmpty() && now.on, off);
-        r.on->setToolTip(why);
+        r.on->setToolTip(!why.isEmpty() ? why : i.kind == hl::Kind::Container ? QStringLiteral("One that ended by itself. A container that was told to stop, on the Docker page or in the Console, isn't an alert.") : QString());
     }
     // Quiet hours
     const QString hours = m_s.quietHours;

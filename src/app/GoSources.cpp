@@ -3,6 +3,7 @@
 
 #include "AutoDownloads.h"
 #include "AutoTab.h"
+#include "CommandsCard.h"
 #include "ConsolePage.h"
 #include "DockerPage.h"
 #include "DockerTabs.h"
@@ -83,6 +84,28 @@ QString quietly(const QString& status)
     return words.join(QLatin1Char(' '));
 }
 
+// What a page is looked for by, too: what it does, in everyday words.
+QString wordsFor(const QString& page)
+{
+    static const QHash<QString, QString> all{
+        {q("youtube"), q("videos channels playlists")},
+        {q("torrents"), q("downloads magnet bandwidth speed limits")},
+        {q("staging"), q("rename sort match")},
+        {q("transfer"), q("upload copy rsync")},
+        {q("server"), q("file manager explorer upload trash folders")},
+        {q("librarycheck"), q("duplicates missing episodes names subtitles convert")},
+        {q("space"), q("disk space free space storage full size")},
+        {q("backup"), q("schedule scheduled restore settings")},
+        {q("overview"), q("load processor memory temperature disk space free space bandwidth speed uptime reboot")},
+        {q("console"), q("terminal shell ssh saved commands schedule scheduled restart reboot")},
+        {q("network"), q("router ports address proxy bandwidth")},
+        {q("tailscale"), q("away from home remote")},
+        {q("docker"), q("containers images restart update")},
+        {q("jellyfin"), q("films shows watch restart")},
+    };
+    return all.value(page);
+}
+
 QString baseName(const QString& path) { return path == QLatin1String("/") ? path : path.section(QLatin1Char('/'), -1, -1, QString::SectionSkipEmpty); }
 
 }  // namespace
@@ -97,7 +120,7 @@ void GoWindow::goEntries(QList<GoEntry>& to) const
         if (!a) continue;                                            // (the page of a film)
         const QString tone = p->statusTone();
         const bool tells = tone == QLatin1String("warn") || tone == QLatin1String("busy") || tone == QLatin1String("err");
-        to << E{.group = E::Pages, .id = q("page/") + p->key(), .title = p->title(), .detail = tells ? quietly(p->statusText()) : QString(), .also = p->key(), .icon = p->key(), .likely = 20, .chief = true, .run = [a] { a->trigger(); }};
+        to << E{.group = E::Pages, .id = q("page/") + p->key(), .title = p->title(), .detail = tells ? quietly(p->statusText()) : QString(), .also = p->key() + QLatin1Char(' ') + wordsFor(p->key()), .icon = p->key(), .likely = 20, .chief = true, .run = [a] { a->trigger(); }};
     }
     // The commands of the page shown come first, then the window's, then those of the other pages.
     auto* shown = qobject_cast<Page*>(w.m_stack->currentWidget());
@@ -160,6 +183,7 @@ void GoWindow::commandsIn(QMenu* menu, const QStringList& where, const QString& 
         // "Choose a file in the list first.": in which one, when another page is shown.
         if (!page.isEmpty() && w.currentPage() != page) e.whyNot.replace(q(" in the list first."), q(" in ") + where.first() + q(" first."));
         e.likely = oneOf && page.isEmpty() ? -1 : likely;            // (the themes are many)
+        e.chief = name.startsWith(q("Check for Updates"));
         e.run = [a = QPointer<QAction>(a), page, win = &w] {
             if (!a) return;
             if (!page.isEmpty() && win->currentPage() != page) win->showPage(page);
@@ -288,7 +312,7 @@ void DockerPage::goEntries(QList<GoEntry>& to) const
     for (int i = 0; i < TabCount; ++i)
         to << E{.group = E::Pages, .id = QStringLiteral("tab/docker/%1").arg(i), .title = tabName(m_bar, i), .detail = title(), .also = title(), .icon = q(icons[i]), .run = [self, i] { self->showTab(i); }};
     for (const core::docker::Container& c : m_docker->host().containers)
-        to << E{.group = E::Containers, .id = q("container/") + c.name, .title = c.name, .detail = core::docker::stateText(c), .also = c.image.section(QLatin1Char('/'), -1).section(QLatin1Char(':'), 0, 0), .icon = q("docker"), .run = [self, id = c.id] {
+        to << E{.group = E::Containers, .id = q("container/") + c.name, .title = c.name, .detail = core::docker::stateText(c), .also = c.image.section(QLatin1Char('/'), -1).section(QLatin1Char(':'), 0, 0) + q(" restart stop start"), .icon = q("docker"), .run = [self, id = c.id] {
                     self->showTab(Containers);
                     self->tab(Containers)->choose(id);
                     self->tab(Containers)->list()->setFocus();
@@ -416,6 +440,9 @@ void ConsolePage::goEntries(QList<GoEntry>& to) const
                     self->takeKeyboard();
                 }};
     }
+    // The saved commands: shown and chosen there, where Run is.
+    for (const core::commands::Command& c : std::as_const(m_s.savedCommands.commands))
+        to << E{.group = E::Commands, .id = q("command/") + c.id, .title = c.name, .detail = q("Saved Commands"), .also = q("command schedule ") + c.folder, .icon = q("console"), .run = [self, id = c.id] { self->m_commands->choose(id); }};
 }
 
 void LibraryCheckPage::goEntries(QList<GoEntry>& to) const

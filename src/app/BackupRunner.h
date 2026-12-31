@@ -44,6 +44,7 @@ public:
     QString problem() const { return m_error; }                   // why it couldn't be connected
     SshConnection* connection() const { return m_conn; }
     void lookAgain();                                             // what is there, and how it is now
+    void lookIfOlder(int seconds);                                // ... if the last look was longer ago
     void seen();                                                  // the page is shown: things may have been done on others
 
     // ---- What goes in

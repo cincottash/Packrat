@@ -18,6 +18,7 @@ open: overview
 The button at the right of the tabs has your servers. Packrat watches those it can sign in to without asking you. Tick another one to add it.
 ### Choose what you are told
 **Rules** has a line for everything Packrat watches. Untick what you don't care about. **When** says how much is too much, **Tell** whether a notification comes or it is only shown in the window.
+A container that you stopped yourself is no problem: Packrat tells only of one that ended with an error or that keeps starting again.
 ### Set your quiet hours
 They are under the rules. In that time only a drive that is about to fail is told. What still counts in the morning is told then.
 tip: Packrat watches only while it runs. **Settings**, **Notifications**, **Keep Running Beside the Clock** lets it go on with the window closed.

@@ -724,6 +724,7 @@ private:
                     if (known && !same(m.item).isEmpty() && !at.contains(same(m.item))) at.insert(same(m.item), g);
                     for (Version v : m.versions) {
                         if (std::any_of(groups.at(g).versions.cbegin(), groups.at(g).versions.cend(), [&v](const Version& o) { return o.path() == v.path(); })) continue;
+                        if (gone(v.path())) continue;
                         withParts(v);
                         groups[g].versions << v;
                     }
@@ -802,6 +803,23 @@ private:
         for (const int i : m_tree.dirs.at(d).files)
             if (file(i).path == path) return i;
         return -1;
+    }
+
+    // Jellyfin still has it, but it isn't on the server any more: the folder it was in was read, and it isn't there.
+    bool gone(const QString& path) const
+    {
+        if (!m_in.hasFiles || !m_in.listing.whole || fileAt(path) >= 0) return false;
+        QString below = path, in = parentOf(path);
+        while (m_tree.find(in) < 0) {
+            below = in;
+            in = parentOf(in);
+            if (in.size() < 2) return false;                          // (in none of the folders looked through)
+        }
+        const int d = m_tree.find(in);
+        if (m_tree.dirs.at(d).closed || m_in.listing.missing.contains(m_tree.root(d))) return false;
+        for (const int i : m_tree.dirs.at(d).files)
+            if (file(i).path == below) return false;                  // (a link: what is behind it wasn't looked at)
+        return true;
     }
 
     // A film in several files is one version: all of them stay, or all of them go.
@@ -934,7 +952,9 @@ private:
             if (m.missing || (m.item.type != QLatin1String("Movie") && m.item.type != QLatin1String("Episode"))) continue;
             QSet<QString> subtitles, sound;
             bool looked = false, unknown = false;
+            if (!m.versions.isEmpty() && std::all_of(m.versions.cbegin(), m.versions.cend(), [this](const Version& v) { return gone(v.path()); })) continue;
             for (const Version& v : m.versions) {
+                if (gone(v.path())) continue;
                 looked = looked || !v.streams.isEmpty();
                 for (const jelly::Stream& s : v.streams) {
                     if (s.type == QLatin1String("Subtitle")) {

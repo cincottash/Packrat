@@ -168,8 +168,9 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(console, &ConsolePage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(transfer, &TransferPage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(staging, &StagingPage::readyChanged, transfer, &TransferPage::look);
-    QObject::connect(staging, &StagingPage::pageWanted, staging, [window](const QString& key) {
-        if (*window) (*window)->showPage(key);
+    QObject::connect(staging, &StagingPage::pageWanted, staging, [window, transfer](const QString& key) {
+        if (key.startsWith(QLatin1String("transfer"))) transfer->showTab(TransferPage::SendFiles);   // (where the method and Start are)
+        if (*window) (*window)->showPage(key.section(QLatin1Char('/'), 0, 0));
     });
     QObject::connect(overview, &OverviewPage::serverEditWanted, server, &ServerPage::editServer);
     QObject::connect(docker, &DockerPage::serverEditWanted, server, &ServerPage::editServer);

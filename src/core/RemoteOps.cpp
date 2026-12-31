@@ -530,6 +530,36 @@ QString mountedInCommand(const QString& folder)
                                    "k_mounts | while IFS= read -r m; do case \"${m%/}\" in \"$k_p\"|\"$k_p\"/*) printf 'MOUNT\\t%s\\n' \"$m\";; esac; done").replace(QLatin1String("%1"), q(folder));
 }
 
+QString mayNotEmptyCommand(const QString& folder)
+{
+    return bins() + QStringLiteral("k_p=%1; k_d=$(dirname -- \"$k_p\"); if [ ! -w \"$k_d\" ] || [ ! -x \"$k_d\" ]; then printf 'NO\\t%s\\n' \"$k_d\"; "
+                                   "else find \"$k_p\" -type d ! \\( -readable -writable -executable \\) ! -empty -printf 'NO\\t%p\\n' -quit 2>/dev/null; fi; exit 0").replace(QLatin1String("%1"), q(folder));
+}
+
+QString parseMayNotEmpty(const QString& output)
+{
+    for (const QString& line : output.split(QLatin1Char('\n')))
+        if (line.startsWith(QLatin1String("NO\t"))) return line.mid(3);
+    return {};
+}
+
+QString staysPut(const QString& path, const QString& home)
+{
+    QString p = path;
+    while (p.size() > 1 && p.endsWith(QLatin1Char('/'))) p.chop(1);
+    if (p == QLatin1String("/")) return QStringLiteral("It is the whole server.");
+    if (!home.isEmpty() && home != QLatin1String("/")) {
+        if (p == home) return QStringLiteral("It is your own home folder: the key that signs you in is kept in it.");
+        if (home.startsWith(p + QLatin1Char('/'))) return QStringLiteral("Your own home folder is in it.");
+        if (p == home + QStringLiteral("/.ssh")) return QStringLiteral("The key that signs you in is kept in it.");
+    }
+    static const QStringList system = {QStringLiteral("bin"), QStringLiteral("boot"), QStringLiteral("dev"), QStringLiteral("etc"), QStringLiteral("home"), QStringLiteral("lib"), QStringLiteral("lib32"),
+                                       QStringLiteral("lib64"), QStringLiteral("media"), QStringLiteral("mnt"), QStringLiteral("opt"), QStringLiteral("proc"), QStringLiteral("root"), QStringLiteral("run"),
+                                       QStringLiteral("sbin"), QStringLiteral("srv"), QStringLiteral("sys"), QStringLiteral("tmp"), QStringLiteral("usr"), QStringLiteral("var")};
+    if (p.count(QLatin1Char('/')) == 1 && system.contains(p.mid(1))) return QStringLiteral("It belongs to the server's system.");
+    return {};
+}
+
 QStringList parseMountedIn(const QString& output)
 {
     QStringList out;

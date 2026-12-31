@@ -392,7 +392,11 @@ void AutoTab::fillForm()
     for (QWidget* w : std::initializer_list<QWidget*>{m_name, m_look, m_without, m_quality, m_episodes, m_size, m_from, m_saveTo}) menus::setAvailable(w, r != nullptr, why);
     if (!r) r = &none;
     m_filling = true;
-    const auto text = [](QLineEdit* f, const QString& t) { if (f->text() != t) f->setText(t); };
+    const auto text = [](QLineEdit* f, const QString& t) {
+        if (f->text() == t) return;
+        f->setText(t);
+        if (!f->hasFocus()) f->setCursorPosition(0);              // (a long one shows its beginning)
+    };
     text(m_name, r->name);
     text(m_look, r->lookFor);
     text(m_without, r->notWith);

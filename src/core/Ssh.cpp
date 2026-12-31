@@ -1040,7 +1040,7 @@ bool SshSession::removeFile(const QString& path, QString* error)
     return true;
 }
 
-bool SshSession::removeTree(const QString& path, QString* error)
+bool SshSession::removeTree(const QString& path, QString* error, qint64* gone)
 {
     if (!mayChange(error)) return false;
     LIBSSH2_SFTP* s = sftp(error);
@@ -1050,9 +1050,11 @@ bool SshSession::removeTree(const QString& path, QString* error)
     for (const RemoteEntry& e : std::as_const(entries)) {
         const QString child = joinRemote(path, e.name);
         if (e.isDir && !e.isLink) {
-            if (!removeTree(child, error)) return false;
+            if (!removeTree(child, error, gone)) return false;
         } else if (!removeFile(child, error)) {
             return false;
+        } else if (gone) {
+            ++*gone;
         }
     }
     const QByteArray p = path.toUtf8();
@@ -1060,6 +1062,7 @@ bool SshSession::removeTree(const QString& path, QString* error)
         if (error) *error = sftpError(s, m_session);
         return false;
     }
+    if (gone) ++*gone;
     return true;
 }
 

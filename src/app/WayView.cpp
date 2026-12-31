@@ -1118,7 +1118,7 @@ void WayView::run(Act a)
     case Look:
     case Again: m_way->ask(keys); return;
     case SignIn: signIn(); return;
-    case Method: emit m_page->pageWanted(QStringLiteral("transfer")); return;
+    case Method: emit m_page->pageWanted(QStringLiteral("transfer/send")); return;
     case Back:
         if (keys.size() > 5 && book.find(keys.first())->before) {
             if (!asks::sure(window(), {QStringLiteral("Put %1 on their way?").arg(files(keys.size())), QStringLiteral("They go through the four steps as new files do: what goes by itself is done with them too. The downloads themselves stay as they are."),

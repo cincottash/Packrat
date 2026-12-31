@@ -747,7 +747,8 @@ OutputDialog::OutputDialog(const QString& name, const QString& server, const QLi
     v->setSpacing(10);
     auto* top = new QHBoxLayout;
     top->setSpacing(12);
-    top->addWidget(new QLabel(QStringLiteral("Run")));
+    const bool otherClock = QDateTime::currentDateTime().offsetFromUtc() != QDateTime::currentDateTime(zone).offsetFromUtc();
+    top->addWidget(new QLabel(otherClock ? QStringLiteral("Run, Server's Clock") : QStringLiteral("Run")));
     which = new PathCombo(30);
     top->addWidget(which, 1);
     v->addLayout(top);

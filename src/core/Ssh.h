@@ -111,7 +111,7 @@ public:
     bool rename(const QString& from, const QString& to, QString* error);
     bool makeFolder(const QString& path, QString* error);         // and the missing folders above it
     bool removeFile(const QString& path, QString* error);
-    bool removeTree(const QString& path, QString* error);         // a folder and everything in it
+    bool removeTree(const QString& path, QString* error, qint64* gone = nullptr);   // a folder and everything in it; gone: how many items went
     // When it was last changed (seconds since 1970), and its rights (0644; -1: as they are).
     bool setTime(const QString& path, qint64 seconds, int mode, QString* error);
     // Gives `from` the name `to`, in place of a file that's there.

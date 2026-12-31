@@ -158,7 +158,7 @@ PlayerBox::PlayerBox(Player& p) : m_p(p)
     add("volume", "volume", "Mute (M)", "", [this] { m_p.setMuted(!m_p.settings().playerMuted); });
     add("captions", "captions", "Subtitles", "", [this] { popup(button(q("captions")), [this](QMenu* m) { fillCaptions(m); }); });
     add("sound", "music", "Sound", "", [this] { popup(button(q("sound")), [this](QMenu* m) { fillSounds(m); }); });
-    add("settings", "settings", "Quality and speed", "", [this] { popup(button(q("settings")), [this](QMenu* m) { fillSettings(m); }); });
+    add("settings", "settings", "Speed and more", "", [this] { popup(button(q("settings")), [this](QMenu* m) { fillSettings(m); }); });
     add("corner", "corner", "Small player in the corner", "", [this] { m_p.toCorner(); });
     add("full", "fullscreen", "Full screen (F)", "", [this] { m_p.setFull(!m_p.isFull()); });
     add("close", "close", "Close the player", "", [this] { m_p.close(); });

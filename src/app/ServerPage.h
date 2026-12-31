@@ -304,6 +304,7 @@ private:
     };
     Picked picked() const;
     bool heldBack(const QStringList& paths, bool changes);    // a job is at work on them: said, and true
+    bool staysPut(const QStringList& paths, const QString& verb);   // the own home folder or one of the system: said, and true
     void said(const QString& text, const QString& action = {}, std::function<void()> run = {});
     void changedOnServer(const QStringList& folders, const QStringList& now, const Picked& was);
     bool leaveJobs(const QString& doWhat);                    // before disconnecting: asks when jobs run; false: stay

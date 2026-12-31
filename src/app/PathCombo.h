@@ -11,7 +11,8 @@
 
 class PathCombo : public QComboBox {
 public:
-    explicit PathCombo(int letters, QWidget* parent = nullptr) : QComboBox(parent)
+    // where: a name that isn't a path loses its end instead ("English, Dolby Dig…")
+    explicit PathCombo(int letters, QWidget* parent = nullptr, Qt::TextElideMode where = Qt::ElideMiddle) : QComboBox(parent), m_where(where)
     {
         setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         setMinimumContentsLength(letters);
@@ -23,7 +24,7 @@ public:
         initStyleOption(&o);
         const int icon = o.currentIcon.isNull() ? 0 : o.iconSize.width() + 4;   // (a padlock, at a server that is read only)
         const int room = style()->subControlRect(QStyle::CC_ComboBox, &o, QStyle::SC_ComboBoxEditField, this).width() - 4 - icon;
-        return fontMetrics().elidedText(currentText(), Qt::ElideMiddle, room);
+        return fontMetrics().elidedText(currentText(), m_where, room);
     }
 
 protected:
@@ -45,4 +46,7 @@ protected:
         }
         return QComboBox::event(e);
     }
+
+private:
+    Qt::TextElideMode m_where;
 };
