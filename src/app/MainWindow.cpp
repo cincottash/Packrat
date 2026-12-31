@@ -8,6 +8,7 @@
 #include "FileIcons.h"
 #include "GuidePage.h"
 #include "IconButton.h"
+#include "LayoutWatch.h"
 #include "MenuHelp.h"
 #include "Page.h"
 #include "PlayerCards.h"
@@ -138,14 +139,16 @@ public:
         p->setPen(text);
         p->setFont(o.font);
         const QFontMetrics fm(o.font);
-        icons::paint(p, i.data(KeyRole).toString(), QRectF(r.left() + 13, r.center().y() - 7.5, 16, 16), text);
+        // A narrow sidebar takes its rows' gaps in first, so that "Library Check" is still whole beside its count.
+        const int give = qBound(0, 160 - r.width(), 8), nameAt = 38 - give;
+        icons::paint(p, i.data(KeyRole).toString(), QRectF(r.left() + 13 - give * 5 / 8, r.center().y() - 7.5, 16, 16), text);
         const QString badge = i.data(BadgeRole).toString();
         QFont bf = o.font;
         bf.setBold(true);
         const QFontMetrics bfm(bf);
-        const int bw = badge.isEmpty() ? 0 : bfm.horizontalAdvance(badge) + 14;
-        const int room = r.width() - 46 - (bw ? bw + 6 : 0);   // (the count keeps its distance to the name)
-        p->drawText(QRect(r.left() + 38, r.top(), room, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
+        const int bw = badge.isEmpty() ? 0 : bfm.horizontalAdvance(badge) + 14 - give / 2;
+        const int room = r.width() - nameAt - (bw ? bw + 11 : 8);   // (the count keeps its distance to the name)
+        p->drawText(QRect(r.left() + nameAt, r.top(), room, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
                     fm.elidedText(i.data(Qt::DisplayRole).toString(), Qt::ElideRight, room));
         if (!badge.isEmpty()) {
             QRect b(0, 0, bw, bfm.height() + 2);
@@ -182,6 +185,7 @@ QString whyNoFind(const Page* page)
 {
     if (!page) return {};
     if (page->key() == QLatin1String("guide") || page->key() == QLatin1String("vpn")) return {};   // they open the place with their search
+    if (page->key() == QLatin1String("space") && page->findChild<QTabBar*>()->isVisible()) return {};
     for (const QLineEdit* f : page->findChildren<QLineEdit*>())
         if (f->placeholderText().startsWith(QLatin1String("Search")) && f->isVisible() && f->isEnabled()) return {};
     return QStringLiteral("There is nothing to search here.");
@@ -190,8 +194,9 @@ QString whyNoFind(const Page* page)
 // The same for Select All in the List: the pages whose lists take several rows at once.
 QString whyNoSelectAll(const Page* page)
 {
-    static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"), QStringLiteral("transfer"), QStringLiteral("server")};
-    if (!page || !with.contains(page->key())) return QStringLiteral("There is no list here to choose several things in.");
+    static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"), QStringLiteral("transfer"), QStringLiteral("server"), QStringLiteral("librarycheck")};
+    const bool files = page && page->key() == QLatin1String("space") && page->findChild<QWidget*>(QStringLiteral("spaceFiles"))->isVisible();   // its ticks
+    if (!page || !(with.contains(page->key()) || files)) return QStringLiteral("There is no list here to choose several things in.");
     for (const QAbstractItemView* v : page->findChildren<QAbstractItemView*>())
         if (v->isVisible() && v->isEnabled() && v->selectionMode() == QAbstractItemView::ExtendedSelection && v->model() && v->model()->rowCount(v->rootIndex()) > 0) return {};
     return QStringLiteral("The list is empty.");
@@ -213,10 +218,11 @@ struct Planned {
 
 const Planned kPages[] = {   // the icon of each has its key's name (FileIcons.cpp)
     {"SOURCES", "youtube", "YouTube"},    {"SOURCES", "torrents", "Torrents"}, {"LIBRARY", "staging", "Staging"},
-    {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},      {"SYSTEM", "overview", "Overview"},
-    {"SYSTEM", "console", "Console"},     {"SYSTEM", "network", "Network"},    {"SYSTEM", "vpn", "VPN"},
-    {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},      {"SYSTEM", "jellyfin", "Jellyfin"},
-    {"SYSTEM", "guide", "Guide"},
+    {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},
+    {"TOOLS", "librarycheck", "Library Check"}, {"TOOLS", "space", "What Takes Up Space"},
+    {"SYSTEM", "overview", "Overview"},   {"SYSTEM", "console", "Console"},    {"SYSTEM", "network", "Network"},
+    {"SYSTEM", "vpn", "VPN"},             {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},
+    {"SYSTEM", "jellyfin", "Jellyfin"},   {"SYSTEM", "guide", "Guide"},
 };
 
 // The app's icon at `px` device pixels. It's drawn twice: up to 24 px without the whiskers and teeth.
@@ -388,6 +394,17 @@ QWidget* MainWindow::buildHeader()
     m_pill->setObjectName(QStringLiteral("pill"));
     h->addWidget(m_pill);
     h->addSpacing(4);
+    // The user, 2026-12-30: "reset layout needs to be in all screens with cards".
+    m_resetBtn = new QToolButton;
+    m_resetBtn->setObjectName(QStringLiteral("headerButton"));
+    m_resetBtn->setText(QStringLiteral("Reset Layout"));
+    connect(m_resetBtn, &QToolButton::clicked, this, &MainWindow::resetLayout);
+    m_resetSoon.setSingleShot(true);
+    m_resetSoon.setInterval(0);
+    connect(&m_resetSoon, &QTimer::timeout, this, &MainWindow::showReset);
+    connect(LayoutWatch::it(), &LayoutWatch::changed, &m_resetSoon, qOverload<>(&QTimer::start));
+    h->addWidget(m_resetBtn);
+    h->addSpacing(4);
     h->addWidget(m_lockBox);                        // last: the pill's words change, and the box stays where it is
     return header;
 }
@@ -516,6 +533,7 @@ void MainWindow::updateHeader()
     auto* page = qobject_cast<Page*>(m_stack->currentWidget());
     if (!page) return;
     m_pageTitle->setText(QStringLiteral("›  ") + page->title());
+    m_resetSoon.start();
     m_samplePill->setVisible(page == m_youtube && m_youtube->isSample());
     m_pill->setText(page->statusText());
     if (m_pill->property("tone").toString() != page->statusTone()) {
@@ -650,10 +668,13 @@ void MainWindow::buildMenus()
         m_s.lockCards = on;
         if (m_lockBox) m_lockBox->setChecked(on);   // the box in the header shows the same
         for (Page* p : std::as_const(m_pages)) p->setCardsLocked(on);
+        showReset();
         saveSettingsSoon();
     });
     m_viewMenu->addSeparator();
-    m_viewMenu->addAction(QStringLiteral("&Reset View Options…"), this, &MainWindow::resetView);
+    m_resetAct = m_viewMenu->addAction(QStringLiteral("Reset La&yout"), this, &MainWindow::resetLayout);
+    m_viewMenu->addAction(QStringLiteral("&Reset View Options…"), this, &MainWindow::resetView)
+        ->setToolTip(QStringLiteral("Every page's cards, columns and locks, the sidebar, the units and the window's options."));
     m_viewMenu->setToolTipsVisible(true);
 
     // Go: one item per page, in the sidebar's order (Ctrl+1 ...)
@@ -1020,6 +1041,34 @@ void MainWindow::askShortcut(Command* c)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+
+void MainWindow::showReset()
+{
+    const auto* page = qobject_cast<Page*>(m_stack->currentWidget());
+    if (!page || !m_resetBtn) return;
+    const bool cards = page->hasCards();
+    const QString no = !cards ? QStringLiteral("This page has no cards.") : m_s.lockCards ? QStringLiteral("Lock Cards is on: every card stays where it is.") : page->whyNoReset();
+    const QString tip = QStringLiteral("Puts the cards shown here back in their first places and sizes, open and unlocked. Undo brings yours back.");
+    m_resetBtn->setVisible(cards);
+    m_resetBtn->setEnabled(no.isEmpty());
+    m_resetBtn->setToolTip(no.isEmpty() ? tip : no);
+    if (m_resetAct) menus::setAvailable(m_resetAct, no.isEmpty(), no, tip);
+}
+
+void MainWindow::resetLayout()
+{
+    QPointer<Page> page = qobject_cast<Page*>(m_stack->currentWidget());
+    if (!page || m_s.lockCards || !page->whyNoReset().isEmpty()) return;
+    const auto back = page->resetLayout();
+    showReset();
+    saveSettingsSoon();
+    page->tell(QStringLiteral("The layout is as it was at first."), QStringLiteral("ok"), QStringLiteral("Undo"), [this, page, back] {
+        if (!page) return;
+        back();
+        showReset();
+        saveSettingsSoon();
+    });
+}
 
 void MainWindow::resetView()
 {

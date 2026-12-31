@@ -183,7 +183,6 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_menu = new QMenu(QStringLiteral("&Overview"), this);
     m_menu->addAction(QStringLiteral("&Refresh"), this, &OverviewPage::refresh)->setShortcut(QKeySequence(Qt::Key_F5));
     m_menu->addAction(QStringLiteral("C&ustomize Cards"), this, [this] { m_customize->click(); });
-    m_menu->addAction(QStringLiteral("Reset &Layout"), this, [this] { m_board->grid()->reset(); });
     m_menu->addSeparator();
     m_menu->addAction(QStringLiteral("&Connect"), this, [this] { connectNow(); });
     m_menu->addAction(QStringLiteral("&Disconnect"), this, &OverviewPage::disconnectNow);
@@ -193,9 +192,8 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
         const bool board = m_board->isVisibleTo(this);
         menus::setAvailable(a.at(0), m_connectedHere, QStringLiteral("Connect to the server first."));
         menus::setAvailable(a.at(1), board, QStringLiteral("Connect to the server first."));
-        menus::setAvailable(a.at(2), !m_board->grid()->isUsual(), QStringLiteral("The cards are as they were at the start."));
-        menus::setAvailable(a.at(4), server() && !m_connectedHere && !m_connecting, !server() ? QStringLiteral("Add a server on the Files page first.") : QStringLiteral("Already connected."));
-        menus::setAvailable(a.at(5), m_connectedHere, QStringLiteral("Not connected."));
+        menus::setAvailable(a.at(3), server() && !m_connectedHere && !m_connecting, !server() ? QStringLiteral("Add a server on the Files page first.") : QStringLiteral("Already connected."));
+        menus::setAvailable(a.at(4), m_connectedHere, QStringLiteral("Not connected."));
     });
     menus::releaseOnHide(m_menu);
 

@@ -3,6 +3,7 @@
 #include <libtorrent/address.hpp>
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/create_torrent.hpp>
+#include <libtorrent/hasher.hpp>
 #include <libtorrent/ip_filter.hpp>
 #include <libtorrent/load_torrent.hpp>
 #include <libtorrent/magnet_uri.hpp>
@@ -38,8 +39,23 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <memory>
+#include <thread>
 
 namespace lt = libtorrent;
+
+#ifdef Q_OS_WIN
+// The thread of a session that ends: libtorrent keeps it to itself. (Naming a private member is allowed in an explicit
+// instantiation, and nowhere else.)
+namespace {
+using ThreadMember = std::shared_ptr<std::thread> lt::session_proxy::*;
+template <ThreadMember M> struct ThreadOf {
+    friend std::shared_ptr<std::thread> threadOf(lt::session_proxy& p) { return p.*M; }
+};
+std::shared_ptr<std::thread> threadOf(lt::session_proxy& p);
+template struct ThreadOf<&lt::session_proxy::m_thread>;
+}
+#endif
 
 struct BuiltinTorrents::Impl {
     std::unique_ptr<lt::session> ses;
@@ -50,6 +66,26 @@ struct BuiltinTorrents::Impl {
     // Complete when they were saved: finished in an earlier run. They stay so while their files are looked at again.
     QSet<QString> before;
     QHash<QString, QSet<int>> complete;   // a torrent -> its files that were complete at the last look
+
+    // Ends the session: waits until the trackers have been told (within stop_tracker_timeout) and everything is written.
+    void end()
+    {
+        if (!ses) return;
+#ifdef Q_OS_WIN
+        // MSYS2's libtorrent is put together from parts that were compiled in two ways: one starts Asio's timer thread as a
+        // Windows thread, another waits for its end as if it were a POSIX one, and so doesn't wait at all. Taking the
+        // session's loop apart then frees what that thread still reads: a crash now and then, at the end. So its thread is
+        // waited for here, and what the proxy holds stays, asleep: a little memory for each start of the engine.
+        // (A loop of our own, which libtorrent offers, only works if Boost here is the very one it was built with.)
+        auto* left = new lt::session_proxy(ses->abort());
+        ses.reset();
+        const std::shared_ptr<std::thread> loop = threadOf(*left);
+        if (loop && loop->joinable()) loop->join();
+#else
+        const lt::session_proxy proxy = ses->abort();   // (waits at the end of this block)
+        ses.reset();
+#endif
+    }
 };
 
 namespace {
@@ -438,7 +474,7 @@ void BuiltinTorrents::start(Done done)
         d->ses->set_peer_class_filter(all);
         if (m_waiting) d->ses->pause();
     } catch (const std::exception& e) {
-        d->ses.reset();
+        d->end();
         done(false, QStringLiteral("The built-in engine didn't start: %1").arg(text(e.what())));
         return;
     }
@@ -496,9 +532,7 @@ void BuiltinTorrents::stop()
         }
     } catch (const std::exception&) {
     }
-    // The proxy waits (at the end of this function) until the trackers have been told, within stop_tracker_timeout.
-    lt::session_proxy proxy = d->ses->abort();
-    d->ses.reset();
+    d->end();
     d->flushing.clear();
     d->onDisk.clear();
     d->before.clear();
@@ -756,8 +790,21 @@ bool BuiltinTorrents::makeTorrent(const QString& file, const QString& torrentOut
 {
     try {
         const QFileInfo fi(file);
-        lt::create_torrent t(lt::list_files(QDir::toNativeSeparators(fi.absoluteFilePath()).toStdString()), 16 * 1024);
-        lt::set_piece_hashes(t, QDir::toNativeSeparators(fi.absolutePath()).toStdString());
+        lt::create_torrent t(lt::list_files(QDir::toNativeSeparators(fi.absoluteFilePath()).toStdString()), 16 * 1024, lt::create_torrent::v1_only);
+        // Not with lt::set_piece_hashes: it makes a loop of its own and takes it apart (see Impl::end).
+        QFile in(fi.absoluteFilePath());
+        if (!in.open(QIODevice::ReadOnly)) {
+            if (error) *error = QStringLiteral("%1 couldn't be read.").arg(file);
+            return false;
+        }
+        for (const lt::piece_index_t i : t.piece_range()) {
+            const QByteArray piece = in.read(t.piece_size(i));
+            if (piece.size() != t.piece_size(i)) {
+                if (error) *error = QStringLiteral("%1 couldn't be read.").arg(file);
+                return false;
+            }
+            t.set_hash(i, lt::hasher(lt::span<char const>(piece.constData(), piece.size())).final());
+        }
         const std::vector<char> buf = t.generate_buf();
         QFile out(torrentOut);
         if (!out.open(QIODevice::WriteOnly) || out.write(buf.data(), qsizetype(buf.size())) != qsizetype(buf.size())) {

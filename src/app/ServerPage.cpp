@@ -8,6 +8,7 @@
 #include "FileJobs.h"
 #include "Bubble.h"
 #include "FilesChrome.h"
+#include "LayoutWatch.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "Notice.h"
@@ -364,6 +365,7 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
         connect(split, &QSplitter::splitterMoved, this, [this] {
             m_s.filesSplit = m_split->saveState();
             m_s.filesInnerSplit = m_inner->saveState();
+            emit LayoutWatch::it()->changed();
             saveSettingsSoon();
         });
     connect(m_sides, &SidePanels::changed, this, &ServerPage::saveSettingsSoon);
@@ -1929,6 +1931,7 @@ void ServerPage::connectCurrent()
         m_connecting = false;
         if (!ok) {
             m_jellyfinPath.clear();
+            m_showPath.clear();
             if (wasCancelled(error)) {   // Cancel is no error: the page offers Connect again
                 log(error);
                 updateButtons();
@@ -1976,6 +1979,8 @@ void ServerPage::connectCurrent()
         refreshStatus();
         openFolder(start, Nav::Same);
         if (!m_jellyfinPath.isEmpty()) showJellyfinPath(std::exchange(m_jellyfinPath, {}));
+        if (const QString path = std::exchange(m_showPath, {}); !path.isEmpty())   // after the folder that is being opened
+            m_conn->run<bool>([](core::SshSession&) { return true; }, [this, path, name = p.name](bool) { showPath(name, path); });
         lookAtDrives();
         countTrash();
     }, [this](const core::SshProfile& np) {   // Set Up Key Sign-In ran: the server's settings changed
@@ -2019,6 +2024,40 @@ void ServerPage::showJellyfinPath(const QString& path)
         m_selectAfter = {baseName(f.path)};
         openFolder(core::parentRemote(f.path));
     });
+}
+
+void ServerPage::showPath(const QString& server, const QString& path)
+{
+    if (path.isEmpty() || m_sample) return;
+    if (server != m_s.currentServer) {
+        m_showPath = path;
+        chooseServer(server);
+        if (server != m_s.currentServer) {               // (a job of the other one goes on)
+            m_showPath.clear();
+            return;
+        }
+        if (!m_conn->isOpen()) connectCurrent();
+        return;
+    }
+    if (!m_conn->isOpen()) {
+        m_showPath = path;
+        return connectCurrent();
+    }
+    m_selectAfter = {baseName(path)};
+    openFolder(core::parentRemote(path));
+}
+
+QString ServerPage::whyHeld(const QString& server, const QStringList& paths) const
+{
+    if (!m_conn->isOpen() || server != m_s.currentServer) return {};
+    const FileJobs::Job* j = m_jobs->inTheWay(paths, true);
+    return j ? QStringLiteral("The Files page works on this right now: %1. Wait for it, or stop it there.").arg(j->what) : QString();
+}
+
+void ServerPage::showFileOf(const QString& server, const QString& path)
+{
+    chooseServer(server);
+    if (m_s.currentServer == server) showJellyfinPath(path);       // (work on the other one may go on: it stays there)
 }
 
 void ServerPage::disconnect()
@@ -2886,14 +2925,42 @@ void ServerPage::setActivityShown(bool shown)
 
 bool ServerPage::activityShown() const { return m_s.filesActivity; }
 
+void ServerPage::usualWidths()
+{
+    const auto give = [](QSplitter* s, const QWidget* side, int px) {        // (it may be at either side)
+        const int rest = qMax(100, s->width() - px);
+        s->setSizes(s->indexOf(const_cast<QWidget*>(side)) == 0 ? QList<int>{px, rest} : QList<int>{rest, px});
+    };
+    give(m_split, m_left, 214);
+    give(m_inner, m_preview, 312);
+    m_s.filesSplit.clear();
+    m_s.filesInnerSplit.clear();
+}
+
+bool ServerPage::ownLayoutIsUsual() const
+{
+    const auto far = [](const QWidget* w, int usual) { return w->isVisible() && qAbs(w->width() - usual) > 3; };
+    return !far(m_left, 214) && !far(m_preview, 312);
+}
+
+std::function<void()> ServerPage::resetOwnLayout()
+{
+    const QByteArray outer = m_split->saveState(), inner = m_inner->saveState();
+    usualWidths();
+    return [this, outer, inner] {
+        m_split->restoreState(outer);
+        m_inner->restoreState(inner);
+        m_s.filesSplit = outer;
+        m_s.filesInnerSplit = inner;
+        emit LayoutWatch::it()->changed();
+    };
+}
+
 void ServerPage::resetView()
 {
     m_table->resetColumns();   // widths, order and sort as at the start; Name fills the list again
     m_sides->reset();
-    m_split->setSizes({214, 1000});
-    m_inner->setSizes({800, 312});
-    m_s.filesSplit.clear();
-    m_s.filesInnerSplit.clear();
+    usualWidths();
     if (m_commandRowAct) {
         const QSignalBlocker a(m_commandRowAct);
         m_commandRowAct->setChecked(m_s.filesCommandRow);

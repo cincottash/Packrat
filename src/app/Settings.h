@@ -2,6 +2,7 @@
 // are kept apart, in channels.json.)
 #pragma once
 
+#include "SyncPair.h"
 #include "core/Library.h"
 #include "core/Ssh.h"
 
@@ -120,6 +121,8 @@ struct Settings {
     QString transferMethod = QStringLiteral("rsync");    // rsync (through WSL), sftp
     bool transferRemoveAfter = false;    // take the sent files out of the Ready folder
     QStringList transferLeftCards, transferRightCards;
+    int transferTab = 0;                 // Send Files, Sync Folders
+    QList<SyncPair> syncPairs;           // the pairs of Sync Folders (their cards' order is in boardCards)
 
     std::map<QString, QStringList> boardCards;   // the cards of tabs (CardBoard): "docker_containers/left"...
 
@@ -152,6 +155,21 @@ struct Settings {
     bool dockerConnects = false;         // the page connects by itself when it's opened (after the first time)
     // Stacks seen on each server, so that one taken down stays in the list: "server<tab>name<tab>folder<tab>files"
     QStringList dockerStacks;
+
+    // Library Check
+    QString checkServer;                 // by name; empty: the Files page's
+    bool checkConnects = false;          // the page connects by itself when it's opened (after the first time)
+    QString checkLookIn;                 // only this library, by its name; empty: all of them
+    QStringList checkLanguages{QStringLiteral("English")};   // of the subtitles; none: not looked for
+    bool checkForeignOnly = false;       // ... only where the sound is in another language
+    QString checkWhen = QStringLiteral("hand");              // hand, day, week
+    int checkKeep = 0;                   // which of a film's two files is chosen first (core::check::Keep)
+
+    // What Takes Up Space (its own page)
+    QString spaceServer;                 // by name; empty: the Files page's
+    QStringList spacePlaces;             // what is scanned on each server: "server<tab>folder, or * for all drives<tab>its name"
+    bool spaceConnects = false;          // the page connects by itself when it's opened (after the first time); it never scans by itself
+    int spaceTab = 0;                    // Tree View, File View
 
     // Torrents: qBittorrent's Web UI (its password in the credential store) or the built-in engine (libtorrent)
     QString torrentEngine = QStringLiteral("qbittorrent");   // qbittorrent, builtin

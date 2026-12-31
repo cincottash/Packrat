@@ -14,7 +14,7 @@ connection you already have. Nothing is installed on the server, and the page on
 - **Drag** a card by its top, where the pointer turns into a hand. The others make room, and close the gap it leaves.
 - **Size** it at its lower right corner.
 - **Lock** it with its padlock, or all of them with **Lock Cards** in the header.
-- **Reset Layout** brings the first layout back.
+- **Reset Layout** beside Lock Cards brings the first layout back.
 
 ## The cards
 

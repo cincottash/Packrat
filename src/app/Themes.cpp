@@ -143,6 +143,7 @@ QToolButton#link { border: none; color: @accent; padding: 2px 0; background: tra
 /* The header's flat button that folds the sidebar: no taller than the header's text, so the header doesn't grow. */
 QToolButton#headerButton { border: none; border-radius: 5px; padding: 2px 6px; background: transparent; color: @text; }
 QToolButton#headerButton:hover, QToolButton#headerButton:pressed { background: @track; }
+QToolButton#headerButton:disabled { color: @muted; }
 /* The Files page's path: a box like a text box, each folder a flat button in it. */
 QFrame#pathBar { background: @input; border: 1px solid @border; border-radius: 6px; }
 QToolButton#crumb { border: none; border-radius: 4px; padding: 3px 6px; background: transparent; color: @text; }

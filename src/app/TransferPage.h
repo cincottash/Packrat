@@ -1,6 +1,7 @@
 // The Transfer page (Library > Transfer): send a folder (the Ready folder, by default) to the server's media folder,
 // with rsync (through WSL on Windows; as when it's run by hand) or with the app's own SFTP, with Preview (a dry run), progress,
 // and Stop. Sent files can be taken out of the Ready folder (they're hard links: the downloads stay).
+// Its second tab, Sync Folders, keeps pairs of folders the same (SyncFolders).
 #pragma once
 
 #include "Page.h"
@@ -31,6 +32,8 @@ class Cards;
 class ListTable;
 class PathField;
 class SshConnection;
+class SyncFolders;
+class QTabBar;
 namespace pagetable { class EmptyText; }
 
 class TransferPage : public Page {
@@ -67,6 +70,9 @@ public:
     void stop();
     void leaveOutSelected();                // Remove from the List: the chosen files aren't sent (until Refresh)
     bool running() const { return m_running; }
+    enum Tab { SendFiles, SyncTab };
+    void showTab(int tab);
+    SyncFolders* sync() const { return m_sync; }
     static bool wslAvailable();
 
 signals:
@@ -122,7 +128,12 @@ private:
     QString pathOf(int row) const;
     void updateEmptyText();
 
+    void nameTabs();                        // "Sync Folders 3"
+
     Settings& m_s;
+    QTabBar* m_tabs = nullptr;
+    QStackedWidget* m_stack = nullptr;
+    SyncFolders* m_sync = nullptr;
     Cards* m_cards = nullptr;
     QMenu* m_menu = nullptr;
     QProcess* m_proc = nullptr;

@@ -9,7 +9,7 @@ for: pc
 
 ## Steps
 ### Choose what and where
-Open **Transfer**. **Send From** is the Ready folder. Under **Send To**, choose your server and the folder on it that holds your `Movies` and `TV` folders, such as `/srv/media`. The line below it says where films and shows land.
+Open **Transfer** on its tab **Send Files**. **Send From** is the Ready folder. Under **Send To**, choose your server and the folder on it that holds your `Movies` and `TV` folders, such as `/srv/media`. The line below it says where films and shows land.
 open: transfer
 ### Look first
 Click **Preview** to see what would go where. Nothing is sent yet.
@@ -31,5 +31,6 @@ Packrat looks for room before it sends, and says how much is needed. Free some o
 Your user may not write to that folder. Choose another one, or give your user the right to it on the server.
 
 ## Next Steps
+- sync
 - jellyfin-wont
 - files

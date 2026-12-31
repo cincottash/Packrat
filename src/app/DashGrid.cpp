@@ -4,6 +4,7 @@
 #include "HeldCard.h"
 #include "MenuHelp.h"
 #include "Page.h"
+#include "LayoutWatch.h"
 #include "SidePanels.h"
 
 #include <QAbstractScrollArea>
@@ -25,7 +26,6 @@ using namespace core::grid;
 
 namespace {
 
-constexpr int kNarrow = 820;             // below it half as many columns
 const QString kNoCards = QStringLiteral("-");
 
 // The corner a card is made larger or smaller at.
@@ -54,6 +54,7 @@ protected:
 
 DashGrid::DashGrid(Settings& s, const QString& key, QWidget* parent) : QWidget(parent), m_s(s), m_key(key), m_locked(s.lockCards)
 {
+    connect(this, &DashGrid::changed, LayoutWatch::it(), &LayoutWatch::changed);
     m_slide.setStartValue(0.0);
     m_slide.setEndValue(1.0);
     m_slide.setEasingCurve(QEasingCurve::OutCubic);
@@ -86,6 +87,14 @@ void DashGrid::setRowHeights(double least, double most, int folded)
     m_foldedRows = folded;
 }
 
+void DashGrid::setFine(int columns, int narrow)
+{
+    m_all = m_columns = columns;
+    m_narrow = narrow;
+    m_edges = true;
+    setMouseTracking(true);
+}
+
 const DashGrid::Kind* DashGrid::kind(const QString& id) const
 {
     for (const Kind& k : m_kinds)
@@ -96,12 +105,12 @@ const DashGrid::Kind* DashGrid::kind(const QString& id) const
 // ---------------------------------------------------------------------------------------------------------------
 // The layout, in the settings
 
-QStringList& DashGrid::kept() { return m_s.boardCards[m_key + (m_columns == kColumns ? QStringLiteral("/grid") : QStringLiteral("/narrow"))]; }
+QStringList& DashGrid::kept() { return m_s.boardCards[m_key + (m_columns == m_all ? QStringLiteral("/grid") : QStringLiteral("/narrow"))]; }
 
 void DashGrid::start()
 {
     m_started = true;
-    m_columns = testAttribute(Qt::WA_Resized) ? fitting() : kColumns;
+    m_columns = testAttribute(Qt::WA_Resized) ? fitting() : m_all;
     // The cards of the wide layout are the ones there are; a narrow window only places them in its own way.
     const QStringList text = m_s.boardCards[m_key + QStringLiteral("/grid")];
     Layout wide;
@@ -109,16 +118,16 @@ void DashGrid::start()
         for (const Kind& k : std::as_const(m_kinds))
             if (k.atStart) wide << Cell{k.id, k.usual.x(), k.usual.y(), k.usual.width(), k.usual.height()};
     } else {
-        for (const Cell& c : fromText(text, kColumns))
+        for (const Cell& c : fromText(text, m_all))
             if (kind(c.id)) wide << c;                   // (a card of another version of the app)
     }
     m_layout = wide;
-    if (m_columns != kColumns) {
+    if (m_columns != m_all) {
         const Layout own = fromText(m_s.boardCards[m_key + QStringLiteral("/narrow")], m_columns);
         if (text.isEmpty())
             for (Cell& c : wide)
                 if (const Kind* k = kind(c.id); k && k->low > 0) c.h = k->low;
-        Layout all = narrowed(wide, kColumns, m_columns);
+        Layout all = narrowed(wide, m_all, m_columns);
         for (Cell& c : all)
             if (const int i = indexOf(own, c.id); i >= 0) c = own.at(i);
         m_layout = tidy(all, m_columns);
@@ -181,13 +190,19 @@ int DashGrid::fitting() const
 {
     // The list of cards beside it, while customizing, makes it narrower: the cards stay as they are then.
     if (m_customizing) return m_columns;
-    return width() < kNarrow ? kColumns / 2 : kColumns;
+    return width() < m_narrow ? m_all / 2 : m_all;
 }
 
 void DashGrid::keep()
 {
     kept() = m_layout.isEmpty() ? QStringList{kNoCards} : toText(m_layout);
     emit changed();
+}
+
+void DashGrid::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    emit LayoutWatch::it()->changed();
 }
 
 bool DashGrid::isUsual() const
@@ -291,7 +306,12 @@ void DashGrid::make(const QString& id)
     title->cut = Qt::ElideRight;
     c.title = title;
     c.title->setObjectName(QStringLiteral("cardTitle"));
-    h->addWidget(c.title, 1);
+    h->addWidget(c.title, k->beside ? 0 : 1);
+    if (k->beside) {
+        c.beside = k->beside();
+        h->addSpacing(8);
+        h->addWidget(c.beside, 1);
+    }
     if (k->linked) {
         c.link = new QToolButton;
         c.link->setObjectName(QStringLiteral("link"));
@@ -302,7 +322,7 @@ void DashGrid::make(const QString& id)
         connect(c.link, &QToolButton::clicked, this, [run = k->linked] { run(); });
     }
     c.show = cardlock::fold();
-    c.show->setText(QStringLiteral("Show"));
+    c.show->setText(k->folds ? QStringLiteral("Hide") : QStringLiteral("Show"));
     h->addWidget(c.show);
     c.more = cardlock::dots();
     c.more->setToolTip(QStringLiteral("What it shows, folding, locking and removing"));
@@ -345,7 +365,7 @@ void DashGrid::make(const QString& id)
         c.title->installEventFilter(this);
         c.title->setMouseTracking(true);
     }
-    connect(c.show, &QToolButton::clicked, this, [this, id] { setFolded(id, false); });
+    connect(c.show, &QToolButton::clicked, this, [this, id] { setFolded(id, !isFolded(id)); });
     connect(c.lock, &QAbstractButton::clicked, this, [this, id] { setCardLocked(id, !isCardLocked(id)); });
     connect(c.more, &QToolButton::clicked, this, [this, id] {
         QMenu* m = menuFor(id, this);
@@ -404,7 +424,12 @@ void DashGrid::updateCard(const QString& id)
     const Kind* k = kind(id);
     const bool folded = isFolded(id), free = canMove(id), over = c.frame->underMouse() || m_held == id;
     cardlock::show(c.lock, isCardLocked(id), m_locked);
-    c.show->setVisible(folded);
+    c.show->setVisible(folded || k->folds);
+    if (k->folds) {
+        c.show->setText(folded ? QStringLiteral("Show") : QStringLiteral("Hide"));
+        c.show->setToolTip(folded ? QStringLiteral("Shows what is in this card again.") : QStringLiteral("Folds this card up to its title."));
+    }
+    if (c.beside) c.beside->setVisible(!folded);
     if (c.link) c.link->setVisible(!folded && c.link->property("wanted").toBool());
     c.body->setVisible(!folded);
     if (k->plain) c.more->setVisible(over || m_customizing);
@@ -449,7 +474,7 @@ void DashGrid::setShown(const QString& id, bool shown)
     remember();
     if (shown) {
         Cell c{id, k->usual.x(), k->usual.y(), k->usual.width(), k->usual.height()};
-        if (m_columns != kColumns) c.w = qMin(m_columns, qMax(k->least.width(), (c.w + 1) / 2));
+        if (m_columns != m_all) c.w = qMin(m_columns, qMax(k->least.width(), (c.w + 1) / 2));
         make(id);
         m_layout = added(withLocks(m_layout), c, m_columns);
         updateCard(id);
@@ -457,16 +482,16 @@ void DashGrid::setShown(const QString& id, bool shown)
         m_layout = removed(withLocks(m_layout), id, m_columns);
         if (QFrame* f = card(id)) f->hide();
     }
-    if (m_columns != kColumns) {                          // the wide layout has the same cards
+    if (m_columns != m_all) {                          // the wide layout has the same cards
         QStringList& wide = m_s.boardCards[m_key + QStringLiteral("/grid")];
         Layout l;
         if (wide.isEmpty()) {
             for (const Kind& one : std::as_const(m_kinds))
                 if (one.atStart) l << Cell{one.id, one.usual.x(), one.usual.y(), one.usual.width(), one.usual.height()};
         } else {
-            l = fromText(wide, kColumns);
+            l = fromText(wide, m_all);
         }
-        l = shown ? added(withLocks(l), {id, 0, 0, k->usual.width(), k->usual.height()}, kColumns) : removed(withLocks(l), id, kColumns);
+        l = shown ? added(withLocks(l), {id, 0, 0, k->usual.width(), k->usual.height()}, m_all) : removed(withLocks(l), id, m_all);
         wide = l.isEmpty() ? QStringList{kNoCards} : toText(l);
     }
     arrange(true, true);
@@ -547,6 +572,7 @@ void DashGrid::setCardLocked(const QString& id, bool locked)
             c.y = m_now.at(i).y;
         }
     updateCard(id);
+    if (m_edges) update();
     arrange(true, true);
     keep();
 }
@@ -557,6 +583,7 @@ void DashGrid::setLocked(bool locked)
     const bool other = locked != m_locked;
     m_locked = locked;
     for (const Cell& c : std::as_const(m_layout)) updateCard(c.id);
+    if (m_edges) update();                                // the bars between the cards are there only while they can be dragged
     if (!other || locked || !m_started) return;
     if (!std::exchange(m_gaps, false)) return arrange(true);
     const Layout was = m_layout;                          // the gap of a card that was folded or taken away meanwhile closes now
@@ -741,6 +768,7 @@ void DashGrid::resizeEvent(QResizeEvent* e)
 void DashGrid::hideEvent(QHideEvent* e)
 {
     QWidget::hideEvent(e);
+    m_edgeHeld = false;
     if (!m_held.isEmpty()) release(true);                 // another page: nothing stays in the hand over it
     land();
 }
@@ -748,9 +776,144 @@ void DashGrid::hideEvent(QHideEvent* e)
 void DashGrid::paintEvent(QPaintEvent* e)
 {
     QWidget::paintEvent(e);
-    if (m_held.isEmpty() && m_landing.isEmpty()) return;
     QPainter p(this);
+    if (m_held.isEmpty() && m_landing.isEmpty()) {       // where an edge can be dragged: a short bar in its middle
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        QColor bars = palette().color(QPalette::WindowText);     // as pale as a scroll bar
+        bars.setAlphaF(0.32f);
+        for (const Edge& edge : edges()) {
+            p.setBrush(edge == m_edge ? palette().color(QPalette::Highlight) : bars);
+            QRectF bar(0, 0, edge.upright ? 5 : qMin(50, edge.rect.width() / 2), edge.upright ? qMin(50, edge.rect.height() / 2) : 5);
+            bar.moveCenter(QRectF(edge.rect).center());
+            p.drawRoundedRect(bar, 2.5, 2.5);
+        }
+        return;
+    }
     cardlock::paintPlace(p, m_spot, palette(), !m_corner);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The edges between the cards (setFine)
+
+QList<DashGrid::Edge> DashGrid::edges() const
+{
+    QList<Edge> out;
+    if (!m_edges || m_locked || !m_held.isEmpty()) return out;
+    for (const bool upright : {true, false}) {
+        QList<QPair<int, Edge>> found;                   // where in the grid
+        for (const Cell& a : m_now)
+            for (const Cell& b : m_now) {
+                const int at = upright ? a.x + a.w : a.y + a.h;
+                if (at != (upright ? b.x : b.y) || a.id == b.id) continue;
+                if (upright ? a.y >= b.y + b.h || b.y >= a.y + a.h : a.x >= b.x + b.w || b.x >= a.x + a.w) continue;
+                const QRect one = place(a), two = place(b);
+                Edge e{upright, {a.id}, {b.id}, {}};
+                e.rect = upright ? QRect(QPoint(one.right() + 1, qMax(one.top(), two.top())), QPoint(two.left() - 1, qMin(one.bottom(), two.bottom())))
+                                 : QRect(QPoint(qMax(one.left(), two.left()), one.bottom() + 1), QPoint(qMin(one.right(), two.right()), two.top() - 1));
+                for (qsizetype i = found.size() - 1; i >= 0; --i) {   // the same edge as another one's: they move together
+                    const Edge& o = found.at(i).second;
+                    if (found.at(i).first != at || (!o.before.contains(a.id) && !o.after.contains(b.id))) continue;
+                    e.before = o.before + e.before;
+                    e.after = o.after + e.after;
+                    e.rect |= o.rect;
+                    found.removeAt(i);
+                }
+                e.before.removeDuplicates();
+                e.after.removeDuplicates();
+                found << qMakePair(at, e);
+            }
+        for (const auto& [at, e] : std::as_const(found)) {
+            const QStringList all = e.before + e.after;
+            if (std::all_of(all.begin(), all.end(), [this](const QString& id) { return canMove(id) && !isFolded(id); })) out << e;
+        }
+    }
+    return out;
+}
+
+void DashGrid::mousePressEvent(QMouseEvent* e)
+{
+    if (e->button() != Qt::LeftButton) return QWidget::mousePressEvent(e);
+    m_edge = {};
+    for (const Edge& one : edges())
+        if (one.rect.contains(e->position().toPoint())) m_edge = one;
+    if (m_edge.before.isEmpty()) return QWidget::mousePressEvent(e);
+    land();
+    m_edgeHeld = true;
+    m_before = m_now;
+    m_pressAt = e->globalPosition();
+}
+
+void DashGrid::mouseMoveEvent(QMouseEvent* e)
+{
+    if (!m_edgeHeld) {
+        Edge under;
+        if (!(e->buttons() & Qt::LeftButton))
+            for (const Edge& one : edges())
+                if (one.rect.contains(e->position().toPoint())) under = one;
+        if (under == m_edge) return;
+        m_edge = under;
+        if (under.before.isEmpty()) unsetCursor();
+        else setCursor(under.upright ? Qt::SplitHCursor : Qt::SplitVCursor);
+        setToolTip(under.before.isEmpty() ? QString() : QStringLiteral("Drag to share the room between the cards another way."));
+        update();
+        return;
+    }
+    const bool up = m_edge.upright;
+    const QPointF way = e->globalPosition() - m_pressAt;
+    int by = qRound(up ? way.x() * m_columns / (width() + kGap) : way.y() / (m_rowHeight + kGap));
+    const auto size = [up](const Cell& c) { return up ? c.w : c.h; };
+    const auto least = [this, up](const QString& id) {
+        const QSize s = kind(id)->least;
+        return !up ? s.height() : m_columns == m_all ? s.width() : (s.width() + 1) / 2;
+    };
+    for (const Cell& c : std::as_const(m_before)) {      // none smaller than it can get
+        if (m_edge.before.contains(c.id)) by = qMax(by, qMin(0, least(c.id) - size(c)));
+        if (m_edge.after.contains(c.id)) by = qMin(by, qMax(0, size(c) - least(c.id)));
+    }
+    Layout l;
+    for (;; by -= by > 0 ? 1 : -1) {
+        l = m_before;
+        for (Cell& c : l) {
+            if (m_edge.before.contains(c.id)) (up ? c.w : c.h) += by;
+            if (!m_edge.after.contains(c.id)) continue;
+            (up ? c.x : c.y) += by;
+            (up ? c.w : c.h) -= by;
+        }
+        const bool fits = std::none_of(l.cbegin(), l.cend(), [&l](const Cell& a) { return std::any_of(l.cbegin(), l.cend(), [&a](const Cell& b) { return a.id != b.id && a.meets(b); }); });
+        if (fits || !by) break;
+    }
+    if (l == m_now) return;
+    take(l, false);
+    for (const Edge& one : edges())
+        if (one.upright == up && one.before == m_edge.before) m_edge.rect = one.rect;
+}
+
+void DashGrid::mouseReleaseEvent(QMouseEvent* e)
+{
+    if (!m_edgeHeld || e->button() != Qt::LeftButton) return QWidget::mouseReleaseEvent(e);
+    m_edgeHeld = false;
+    if (m_now != m_before) {
+        remember();
+        for (Cell& c : m_layout)
+            if (const int i = indexOf(m_now, c.id); i >= 0) {
+                const int h = isFolded(c.id) ? c.h : m_now.at(i).h;
+                c = m_now.at(i);
+                c.h = h;
+            }
+        keep();
+    }
+    leaveEvent(nullptr);
+}
+
+void DashGrid::leaveEvent(QEvent* e)
+{
+    if (e) QWidget::leaveEvent(e);
+    if (m_edgeHeld || m_edge.before.isEmpty()) return;
+    m_edge = {};
+    unsetCursor();
+    setToolTip({});
+    update();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -784,6 +947,7 @@ bool DashGrid::eventFilter(QObject* o, QEvent* e)
         else QTimer::singleShot(0, this, [this, id] { if (m_cards.contains(id)) placeDots(id); });   // (its head is laid out after this)
     } else if (t == QEvent::Enter || t == QEvent::Leave) {
         if (!corner) updateCard(id);
+        if (t == QEvent::Enter) leaveEvent(nullptr);     // from the gap into a card: no Leave comes for the grid itself
     } else if (t == QEvent::ContextMenu && !corner) {
         QMenu* m = menuFor(id, this);
         m->setAttribute(Qt::WA_DeleteOnClose);
@@ -896,14 +1060,14 @@ void DashGrid::move(const QPointF& global)
         const int i = indexOf(m_before, m_held);
         const double column = double(width() + kGap) / m_columns, row = m_rowHeight + kGap;
         const int most = width() - m_startRect.left();
-        const int lw = m_columns == kColumns ? least.width() : (least.width() + 1) / 2;
+        const int lw = m_columns == m_all ? least.width() : (least.width() + 1) / 2;
         // Not smaller than it can get: it would jump back when it is let go.
         const int w = qBound(qMin(most, qRound(lw * column) - kGap), int(m_startRect.width() + by.x()), most);
         const int h = qMax(qRound(least.height() * row) - kGap, int(m_startRect.height() + by.y()));
         m_tooSmall = m_startRect.width() + by.x() < w - 8 || m_startRect.height() + by.y() < h - 8;
         f->resize(w, h);
         const int cells = h - m_startRect.height() + m_startCells.height();   // (one under a folded card is higher than its cells)
-        l = resized(m_before, m_held, qBound(lw, qRound((w + kGap) / column), m_columns - m_before.at(i).x), qBound(least.height(), qRound((cells + kGap) / row), 40), m_columns);
+        l = resized(m_before, m_held, qBound(lw, qRound((w + kGap) / column), m_columns - m_before.at(i).x), qBound(least.height(), qRound((cells + kGap) / row), m_all > kColumns ? 400 : 40), m_columns);
     } else {
         QPointF at = m_startRect.topLeft() + by;
         at.setX(qBound(-m_startRect.width() / 2.0, at.x(), width() - m_startRect.width() / 2.0));

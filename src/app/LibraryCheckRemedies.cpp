@@ -1,0 +1,425 @@
+// Library Check: what can be done about the findings. Each shows the whole list of what will change first; what goes away goes
+// to the server's Trash, never further, and Undo puts it back.
+#include "LibraryCheckPage.h"
+
+#include "AppData.h"
+#include "FilesChrome.h"
+#include "LibraryCheckParts.h"
+#include "MatchDialog.h"
+#include "ReadOnly.h"
+#include "core/Format.h"
+
+#include <QCheckBox>
+#include <QClipboard>
+#include <QComboBox>
+#include <QDir>
+#include <QGuiApplication>
+#include <QMenu>
+#include <QPushButton>
+
+using namespace core::check;
+using namespace librarycheck;
+
+namespace {
+
+QString q(const char* s) { return QString::fromUtf8(s); }
+QString nameOf(const QString& path) { return path.section(QLatin1Char('/'), -1); }
+// "notes.txt is in the Trash.", "3 are in the Trash."
+QString howMany(int n, const QList<core::remote::TrashItem>& items, const QString& one, const QString& many)
+{
+    if (n == 1) return QStringLiteral("%1 %2").arg(items.size() == 1 ? nameOf(items.first().originalPath) : q("1"), one);
+    return QStringLiteral("%1 %2").arg(core::fmt::count(n), many);
+}
+QString files(qint64 n) { return core::fmt::countOf(n, q("file"), q("files")); }
+
+// "/srv/media/Movies/Film (1950)" below "Movies" is "Movies/Film (1950)".
+QString shownFolder(const QString& path, const QList<Folder>& folders)
+{
+    const QString in = path.section(QLatin1Char('/'), 0, -2);
+    for (const Folder& f : folders)
+        if (in == f.path || in.startsWith(f.path + QLatin1Char('/'))) return f.name + in.mid(f.path.size());
+    return in;
+}
+
+}  // namespace
+
+void LibraryCheckPage::doMain()
+{
+    if (m_place == Cards) return checkNow();
+    if (m_place == Compare) return keepOne();
+    if (!m_main->isEnabled() || m_main->isHidden()) return;
+    const Findings l = chosen();
+    switch (Kind(m_list)) {
+    case Kind::Names: return rename(l);
+    case Kind::Facts: return lookUp(l);
+    case Kind::Twice: return openCompare(l.isEmpty() ? QString() : l.first().id);
+    case Kind::LeftOver: return trash(l);
+    default: return;
+    }
+}
+
+// The commands for the rows that are marked, also those behind the buttons.
+void LibraryCheckPage::listMenu(const QPoint& at)
+{
+    const Findings l = list() ? list()->selected() : Findings();
+    if (l.isEmpty()) return;
+    const bool one = l.size() == 1;
+    const Finding f = l.first();
+    const QString locked = whyNot();
+    auto* m = new PopMenu(this);
+    m->setAttribute(Qt::WA_DeleteOnClose);
+    const auto off = [](QAction* a, const QString& why) {
+        if (why.isEmpty()) return;
+        a->setEnabled(false);
+        a->setToolTip(why);
+    };
+    const QString alone = one ? QString() : q("Choose one of them alone.");
+    if (m_list == kIgnored) {
+        m->add(q("restore"), q("Stop Ignoring"), [this, l] { stopIgnoring(l); }, QKeySequence(Qt::Key_Delete));
+        m->popup(at);
+        return;
+    }
+    switch (Kind(m_list)) {
+    case Kind::Names: {
+        const bool can = std::any_of(l.cbegin(), l.cend(), [](const Finding& x) { return !newName(x).isEmpty(); });
+        off(m->add(q("rename"), QStringLiteral("Rename…"), [this, l] { rename(l); }), !locked.isEmpty() ? locked : can ? QString() : q("Choose its match first."));
+        off(m->add(q("search"), QStringLiteral("Choose Match…"), [this, f] { chooseMatch(f); }, QKeySequence(Qt::Key_Return)), alone);
+        m->addSeparator();
+        break;
+    }
+    case Kind::Facts:
+        off(m->add(q("search"), QStringLiteral("Look Up Again…"), [this, l] { lookUp(l); }), !locked.isEmpty() ? locked : !m_jelly || m_jelly->state() != JellyfinClient::Ready ? q("Sign in on the Jellyfin page first.") : !m_jelly->isAdmin() ? q("Only an administrator of Jellyfin can do that.") : QString());
+        m->addSeparator();
+        break;
+    case Kind::Twice:
+        off(m->add(q("duplicate"), QStringLiteral("Compare…"), [this, f] { openCompare(f.id); }, QKeySequence(Qt::Key_Return)), alone);
+        m->addSeparator();
+        break;
+    case Kind::LeftOver: {
+        const bool can = std::any_of(l.cbegin(), l.cend(), [](const Finding& x) { return x.cannot.isEmpty(); });
+        off(m->add(q("trash"), QStringLiteral("Move to Trash…"), [this, l] { trash(l); }, QKeySequence(Qt::Key_Delete)), !locked.isEmpty() ? locked : can ? QString() : f.cannot);
+        m->addSeparator();
+        break;
+    }
+    default: break;
+    }
+    off(m->add(q("folder"), q("Show in Files"), [this, f] { emit fileWanted(m_checker->server(), f.path); }), !alone.isEmpty() ? alone : f.path.isEmpty() ? q("Only Jellyfin knows where it is.") : QString());
+    off(m->add(q("jellyfin"), q("Open in Jellyfin"), [this, f] { openItem(f); }), !alone.isEmpty() ? alone : f.item.isEmpty() ? q("Jellyfin doesn't show it.") : !m_jelly || m_jelly->state() != JellyfinClient::Ready ? q("Sign in on the Jellyfin page first.") : QString());
+    QStringList paths;
+    for (const Finding& x : l)
+        if (!x.path.isEmpty()) paths << x.path;
+    off(m->add(q("link"), q("Copy Path"), [paths] { QGuiApplication::clipboard()->setText(paths.join(QLatin1Char('\n'))); }), paths.isEmpty() ? q("Only Jellyfin knows where it is.") : QString());
+    m->addSeparator();
+    off(m->add(q("minus"), q("Ignore"), [this, l] { ignore(l); }), m_checker->isBusy() ? locked : QString());
+    m->popup(at);
+}
+
+void LibraryCheckPage::openMain(Finding f)
+{
+    if (m_list == kIgnored) return;
+    switch (Kind(m_list)) {
+    case Kind::Names: return chooseMatch(f);
+    case Kind::Twice: return openCompare(f.id);
+    case Kind::Facts:
+    case Kind::Episodes:
+        if (!f.item.isEmpty() && m_jelly && m_jelly->state() == JellyfinClient::Ready) return openItem(f);
+        [[fallthrough]];
+    default:
+        if (!f.path.isEmpty()) emit fileWanted(m_checker->server(), f.path);
+    }
+}
+
+void LibraryCheckPage::openItem(const Finding& f)
+{
+    core::jelly::Item i;                                  // only its id is needed: the Jellyfin page asks for the rest
+    i.id = f.item;
+    emit itemWanted(i);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// What came of it
+
+void LibraryCheckPage::offerUndo(const QString& what, std::function<void()> undo)
+{
+    m_undoWhat = what;
+    m_undo = std::move(undo);
+}
+
+void LibraryCheckPage::undo()
+{
+    if (!m_undo || m_checker->isBusy() || m_connecting) return;
+    untell();
+    const auto run = m_undo;                                             // (it forgets itself once it's done)
+    run();
+}
+
+void LibraryCheckPage::told(const LibraryChecker::Outcome& o, const QString& text, const QString& what, std::function<void()> undo)
+{
+    noteLost(o.error);
+    if (o.done > 0) m_asChecked = false;
+    showTop();
+    if (o.done == 0 && !o.error.isEmpty()) {
+        m_wrong = m_place == Cards ? o.error : QString();
+        fail(o.error);
+        showBottom();
+        return;
+    }
+    const QString words = (o.stopped ? q("Stopped. ") : QString()) + text;
+    const QString tone = !o.error.isEmpty() || !o.stayed.isEmpty() ? q("warn") : q("ok");
+    if (undo && o.done > 0) {
+        offerUndo(what, std::move(undo));
+        tell(words, tone, q("Undo"), [this] { this->undo(); });
+    } else {
+        tell(words, tone);
+    }
+}
+
+void LibraryCheckPage::showStayed(const LibraryChecker::Outcome& o, const QString& title, const QString& about)
+{
+    if (o.stayed.isEmpty()) return;
+    QList<Line> lines;
+    for (const auto& [name, why] : o.stayed) lines << Line{name, {}, {}, why, {}, name + QLatin1Char('\n') + why};
+    (new ListDialog(ListDialog::Stayed, title, q("Close"), about, lines, {}, m_s, this))->open();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// To the Trash
+
+void LibraryCheckPage::trash(Findings l)
+{
+    l.removeIf([](const Finding& f) { return !f.cannot.isEmpty() || f.path.isEmpty(); });
+    if (l.isEmpty() || !whyNot().isEmpty()) return;
+    QList<Line> lines;
+    qint64 size = 0;
+    int inside = 0;
+    for (const Finding& f : l) {
+        size += qMax(qint64(0), f.size);
+        Line line{f.name, f.folder, f.what, {}, f.size < 0 ? QStringLiteral("–") : core::fmt::size(f.size), f.path};
+        if (f.isDir && f.count > 0 && !f.inside.isEmpty()) {
+            inside += f.count;
+            line.afterUnder = QStringLiteral("with %1").arg(files(f.count));
+            line.tip += QStringLiteral("\nIn it: %1").arg(f.inside.join(q(", ")));
+        }
+        lines << line;
+    }
+    const int n = int(l.size());
+    const QString count = core::fmt::count(n);
+    auto* d = new ListDialog(ListDialog::Trash, n == 1 ? q("Move 1 to the Trash?") : QStringLiteral("Move %1 to the Trash?").arg(count), QStringLiteral("Move %1 to Trash").arg(count),
+                             QStringLiteral("This is everything that will be moved to the Trash of %1. Undo puts it back, and so does the Trash on the Files page.").arg(m_checker->server()), lines,
+                             QStringLiteral("%1 to the Trash%2%3  ·  nothing is deleted for good").arg(count, size > 0 ? QStringLiteral(", %1").arg(core::fmt::size(size)) : QString(), inside > 0 ? QStringLiteral("  ·  %1 in folders").arg(files(inside)) : QString()), m_s, this);
+    connect(d, &QDialog::accepted, this, [this, l] {
+        whenConnected([this, l] {
+            m_checker->toTrash(l, [this](const LibraryChecker::Outcome& o) {
+                told(o, o.done == 0 ? q("Nothing was moved.") : howMany(o.done, o.trashed, q("is in the Trash."), q("are in the Trash.")), q("Move to Trash"), [this, o] { undoTrash(o); });
+                showStayed(o, o.stayed.size() == 1 ? q("1 Stayed Where It Is") : QStringLiteral("%1 Stayed Where They Are").arg(core::fmt::count(o.stayed.size())), q("Nothing happened to these. A new check shows them as they are now."));
+            });
+        });
+    });
+    d->open();
+}
+
+void LibraryCheckPage::undoTrash(const LibraryChecker::Outcome& o)
+{
+    whenConnected([this, o] {
+        m_checker->restore(o, [this, o](const LibraryChecker::Outcome& r) {
+            if (r.done > 0) m_undo = {};
+            told(r, howMany(r.done, o.trashed, q("is back where it was."), q("are back where they were.")));
+            showStayed(r, q("Some Are Still in the Trash"), q("These couldn't be put back. The Trash on the Files page has them."));
+        });
+    });
+}
+
+void LibraryCheckPage::keepOne()
+{
+    const Finding* now = m_compare->film();
+    if (!now || !whyNot().isEmpty() || !m_main->isEnabled()) return;
+    const Finding f = *now;
+    const int keep = m_compare->keep();
+    const auto shown = [this](const QString& path) { return shownFolder(path, m_checker->report().folders); };
+    QList<Line> lines;
+    qint64 size = 0;
+    int n = 0;
+    for (int i = 0; i < f.versions.size(); ++i) {
+        if (i == keep) continue;
+        const Version& v = f.versions.at(i);
+        size += v.size;
+        for (const QString& p : v.paths) {
+            const QString text = versionText(v);
+            lines << Line{nameOf(p), shown(p), text.isEmpty() ? q("Film") : text, {}, v.paths.size() == 1 ? core::fmt::size(v.size) : QStringLiteral("–"), p};
+            ++n;
+        }
+    }
+    const QString kept = f.versions.at(keep).path();
+    auto* d = new ListDialog(ListDialog::Trash, n == 1 ? q("Move 1 File to the Trash?") : QStringLiteral("Move %1 Files to the Trash?").arg(n), QStringLiteral("Move %1 to Trash").arg(n),
+                             QStringLiteral("“%1” stays where it is. This is everything that will be moved to the Trash of %2.").arg(nameOf(kept), m_checker->server()), lines,
+                             QStringLiteral("%1 to the Trash, %2  ·  nothing is deleted for good").arg(files(n), core::fmt::size(size)), m_s, this);
+    connect(d, &QDialog::accepted, this, [this, f, keep, kept] {
+        whenConnected([this, f, keep, kept] {
+            m_checker->versionsToTrash(f, keep, [this, kept](const LibraryChecker::Outcome& o) {
+                told(o, o.done == 0 ? q("Nothing was moved.") : QStringLiteral("“%1” is kept, the other one is in the Trash.").arg(nameOf(kept)), q("Move to Trash"), [this, o] { undoTrash(o); });
+                showStayed(o, q("Some Stayed Where They Are"), q("Nothing happened to these."));
+            });
+        });
+    });
+    d->open();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// New names
+
+void LibraryCheckPage::rename(const Findings& all)
+{
+    Findings l;
+    for (const Finding& f : all)
+        if (!newName(f).isEmpty()) l << f;
+    if (l.isEmpty() || !whyNot().isEmpty()) return;
+    // What there is now, so that nothing is written over and what belongs to a film comes along.
+    whenConnected([this, l] {
+        QStringList roots;
+        for (const Finding& f : l)
+            if (!roots.contains(f.root)) roots << f.root;
+        m_checker->withFiles(roots, [this, l](bool ok, const QString& error, const QList<File>& files) {
+            if (ok) return showRenames(l, files);
+            if (error.isEmpty()) return;                          // it was stopped
+            noteLost(error);
+            fail(error);
+        });
+    });
+}
+
+void LibraryCheckPage::showRenames(const Findings& l, const QList<File>& all)
+{
+    const Plan plan = renamePlan(l, all);
+    const QList<Folder>& folders = m_checker->report().folders;
+    QList<Line> lines;
+    for (const Move& m : plan.shown) lines << Line{nameOf(m.from), shownFolder(m.from, folders), nameOf(m.to), shownFolder(m.to, folders), {}, m.from + QLatin1Char('\n') + m.to};
+    const qsizetype n = plan.shown.size();
+    for (auto it = plan.problems.cbegin(); it != plan.problems.cend(); ++it) lines << Line{nameOf(it.key()), shownFolder(it.key(), folders), {}, it.value(), {}, it.key() + QLatin1Char('\n') + it.value()};
+    QStringList sum{QStringLiteral("%1 renamed").arg(files(n))};
+    if (!plan.folders.isEmpty()) sum << QStringLiteral("%1 made").arg(core::fmt::countOf(plan.folders.size(), q("folder"), q("folders")));
+    if (plan.foldersRenamed > 0) sum << QStringLiteral("%1 renamed").arg(core::fmt::countOf(plan.foldersRenamed, q("folder"), q("folders")));
+    if (!plan.problems.isEmpty()) sum << QStringLiteral("%1 as they are").arg(files(plan.problems.size()));
+    sum << q("nothing deleted");
+    const QString count = core::fmt::count(n);
+    auto* d = new ListDialog(ListDialog::Renames, n == 1 ? q("Rename 1 File?") : QStringLiteral("Rename %1 Files?").arg(count), n == 1 ? q("Rename 1 File") : QStringLiteral("Rename %1 Files").arg(count),
+                             QStringLiteral("This is everything that will change on %1. Undo gives the files their old names back.").arg(m_checker->server()), lines, sum.join(QStringLiteral("  ·  ")), m_s, this);
+    QCheckBox* scan = nullptr;
+    const bool admin = m_sample || (m_jelly && m_jelly->state() == JellyfinClient::Ready && m_jelly->isAdmin());
+    scan = d->addBox(q("Look Up in Jellyfin Afterwards"), admin, admin ? q("Jellyfin reads the folders again and finds the films by their new names.") : q("For this, sign in on the Jellyfin page as an administrator."));
+    scan->setEnabled(admin);
+    d->setReady(n > 0, q("None of them can be renamed."));
+    connect(d, &QDialog::accepted, this, [this, plan, scan] {
+        const bool look = scan->isChecked();
+        whenConnected([this, plan, look] {
+            m_checker->rename(plan, look, [this](const LibraryChecker::Outcome& o) {
+                told(o, o.done == 0 ? q("Nothing was renamed.") : QStringLiteral("%1 renamed.").arg(files(o.done)), q("Rename"), [this, o] { undoRename(o); });
+                showStayed(o, o.stayed.size() == 1 ? q("1 Kept Its Old Name") : QStringLiteral("%1 Kept Their Old Names").arg(core::fmt::count(o.stayed.size())), q("These weren't renamed. Nothing else happened to them."));
+            });
+        });
+    });
+    d->open();
+}
+
+void LibraryCheckPage::undoRename(const LibraryChecker::Outcome& o)
+{
+    whenConnected([this, o] {
+        m_checker->renameBack(o, [this](const LibraryChecker::Outcome& r) {
+            if (r.done > 0) m_undo = {};
+            told(r, q("The files have their old names again."));
+            showStayed(r, q("Some Kept Their New Names"), q("These couldn't get their old names back."));
+        });
+    });
+}
+
+void LibraryCheckPage::chooseMatch(Finding f)
+{
+    StagingRow row;
+    row.file.path = f.path;
+    row.file.relative = f.name;
+    row.file.release = f.release;
+    row.match = f.match;
+    MatchDialog::Ask a;
+    a.rows << row;
+    a.db = appdata::folder().isEmpty() ? QString() : QDir(appdata::folder()).filePath(q("imdb/titles.sqlite"));
+    a.imdbInFolders = false;
+    const auto got = MatchDialog::ask(this, a);
+    if (!got || got->automatic) return;
+    m_checker->setMatch(f.id, got->match, got->match.numbered(f.release));
+    if (FindingsList* l = list())
+        for (int i = 0; i < l->model()->rows().size(); ++i)
+            if (l->model()->rows().at(i).id == f.id) l->model()->tick({i}, true);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Jellyfin
+
+void LibraryCheckPage::lookUp(const Findings& all)
+{
+    if (all.isEmpty() || !whyNot().isEmpty()) return;
+    m_checker->findMatches(all, [this](const QList<LibraryChecker::Lookup>& found, const QString& error) {
+        if (!error.isEmpty()) return fail(error);
+        if (found.isEmpty()) return;                              // it was stopped
+        QList<Line> lines;
+        QList<LibraryChecker::Lookup> can;
+        for (const LibraryChecker::Lookup& x : found) {
+            const QString name = x.of.year > 0 ? QStringLiteral("%1 (%2)").arg(x.of.name).arg(x.of.year) : x.of.name;
+            Line line{name, x.of.what, {}, x.problem.isEmpty() ? q("Nothing was found.") : x.problem, {}, x.of.path};
+            if (x.again && x.problem.isEmpty()) {
+                line.after = q("Fetch What Is Missing");
+                line.afterUnder = q("Jellyfin knows which one it is");
+                can << x;
+            } else if (!x.match.name.isEmpty() && x.problem.isEmpty()) {
+                line.after = x.match.year > 0 ? QStringLiteral("%1 (%2)").arg(x.match.name).arg(x.match.year) : x.match.name;
+                line.afterUnder = q("Its picture, text and people");
+                can << x;
+            }
+            lines << line;
+        }
+        const qsizetype n = can.size();
+        auto* d = new ListDialog(ListDialog::Matches, n == 1 ? q("Look Up 1 Title Again?") : QStringLiteral("Look Up %1 Titles Again?").arg(core::fmt::count(n)), n == 1 ? q("Look Up 1 Title") : QStringLiteral("Look Up %1 Titles").arg(core::fmt::count(n)),
+                                 q("This is what Jellyfin found. It fetches the pictures and texts for these titles; the films themselves stay as they are."), lines,
+                                 n == found.size() ? q("only Jellyfin's pictures and texts change") : QStringLiteral("%1 of %2 can be looked up  ·  only Jellyfin's pictures and texts change").arg(core::fmt::count(n), core::fmt::count(found.size())), m_s, this);
+        d->setReady(n > 0, q("Jellyfin found none of them."));
+        connect(d, &QDialog::accepted, this, [this, can] {
+            m_checker->lookUp(can, [this](const LibraryChecker::Outcome& o) {
+                told(o, o.done == 0 ? q("Nothing was looked up.") : o.done == 1 ? q("1 title was looked up. Jellyfin needs a moment for its picture.") : QStringLiteral("%1 titles were looked up. Jellyfin needs a moment for the pictures.").arg(core::fmt::count(o.done)));
+                showStayed(o, q("Some Weren't Looked Up"), q("Jellyfin has these as they were."));
+            });
+        });
+        d->open();
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Ignored
+
+void LibraryCheckPage::ignore(const Findings& l)
+{
+    if (l.isEmpty() || m_checker->isBusy()) return;
+    QStringList ids;
+    for (const Finding& f : l) ids << f.id;
+    const bool film = m_place == Compare;
+    m_checker->ignore(l);
+    offerUndo(q("Ignore"), [this, ids] {
+        m_undo = {};
+        m_checker->stopIgnoring(ids);
+    });
+    tell(film ? QStringLiteral("Both files of %1 are kept.").arg(l.first().name) : l.size() == 1 ? QStringLiteral("%1 is ignored.").arg(l.first().name) : QStringLiteral("%1 entries are ignored.").arg(core::fmt::count(l.size())), q("ok"), q("Undo"), [this] { undo(); });
+}
+
+void LibraryCheckPage::stopIgnoring(const Findings& l)
+{
+    if (l.isEmpty()) return;
+    QStringList ids;
+    for (const Finding& f : l) ids << f.id;
+    const QSet<QString> these(ids.cbegin(), ids.cend());
+    QList<Ignored> were;
+    for (const Ignored& i : m_checker->ignored())
+        if (these.contains(i.id)) were << i;
+    m_checker->stopIgnoring(ids);
+    offerUndo(q("Stop Ignoring"), [this, were] {
+        m_undo = {};
+        m_checker->ignoreAgain(were);
+    });
+    tell(were.size() == 1 ? QStringLiteral("%1 isn't ignored any more.").arg(were.first().name) : QStringLiteral("%1 entries aren't ignored any more.").arg(core::fmt::count(were.size())), q("ok"), q("Undo"), [this] { undo(); });
+}
