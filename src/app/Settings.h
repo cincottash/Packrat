@@ -107,6 +107,7 @@ struct Settings {
     int filesTab = 0;
     QString filesTabsServer;
     QStringList filesServerTabs;         // "server<tab>number of the tab shown<tab>folder<tab>folder...": of every server
+    QStringList filesColumnsOff;         // the list's columns that are turned off: "modified", "type", "picture"...
     bool filesParentRow = false;         // a ".." row for the folder above in the lists
     QString filesDownloadTo, filesUploadFrom;   // the folders of this PC used last; empty: Downloads
     bool filesActivity = false;          // the page's log (View > Activity)

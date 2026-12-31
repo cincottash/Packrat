@@ -126,6 +126,28 @@ QString numbersText(QList<int> numbers);      // "2 and 7", "1 to 4 and 9"
 // Why most devices can't play it as it is: "Video, HEVC 10-bit". Empty: they can.
 QString heavyText(const Version& v);
 
+// ---- which devices play a file as it is ----
+// Three kinds of devices stand for all of them. What this check calls "most devices can play it" is the least of them, a
+// browser; a television and a phone take more. So one that all three play is never among the findings above.
+enum class Device { Tv, Phone, Browser };
+struct Fit {
+    enum How { None, Yes, Note, No } how = None;   // None: the file has no such part; Note: it plays, but for something
+    QString text;                             // "Yes", "AC-3 track", "No HEVC", "4K is too large", "German has to be converted"
+    QString what;                             // of a No: "HEVC", "TrueHD"
+};
+struct Plays {
+    Device device = Device::Tv;
+    Fit picture, sound, subtitles;
+    bool whole() const { return picture.how != Fit::No && sound.how != Fit::No && subtitles.how != Fit::No; }
+    QString why() const;                      // "4K is too large", "HEVC and TrueHD"; empty: it plays as it is
+};
+QString deviceName(Device d);                 // "TV"
+QString deviceTip(Device d);                  // which ones that stands for, in a sentence
+QList<Plays> playsOn(const Version& v);       // one for each of them; empty: nothing is known of what is in it
+int playing(const QList<Plays>& all);         // how many of them play it as it is
+QString soundCodec(const QString& codec);     // "AC-3", "TrueHD", "LPCM": as short as they are known by
+QString pictureCodec(const jelly::Stream& s, const QString& container);   // "HEVC", "Xvid"
+
 enum class Keep { Better, Smaller, Newer, Plays };
 int keepFirst(const QList<Version>& v, Keep rule);   // which one is kept unless another is chosen
 qint64 couldGo(const QList<Version>& v, Keep rule);  // the size of the others

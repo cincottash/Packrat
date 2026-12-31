@@ -9,6 +9,7 @@
 #include "FileDrop.h"
 #include "HalfFiles.h"
 #include "ListTable.h"
+#include "MediaInfoDialog.h"
 #include "MenuHelp.h"
 #include "PageTable.h"
 #include "PathCombo.h"
@@ -19,6 +20,7 @@
 #include "StagingPage.h"
 #include "SyncFolders.h"
 #include "Themes.h"
+#include "core/FileKinds.h"
 #include "core/Folders.h"
 #include "core/Format.h"
 #include "core/Unfinished.h"
@@ -539,6 +541,9 @@ void TransferPage::fileMenu(const QPoint& pos)
     menus::setAvailable(m.addAction(QStringLiteral("Send Again"), this, &TransferPage::sendAgain), arrived && !m_running,
                         m_running ? running : QStringLiteral("It hasn't been sent yet."), QStringLiteral("The next transfer writes it once more, for example when the copy on the server is damaged. That one is only replaced once the new one is complete."));
     const QString local = QDir(source()).filePath(pathOf(m_fileSort->mapToSource(at).row()));   // the list is sorted: the model's row
+    if (const auto kind = core::files::kindOf(local, false); kind == core::files::Kind::Video || kind == core::files::Kind::Music)
+        menus::setAvailable(m.addAction(QStringLiteral("Media Info…"), this, [this, local] { MediaInfoDialog::openLocal(local, m_tools, this); }), QFileInfo::exists(local),
+                            QStringLiteral("The file isn't in the folder any more."));
     QAction* show = m.addAction(QStringLiteral("Show in Folder"), this, [local] {
         QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(local).absolutePath()));
     });

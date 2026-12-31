@@ -13,6 +13,7 @@
 #include <QSortFilterProxyModel>
 #include <QToolTip>
 
+#include <algorithm>
 #include <numeric>
 #include <utility>
 
@@ -390,6 +391,7 @@ QMenu* ListTable::headerMenu()
     fit->setObjectName(QStringLiteral("fitColumns"));
     QAction* reset = m->addAction(QStringLiteral("Reset Column Widths"), this, [this] { resetColumns(false); });
     reset->setObjectName(QStringLiteral("resetColumns"));
+    if (onHeaderMenu) onHeaderMenu(m);
     return m;
 }
 
@@ -423,8 +425,27 @@ void ListTable::takeWidths()
 void ListTable::allBack()
 {
     for (int c : std::as_const(m_cols.goFirst))
-        if (c < horizontalHeader()->count()) horizontalHeader()->setSectionHidden(c, false);
+        if (c < horizontalHeader()->count()) horizontalHeader()->setSectionHidden(c, m_absent.contains(c));
     m_away.clear();
+}
+
+void ListTable::setAbsent(const QSet<int>& columns, const QHash<int, int>& early)
+{
+    QHeaderView* hh = horizontalHeader();
+    bool same = columns == m_absent && early == m_early;
+    for (int c = 0; same && c < hh->count(); ++c) same = hh->isSectionHidden(c) == (columns.contains(c) || m_away.contains(c));
+    if (same) return;
+    m_absent = columns;
+    m_early = early;
+    m_away.clear();
+    const bool fitting = std::exchange(m_fitting, true);   // not widths given by hand
+    for (int c = 0; c < hh->count(); ++c)
+        if (c != m_cols.fill) hh->setSectionHidden(c, columns.contains(c));
+    m_fitting = fitting;
+    m_hold = false;
+    m_slack = 0;
+    m_need.clear();
+    fitColumns();
 }
 
 void ListTable::giveWay(int room)
@@ -432,20 +453,21 @@ void ListTable::giveWay(int room)
     if (m_cols.goFirst.isEmpty()) return;
     QHeaderView* hh = horizontalHeader();
     QSet<int> away;
-    const auto need = [&] {
-        int sum = m_fit ? m_cols.fillMin : qMin(m_cols.fillMin, m_want.value(m_cols.fill));
+    const auto need = [&](int column) {
+        const int name = qMax(m_cols.fillMin, m_early.value(column));
+        int sum = m_fit ? name : qMin(name, m_want.value(m_cols.fill));
         for (int i = 0; i < m_want.size(); ++i)
             if (i != m_cols.fill && !away.contains(i) && (!hh->isSectionHidden(i) || m_away.contains(i))) sum += leastOf(i);   // (hidden, but not by the list: by its page)
         return sum;
     };
     for (int c : std::as_const(m_cols.goFirst)) {
-        if (need() <= room) break;
-        away.insert(c);
+        if (need(c) <= room) break;
+        if (!m_absent.contains(c)) away.insert(c);
     }
     if (away == m_away) return;
     const bool fitting = std::exchange(m_fitting, true);   // not a width given by hand
     for (int c : std::as_const(m_cols.goFirst))
-        if (c < hh->count()) hh->setSectionHidden(c, away.contains(c));
+        if (c < hh->count()) hh->setSectionHidden(c, away.contains(c) || m_absent.contains(c));
     m_fitting = fitting;
     m_away = away;
 }
@@ -589,7 +611,8 @@ void ListTable::fitColumns()
         }
     };
     int wide = m_fit ? m_cols.fillMin : w.at(fill);
-    if (sum() + wide > room) narrow(sum() + wide - room, [this](int i) { return valuesNeed(i); });
+    const int good = !m_fit || m_early.isEmpty() ? wide : qMax(wide, *std::max_element(m_early.cbegin(), m_early.cend()));
+    if (sum() + good > room) narrow(sum() + good - room, [this](int i) { return valuesNeed(i); });
     // A wide column with a width given by hand gives way next, before the others' values are cut. (With more room it has it back.)
     if (!m_fit && sum() + wide > room) wide = qMax(qMin(wide, m_cols.fillMin), room - sum());
     const QList<int> whole = w;   // every value beside the wide column still whole

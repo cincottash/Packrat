@@ -31,6 +31,7 @@ QString iconOf(const QString& text)
         add("space", {"Scan"});
         add("trash", {"Move to Trash", "Move to the Trash", "Delete Permanently", "Trash", "Remove Channel", "Remove", "Clean Up"});
         add("info", {"Properties"});
+        add("columns", {"Columns in the List"});
         add("link", {"Copy Path", "Copy Video Links"});
         add("restore", {"Undo", "Undo Last Run", "Reset Layout", "Stop Ignoring", "Bring Back Packrat's Commands"});
         add("folder", {"Show in Files", "Choose Folder", "New Folder", "New Command Folder", "Open Library Folder", "Open Channel Folder", "Open Staging Folder", "Open Ready Folder"});
@@ -50,7 +51,7 @@ QString iconOf(const QString& text)
         add("home", {"Home Folder", "Home"});
         add("drive", {"System Drive"});
         add("search", {"Search", "Find in This Session", "Preview", "Choose Match", "Look Up Again"});
-        add("video", {"Check Selected Channel Only"});
+        add("video", {"Check Selected Channel Only", "Media Info"});
         add("network", {"Open Channel on YouTube", "Open in Browser", "Open the Website"});
         add("play", {"Start Download", "Start Transfer", "Resume"});
         add("pause", {"Pause Download", "Pause"});

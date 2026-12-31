@@ -1304,6 +1304,7 @@ void ServerPage::renameSelection()
     QList<QPair<QString, QString>> pairs;
     if (sel.size() == 1) {
         const QString from = pathOf(sel.first());
+        if (renameInList(from)) return;                        // else a window asks for it: Gallery has no names to type over
         asks::Name ask;
         ask.title = QStringLiteral("Rename");
         ask.label = QStringLiteral("New Name");
@@ -1332,7 +1333,13 @@ void ServerPage::renameSelection()
                     break;
                 }
     }
-    if (pairs.isEmpty() || !m_conn->isOpen()) return;
+    renameTo(pairs, was);
+}
+
+// done: the server has done it, or not. false: nothing was begun (a job works on them; it was said).
+bool ServerPage::renameTo(const QList<QPair<QString, QString>>& pairs, const Picked& was, std::function<void(bool ok)> done)
+{
+    if (pairs.isEmpty() || !m_conn->isOpen()) return false;
     // A new name that's another chosen item's old one (a swap, a shift of numbers): through temporary names first.
     QSet<QString> olds;
     QStringList held, froms;
@@ -1341,7 +1348,7 @@ void ServerPage::renameSelection()
         froms << pr.first;
         held << pr.first << pr.second;
     }
-    if (heldBack(held, true)) return;
+    if (heldBack(held, true)) return false;
     bool chain = false;
     for (const auto& pr : pairs) chain = chain || (olds.contains(pr.second) && pr.second != pr.first);
     QList<QPair<QString, QString>> steps;
@@ -1364,7 +1371,8 @@ void ServerPage::renameSelection()
     job.changes = held;
     job.quick = true;
     job.command = remote::movePairsCommand(steps);   // (a name that's taken is never written over; the dialog checks this too)
-    runJob(job, [this, pairs, was](const Result& r) {
+    runJob(job, [this, pairs, was, done](const Result& r) {
+        if (done) done(r.code == 0);
         if (r.code == 0) {
             const QString text = pairs.size() == 1 ? QStringLiteral("Renamed %1 to %2.").arg(baseName(pairs.first().first), baseName(pairs.first().second))
                                                    : QStringLiteral("Renamed %1.").arg(items(pairs.size()));
@@ -1378,6 +1386,7 @@ void ServerPage::renameSelection()
         }
         changedOnServer(folders, now, was);
     });
+    return true;
 }
 
 // What's wrong with a new name in that folder: something has it already. (What isn't listed now is found by the server.)
@@ -1802,8 +1811,14 @@ void ServerPage::loadPreview()
     } else {
         facts << qMakePair(QStringLiteral("Where"), core::parentRemote(path));
     }
-    if (!again || m_preview->shownName() != baseName(e.name)) m_preview->showItem(e, baseName(e.name), chips, facts);
+    const bool played = !trash && !e.isDir && !e.broken && (kind == files::Kind::Video || kind == files::Kind::Music);
+    if (!again || m_preview->shownName() != baseName(e.name)) {
+        m_preview->showItem(e, baseName(e.name), chips, facts);
+        if (played) m_preview->showPlayed(core::media::shortName(baseName(e.name)), playedLine(e, 0), m_thumbs->has(path));
+    }
     m_preview->setCommands(!trash);
+    m_media->ask(played ? mediaFile(e) : MediaProbe::File());
+    if (played) showInside();
     if (path.isEmpty()) {
         emit previewReady();
         return;
@@ -1814,12 +1829,12 @@ void ServerPage::loadPreview()
         remote::Details about;
         QList<RemoteEntry> inside;
         bool listed = false;
-        QByteArray text, media;
+        QByteArray text;
     };
     SshConnection* line = m_thumbs->line() ? m_thumbs->line() : m_conn;
     QPointer<ServerPage> self(this);
     auto now = m_previewNow;
-    line->run<P>([path, e, kind, text, now, seq](core::SshSession& s) {
+    line->run<P>([path, e, text, now, seq](core::SshSession& s) {
         P p;
         const auto stale = [now, seq] { return now->load() != seq; };
         if (stale()) return p;
@@ -1831,10 +1846,6 @@ void ServerPage::loadPreview()
         if (stale()) return p;
         if (e.isDir) p.listed = s.list(path, &p.inside, &err);
         else if (text) s.readStart(path, 64 * 1024, &p.text, &err);
-        else if (kind == files::Kind::Video || kind == files::Kind::Music)
-            // ffprobe when the server has it (Jellyfin's own is in its container: not reachable from here).
-            s.look(QStringLiteral("command -v ffprobe >/dev/null 2>&1 && timeout 20 ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height "
-                                  "-of default=nw=1 -- %1").arg(core::shellQuote(path)), &p.media, nullptr, &code, &err, stale);
         return p;
     }, [self, seq, e, path, line = QPointer<SshConnection>(line), now](const P& p) {
         if (!self || seq != self->m_previewSeq) return;   // another item was chosen meanwhile
@@ -1842,15 +1853,6 @@ void ServerPage::loadPreview()
         if (!p.about.owner.isEmpty())
             pane->addFacts({qMakePair(QStringLiteral("Owner"), p.about.owner + (!self->lockedWhy().isEmpty() ? QString() : p.about.writable ? QStringLiteral(", can be changed") : QStringLiteral(", can't be changed by you")))});
         if (!p.text.isEmpty() && !p.text.contains('\0')) pane->setText(QString::fromUtf8(p.text));
-        if (!p.media.isEmpty()) {
-            const files::MediaFacts m = files::parseMedia(QString::fromUtf8(p.media));
-            RemotePreview::Facts f;
-            if (m.seconds > 0) f << qMakePair(QStringLiteral("Length"), core::fmt::length(m.seconds));
-            if (!m.video.isEmpty()) f << qMakePair(QStringLiteral("Video"), m.video);
-            if (!m.sound.isEmpty()) f << qMakePair(QStringLiteral("Sound"), m.sound);
-            pane->addFacts(f, 1);
-            if (!m.resolution.isEmpty()) pane->addChip(m.resolution);
-        }
         if (p.listed) {
             // Hidden items are counted as such, as in the list's own line at the bottom.
             QList<RemoteEntry> in = p.inside;
@@ -1998,6 +2000,7 @@ void ServerPage::showSampleForScreenshot()
     add(QStringLiteral("Collection.nfo"), false, 1843, 1);
     m_model->setFolder(m_path);
     m_model->setEntries(e, true);
+    giveSampleMedia();
     m_pathBar->setPath(m_path);
     m_freeBytes = 1530LL * 1024 * 1024 * 1024;
     m_diskTotal = 3726LL * 1024 * 1024 * 1024;

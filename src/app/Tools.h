@@ -20,6 +20,7 @@ public:
     bool busy() const { return m_busy; }
 
     void ensure();                          // fetch what's missing: progress(), then finished()
+    void fetchFfmpeg();                     // only this one, with its ffprobe (Media Info…); nothing while another is on its way
     void updateYtDlp(bool onlyOncePerDay);  // yt-dlp -U: progress(), then finished()
     void readVersions();                    // versions()
 

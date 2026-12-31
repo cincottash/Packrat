@@ -16,6 +16,7 @@
 #include <QSortFilterProxyModel>
 #include <functional>
 
+class MediaProbe;
 class QHBoxLayout;
 class QLabel;
 class Thumbs;
@@ -40,8 +41,8 @@ QColor raised(const QColor& c, const QPalette& pal);   // what lies on it: a lit
 class RemoteModel : public QAbstractTableModel {
     Q_OBJECT
 public:
-    enum Column { Name, Modified, Kind, Size, ColumnCount };
-    enum Role { SortRole = Qt::UserRole + 1, IsDirRole, IsParentRole, IsHiddenRole, PathRole };
+    enum Column { Name, Modified, Kind, Size, Picture, Sound, PlaysOn, ColumnCount };   // from Picture on: what is inside a film (MediaProbe)
+    enum Role { SortRole = Qt::UserRole + 1, IsDirRole, IsParentRole, IsHiddenRole, PathRole, ToneRole };   // ToneRole: "ok", "warn", "err"
     using QAbstractTableModel::QAbstractTableModel;
     // parentRow: a ".." row first, the folder above (not in the root folder). kinds: what the Type column says for
     // each entry instead of its kind (the Trash: where it was), empty for none.
@@ -68,8 +69,14 @@ public:
     bool isCut(int row) const { return !m_cut.isEmpty() && m_cut.contains(pathAt(row)); }
     void setMarks(const QStringList& patterns) { m_marks = patterns; }   // a search's words, marked in the names it found
     const QStringList& marks() const { return m_marks; }
+    void setMedia(MediaProbe* m) { m_media = m; }             // what is known of the films; the model never asks for more
+    bool hasMedia() const;                                    // a film or a sound file is among them
+    void setName(const QString& path, const QString& name);   // it was given a new one; the list is read again soon
+    void mediaChanged();                                      // sorted by it: into the new order
 
 private:
+    QVariant media(const core::RemoteEntry& e, const QModelIndex& index, int role) const;
+    MediaProbe* m_media = nullptr;
     QList<core::RemoteEntry> m_entries;
     QStringList m_kinds;
     QString m_kindHeader = QStringLiteral("Type"), m_timeHeader = QStringLiteral("Modified");
@@ -158,6 +165,7 @@ public:
     QRect actionRect(int row, int i) const;                   // the i-th button of a row, in the viewport
     // The picture and the name: pulling them drags the item, pulling the rest of the row draws a selection box.
     QRect handleRect(int row) const;
+    QRect nameRect(int row) const;                            // where the name is written, in the viewport
 
 protected:
     bool viewportEvent(QEvent* e) override;
@@ -202,9 +210,16 @@ public:
     QRect pictureRect(const QRect& tile) const;
     QRect tickRect(const QModelIndex& i) const;               // the round tick of a tile, in the viewport
     int columns() const;                                      // tiles side by side
+    QRect nameRect(const QModelIndex& i) const;               // where the name is written, in the viewport
     int dropRow() const { return m_dropRow; }
     void setBottomRoom(int px);
     QModelIndex hovered() const { return m_hover; }
+    void setTyped(const QModelIndex& i)                       // its new name is being typed there: the old one isn't painted under it
+    {
+        if (m_typed == i) return;
+        m_typed = i;
+        viewport()->update();
+    }
 
     // For the delegate
     void paintItem(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const;
@@ -244,6 +259,7 @@ private:
     bool m_armed = false;
     QPoint m_pressPos;
     QPersistentModelIndex m_hover;
+    QPersistentModelIndex m_typed;
     QTimer m_fit;                                             // List: fits its columns, once for many rows
     int m_dropRow = -1;
     QString m_chosen;

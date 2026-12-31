@@ -9,6 +9,7 @@
 #include "Bubble.h"
 #include "FilesChrome.h"
 #include "LayoutWatch.h"
+#include "MediaProbe.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "Notice.h"
@@ -17,6 +18,7 @@
 #include "Player.h"
 #include "ReadOnly.h"
 #include "RemotePreview.h"
+#include "RenameInList.h"
 #include "ServerDialog.h"
 #include "SidePanels.h"
 #include "SshConnection.h"
@@ -331,7 +333,9 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
         shapeTiles();
     });
 
+    m_media = new MediaProbe(this);
     m_model = new RemoteModel(this);
+    m_model->setMedia(m_media);
     m_sort = new RemoteSort(this);
     m_sort->setSourceModel(m_model);
     m_sort->setSortRole(RemoteModel::SortRole);
@@ -401,6 +405,8 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     v->addWidget(buildBottom());
 
     buildHooks();
+    buildMedia();
+    buildRename();
     buildMenu();
     resetTabs();
     m_fileView = usualView();
@@ -419,6 +425,8 @@ ServerPage::~ServerPage()
     m_jobs->disconnect(this);
     m_jobs->close();
     m_thumbs->stop();
+    // The lists tell of their last changes while they are taken down, when the page's timers are gone already.
+    for (QObject* o : findChildren<QObject*>()) o->disconnect(this);
 }
 
 bool ServerPage::busy() const { return m_jobs->busy(); }
@@ -699,8 +707,10 @@ QWidget* ServerPage::buildMiddle()
     m_table = new RemoteTable;
     m_table->setThumbs(m_thumbs);
     m_table->setModel(m_sort);
-    // Name takes the list's spare width (until its own edge is dragged); Modified, Type and Size keep theirs.
-    m_table->setColumns({QStringLiteral("server"), {420, 150, 120, 100}, RemoteModel::Name, 220, 50, RemoteModel::Name, Qt::AscendingOrder, {0, 96, 80, 0}},
+    // Name takes the list's spare width (until its own edge is dragged); the others keep theirs. In a narrow list the type goes
+    // first, then the date, then what is inside the films.
+    m_table->setColumns({QStringLiteral("server"), {420, 150, 120, 100, 104, 106, 92}, RemoteModel::Name, 220, 50, RemoteModel::Name, Qt::AscendingOrder, {0, 96, 80, 0},
+                         {RemoteModel::Kind, RemoteModel::Modified, RemoteModel::Sound, RemoteModel::Picture, RemoteModel::PlaysOn}},
                         &m_s.serverTableState, &m_s.tablesKeepWidths);
     connect(m_table, &ListTable::columnsChanged, this, [this] {
         saveSettingsSoon();
@@ -761,6 +771,7 @@ QWidget* ServerPage::buildMiddle()
     m_preview = new RemotePreview;
     connect(m_preview, &RemotePreview::openWanted, this, [this] { openChosen(false); });
     connect(m_preview, &RemotePreview::downloadWanted, this, &ServerPage::downloadSelected);
+    connect(m_preview, &RemotePreview::mediaInfoWanted, this, &ServerPage::showMediaInfo);
     connect(m_preview, &RemotePreview::moreWanted, this, [this](const QPoint& at) { itemMenu(at, true); });
     connect(m_preview, &RemotePreview::insideOpened, this, [this](const QString& name) {
         const QList<RemoteEntry> sel = selectedEntries();
@@ -1378,6 +1389,7 @@ void ServerPage::sortMenu(QMenu* m)
     const int now = hh->sortIndicatorSection();
     auto* by = new QActionGroup(m);
     for (int c = 0; c < RemoteModel::ColumnCount; ++c) {
+        if (c >= RemoteModel::Picture && !m_hasMedia) continue;
         QAction* a = m->addAction(m_model->headerData(c, Qt::Horizontal, Qt::DisplayRole).toString());
         a->setCheckable(true);
         a->setChecked(c == now);
@@ -1388,7 +1400,8 @@ void ServerPage::sortMenu(QMenu* m)
     auto* order = new QActionGroup(m);
     for (const Qt::SortOrder o : {Qt::AscendingOrder, Qt::DescendingOrder}) {
         const QString text = now == RemoteModel::Modified ? (o == Qt::AscendingOrder ? QStringLiteral("Oldest First") : QStringLiteral("Newest First"))
-                             : now == RemoteModel::Size   ? (o == Qt::AscendingOrder ? QStringLiteral("Smallest First") : QStringLiteral("Largest First"))
+                             : now == RemoteModel::PlaysOn ? (o == Qt::AscendingOrder ? QStringLiteral("Fewest First") : QStringLiteral("Most First"))
+                             : now == RemoteModel::Size || now == RemoteModel::Picture ? (o == Qt::AscendingOrder ? QStringLiteral("Smallest First") : QStringLiteral("Largest First"))
                                                           : (o == Qt::AscendingOrder ? QStringLiteral("A to Z") : QStringLiteral("Z to A"));
         QAction* a = m->addAction(text);
         a->setCheckable(true);
@@ -1450,6 +1463,7 @@ void ServerPage::moreMenu(const QPoint& at)
             QKeySequence::Undo);
         add(QStringLiteral("console"), QStringLiteral("Open Console Here"), [this] { if (const core::SshProfile* p = currentProfile()) emit openConsole(*p, m_path); });
     }
+    if (!trash) add(QStringLiteral("video"), QStringLiteral("Media Info…"), [this] { showMediaInfo(); }, canShowMedia(), QStringLiteral("Choose one film or sound file in the list first."), QKeySequence(Qt::CTRL | Qt::Key_I));
     add(QStringLiteral("info"), QStringLiteral("Properties"), [this] { showProperties(); }, !trash || sel, none, QKeySequence(Qt::ALT | Qt::Key_Return));
     m.addSeparator();
     m.addAction(m_hiddenAct);
@@ -1506,9 +1520,10 @@ void ServerPage::buildMenu()
     listAct(m_menu, QStringLiteral("&Copy"), [this] { copySelection(false); }, QKeySequence::Copy);
     changes(listAct(m_menu, QStringLiteral("&Paste"), [this] { paste(); }, QKeySequence::Paste));
     changes(listAct(m_menu, QStringLiteral("D&uplicate"), [this] { duplicateSelection(); }, QKeySequence(Qt::CTRL | Qt::Key_D)));
-    changes(listAct(m_menu, QStringLiteral("&Rename…"), [this] { renameSelection(); }, QKeySequence(Qt::Key_F2)));
+    m_renameAct = changes(listAct(m_menu, QStringLiteral("&Rename"), [this] { renameSelection(); }, QKeySequence(Qt::Key_F2)));
     changes(listAct(m_menu, QStringLiteral("Move to the &Trash"), [this] { if (m_view == View::Trash) deleteSelectedForever(); else trashSelection(); }, QKeySequence(Qt::Key_Delete)));
     changes(listAct(m_menu, QStringLiteral("Delete &Permanently…"), [this] { deleteSelectedForever(); }, QKeySequence(Qt::SHIFT | Qt::Key_Delete)));
+    m_mediaInfoAct = listAct(m_menu, QStringLiteral("Media I&nfo…"), [this] { showMediaInfo(); }, QKeySequence(Qt::CTRL | Qt::Key_I));
     listAct(m_menu, QStringLiteral("Propert&ies"), [this] { showProperties(); }, QKeySequence(Qt::ALT | Qt::Key_Return));
     listAct(m_menu, QStringLiteral("Copy Pat&h"), [this] {
         QStringList paths;
@@ -1582,6 +1597,7 @@ void ServerPage::buildMenu()
     m_hiddenAct->setChecked(m_s.serverShowHidden);
     m_hiddenAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_H));
     connect(m_hiddenAct, &QAction::toggled, this, &ServerPage::setShowHidden);
+    columnsMenu(view->addMenu(QStringLiteral("Columns in the L&ist")));
     m_parentRowAct = view->addAction(QStringLiteral("Row for the Folder Abo&ve"));
     m_parentRowAct->setCheckable(true);
     m_parentRowAct->setChecked(m_s.filesParentRow);
@@ -1621,7 +1637,9 @@ void ServerPage::buildMenu()
             };
             if (a->property("changes").toBool()) need(lockedWhy().isEmpty(), lockedWhy());
             // (QStringLiteral, not QLatin1String: the "…")
-            if (t == QLatin1String("Cut") || t == QLatin1String("Copy") || t == QLatin1String("Duplicate") || t == QStringLiteral("Rename…") ||
+            if (a == m_renameAct) a->setText(sel.size() > 1 ? QStringLiteral("&Rename…") : QStringLiteral("&Rename"));   // (several: in a window)
+            if (a == m_mediaInfoAct) need(canShowMedia(), QStringLiteral("Choose one film or sound file in the list first."));
+            if (t == QLatin1String("Cut") || t == QLatin1String("Copy") || t == QLatin1String("Duplicate") || a == m_renameAct ||
                 t == QLatin1String("Move to the Trash") || t == QStringLiteral("Download…") || t == QStringLiteral("Delete Permanently…") || t.startsWith(QLatin1String("To a .")))
                 need(!sel.isEmpty(), none);
             if (t == QLatin1String("Paste")) need(!m_clip.paths.isEmpty(), QStringLiteral("Nothing cut or copied yet."));
@@ -1632,7 +1650,7 @@ void ServerPage::buildMenu()
                 need(any, QStringLiteral("Choose an archive (.zip, .tar.gz, .7z, .rar...) first."));
             }
             if (trash && (t == QLatin1String("Cut") || t == QLatin1String("Copy") || t == QLatin1String("Paste") || t == QLatin1String("Duplicate") ||
-                          t == QStringLiteral("Rename…") || t == QLatin1String("Move to the Trash") || t.startsWith(QLatin1String("New Folder")) ||
+                          a == m_renameAct || t == QLatin1String("Move to the Trash") || t.startsWith(QLatin1String("New Folder")) ||
                           t.startsWith(QLatin1String("New Text")) || t.startsWith(QLatin1String("Upload")) || t.startsWith(QLatin1String("Download")) ||
                           t.startsWith(QLatin1String("To a .")) || t.startsWith(QLatin1String("Extract"))))
                 need(false, QStringLiteral("Not in the Trash: Restore puts items back first."));
@@ -1946,6 +1964,7 @@ void ServerPage::connectCurrent()
         log(QStringLiteral("Connected to %1%2.").arg(p.name, wayText()));
         m_home = m_conn->home();
         m_thumbs->start(m_conn);
+        m_media->start(m_conn);
         m_jobs->start();
         // Undo is for the server the work was done on.
         const QString who = QStringLiteral("%1@%2:%3").arg(p.user, p.host).arg(p.port);
@@ -2079,6 +2098,8 @@ void ServerPage::disconnect()
     m_jobs->close();
     m_searchJob = 0;
     m_thumbs->stop();
+    m_media->stop();
+    m_renaming.clear();
     m_conn->close();
     ++m_listSeq;   // a listing still on its way isn't shown any more
     ++m_previewSeq;
@@ -2296,6 +2317,7 @@ void ServerPage::openFolder(const QString& path, Nav nav)
     if (!again) {
         m_opening = seq;
         if (m_columnStop) *m_columnStop = true;
+        m_media->makeWay();
         m_wantKeys = true;
         stopSearch();
     }
@@ -2308,6 +2330,7 @@ void ServerPage::openFolder(const QString& path, Nav nav)
         QString path, error, df;
         QList<RemoteEntry> entries;
     };
+    const int reading = ++m_readings;
     m_conn->run<Listing>([path](core::SshSession& s) {
         Listing l;
         l.path = s.realPath(path, &l.error);
@@ -2326,9 +2349,10 @@ void ServerPage::openFolder(const QString& path, Nav nav)
             l.df = QString::fromUtf8(out);
         }
         return l;
-    }, [this, path, nav, seq, typed, select, again](const Listing& l) {
+    }, [this, path, nav, seq, typed, select, again, reading](Listing l) {
         if (seq != m_listSeq || !m_conn->isOpen()) return;   // another folder was asked for meanwhile
-        ++m_listSeq;
+        if (!again) ++m_listSeq;                              // (the same folder read twice in a row: the second one counts too)
+        withNewNames(l.path, reading, &l.entries);
         if (!again) opened();
         if (l.file) {   // a file's path: its folder, with the file chosen
             m_selectAfter = {baseName(path)};
@@ -2767,6 +2791,7 @@ void ServerPage::itemMenu(const QPoint& at, bool onItem)
                 add(&m, QStringLiteral("eye"), QStringLiteral("Open"), [this] { openChosen(false); }, true, {}, QKeySequence(Qt::Key_Return));
             } else if (isPlayed(sel.first())) {
                 add(&m, QStringLiteral("play"), QStringLiteral("Play"), [this] { openChosen(false); }, true, {}, QKeySequence(Qt::Key_Return));
+                add(&m, QStringLiteral("video"), QStringLiteral("Media Info…"), [this] { showMediaInfo(); }, true, {}, QKeySequence(Qt::CTRL | Qt::Key_I));
             }
             if (m_view == View::Search)
                 add(&m, QStringLiteral("folder"), QStringLiteral("Open Containing Folder"), [this, p] {
@@ -2878,7 +2903,7 @@ void ServerPage::updateButtons()
     m_detailsBtn->setEnabled(open);
     m_preview->setCommands(ready && any && !trash);
     // The quiet look's commands come up with the first item chosen.
-    const bool bar = !m_s.filesCommandRow && any && ready;
+    const bool bar = !m_s.filesCommandRow && any && ready && !(m_rename && m_rename->isOpen());
     if (bar) {
         qint64 bytes = 0;
         for (const RemoteEntry& e : sel) bytes += e.isDir ? 0 : e.size;
@@ -2975,6 +3000,7 @@ void ServerPage::resetView()
     m_table->resetColumns();   // widths, order and sort as at the start; Name fills the list again
     m_sides->reset();
     usualWidths();
+    fitMediaColumns();
     if (m_commandRowAct) {
         const QSignalBlocker a(m_commandRowAct);
         m_commandRowAct->setChecked(m_s.filesCommandRow);

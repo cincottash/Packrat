@@ -13,6 +13,7 @@
 
 #include "FileViews.h"
 #include "GoSource.h"
+#include "MediaProbe.h"
 #include "Page.h"
 #include "Player.h"
 #include "Settings.h"
@@ -21,6 +22,7 @@
 #include "core/ServerFacts.h"
 #include "core/Ssh.h"
 
+#include <QPersistentModelIndex>
 #include <QElapsedTimer>
 #include <QListWidget>
 #include <QSet>
@@ -48,6 +50,8 @@ class QPushButton;
 class QToolButton;
 class QSplitter;
 class QStackedWidget;
+class RenameInList;
+class RenameKeys;
 class RemotePreview;
 class SearchBox;
 class ServerButton;
@@ -164,7 +168,8 @@ public:
     void undo();                                              // Ctrl+Z
     QString undoText() const;                                 // what Undo would undo ("" when nothing)
     void showProperties();                                    // Alt+Enter
-    void renameSelection();                                   // F2: one, or several at once
+    void renameSelection();                                   // F2: one right in the list, or several at once in a window
+    void showMediaInfo();                                     // Media Info…: the film or the sound file that is chosen
     void newFolder();
     void newTextFile();
     void compressSelection(core::remote::ArchiveKind kind);
@@ -195,6 +200,8 @@ public:
     enum class Conflict { Ask, Replace, KeepBoth, Skip, Cancel };
     void setConflictAnswerForTests(Conflict c) { m_testConflict = c; }
     Thumbs* thumbs() const { return m_thumbs; }
+    MediaProbe* media() const { return m_media; }             // tests
+    RenameInList* renaming() const { return m_rename; }       // tests
 
 signals:
     void serversChanged();                                    // added, changed or removed (Transfer and Console list them)
@@ -320,6 +327,7 @@ private:
     QList<Conflict> askConflicts(const QList<Clash>& clashes, const QString& folder, const QString& from);   // empty: Cancel
     // What's wrong with a new name in that folder, for the window that asks for it.
     std::function<QString(const QString&)> takenHere(const QString& folder) const;
+    bool renameTo(const QList<QPair<QString, QString>>& pairs, const Picked& was, std::function<void(bool ok)> done = {});
     void problem(const QString& text);                        // something didn't work: said over the list, and in Activity
     void openTyped(const QString& text);                      // the address bar: a path, "~", a name in this folder
     QString typedPath(const QString& text) const;
@@ -335,6 +343,18 @@ private:
     void updateStatusLine();
     void schedulePreview();
     void loadPreview();
+    // What is inside the films, and the name typed in the list (ServerMedia.cpp)
+    void buildMedia();
+    void fitMediaColumns();                                   // which of the list's columns are there
+    void columnsMenu(QMenu* m);
+    void lookAtMedia();
+    MediaProbe::File mediaFile(const core::RemoteEntry& e) const;
+    void showInside();
+    void giveSampleMedia();
+    static QString playedLine(const core::RemoteEntry& e, double seconds);
+    bool canShowMedia() const;                                // one film or sound file is chosen
+    void buildRename();
+    bool renameInList(const QString& path);
     void lookAtChosen();                                      // Gallery's picture, Columns' next column
     void showTrash(const QList<core::remote::TrashItem>& items, const QString& from);
     void trashPaths(const QStringList& paths);
@@ -440,6 +460,23 @@ private:
     std::shared_ptr<std::atomic_int> m_previewNow = std::make_shared<std::atomic_int>(0);   // the item asked about: work for another one stops
     QString m_previewPath;                                    // the item in the details pane
 
+    MediaProbe* m_media = nullptr;
+    QTimer m_lookTimer;                                       // which films are in view
+    bool m_hasMedia = false;                                  // some of the folder's files are films or music
+    RenameInList* m_rename = nullptr;
+    QTimer m_followTimer;
+    QPersistentModelIndex m_renameRow;
+    void withNewNames(const QString& folder, int reading, QList<core::RemoteEntry>* entries);
+    struct NewName {
+        QString name;
+        int from = 0;                                         // the first reading that has it for sure; 0: not done on the server yet
+    };
+    QHash<QString, NewName> m_renaming;                       // typed in the list, by the old path
+    int m_readings = 0;
+    QPair<QString, QString> m_renameAgain;                    // the server refused this new name: path, name
+    RenameKeys* m_renameKeys = nullptr;                       // in the bar below ...
+    RenameKeys* m_renameKeysOver = nullptr;                   // ... and over the list, in the quiet look
+
     // The rows on top
     QWidget* m_top = nullptr;
     QFrame* m_tabRow = nullptr;
@@ -512,6 +549,8 @@ private:
     QAction* m_parentRowAct = nullptr;                        // "..": off, but for who wants it
     QAction* m_previewAct = nullptr;
     QAction* m_commandRowAct = nullptr;
+    QAction* m_mediaInfoAct = nullptr;
+    QAction* m_renameAct = nullptr;
     QAction* m_undoAct = nullptr;
     QAction* m_lockAct = nullptr;
     QList<QAction*> m_viewActs;                               // in the order of fileviews::all()

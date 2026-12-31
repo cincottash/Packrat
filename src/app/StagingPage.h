@@ -37,6 +37,7 @@ class QTableView;
 class QVBoxLayout;
 class Cards;
 class ListTable;
+class Tools;
 namespace pagetable { class EmptyText; }
 
 struct StagingRow {
@@ -102,6 +103,7 @@ private:
 class StagingPage : public Page, public GoSource {
     Q_OBJECT
 public:
+    void setTools(Tools* t) { m_tools = t; }                  // ffmpeg's ffprobe, for Media Info…
     explicit StagingPage(Settings& s, QWidget* parent = nullptr);
     ~StagingPage() override;
 
@@ -205,6 +207,7 @@ private:
     void updateImdbCard();
     void chooseMatch(const QList<int>& sourceRows);
     void rowMenu(const QPoint& pos);
+    void showMediaInfo();                                    // of the video that is chosen
     QList<int> selectedSourceRows() const;
     void downloadImdb();
     void buildImdb();
@@ -272,4 +275,5 @@ private:
     std::shared_ptr<std::atomic_bool> m_stop;
     QNetworkAccessManager* m_net = nullptr;
     bool m_imdbBusy = false;
+    Tools* m_tools = nullptr;
 };

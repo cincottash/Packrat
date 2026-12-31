@@ -35,11 +35,13 @@ class PathField;
 class SshConnection;
 class SyncFolders;
 class QTabBar;
+class Tools;
 namespace pagetable { class EmptyText; }
 
 class TransferPage : public Page, public GoSource {
     Q_OBJECT
 public:
+    void setTools(Tools* t) { m_tools = t; }                  // ffmpeg's ffprobe, for Media Info…
     explicit TransferPage(Settings& s, QWidget* parent = nullptr);
     ~TransferPage() override;
 
@@ -201,4 +203,5 @@ private:
     QPushButton* m_stopBtn = nullptr;
     QLabel* m_note = nullptr;
     QTimer m_saveTimer;
+    Tools* m_tools = nullptr;
 };

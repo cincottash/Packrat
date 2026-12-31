@@ -12,6 +12,7 @@
 #include "Player.h"
 #include "SettingsDialog.h"
 #include "MatchDialog.h"
+#include "MediaInfoDialog.h"
 #include "MenuHelp.h"
 #include "PageTable.h"
 #include "PathCells.h"
@@ -761,6 +762,8 @@ void StagingPage::buildMenu()
     m_menu->addSeparator();
     QAction* choose = m_menu->addAction(QStringLiteral("&Choose Match…"), this, [this] { chooseMatch(selectedSourceRows()); });
     choose->setShortcut(QKeySequence(QStringLiteral("Ctrl+M")));
+    QAction* info = m_menu->addAction(QStringLiteral("Media &Info…"), this, &StagingPage::showMediaInfo);
+    info->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
     m_menu->addSeparator();
     QAction* openStaging = m_menu->addAction(QStringLiteral("Open &Staging Folder"), this, [this] {
         if (QFileInfo(stagingFolder()).isDir()) QDesktopServices::openUrl(QUrl::fromLocalFile(stagingFolder()));
@@ -771,11 +774,12 @@ void StagingPage::buildMenu()
     m_menu->addSeparator();
     QAction* imdb = m_menu->addAction(QStringLiteral("Download IMDb &Titles…"), this, &StagingPage::downloadImdb);
     // Greyed-out commands say why (hovered); they work again when the menu closes.
-    connect(m_menu, &QMenu::aboutToShow, this, [this, refresh, add, choose, openStaging, openReady, imdb] {
+    connect(m_menu, &QMenu::aboutToShow, this, [this, refresh, add, choose, info, openStaging, openReady, imdb] {
         const QString busy = QStringLiteral("Wait for the files being made, or stop them.");
         menus::setAvailable(refresh, m_refreshBtn->isEnabled(), busy);
         menus::setAvailable(add, m_addBtn->isEnabled(), m_working ? busy : m_addBtn->toolTip());
         menus::setAvailable(choose, m_matchBtn->isEnabled(), m_matchBtn->toolTip());
+        menus::setAvailable(info, selectedSourceRows().size() == 1, QStringLiteral("Choose one video in the list first."));
         menus::setAvailable(m_menu->actions().at(2), m_undoBtn->isEnabled(), m_working ? busy : QStringLiteral("Nothing to undo yet."));
         const QString staging = stagingFolder();
         menus::setAvailable(openStaging, QFileInfo(staging).isDir(),
@@ -1605,6 +1609,12 @@ void StagingPage::play(const QString& path)
     m_player->goBack();
 }
 
+void StagingPage::showMediaInfo()
+{
+    const QList<int> rows = selectedSourceRows();
+    if (rows.size() == 1) MediaInfoDialog::openLocal(m_model->at(rows.first())->file.path, m_tools, this);
+}
+
 void StagingPage::rowMenu(const QPoint& pos)
 {
     const QModelIndex at = m_table->indexAt(pos);
@@ -1628,6 +1638,7 @@ void StagingPage::rowMenu(const QPoint& pos)
     QMenu m(this);
     m.setToolTipsVisible(true);
     menus::setAvailable(m.addAction(QStringLiteral("Play"), this, [this, path = first->file.path] { play(path); }), one, QStringLiteral("Choose one video to play it."));
+    menus::setAvailable(m.addAction(QStringLiteral("Media Info…"), this, [this] { showMediaInfo(); }), one, QStringLiteral("Choose one video to see what is in it."));
     m.addSeparator();
     QAction* choose = m.addAction(QStringLiteral("Choose Match…"), this, [this, rows] { chooseMatch(rows); });
     m.setDefaultAction(choose);

@@ -93,6 +93,15 @@ void Tools::ensure()
     next();
 }
 
+void Tools::fetchFfmpeg()
+{
+    if (m_busy) return;
+    m_todo = {kFfmpeg};
+    m_busy = true;
+    QDir().mkpath(m_folder);
+    next();
+}
+
 void Tools::next()
 {
     if (m_todo.isEmpty()) {

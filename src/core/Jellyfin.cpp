@@ -622,6 +622,8 @@ QString language(const QString& code)
     return l == QLocale::AnyLanguage || l == QLocale::C ? code : QLocale::languageToString(l);
 }
 
+QString pictureSize(int width, int height) { return sizeName(width, height); }
+
 QString codecName(const QString& codec)
 {
     static const QHash<QString, QString> h = {

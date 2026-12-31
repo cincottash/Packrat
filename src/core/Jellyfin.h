@@ -205,6 +205,7 @@ QString videoText(const Item& i);             // "4K HEVC, HDR, 24 Mbit/s"
 QString soundText(const Item& i);             // "English, AAC 5.1"
 QString subtitleText(const Item& i);          // "English, Spanish"; "None"
 QString codecName(const QString& codec);      // "hevc": "HEVC", "eac3": "Dolby Digital Plus"
+QString pictureSize(int width, int height);   // "4K", "1080p": by the width, a wide film has fewer lines than its name says
 QString rate(qint64 bitsPerSecond);           // "24 Mbit/s"
 // What some devices can't play as it is: "HEVC video", "DTS sound". Empty: nearly everything plays it.
 QStringList heavy(const Item& i);

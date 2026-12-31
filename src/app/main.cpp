@@ -99,7 +99,7 @@ QString guideState(const QString& name, bool open, const Settings& s, ServerPage
 
 // The pages that work with servers, made and connected to each other: the Files page's servers feed Transfer and
 // Console, and its Open Console Here opens a Console tab.
-QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube, StagingPage* staging)
+QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube, StagingPage* staging, Tools* tools = nullptr)
 {
     auto* torrents = new TorrentsPage(s);
     auto* network = new NetworkPage(s);
@@ -109,6 +109,8 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     });
     auto* server = new ServerPage(s);
     auto* transfer = new TransferPage(s);
+    transfer->setTools(tools);
+    staging->setTools(tools);
     auto* console = new ConsolePage(s);
     QObject::connect(server, &ServerPage::serversChanged, transfer, &TransferPage::serversChanged);
     QObject::connect(server, &ServerPage::serversChanged, console, &ConsolePage::serversChanged);
@@ -610,7 +612,7 @@ int main(int argc, char* argv[])
     auto* youtube = new YouTubePage(settings, engine, sample ? nullptr : &tools);
     auto* staging = new StagingPage(settings);
     MainWindow* wp = nullptr;
-    const QList<Page*> more = serverPages(settings, &wp, youtube, staging);
+    const QList<Page*> more = serverPages(settings, &wp, youtube, staging, sample ? nullptr : &tools);
     MainWindow w(settings, youtube, staging, more);
     wp = &w;
     if (sample) youtube->setChannels(core::sampleChannels(sampleDefaults(settings)));

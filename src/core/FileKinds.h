@@ -20,17 +20,7 @@ QString kindWord(const RemoteEntry& e);
 
 bool isPicture(const QString& name);    // one the apps can show (jpg, png, webp...)
 bool isText(const QString& name);       // shown in the details pane
-bool isMedia(const QString& name);      // video or sound: ffprobe knows its length
-
-// What ffprobe says about a video or a song (-show_entries format=duration:stream=codec_type,codec_name,width,height
-// -of default=nw=1).
-struct MediaFacts {
-    int seconds = 0;
-    QString video;        // "HEVC, 3840 × 2160"
-    QString sound;        // "AAC"
-    QString resolution;   // "4K", "1080p"
-};
-MediaFacts parseMedia(const QString& output);
+bool isMedia(const QString& name);      // video or sound: MediaInfo tells what is in it
 
 // "Night of the Living Dead (1968)" -> the title and "1968"; false: no year in it.
 bool splitYear(const QString& name, QString* title, QString* year);

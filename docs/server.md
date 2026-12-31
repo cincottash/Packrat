@@ -42,17 +42,38 @@ or a quiet one with just your files. In the quiet one a bar comes up when someth
 - **Drives:** every drive of the server with its free space, at the left. A new one appears by itself.
 - **Finding:** a filter as you type (Ctrl+F); Enter searches every folder below; Ctrl+H shows hidden files.
 - **Changing:** cut, copy, paste and duplicate, drag and drop onto folders, places or the path, Delete to the **Trash**
-  (with **Restore**), Shift+Delete for good, **Undo** (Ctrl+Z), renaming several files at once (F2), new folders and
-  text files, **Compress** and **Extract**. Copies, uploads and downloads run in the background, with a list of them.
+  (with **Restore**), Shift+Delete for good, **Undo** (Ctrl+Z), new folders and text files, **Compress** and
+  **Extract**. Copies, uploads and downloads run in the background, with a list of them.
+- **Renaming** (F2): the new name is typed right in the list, without the ending chosen first. Enter keeps it, Tab keeps it
+  and goes on to the next name (Shift+Tab to the one before), Esc leaves it as it was. A name that is taken is said right
+  there, and nothing is ever written over. With several chosen, F2 opens a window that renames them all at once.
+- **What is inside a film:** see [below](#media-info).
 - **Trash:** each drive has its own, as Linux desktops keep it (`.Trash-1000` at its top, `~/.local/share/Trash` for the
   home folder's drive), so deleting a season takes no time and no room elsewhere. Where the user may not make a folder at
   a drive's top there can't be one: then the app says how much would have to be copied to the system drive, and asks.
   An administrator can make it once: `sudo install -d -m 700 -o USER /DRIVE/.Trash-$(id -u USER)`.
 - **With Windows:** drop files and folders from Explorer to upload them, drag items onto Explorer to download them.
 - **Playing:** opening a film or a song plays it in Packrat, straight from the server. More: [Playing](jellyfin.md#playing).
-- **Details** (Alt+P): a picture, the text of a file, a video's length, what's in a folder and how big it is.
+- **Details** (Alt+P): a picture, the text of a file, what is inside a film, what's in a folder and how big it is.
 - **Properties** (Alt+Enter): the size of a folder and how many files it holds, dates, free space, and the permissions and
   owner, which can be changed.
+
+## Media Info
+
+In a folder with films or music the list has three more columns: **Picture** (4K, HDR10), **Sound** (TrueHD 7.1) and **Plays
+On**: how many of three kinds of devices (TV, phone, browser) play the file as it is. For the others Jellyfin converts it
+while it plays, which is a lot of work for the server. The rules are the ones of [Library Check](library-check.md). A
+right-click on the headings, or **Tools ▸ Files ▸ View ▸ Columns in the List**, turns columns off and on.
+
+**Media Info…** (Ctrl+I) shows everything about one file: size, length, container, chapters, every sound track and all
+subtitles with their languages, and what exactly each device can't play. **Copy as Text** copies it all, for a forum or a bug
+report. [Staging and Transfer](staging-and-transfer.md) have it for the files on this computer too.
+
+On a server, `ffprobe` reads the files: the one inside Jellyfin's Docker container, the one of an installed Jellyfin, or
+the one that came with ffmpeg. The app installs nothing there, and says so if there is none. Only the files in view are read, a
+few at a time and at a low priority, and only their beginning; what was found is forgotten when you disconnect. It works on
+a Read Only server too. On this computer the ffmpeg that also downloads videos from YouTube is used; if it isn't there yet,
+the window offers to download it.
 
 ## Console
 

@@ -3,6 +3,7 @@
 // only lays it out.
 #pragma once
 
+#include "core/MediaInfo.h"
 #include "core/Ssh.h"
 
 #include <QPair>
@@ -10,6 +11,7 @@
 #include <QWidget>
 
 class InsideList;
+class MediaSections;
 class QLabel;
 class QPlainTextEdit;
 class QPushButton;
@@ -24,6 +26,11 @@ public:
     void setStrip(QWidget* strip);                                 // at its top: what the panel is moved by (SidePanels)
     void showMessage(const QString& text);                         // nothing chosen, several chosen, ...
     void showItem(const core::RemoteEntry& e, const QString& name, const QStringList& chips, const Facts& facts);
+    // After showItem, for a film or a sound file: its title, "Film, 56.9 GB" under it in place of the chips, and what is in
+    // it once that is known (setMedia). picture: it has one, or it is on its way.
+    void showPlayed(const QString& title, const QString& line, bool picture);
+    void setMedia(const core::media::Info& i, const QString& line);
+    bool showsMedia() const;                                       // tests
     void setImage(const QPixmap& img);                             // its picture
     void setText(const QString& text);                             // the start of a text file
     void addChip(const QString& text);
@@ -41,6 +48,7 @@ signals:
     void openWanted();
     void downloadWanted();
     void moreWanted(const QPoint& globalPos);
+    void mediaInfoWanted();
     void insideOpened(const QString& name);                        // a double click on a folder's item in "Inside"
 
 protected:
@@ -50,14 +58,19 @@ protected:
 private:
     void placePicture();
     void writeFacts();
+    void signPlay();
     QScrollArea* m_area;   // all of it: in a low window it scrolls, so nothing is cut off
     QLabel* m_picture;
     QLabel* m_name;
     QWidget* m_chipRow;
+    QLabel* m_line;                                                // "Film, 56.9 GB, 1:53:07"
+    MediaSections* m_media;
+    QLabel* m_factsTitle;
     QList<QLabel*> m_chips;
     QWidget* m_commands;
     QPushButton* m_open;
     QPushButton* m_download;
+    QPushButton* m_mediaInfo;
     ToolIcon* m_more;
     QLabel* m_facts;
     QLabel* m_message;
@@ -68,4 +81,5 @@ private:
     core::RemoteEntry m_entry;
     QString m_nameText;
     Facts m_factList;
+    bool m_played = false, m_hasPicture = true;
 };

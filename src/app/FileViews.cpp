@@ -1,9 +1,14 @@
 #include "FileViews.h"
 
+#include "DashParts.h"
 #include "FileIcons.h"
+#include "MediaProbe.h"
+#include "TerminalScreen.h"
 #include "Thumbs.h"
 #include "core/FileKinds.h"
 #include "core/Format.h"
+#include "core/LibraryCheck.h"
+#include "core/MediaInfo.h"
 #include "core/NaturalOrder.h"
 #include "core/RemoteOps.h"
 
@@ -314,6 +319,63 @@ QString RemoteModel::pathAt(int row) const
 int RemoteModel::rowCount(const QModelIndex& parent) const { return parent.isValid() ? 0 : int(m_entries.size()) + (m_parentRow ? 1 : 0); }
 int RemoteModel::columnCount(const QModelIndex& parent) const { return parent.isValid() ? 0 : ColumnCount; }
 
+bool RemoteModel::hasMedia() const
+{
+    return std::any_of(m_entries.cbegin(), m_entries.cend(), [](const RemoteEntry& e) {
+        const files::Kind k = files::kindOf(e);
+        return !e.isDir && !e.broken && (k == files::Kind::Video || k == files::Kind::Music);
+    });
+}
+
+void RemoteModel::setName(const QString& path, const QString& name)
+{
+    for (int r = 0; r < rowCount(); ++r) {
+        if (isParent(r) || pathAt(r) != path) continue;
+        QString& n = m_entries[entryIndex(r)].name;
+        n = n.left(n.lastIndexOf(QLatin1Char('/')) + 1) + name;
+        emit dataChanged(index(r, 0), index(r, ColumnCount - 1));
+        return;
+    }
+}
+
+void RemoteModel::mediaChanged()
+{
+    if (rowCount() > 0) emit dataChanged(index(0, Picture), index(rowCount() - 1, PlaysOn), {Qt::DisplayRole});
+}
+
+// What is inside a film: "4K, HDR10", "TrueHD 7.1", "2 of 3".
+QVariant RemoteModel::media(const RemoteEntry& e, const QModelIndex& index, int role) const
+{
+    if (role != Qt::DisplayRole && role != Qt::ToolTipRole && role != SortRole && role != ToneRole) return {};
+    const files::Kind k = files::kindOf(e);
+    if (!m_media || e.isDir || e.broken || (k != files::Kind::Video && k != files::Kind::Music)) return {};
+    const MediaProbe::File f{pathAt(index.row()), e.size, e.modified.toSecsSinceEpoch()};
+    const core::media::Brief* b = m_media->brief(f);
+    const int c = index.column();
+    if (role == SortRole) return !b || !b->ok ? QVariant() : c == Picture ? QVariant(b->pixels) : c == Sound ? QVariant(b->sound.toLower()) : QVariant(b->playing);
+    if (!b) return role == Qt::DisplayRole && m_media->pending(f) ? QVariant(QStringLiteral("…")) : QVariant();
+    if (role == Qt::DisplayRole) {
+        if (!b->ok) return QStringLiteral("–");
+        const QString text = c == Picture ? b->picture : c == Sound ? b->sound : QStringLiteral("%1 of %2").arg(b->playing).arg(b->of);
+        return text.isEmpty() ? QStringLiteral("–") : text;
+    }
+    if (role == ToneRole) return c != PlaysOn || !b->ok ? QVariant() : b->playing == b->of ? QStringLiteral("ok") : b->playing > 0 ? QStringLiteral("warn") : QStringLiteral("err");
+    const core::media::Info* i = m_media->known(f);
+    if (!i->ok()) return i->why;
+    QStringList l;
+    if (c == PlaysOn) {
+        for (const core::check::Plays& p : i->plays()) l << QStringLiteral("%1: %2").arg(core::check::deviceName(p.device), p.whole() ? QStringLiteral("plays it as it is") : p.why());
+    } else {
+        for (const core::media::Track& t : i->of(c == Picture ? core::media::Track::Picture : core::media::Track::Sound)) {
+            const QString text = core::media::trackText(*i, t);
+            l << (c == Picture ? text : QStringLiteral("%1: %2").arg(core::media::languageOf(t), text));
+        }
+        constexpr int kMost = 12;
+        if (l.size() > kMost) l = l.mid(0, kMost) << QStringLiteral("and %1 more").arg(l.size() - kMost);
+    }
+    return l.join(QLatin1Char('\n'));
+}
+
 QVariant RemoteModel::data(const QModelIndex& index, int role) const
 {
     if (isParent(index.row())) {   // ".."
@@ -337,7 +399,9 @@ QVariant RemoteModel::data(const QModelIndex& index, int role) const
     const RemoteEntry* e = at(index.row());
     if (!e) return {};
     const int i = entryIndex(index.row());
+    if (index.column() >= Picture && role < IsDirRole && role != Qt::TextAlignmentRole && !e->closed) return media(*e, index, role);
     switch (role) {
+    case ToneRole: return index.column() >= Picture ? media(*e, index, role) : QVariant();
     case Qt::DisplayRole:
         switch (index.column()) {
         case Name: return baseName(e->name);   // (of what a search found: its folder has a column of its own)
@@ -388,11 +452,15 @@ QVariant RemoteModel::headerData(int section, Qt::Orientation o, int role) const
         case Size: return QStringLiteral("Size");
         case Modified: return m_timeHeader;
         case Kind: return m_kindHeader;
+        case Picture: return QStringLiteral("Picture");
+        case Sound: return QStringLiteral("Sound");
+        case PlaysOn: return QStringLiteral("Plays On");
         }
     }
+    if (role == Qt::ToolTipRole && section == PlaysOn) return QStringLiteral("How many of three kinds of devices play it as it is: a TV, a phone, and a browser.");
     if (role == Qt::TextAlignmentRole) return int((section == Size ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter);
     // The first click on a heading: the largest and newest first, names and types A to Z.
-    if (role == Qt::InitialSortOrderRole) return int(section == Size || section == Modified ? Qt::DescendingOrder : Qt::AscendingOrder);
+    if (role == Qt::InitialSortOrderRole) return int(section == Size || section == Modified || section == Picture ? Qt::DescendingOrder : Qt::AscendingOrder);
     return {};
 }
 
@@ -407,6 +475,11 @@ bool RemoteSort::lessThan(const QModelIndex& a, const QModelIndex& b) const
     if (!x || !y) return QSortFilterProxyModel::lessThan(a, b);
     const int byName = core::naturalCompare(baseName(x->name), baseName(y->name));
     if (a.column() == RemoteModel::Name) return byName < 0;
+    if (a.column() >= RemoteModel::Picture) {   // what isn't known is last, whichever way it is sorted
+        const bool ka = a.data(RemoteModel::SortRole).isValid(), kb = b.data(RemoteModel::SortRole).isValid();
+        if (ka != kb) return sortOrder() == Qt::AscendingOrder ? ka : kb;
+        if (!ka) return sortOrder() == Qt::AscendingOrder ? byName < 0 : byName > 0;
+    }
     const bool less = QSortFilterProxyModel::lessThan(a, b);
     if (less || QSortFilterProxyModel::lessThan(b, a)) return less;
     return sortOrder() == Qt::AscendingOrder ? byName < 0 : byName > 0;   // the same type, size or time: A to Z either way
@@ -535,6 +608,7 @@ namespace {
 
 constexpr int kRowPad = 12;        // before the picture, and at the end of a row
 constexpr int kActionSize = 30;    // a button in the row under the pointer
+constexpr int kSign = 22;          // the sign before "2 of 3", with its gap
 
 // The cells' contents; the rows' backgrounds are the table's.
 class DetailsDelegate : public QStyledItemDelegate {
@@ -545,7 +619,7 @@ public:
     {
         const QFontMetrics fm(o.font);
         const int text = fm.horizontalAdvance(i.data(Qt::DisplayRole).toString());
-        return QSize(text + (i.column() == RemoteModel::Name ? kRowPad + 34 + 10 : 20), 44);
+        return QSize(text + (i.column() == RemoteModel::Name ? kRowPad + 34 + 10 : i.column() == RemoteModel::PlaysOn ? 20 + kSign : 20), 44);
     }
 
     void paint(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override
@@ -565,7 +639,14 @@ public:
             const int right = i.column() == RemoteModel::Size ? 10 : 6;
             p->setPen(pal.color(selected ? QPalette::Text : QPalette::PlaceholderText));
             p->setFont(o.font);
-            const QRect t = r.adjusted(10, 0, -right, 0);
+            QRect t = r.adjusted(10, 0, -right, 0);
+            if (const QString tone = i.data(RemoteModel::ToneRole).toString(); !tone.isEmpty()) {
+                const QColor plain = dash::tone(pal, tone);
+                const QColor ink = selected ? TerminalScreen::readable(plain, fileviews::chosenColor(pal)) : plain;   // (yellow on a light theme's chosen row)
+                icons::paint(p, tone == QLatin1String("ok") ? QStringLiteral("check") : QStringLiteral("alert"), QRectF(t.left(), t.center().y() - 7.5, 16, 16), ink);
+                p->setPen(ink);
+                t.setLeft(t.left() + kSign);
+            }
             p->drawText(t, i.data(Qt::TextAlignmentRole).toInt(), QFontMetrics(o.font).elidedText(i.data().toString(), Qt::ElideRight, t.width()));
             p->restore();
             return;
@@ -666,6 +747,14 @@ QRect RemoteTable::handleRect(int row) const
     if (selectionModel()->isRowSelected(row, {})) f.setWeight(QFont::DemiBold);
     const int wide = kRowPad + 28 + 9 + QFontMetrics(f).horizontalAdvance(name.data().toString()) + 6;
     return QRect(cell.left(), cell.top(), qMin(cell.width(), wide), cell.height());
+}
+
+QRect RemoteTable::nameRect(int row) const
+{
+    const QModelIndex name = model() ? model()->index(row, RemoteModel::Name) : QModelIndex();
+    if (!name.isValid()) return {};
+    const QRect cell = visualRect(name);
+    return QRect(cell.left() + kRowPad + 28 + 9, cell.top(), cell.width() - kRowPad - 28 - 9 - 8, cell.height());
 }
 
 bool RemoteTable::viewportEvent(QEvent* e)
@@ -978,6 +1067,19 @@ QRect RemoteGrid::tickRect(const QModelIndex& i) const
     const QRect pic = pictureRect(visualRect(i));
     const int d = m_level == FileView::Small ? 20 : 24;
     return QRect(pic.right() - d - 4, pic.top() + 5, d, d);
+}
+
+QRect RemoteGrid::nameRect(const QModelIndex& i) const
+{
+    if (!i.isValid() || m_shape == Shape::Strip) return {};
+    const QRect cell = visualRect(i);
+    if (m_shape == Shape::Icons) {   // (paintTile)
+        const QRect pic = pictureRect(cell);
+        return QRect(pic.left() + 2, pic.bottom() + 7, pic.width() - 4, QFontMetrics(font()).height());
+    }
+    const bool column = m_shape == Shape::Column;   // (paintRow)
+    const int left = cell.left() + (column ? 8 : 2) + 10 + 18 + 9;
+    return QRect(left, cell.top(), cell.right() - (column ? 8 : 6) - 10 - left, cell.height());
 }
 
 int RemoteGrid::columns() const
@@ -1298,6 +1400,7 @@ void RemoteGrid::paintTile(QPainter* p, const QStyleOptionViewItem& o, const QMo
             under = e->broken ? QStringLiteral("Broken Link") : e->isDir ? core::fmt::when(e->modified) : core::fmt::size(e->size);
         }
     }
+    if (m_typed.isValid() && m_typed == i) return;
     const QStringList& marks = static_cast<const RemoteSort*>(i.model())->files()->marks();
     const QColor mark = icons::colorOf(files::Kind::Folder, pal);
     QFont bold = font();

@@ -44,6 +44,7 @@ void fields(Settings& s, F&& f)
     f("files_icon_view", s.filesIconView);
     f("files_list_view", s.filesListView);
     f("files_folder_views", s.filesFolderViews);
+    f("files_columns_off", s.filesColumnsOff);
     f("files_tabs", s.filesTabs);
     f("files_tab", s.filesTab);
     f("files_tabs_server", s.filesTabsServer);
@@ -313,6 +314,7 @@ void Settings::resetView()
     filesListView = d.filesListView;
     filesFolderViews.clear();
     filesParentRow = d.filesParentRow;
+    filesColumnsOff.clear();
     filesActivity = d.filesActivity;
     lockCards = d.lockCards;
     lockedCards = d.lockedCards;

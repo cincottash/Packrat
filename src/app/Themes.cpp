@@ -287,6 +287,10 @@ QLineEdit#goField, QLineEdit#goField:focus { border: none; background: transpare
 QListView#goList { background: transparent; border: none; }
 QLabel#goWords { color: @muted; background: transparent; }
 QLabel#goWords:disabled, QLabel#keyHint:disabled { color: @unusable; }
+/* A name typed in the list (RenameInList), and what is wrong with it */
+QLineEdit#renameField { border: 1px solid @accent; border-radius: 5px; padding: 0 6px; }
+QLineEdit#renameField[tone="err"] { border-color: @err; }
+QLabel#renameProblem { color: @err; background: @card; border: 1px solid @err; border-radius: 5px; padding: 5px 9px; }
 QLabel#keyHint { color: @muted; background: @card; border: 1px solid @border; border-radius: 4px; padding: 0 5px; font-size: 8.5pt; }
 QFrame#pathBar { border-radius: 8px; }
 QFrame#pathBar[quiet="true"] { background: transparent; border: none; }
