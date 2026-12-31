@@ -937,6 +937,7 @@ bool DashGrid::eventFilter(QObject* o, QEvent* e)
         else QTimer::singleShot(0, this, [this, id] { if (m_cards.contains(id)) placeDots(id); });   // (its head is laid out after this)
     } else if (t == QEvent::Enter || t == QEvent::Leave) {
         if (!corner) updateCard(id);
+        if (t == QEvent::Enter) leaveEvent(nullptr);     // from the gap into a card: no Leave comes for the grid itself
     } else if (t == QEvent::ContextMenu && !corner) {
         QMenu* m = menuFor(id, this);
         m->setAttribute(Qt::WA_DeleteOnClose);

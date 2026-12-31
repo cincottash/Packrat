@@ -586,10 +586,10 @@ void SpacePage::makeBoards()
     m_mapHead->setObjectName(QStringLiteral("spaceMapHead"));
     m_filesHead = new SpaceHead;
     m_filesHead->setObjectName(QStringLiteral("spaceFilesHead"));
-    DashGrid::Kind k{.id = QStringLiteral("folders"), .name = QStringLiteral("Folders"), .usual = QRect(0, 0, 167, 52), .least = QSize(70, 18),
+    DashGrid::Kind k{.id = QStringLiteral("folders"), .name = QStringLiteral("Folders"), .usual = QRect(0, 0, 167, 52), .least = QSize(70, 24),
                      .fill = [this](QVBoxLayout* b) { b->addWidget(m_folders); }, .tip = QStringLiteral("Every folder and file with its size, as a tree."), .folds = true};
     m_treeBoard->add(k);
-    m_treeBoard->add({.id = QStringLiteral("types"), .name = QStringLiteral("File Types"), .usual = QRect(167, 0, 73, 52), .least = QSize(48, 18),
+    m_treeBoard->add({.id = QStringLiteral("types"), .name = QStringLiteral("File Types"), .usual = QRect(167, 0, 73, 52), .least = QSize(48, 24),
                       .fill = [this](QVBoxLayout* b) { b->addWidget(m_types); }, .tip = QStringLiteral("What the films, pictures and backups take up, each type with its color in the map."), .folds = true});
     m_treeBoard->add({.id = QStringLiteral("map"), .name = QStringLiteral("Tree Map"), .usual = QRect(0, 52, 240, 44), .least = QSize(70, 18),
                       .fill = [this](QVBoxLayout* b) { b->addWidget(m_map); }, .tip = QStringLiteral("Every file as a block: as large as it is, in the color of its type."),
