@@ -27,6 +27,7 @@
 #include <QPainter>
 #include <QPointer>
 #include <QScrollBar>
+#include <QStackedWidget>
 #include <QTimer>
 
 #include <memory>
