@@ -37,8 +37,9 @@ console
 docker
 pc: group: The Phone App | phone | Everything on the phone
 phone-app
-pc: group: Settings and Shortcuts | settings | Themes, keys, your data
+pc: group: Settings and Shortcuts | settings | Themes, keys, jobs, your data
 settings
+jobs
 phone: group: Settings | settings | Lock, background, themes
 phone-settings
 group: Solve a Problem

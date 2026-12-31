@@ -116,6 +116,7 @@ const QHash<QString, QString>& all()
         {QStringLiteral("phone"), QStringLiteral("M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2")},
         {QStringLiteral("sliders"), QStringLiteral("M4 8h8M18 8h2M4 16h2M12 16h8M15 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM9 13.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z")},
         {QStringLiteral("settings"), QStringLiteral("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1")},
+        {QStringLiteral("sliders"), QStringLiteral("M3 8h9M18 8h3M15 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 16h3M12 16h9M9 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z")},
         {QStringLiteral("tip"), QStringLiteral("M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0c-.5.5-.5 1-.5 1.5v1.5H9v-1.5c0-.5 0-1-.5-1.5z")},
     };
     return h;

@@ -8,6 +8,7 @@
 #include "FileJobs.h"
 #include "Bubble.h"
 #include "FilesChrome.h"
+#include "Jobs.h"
 #include "LayoutWatch.h"
 #include "MediaProbe.h"
 #include "MenuHelp.h"
@@ -323,6 +324,17 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     });
     connect(m_jobs, &FileJobs::changed, this, [this] {
         if (m_ready) updateButtons();
+        reportJobs();
+    });
+    connect(m_jobs, &FileJobs::moved, this, &ServerPage::reportJobs);
+    connect(m_jobs, &FileJobs::ended, this, [this](const FileJobs::Job& j, bool stopped, const QString& wrong) {
+        const QString id = jobId(j.id);
+        // "Couldn't upload Faust to Movies. Not enough room": the row's title says the first half already.
+        const QString about = j.what.section(QLatin1Char(' '), 1) + QStringLiteral(". ");
+        const qsizetype at = wrong.indexOf(about);
+        if (!wrong.isEmpty()) Jobs::it()->failed(id, at >= 0 ? wrong.mid(at + about.size()) : wrong);
+        else if (stopped) Jobs::it()->drop(id);
+        else Jobs::it()->done(id, (j.total > 0 ? core::fmt::size(j.total) + QStringLiteral(", ") : QString()) + (j.total > 0 ? QStringLiteral("on ") : QStringLiteral("On ")) + m_conn->profile().name);
     });
     connect(m_thumbs, &Thumbs::arrived, this, [this](const QString& path) {
         if (m_fileView == FileView::Details) m_table->viewport()->update();
@@ -3044,8 +3056,48 @@ void ServerPage::saveState()
     m_s.filesInnerSplit = m_inner->saveState();
 }
 
+// Its own in the kept list too, where those of the last days are.
+QString ServerPage::jobId(int id)
+{
+    static const QString start = QString::number(QDateTime::currentSecsSinceEpoch(), 36);
+    return QStringLiteral("files/%1-%2").arg(start).arg(id);
+}
+
+// Those that take a moment only (a new name, the Trash, a small copy) aren't worth a line there.
+void ServerPage::reportJobs()
+{
+    QList<Jobs::Job> l;
+    const QString server = m_conn->profile().name;
+    for (const FileJobs::Job& f : m_jobs->jobs()) {
+        if (f.quick) continue;
+        Jobs::Job j;
+        j.id = jobId(f.id);
+        j.page = key();
+        j.icon = f.icon;
+        j.title = f.what;
+        j.server = f.onPc || f.place.isEmpty() ? QString() : server;
+        j.place = f.place;
+        if (f.running) {
+            j.detail = QStringLiteral("On %1").arg(server);
+            if (f.stopping) j.detail = QStringLiteral("Stopping…");
+            else if (f.speed > 0) {
+                j.detail += QStringLiteral(", ") + core::fmt::speed(f.speed);
+                j.left = qint64(double(f.total - f.done) / f.speed);
+            }
+            j.share = f.share();
+        } else {
+            j.state = Jobs::State::Waiting;
+            j.detail = QStringLiteral("Starts when the job before it is done");
+        }
+        if (!f.stopping) j.stop = [this, id = f.id] { m_jobs->stop(id); };
+        l << j;
+    }
+    Jobs::it()->all(this, QStringLiteral("files/"), l);
+}
+
 void ServerPage::problem(const QString& text)
 {
+    m_jobs->wentWrong(text);
     fail(text);
 }
 

@@ -181,6 +181,8 @@ private:
     QRect fieldAt(const QWidget* field, const QWidget* button) const;
     void useFolder(const QString& clean);                 // as the staging folder
     void takenIn(const core::ReadyResult& res, int files);
+    void reportJob(double share, const QString& file);   // the files being copied or added, in the window's list of jobs
+    void reportImdb(double share, const QString& detail);
     void halvesChanged();                                 // a torrent's file is complete now, or a new one has begun
     QSet<QString> m_wereHalf;                             // before that: the ones that are complete now are said once it is read
     bool m_readAgain = false;                             // ... while files were made: read once that is done

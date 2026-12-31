@@ -108,6 +108,8 @@ private:
     bool takesOut() const;                  // Take Sent Files Out is ticked
     void keepSent(const QString& from);     // remembers what has arrived, and takes away the folders this has emptied
     void saySpeed(qint64 done, double speed, qint64 left);   // the line under the progress bar; left: seconds, -1: not known
+    void reportJob(qint64 left = -1);       // the run, in the window's list of jobs
+    QString jobId() const { return QStringLiteral("transfer/") + (m_runFrom + QLatin1Char('>') + m_runTo).left(300); }
     void idle();                            // PROGRESS speaks of no transfer any more
     const core::SshProfile* server() const;
     bool withRsync() const;

@@ -8,6 +8,7 @@
 #include "FileDrop.h"
 #include "HalfFiles.h"
 #include "JellyfinPlaces.h"
+#include "Jobs.h"
 #include "ListTable.h"
 #include "Player.h"
 #include "SettingsDialog.h"
@@ -913,6 +914,7 @@ void StagingPage::takeIn(const QStringList& files, bool ask)
     m_note->clear();
     updateButtons();
     log(QStringLiteral("Copying %1 to %2…").arg(count, QDir::toNativeSeparators(folder)));
+    reportJob(0, QFileInfo(items.first().source).fileName());
     const auto stop = m_stop;
     QPointer<StagingPage> self(this);
     QThread* t = QThread::create([self, items, stop] {
@@ -922,6 +924,7 @@ void StagingPage::takeIn(const QStringList& files, bool ask)
                 if (!self) return;
                 self->m_progress->setValue(permille);
                 self->m_note->setText(core::fmt::breakable(file));
+                self->reportJob(permille / 1000.0, file);
             }, Qt::QueuedConnection);
             return !*stop;
         });
@@ -931,8 +934,38 @@ void StagingPage::takeIn(const QStringList& files, bool ask)
     t->start();
 }
 
+// Which of the two it is, is known by m_copying. Without a Pause: the copy has none.
+void StagingPage::reportJob(double share, const QString& file)
+{
+    if (!m_working) return;
+    Jobs::Job j;
+    j.id = m_copying ? QStringLiteral("staging/copy") : QStringLiteral("staging/ready");
+    j.page = key();
+    j.icon = m_copying ? QStringLiteral("copy") : QStringLiteral("save");
+    j.title = m_copying ? QStringLiteral("Copying into the Staging Folder") : QStringLiteral("Adding to the Ready Folder");
+    j.detail = file;
+    j.share = share;
+    j.stop = [this] { m_stopBtn->click(); };
+    j.stopTip = QStringLiteral("Stop after the file being copied. What is made so far stays.");
+    Jobs::it()->set(this, j);
+}
+
+void StagingPage::reportImdb(double share, const QString& detail)
+{
+    Jobs::Job j;
+    j.id = QStringLiteral("tools/imdb");
+    j.page = key();
+    j.icon = QStringLiteral("download");
+    j.title = QStringLiteral("IMDb Titles");
+    j.detail = detail;
+    j.share = share;
+    j.again = [this] { downloadImdb(); };
+    Jobs::it()->set(this, j);
+}
+
 void StagingPage::takenIn(const core::ReadyResult& res, int files)
 {
+    const QString job = QStringLiteral("staging/copy");
     m_working = m_copying = false;
     m_progress->hide();
     m_note->clear();
@@ -944,12 +977,15 @@ void StagingPage::takenIn(const core::ReadyResult& res, int files)
             for (const QString& e : res.errors.mid(0, 10)) log(e);
             why = QStringLiteral("Activity says why.");
         }
+        Jobs::it()->failed(job, QStringLiteral("%1 of %2 couldn't be copied. %3").arg(core::fmt::count(res.failed), count(files), res.failed > 1 ? QStringLiteral("Activity on the Staging page says why.") : why));
         fail(QStringLiteral("%1 of %2 couldn't be copied. %3").arg(core::fmt::count(res.failed), count(files), why));
     } else if (res.stopped) {
+        Jobs::it()->drop(job);
         const QString text = QStringLiteral("Stopped: %1 of %2 copied into the staging folder.").arg(core::fmt::count(came), count(files));
         log(text);
         tell(text, QStringLiteral("warn"));
     } else {
+        Jobs::it()->done(job, count(came));
         const QString text = QStringLiteral("%1 copied into the staging folder.").arg(count(came));
         log(text);
         tell(text, QStringLiteral("ok"));
@@ -1093,10 +1129,16 @@ void StagingPage::onScanned(int generation, const QList<StagingRow>& rows)
     }
     m_table->verticalScrollBar()->setValue(scroll);
     int needs = 0, fresh = 0;
+    QStringList unknown;                                       // came since the last look, and no title was found for them
     for (const StagingRow& r : std::as_const(m_model->rows())) {
         needs += r.state == StagingRow::NeedsMatch;
-        fresh += !before.contains(r.file.path);
+        if (before.contains(r.file.path)) continue;
+        ++fresh;
+        if (r.state == StagingRow::NeedsMatch) unknown << QFileInfo(r.file.path).fileName();
     }
+    if (m_quiet && !unknown.isEmpty())
+        Jobs::it()->look(key(), unknown.size() == 1 ? QStringLiteral("1 new video needs a match") : QStringLiteral("%1 new videos need a match").arg(core::fmt::count(unknown.size())),
+                         (unknown.size() > 3 ? unknown.mid(0, 2) << QStringLiteral("and %1 more").arg(core::fmt::count(unknown.size() - 2)) : unknown).join(QLatin1Char('\n')));
     if (!m_quiet)
         log(QStringLiteral("%1 in %2%3.")
                 .arg(core::fmt::countOf(rows.size(), QStringLiteral("video"), QStringLiteral("videos")), QDir::toNativeSeparators(stagingFolder()))
@@ -1761,6 +1803,7 @@ void StagingPage::addToReady(bool ask, const QList<int>& only)
     m_progress->show();
     m_note->clear();
     updateButtons();
+    reportJob(0, QFileInfo(items.first().source).fileName());
     log(videos + subtitles > 0 ? QStringLiteral("Adding %1 to %2…").arg(videosAnd(videos, subtitles), QDir::toNativeSeparators(ready))
                                : QStringLiteral("Giving new names in %1…").arg(QDir::toNativeSeparators(ready)));
     const auto stop = m_stop;
@@ -1772,6 +1815,7 @@ void StagingPage::addToReady(bool ask, const QList<int>& only)
                 if (!self) return;
                 self->m_progress->setValue(permille);
                 self->m_note->setText(core::fmt::breakable(file));
+                self->reportJob(permille / 1000.0, file);
             }, Qt::QueuedConnection);
             return !*stop;
         });
@@ -1833,16 +1877,20 @@ void StagingPage::runDone(const core::ReadyResult& res, const QList<core::ReadyI
             for (const QString& e : res.errors.mid(0, 10)) log(e);
         if (res.errors.size() > 10 && reasons.size() > 1) log(QStringLiteral("… and %1 more: the Status column has every reason.").arg(res.errors.size() - 10));
         const QString why = reasons.size() == 1 ? QStringLiteral(" %1").arg(reasons.first()) : QStringLiteral(" The Status column says why.");
+        Jobs::it()->failed(QStringLiteral("staging/ready"), QStringLiteral("%1 of %2 couldn't be added.").arg(core::fmt::count(res.failed), core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files")))
+                                                                + (reasons.size() == 1 ? why : QStringLiteral(" The list on the Staging page says why.")));
         if (!parts.isEmpty()) log(QStringLiteral("Done: %1.").arg(parts.join(QStringLiteral(", "))));
         fail(parts.isEmpty() ? (wanted == 1 && failed == 1 ? QStringLiteral("The video couldn't be added.") : QStringLiteral("None of the %1 could be added.").arg(core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files")))) + why
                              : res.failed == 1 ? QStringLiteral("%1 couldn't be added.").arg(core::fmt::breakable(res.errors.value(0).section(QStringLiteral(": "), 0, 0)))
                              : QStringLiteral("%1 of %2 couldn't be added.").arg(core::fmt::count(res.failed), core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files"))) + why);
     } else if (res.stopped) {
+        Jobs::it()->drop(QStringLiteral("staging/ready"));
         const QString text = QStringLiteral("Stopped: %1. The rest can be added later.").arg(parts.join(QStringLiteral(", ")));
         log(text);
         tell(text, QStringLiteral("warn"));
     } else {
         const QString text = parts.join(QStringLiteral(", ")) + QLatin1Char('.');
+        Jobs::it()->done(QStringLiteral("staging/ready"), text.left(1).toUpper() + text.mid(1, text.size() - 2));
         log(QStringLiteral("Done: %1%2").arg(text, how));
         tell(text.left(1).toUpper() + text.mid(1), QStringLiteral("ok"), QStringLiteral("Open Transfer"), [this] { emit pageWanted(QStringLiteral("transfer")); });
     }
@@ -2028,6 +2076,8 @@ void StagingPage::downloadImdb()
         QNetworkReply* reply = m_net->get(req);
         connect(reply, &QNetworkReply::readyRead, this, [reply, out] { out->write(reply->readAll()); });
         connect(reply, &QNetworkReply::downloadProgress, this, [this, i, files](qint64 got, qint64 total) {
+            reportImdb(total > 0 ? (i * 0.15 + (i ? 0.85 : 0.15) * double(got) / double(total)) * 0.8 : -1,   // (the second one is much bigger)
+                       total > 0 ? QStringLiteral("Title list, %1 of %2").arg(core::fmt::size(got), core::fmt::size(total)) : QStringLiteral("Title list, %1").arg(core::fmt::size(got)));
             m_imdbStatus->setText(total > 0 ? QStringLiteral("Downloading %1 (%2 of 2): %3 of %4").arg(QUrl(files.at(i).first).fileName()).arg(i + 1).arg(core::fmt::size(got), core::fmt::size(total))
                                             : QStringLiteral("Downloading %1 (%2 of 2): %3").arg(QUrl(files.at(i).first).fileName()).arg(i + 1).arg(core::fmt::size(got)));
         });
@@ -2051,11 +2101,13 @@ void StagingPage::downloadImdb()
         });
     };
     log(QStringLiteral("Downloading IMDb's title list…"));
+    reportImdb(-1, QStringLiteral("Title list"));
     (*next)(0);
 }
 
 void StagingPage::imdbFailed(const QString& why)
 {
+    Jobs::it()->failed(QStringLiteral("tools/imdb"), why, QStringLiteral("IMDb's title list isn't there"));
     m_imdbBusy = false;
     m_imdbBtn->setEnabled(true);
     m_imdbError = why;
@@ -2071,6 +2123,7 @@ void StagingPage::buildImdb()
     const QString db = imdbDb();
     QPointer<StagingPage> self(this);
     m_imdbStatus->setText(QStringLiteral("Preparing the title list…"));
+    reportImdb(-1, QStringLiteral("Preparing the title list"));
     QThread* t = QThread::create([self, basics, ratings, db] {
         QString error;
         const bool ok = core::ImdbIndex::build(basics, ratings, db, [self](const QString& text) {
@@ -2085,6 +2138,7 @@ void StagingPage::buildImdb()
             self->m_imdbBusy = false;
             self->m_imdbBtn->setEnabled(true);
             self->updateImdbCard();
+            Jobs::it()->done(QStringLiteral("tools/imdb"), QStringLiteral("Title list, ready to use"));
             self->log(QStringLiteral("IMDb's title list is ready: matching again."));
             self->tell(QStringLiteral("IMDb's title list is ready."), QStringLiteral("ok"));
             emit self->statusChanged();

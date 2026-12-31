@@ -8,6 +8,7 @@
 #include "FileDialogs.h"
 #include "FileDrop.h"
 #include "HalfFiles.h"
+#include "Jobs.h"
 #include "ListTable.h"
 #include "MediaInfoDialog.h"
 #include "MenuHelp.h"
@@ -178,6 +179,7 @@ TransferPage::TransferPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     });
     connect(m_sync, &SyncFolders::changed, this, &TransferPage::saveSettingsSoon);
     connect(m_sync, &SyncFolders::serversWanted, this, &TransferPage::serversWanted);
+    connect(m_sync, &SyncFolders::wanted, this, [this] { showTab(1); });
     connect(m_sync, &SyncFolders::stateChanged, this, [this] {
         nameTabs();
         emit statusChanged();
@@ -1027,6 +1029,45 @@ void TransferPage::saySpeed(qint64 done, double speed, qint64 left)
     if (speed > 0) text += QStringLiteral(" · %1").arg(core::fmt::speed(speed));
     if (speed > 0 && left >= 0) text += QStringLiteral(" · %1 left").arg(core::fmt::timeLeft(left));
     m_stats->setText(text);
+    reportJob(left);
+}
+
+// A preview isn't a job: it only looks. There is no Pause either: Stop, and the next run goes on from there.
+void TransferPage::reportJob(qint64 left)
+{
+    if (!m_running || m_dryRun) return;
+    QStringList all;
+    int there = 0;
+    for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+        const QString st = statusOf(i);
+        if (isHalf(st)) continue;
+        all << pathOf(i);
+        there += hasArrived(st);
+    }
+    const bool toServer = m_toServer->isChecked();
+    Jobs::Job j;
+    j.id = jobId();
+    j.page = key();
+    j.icon = toServer ? QStringLiteral("upload") : QStringLiteral("copy");
+    j.title = core::jobs::titleOf(all);
+    const QString to = toServer && server() ? server()->name : QFileInfo(target()).fileName().isEmpty() ? QDir::toNativeSeparators(target()) : QFileInfo(target()).fileName();
+    QStringList l{all.size() == 1 ? QStringLiteral("To %1").arg(to) : QStringLiteral("%1 of %2 to %3").arg(core::fmt::count(there), files(all.size()), to)};
+    if (m_speed > 0) l << core::fmt::speed(m_speed);
+    j.detail = l.join(QStringLiteral(", "));
+    j.share = m_goal > 0 ? qBound(0.0, double(m_sent) / double(m_goal), 1.0) : -1;
+    j.left = m_speed > 0 ? left : -1;
+    const QString folder = core::jobs::commonFolder(all);
+    j.server = toServer && server() ? server()->name : QString();
+    j.place = toServer ? core::joinRemote(target(), folder) : QDir::cleanPath(target() + QLatin1Char('/') + folder);
+    j.stop = [this] { stop(); };
+    j.stopTip = QStringLiteral("Stop. Start Transfer goes on from there.");
+    // The same once more, and asked as with Start Transfer. If something else is chosen on the page by now, the page says so.
+    j.again = [this, from = m_runFrom, toWhere = m_runTo] {
+        emit Jobs::it()->wanted(key(), QString(), QString());
+        showTab(0);
+        if (source() == from && placeOf(QString()) == toWhere) start(false, true);
+    };
+    Jobs::it()->set(this, j);
 }
 
 QString TransferPage::problem(bool complete, At* at) const
@@ -1210,6 +1251,7 @@ void TransferPage::start(bool dryRun, bool ask)
     for (int i = 0; i < m_fileModel->rowCount(); ++i)
         if (!isHalf(statusOf(i))) setStatus(i, dryRun ? QStringLiteral("Checking") : kWaiting);
     updateButtons();
+    reportJob();
     if (!withRsync()) startSftp();
     else if (toServer && p->routes().size() > 1) findRoute(dryRun);
     else startRsync(dryRun, toServer ? p->routes().value(0).host : QString());
@@ -1563,6 +1605,8 @@ void TransferPage::done(bool ok, const QString& message, bool dryRun)
             failed += now == kFailed;
         }
         const int all = m_fileModel->rowCount() - int(m_halves.size());
+        const core::jobs::Job* job = Jobs::it()->book().find(jobId());
+        const QString what = job ? job->title : QString(), where = job && !job->server.isEmpty() ? QStringLiteral("Uploaded to %1").arg(job->server) : QStringLiteral("Copied to %1").arg(QDir::toNativeSeparators(target()));
         keepSent(m_runFrom);
         read(true);                                            // without what was taken out, with what came meanwhile
         QString said;
@@ -1583,6 +1627,10 @@ void TransferPage::done(bool ok, const QString& message, bool dryRun)
                                                 : QStringLiteral("%1 of %2 couldn't be sent. The Status column says why.").arg(core::fmt::count(failed), files(all));
             if (!message.isEmpty() && sent + there > 0) said += QStringLiteral(" %1 of %2 arrived.").arg(core::fmt::count(sent + there), files(all));
         }
+        const QString id = jobId();
+        if (stopped) Jobs::it()->drop(id);
+        else if (ok) Jobs::it()->done(id, sent == 0 ? QStringLiteral("Everything was there already") : QStringLiteral("%1, %2, %3").arg(where, files(sent), core::fmt::size(m_moved)), QStringLiteral("%1 has arrived").arg(what));
+        else Jobs::it()->failed(id, said, all == 1 || failed == all || sent + there == 0 ? QStringLiteral("%1 wasn't sent").arg(what) : QStringLiteral("%1 wasn't sent completely").arg(what));
         m_current->setText(said);
         m_stats->setText(m_moved > 0 ? QStringLiteral("%1 in %2").arg(core::fmt::size(m_moved), core::fmt::timeLeft(qMax<qint64>(1, m_clock.elapsed() / 1000)).remove(QLatin1Char('~')))
                                      : QStringLiteral(" "));

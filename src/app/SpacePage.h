@@ -66,6 +66,7 @@ public:
     void takeKeyboard() override;
     void selectAll() override;
     QList<Doing> doing() const override;
+    void reportJob();                       // the scan, in the window's list of jobs
     std::optional<Unfinished> unfinished() override;
     void stopForQuit() override;
     void log(const QString& text, bool detailed = false) override;

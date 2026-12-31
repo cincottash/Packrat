@@ -7,6 +7,7 @@
 #include "DockerSample.h"
 #include "DockerTabs.h"
 #include "FilesChrome.h"
+#include "Jobs.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "Notice.h"
@@ -20,11 +21,14 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QTabBar>
 #include <QVBoxLayout>
+
+#include <utility>
 
 using namespace core::docker;
 
@@ -280,6 +284,13 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     });
     connect(m_docker, &DockerHost::loadChanged, this, &DockerPage::showAll);
     connect(m_docker, &DockerHost::working, this, &DockerPage::showBottom);
+    connect(m_docker, &DockerHost::working, this, &DockerPage::reportJobs);
+    connect(m_docker, &DockerHost::ending, this, [this](const QString& key, bool ok, bool stopped, const QString& why) {
+        const QString id = QStringLiteral("docker/%1/%2").arg(m_docker->profile().name, key);
+        if (ok) Jobs::it()->done(id, QStringLiteral("On %1").arg(m_docker->profile().name));
+        else if (stopped) Jobs::it()->drop(id);
+        else Jobs::it()->failed(id, why);
+    });
     connect(m_docker, &DockerHost::sizesChanged, this, &DockerPage::showBottom);
     connect(m_docker, &DockerHost::knownChanged, this, &DockerPage::keepStacks);
     connect(m_docker, &DockerHost::updatesChecked, this, [this] {
@@ -606,6 +617,35 @@ void DockerPage::hideEvent(QHideEvent* e)
     Page::hideEvent(e);
     m_again.stop();
     m_loadTimer.stop();
+}
+
+// What takes its time. Starting and stopping a container is over in a moment, and its row says it.
+void DockerPage::reportJobs()
+{
+    static const QRegularExpression parts(QStringLiteral("^(\\d+) of (\\d+) parts"));
+    const QString server = m_docker->profile().name;
+    QList<Jobs::Job> l;
+    bool first = true;
+    for (const DockerHost::Line& d : m_docker->line()) {
+        const bool runs = d.over || std::exchange(first, false);
+        if (!d.doing.startsWith(QLatin1String("Updating")) && !d.doing.startsWith(QLatin1String("Downloading")) && !d.doing.startsWith(QLatin1String("Cleaning"))) continue;
+        Jobs::Job j;
+        j.id = QStringLiteral("docker/%1/%2").arg(server, d.key);
+        j.page = key();
+        j.icon = d.doing.startsWith(QLatin1String("Cleaning")) ? QStringLiteral("trash") : d.doing.startsWith(QLatin1String("Updating")) ? QStringLiteral("refresh") : QStringLiteral("download");
+        j.title = d.doing;
+        if (runs) {
+            j.detail = d.state.isEmpty() ? QStringLiteral("On %1").arg(server) : QStringLiteral("On %1, %2").arg(server, d.state);
+            if (const auto m = parts.match(d.state); m.hasMatch() && m.captured(2).toInt() > 0) j.share = m.captured(1).toDouble() / m.captured(2).toDouble();
+            if (!d.over) j.stop = [this] { m_docker->stopChange(); };
+            j.stopTip = QStringLiteral("Cancel, unless it would be left half done.");
+        } else {
+            j.state = Jobs::State::Waiting;
+            j.detail = QStringLiteral("Starts when Docker is done with the one before it");
+        }
+        l << j;
+    }
+    Jobs::it()->all(this, QStringLiteral("docker/"), l);
 }
 
 QList<Page::Doing> DockerPage::doing() const

@@ -7,6 +7,7 @@
 #include "FilesChrome.h"
 #include "LibraryCheckParts.h"
 #include "LibraryCheckSample.h"
+#include "Jobs.h"
 #include "MenuHelp.h"
 #include "Notice.h"
 #include "PathCombo.h"
@@ -340,8 +341,29 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
         showTop();
         showBottom();
         emit statusChanged();
+        if (m_checker->work() != LibraryChecker::Checking) return;
+        Jobs::Job j;
+        j.id = q("check/") + m_checker->server();
+        j.page = key();
+        j.icon = q("check");
+        j.title = title();
+        j.detail = m_checker->doing();
+        if (j.detail.endsWith(QChar(0x2026))) j.detail.chop(1);
+        j.share = m_checker->share();
+        j.stop = [this] { m_checker->stop(); };
+        j.stopTip = q("Stop. What the last check found stays.");
+        j.again = [this, name = m_checker->server()] {
+            emit Jobs::it()->wanted(key(), QString(), QString());
+            if (server() && server()->name == name) checkNow();      // (another one is chosen now: the page is there to choose)
+        };
+        Jobs::it()->set(this, j);
     });
     connect(m_checker, &LibraryChecker::checked, this, [this](bool ok, const QString& text) {
+        const QString job = q("check/") + m_checker->server();
+        const int found = m_checker->attention();
+        if (ok) Jobs::it()->done(job, found == 0 ? q("Nothing needs attention") : found == 1 ? q("1 thing needs attention") : QStringLiteral("%1 things need attention").arg(core::fmt::count(found)), q("The library is checked"));
+        else if (text.isEmpty()) Jobs::it()->drop(job);
+        else Jobs::it()->failed(job, text, q("The library couldn't be checked"));
         m_wrong = text;
         noteLost(text);
         if (ok) {

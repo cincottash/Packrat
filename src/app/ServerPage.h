@@ -285,6 +285,7 @@ private:
         QString command;                                      // run on the server (stoppable)
         QStringList reads, changes;                           // paths it works on (FileJobs)
         bool quick = false;
+        QString place;                                        // the folder what comes of it is in
         int fine = 0;                                         // an exit code that is no error either: done looks at it
         // Looked at before it starts: why it can't be done ("": it can), and how many bytes it is about.
         std::function<QString(core::SshSession&, qint64* total)> before;
@@ -329,6 +330,8 @@ private:
     std::function<QString(const QString&)> takenHere(const QString& folder) const;
     bool renameTo(const QList<QPair<QString, QString>>& pairs, const Picked& was, std::function<void(bool ok)> done = {});
     void problem(const QString& text);                        // something didn't work: said over the list, and in Activity
+    void reportJobs();                                        // the long ones, in the window's list of jobs
+    static QString jobId(int id);
     void openTyped(const QString& text);                      // the address bar: a path, "~", a name in this folder
     QString typedPath(const QString& text) const;
     void suggestFolders(const QString& typedFolder);

@@ -182,6 +182,7 @@ private:
     void onAllDone(bool stopped);
     void updateButtons();
     void updateProgress();
+    void reportJob();                            // the download that runs, in the window's list of jobs
     void afterDownload();
 
     void saveSettingsSoon();
@@ -204,6 +205,8 @@ private:
     QHash<QString, QString> m_folderProblems;    // a Save To folder -> why nothing can be saved there
     QString m_toolsLine;                         // what the download tools are doing
     QString m_lastRun;                           // how the last download ended
+    QString m_jobId, m_jobTitle, m_jobOf;        // in the list of jobs: what is downloaded, and whose it is
+    bool m_sameJob = false;                      // what failed of it, once more
     bool m_bad = false;                          // log(): this line is about something that failed
     bool m_preparing = false;                    // Start clicked; the tools are being fetched or updated
     bool m_headless = false;                     // --update-all

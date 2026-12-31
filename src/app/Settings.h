@@ -203,6 +203,14 @@ struct Settings {
     QStringList ownVpns;                 // the user's own files: "kind<tab>name<tab>file"
     QByteArray ownVpnsTableState;
 
+    // Notifications (Settings window), and the icon beside the clock
+    QString tellFailed = QStringLiteral("always");       // a job that failed: always, never
+    QString tellDone = QStringLiteral("5");              // one that is done: always, never, or after so many minutes of work
+    QString tellLook = QStringLiteral("always");         // files that need a look: always, never
+    QString quietHours = QStringLiteral("22-7");         // nothing is told in these; empty: no such hours
+    bool keepRunning = false;            // closing the window leaves the app beside the clock
+    bool trayTold = false;               // it was said once where the window went
+
     // YouTube sign-in and tools (Settings window)
     QString cookiesBrowser = QStringLiteral("none");   // none, firefox, chrome, edge, brave, vivaldi, opera
     bool autoUpdateTools = true;

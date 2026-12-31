@@ -13,8 +13,11 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <functional>
 #include <memory>
 
+class JobsButton;
+class JobsView;
 class QAction;
 class QActionGroup;
 class QCheckBox;
@@ -61,6 +64,14 @@ public:
     PanelEdge* sidebarEdge() const { return m_sidebarEdge; }
     Shortcuts* shortcuts() const { return m_shortcuts; }
     GoBox* go() const { return m_go; }        // Go to Anything (Ctrl+K)
+    JobsButton* jobsButton() const { return m_jobsBtn; }
+    JobsView* jobsView() const { return m_jobsView; }
+
+    // Closing the window leaves the app beside the clock, if the user wants that (Settings > Notifications) and there is such a place.
+    bool staysBesideTheClock() const;
+    bool isAway() const { return m_away; }     // it is there now
+    void comeBack();                           // the window, in front
+    void quit();                               // really: asks about what isn't finished, as closing the window does
 
     // A command's shortcut, changed as the Settings window's Keyboard Shortcuts page does it: an error to show
     // (keys another command uses), or empty when done.
@@ -113,6 +124,9 @@ private:
     void showReset();                        // whether there is something for it to do
     void about();
     void saveSettingsSoon();
+    void buildTray();                        // the icon beside the clock and its menu
+    void updateTray();
+    void goAway();
 
     QMenu* shortcutMenu(Command* c, QWidget* parent);   // the small menu of a right-clicked command
     void askShortcut(Command* c);
@@ -133,6 +147,14 @@ private:
     QLabel* m_pageTitle = nullptr;
     QLabel* m_pill = nullptr;
     QLabel* m_samplePill = nullptr;
+    JobsButton* m_jobsBtn = nullptr;         // everything all pages are doing (Jobs)
+    JobsView* m_jobsView = nullptr;
+    QAction* m_jobsAct = nullptr;
+    QMenu* m_trayMenu = nullptr;
+    QAction* m_trayPause = nullptr;
+    std::function<void()> m_trayHead;        // its first line, as it is now
+    bool m_away = false, m_quits = false;
+    QList<QPointer<QWidget>> m_awayToo;      // other windows that were open, for when it comes back
     QToolButton* m_notKept = nullptr;
 
     QMenu* m_viewMenu = nullptr;

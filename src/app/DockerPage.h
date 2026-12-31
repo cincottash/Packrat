@@ -46,6 +46,7 @@ public:
     void resetView() override;
     void saveState() override;
     QList<Doing> doing() const override;
+    void reportJobs();                                     // downloads, updates and cleaning up, in the window's list of jobs
     void focusSearch() override;
     void unitsChanged() override;
     std::optional<Unfinished> unfinished() override;

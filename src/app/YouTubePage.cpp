@@ -7,6 +7,7 @@
 #include "Choices.h"
 #include "FileDialogs.h"
 #include "FileViews.h"
+#include "Jobs.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "PageTable.h"
@@ -2205,6 +2206,7 @@ void YouTubePage::startDownload()
 {
     if (m_preparing) return;   // (for the videos asked for before)
     m_again.clear();
+    m_sameJob = false;
     startOnly({});
 }
 
@@ -2298,6 +2300,14 @@ void YouTubePage::beginDownload()
                      for (const core::Job& j : jobs) b += j.bytes;
                      return b;
                  }(), m_s.dataUnit)));
+    QStringList names;
+    for (const core::Job& j : std::as_const(jobs))
+        if (!names.contains(j.channelName)) names << j.channelName;
+    if (!std::exchange(m_sameJob, false) || m_jobId.isEmpty()) m_jobId = QStringLiteral("youtube/") + QString::number(QDateTime::currentMSecsSinceEpoch(), 36);
+    m_jobTitle = jobs.size() == 1    ? jobs.first().title
+                 : names.size() == 1 ? QStringLiteral("%1, %2").arg(names.first(), few(jobs.size()))
+                                     : QStringLiteral("%1 of %2 channels").arg(few(jobs.size()), core::fmt::count(names.size()));
+    m_jobOf = jobs.size() == 1 ? names.first() : QString();
     m_queue->start(jobs);
     m_uiTimer.start();
     updateButtons();
@@ -2349,6 +2359,7 @@ void YouTubePage::retryFailed()
     updateSummary();
     log(QStringLiteral("%1 to try again.").arg(core::fmt::countOf(ids.size(), QStringLiteral("failed video"), QStringLiteral("failed videos"))));
     m_again.clear();
+    m_sameJob = true;
     startOnly(ids);   // only these: what else is chosen waits for Start Download
 }
 
@@ -2391,6 +2402,17 @@ void YouTubePage::onAllDone(bool stopped)
     refreshChannelList();
     updateSummary();
     const int failed = m_queue->failedCount();
+    if (!m_headless) {
+        const QString id = m_jobId, size = core::fmt::size(m_queue->bytesDone(), m_s.dataUnit);
+        const int came = m_queue->finishedCount();
+        const bool one = came + failed == 1;
+        if (stopped) Jobs::it()->drop(id);
+        else if (failed == 0) Jobs::it()->done(id, one ? QStringLiteral("%1, %2").arg(m_jobOf, size) : QStringLiteral("%1, %2").arg(few(came), size),
+                                               one ? QStringLiteral("%1 is downloaded").arg(m_jobTitle) : QStringLiteral("%1 are downloaded").arg(few(came)));
+        else Jobs::it()->failed(id, one ? QStringLiteral("It couldn't be downloaded. Activity on the YouTube page says why.")
+                                        : QStringLiteral("%1 of %2 couldn't be downloaded. Activity on the YouTube page says why.").arg(core::fmt::count(failed), few(came + failed)),
+                                one ? QStringLiteral("%1 wasn't downloaded").arg(m_jobTitle) : QStringLiteral("%1 weren't downloaded").arg(failed == 1 ? QStringLiteral("Some videos") : few(failed)));
+    }
     const QString counts = QStringLiteral("%1 downloaded, %2 failed").arg(core::fmt::count(m_queue->finishedCount()), core::fmt::count(failed));
     m_lastRun = (stopped ? QStringLiteral("Download stopped: %1.") : QStringLiteral("Download finished: %1.")).arg(counts);
     if (stopped) {
@@ -2478,7 +2500,9 @@ void YouTubePage::afterDownload()
         log(QStringLiteral("Preview build: %1 would %2 now; nothing happens in this preview.").arg(QStringLiteral(APP_NAME), what));
         return;
     }
-    if (m_s.afterDownload == QLatin1String("quit")) window()->close();
+    if (m_s.afterDownload != QLatin1String("quit")) return;
+    window()->setProperty("quits", true);    // also when closing it would leave the app beside the clock
+    window()->close();
 }
 
 void YouTubePage::updateButtons()
@@ -2523,9 +2547,39 @@ void YouTubePage::updateButtons()
     emit badgeChanged();
 }
 
+void YouTubePage::reportJob()
+{
+    using State = core::DownloadQueue::State;
+    const State st = m_queue->state();
+    if (st == State::Idle || m_headless) return;     // (how it ended: onAllDone)
+    const bool paused = st == State::Paused;
+    Jobs::Job j;
+    j.id = m_jobId;
+    j.page = key();
+    j.icon = QStringLiteral("download");
+    j.title = m_jobTitle;
+    j.state = paused ? Jobs::State::Paused : Jobs::State::Running;
+    QStringList l{m_queue->total() == 1 ? m_jobOf
+                                        : QStringLiteral("%1 of %2 done").arg(core::fmt::count(qMin(m_queue->total(), m_queue->finishedCount() + m_queue->failedCount())), core::fmt::count(m_queue->total()))};
+    if (!paused && m_queue->speed() > 0) l << core::fmt::speed(m_queue->speed(), m_s.speedUnit);
+    j.detail = l.join(QStringLiteral(", "));
+    if (m_queue->bytesTotal() > 0) j.share = double(m_queue->bytesDone()) / double(m_queue->bytesTotal());
+    if (!paused) j.left = m_queue->secondsLeft();
+    j.pause = [this] { if (m_queue->state() == State::Running) pauseDownload(); };
+    j.resume = [this] { if (m_queue->state() == State::Paused) pauseDownload(); };
+    j.stop = [this] { stopDownload(); };
+    j.stopTip = QStringLiteral("Stop. What isn't downloaded yet stays chosen for the next download.");
+    j.again = [this, id = m_jobId] {
+        m_jobId = id;
+        retryFailed();
+    };
+    Jobs::it()->set(this, j);
+}
+
 void YouTubePage::updateProgress()
 {
     using State = core::DownloadQueue::State;
+    reportJob();
     const auto st = m_queue->state();
     const auto& work = m_queue->inWork();
     m_progLines->setRoom(qMax(m_queue->parallel(), int(work.size())));   // room for all of them from the start: the cards stay where they are

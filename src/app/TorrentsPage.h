@@ -11,6 +11,7 @@
 
 #include <QAbstractTableModel>
 #include <QHash>
+#include <QSet>
 #include <QSortFilterProxyModel>
 #include <QTimer>
 #include <functional>
@@ -102,6 +103,7 @@ public:
     void selectAll() override;
     void saveState() override;
     QList<Doing> doing() const override;
+    void reportJobs();                      // those that move, in the window's list of jobs
     void log(const QString& text, bool detailed = false) override;
 
     void connectEngine();                  // sign in to qBittorrent, or start the built-in engine
@@ -183,6 +185,8 @@ private:
     QList<std::function<void()>> m_afterConnect;
     QString m_defaultSave;
     QList<core::QbtTorrent> m_last;
+    QHash<QString, qint64> m_moved;         // the torrents in the list of jobs, and when each of them moved last
+    QSet<QString> m_pausedThere;            // paused from that list: they stay in it
 
     QScrollArea* m_leftScroll = nullptr;
     QComboBox* m_engineCombo = nullptr;

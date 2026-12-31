@@ -1,5 +1,6 @@
 #include "Tools.h"
 
+#include "Jobs.h"
 #include "core/Format.h"
 
 #include <QDate>
@@ -104,6 +105,8 @@ void Tools::fetchFfmpeg()
 
 void Tools::next()
 {
+    if (!m_now.isEmpty()) Jobs::it()->done(QStringLiteral("tools/") + m_now, QStringLiteral("Download tool, ready to use"));
+    m_now.clear();
     if (m_todo.isEmpty()) {
         done(true, QString());
         return;
@@ -111,8 +114,24 @@ void Tools::next()
     fetch(m_todo.takeFirst());
 }
 
+void Tools::report(const QString& tool, qint64 got, qint64 total)
+{
+    m_now = tool;
+    Jobs::Job j;
+    j.id = QStringLiteral("tools/") + tool;
+    j.page = QStringLiteral("youtube");
+    j.icon = QStringLiteral("download");
+    j.title = tool;
+    j.detail = got < 0 ? QStringLiteral("Unpacking the download tool") : total > 0 ? QStringLiteral("Download tool, %1 of %2").arg(core::fmt::size(got), core::fmt::size(total)) : QStringLiteral("Download tool");
+    if (got >= 0 && total > 0) j.share = double(got) / double(total);
+    j.again = [this] { ensure(); };
+    Jobs::it()->set(this, j);
+}
+
 void Tools::done(bool ok, const QString& error)
 {
+    if (!ok && !m_now.isEmpty()) Jobs::it()->failed(QStringLiteral("tools/") + m_now, error, QStringLiteral("%1 couldn't be fetched").arg(m_now));
+    m_now.clear();
     m_busy = false;
     m_todo.clear();
     emit finished(ok, error);
@@ -120,6 +139,7 @@ void Tools::done(bool ok, const QString& error)
 
 void Tools::fetch(const QString& tool)
 {
+    report(tool, 0, 0);
     const QUrl url(downloadUrl(tool));
     const QString name = url.fileName();
     const bool archive = name.endsWith(QLatin1String(".zip")) || name.endsWith(QLatin1String(".tar.xz"));
@@ -137,6 +157,7 @@ void Tools::fetch(const QString& tool)
     emit progress(QStringLiteral("Fetching %1…").arg(tool));
     connect(reply, &QNetworkReply::readyRead, this, [reply, file] { file->write(reply->readAll()); });
     connect(reply, &QNetworkReply::downloadProgress, this, [this, tool](qint64 got, qint64 total) {
+        if (total > 0) report(tool, got, total);
         if (total > 0)
             emit progress(QStringLiteral("Fetching %1: %2 of %3").arg(tool, core::fmt::size(got), core::fmt::size(total)));
     });
@@ -166,6 +187,7 @@ void Tools::fetch(const QString& tool)
 
 void Tools::unpack(const QString& tool, const QString& archive)
 {
+    report(tool, -1, 0);
     emit progress(QStringLiteral("Unpacking %1…").arg(tool));
     const QString into = QDir(m_folder).filePath(QStringLiteral("unpack-") + tool.toLower());
     QDir(into).removeRecursively();

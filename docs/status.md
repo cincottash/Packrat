@@ -14,6 +14,7 @@ the rest is built and tested on test data, but not yet against a real Jellyfin s
 | **Media Info** | 🟡 Built, being tried | Films of many kinds (4K HDR10 and HLG, TrueHD, AC-3, DTS, AVI, WebM, broken files) read with the ffprobe in a real Jellyfin container on a test server; a folder of 5,000 films stays quick. Dolby Vision only from ffprobe's answers so far; not yet on the real server. |
 | **Sync Folders** | 🟡 Built, being tried | Both directions, every rule, breaks in the connection and full drives tested against a test server on this PC; not yet with a real server. |
 | **Go to Anything** | 🟡 Built, being tried | One box (Ctrl+K) for pages, commands, films, folders and settings; tested with made-up data and stand-ins for the servers. |
+| **Jobs and notifications** | 🟡 Built, being tried | Every page's jobs tested against stand-ins and a test server on this PC. The real notifications and the icon beside the clock haven't been tried yet. |
 | **Library Check** | 🟡 Built, being tried | Every kind of finding and every remedy tested against a test server and a stand-in for Jellyfin on this PC; nothing has been changed on a real server yet. |
 | **What Takes Up Space** | 🟡 Built, being tried | Scans, the map, the lists, Move to Trash and Undo tested on test servers on this PC, and with a made-up list of 2 million files; not yet on the real server. |
 | **Torrents: qBittorrent** | ✅ Works | Tried with a real qBittorrent 5.3.1: signing in, adding files and links, downloading, pause and resume, searching, removing. Needs its Web UI switched on. |

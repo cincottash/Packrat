@@ -261,9 +261,16 @@ void FileJobs::run(int line, Job* job)
             p->retried = true;
             if (Job* j = find(id)) j->running = false;
         } else {
+            const Job* was = find(id);
+            const Job job = was ? *was : Job();
+            const bool stopped = p && *p->stop;
+            const auto dropped = p ? p->dropped : std::function<void()>();
             remove(id);
+            m_wrong.clear();
             if (o.then) o.then();
-            else if (p && p->dropped) p->dropped();
+            else if (dropped) dropped();
+            if (!o.then && m_wrong.isEmpty()) m_wrong = QStringLiteral("The connection to the server was lost.");
+            if (job.id) emit ended(job, stopped, m_wrong);
         }
         if (round != m_round) return;   // (what followed may have disconnected)
         next();

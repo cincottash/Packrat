@@ -37,6 +37,10 @@ box, or the Go menu.
 
 <br clear="right">
 
+## Jobs
+
+**Jobs** in the header (or Ctrl+J) has everything that runs, on whichever page, in one list: [Jobs and notifications](jobs.md).
+
 ## Panels and lists
 
 - **Sidebar:** the panel button at the top left (or Ctrl+B) folds it away and brings it back. Its picture shows which:

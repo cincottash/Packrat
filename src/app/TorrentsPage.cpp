@@ -8,6 +8,7 @@
 #include "FileDialogs.h"
 #include "FileDrop.h"
 #include "HalfFiles.h"
+#include "Jobs.h"
 #include "LimitCombo.h"
 #include "MenuHelp.h"
 #include "Net.h"
@@ -33,6 +34,7 @@
 #include <QSet>
 #include <QUrl>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDir>
 #include <QFormLayout>
 #include <QFrame>
@@ -1271,6 +1273,7 @@ void TorrentsPage::disconnectEngine()
     m_engine->stop();
     m_afterConnect.clear();
     m_last.clear();
+    reportJobs();
     m_model->setTorrents({});
     m_summary->setParts({kNoList}, {});
     m_saveTo->setItemText(0, QStringLiteral("Default Folder"));
@@ -1303,6 +1306,7 @@ void TorrentsPage::refresh()
             m_poll.stop();
             HalfFiles::all().away(engineKey());
             m_last.clear();
+            reportJobs();
             m_model->setTorrents({});
             m_summary->setParts({kNoList}, {});
             showStatus(QStringLiteral("Lost the connection. %1").arg(error), true);
@@ -1316,8 +1320,20 @@ void TorrentsPage::refresh()
         for (const QbtTorrent& t : list)
             for (const QbtTorrent& o : std::as_const(m_last))
                 if (o.hash == t.hash && !o.isDone() && t.isDone() && !o.state.startsWith(QLatin1String("checking"))) finished << t;
+        for (const QbtTorrent& t : std::as_const(finished)) {
+            Jobs::Job j;
+            j.id = QStringLiteral("torrents/") + t.hash;
+            j.page = key();
+            j.icon = QStringLiteral("download");
+            j.title = t.name;
+            if (!Jobs::it()->book().find(j.id) || Jobs::it()->book().find(j.id)->ended()) Jobs::it()->set(this, j);   // (it was too quick to be seen running)
+            Jobs::it()->done(j.id, core::fmt::size(t.size), QStringLiteral("%1 has arrived").arg(t.name));
+            m_moved.remove(t.hash);
+            m_pausedThere.remove(t.hash);
+        }
         for (const QbtTorrent& t : std::as_const(finished)) log(QStringLiteral("Finished: “%1”. Open in Staging names it for Jellyfin.").arg(t.name));
         m_last = list;
+        reportJobs();
         HalfFiles::all().look(engineKey(), list);              // Staging and Transfer don't offer what isn't complete
         m_model->setTorrents(list);
         qint64 down = 0, up = 0;
@@ -1585,6 +1601,68 @@ void TorrentsPage::updateEmptyText()
                                               + QStringLiteral("\nPaste a magnet link into Add Torrent, or find one with Search.");
     else if (m_filter->rowCount() == 0) text = QStringLiteral("No Torrents Match the Filters\nChange Show or the words in Search Torrents.");
     m_emptyText->show(text, !text.isEmpty());
+}
+
+// Those that come in, not the ones that only seed or stand still. One that stops for a moment stays for a minute, so that the
+// list doesn't jump.
+void TorrentsPage::reportJobs()
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    QList<Jobs::Job> l;
+    QSet<QString> there;
+    for (const QbtTorrent& t : std::as_const(m_last)) {
+        const bool bad = failed(t);
+        if (t.isDone() || (!bad && t.isPaused() && !m_pausedThere.contains(t.hash))) continue;
+        if (!bad && !t.isPaused() && !waits(t) && !stalled(t)) {
+            m_moved.insert(t.hash, now);
+            m_pausedThere.remove(t.hash);
+        }
+        if (!m_moved.contains(t.hash)) continue;
+        there.insert(t.hash);
+        const QString id = QStringLiteral("torrents/") + t.hash;
+        if (bad) {
+            Jobs::it()->failed(id, t.state == QLatin1String("missingFiles") ? QStringLiteral("Its files aren't where they were.") : QStringLiteral("%1 stopped it with an error.").arg(who()), QStringLiteral("%1 stopped").arg(t.name));
+            m_moved.remove(t.hash);
+            continue;
+        }
+        if (!t.isPaused() && now - m_moved.value(t.hash) > 60000) {
+            m_moved.remove(t.hash);
+            continue;
+        }
+        Jobs::Job j;
+        j.id = id;
+        j.page = key();
+        j.icon = QStringLiteral("download");
+        j.title = t.name;
+        j.state = t.isPaused() ? Jobs::State::Paused : Jobs::State::Running;
+        j.share = t.progress;
+        QStringList d{QStringLiteral("Torrent")};
+        if (!t.isPaused() && (waits(t) || stalled(t))) d << t.stateText().toLower();
+        else if (!t.isPaused() && t.dlSpeed > 0) {
+            d << core::fmt::speed(double(t.dlSpeed));
+            j.left = t.size > 0 ? qint64(double(t.size) * (1 - t.progress) / double(t.dlSpeed)) : t.eta;
+        }
+        j.detail = d.join(QStringLiteral(", "));
+        const auto act = [this, hash = t.hash](bool pause) {
+            if (!m_connected) return;
+            if (pause) m_pausedThere.insert(hash);
+            const auto done = [this, pause](bool ok, const QString& error) {
+                if (!ok) fail(QStringLiteral("%1 didn't %2 it. %3").arg(who(), pause ? QStringLiteral("pause") : QStringLiteral("resume"), error));
+                refresh();
+            };
+            if (pause) m_engine->pause({hash}, done);
+            else m_engine->resume({hash}, done);
+        };
+        j.pause = [act] { act(true); };
+        j.resume = [act] { act(false); };
+        j.show = [this, hash = t.hash] {
+            emit Jobs::it()->wanted(key(), QString(), QString());
+            selectTorrent(hash);
+        };
+        l << j;
+    }
+    m_moved.removeIf([&there](const std::pair<const QString&, qint64&>& m) { return !there.contains(m.first); });
+    Jobs::it()->all(this, QStringLiteral("torrents/"), l);
 }
 
 QList<Page::Doing> TorrentsPage::doing() const

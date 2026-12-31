@@ -181,6 +181,7 @@ void ServerPage::runJob(const Job& job, std::function<void(const Result&)> done)
     j.reads = job.reads;
     j.changes = job.changes;
     j.quick = job.quick;
+    j.place = job.place;
     const QString cmd = remote::stoppable(job.command);
     m_jobs->add<Result>(j, [cmd, before = job.before](core::SshSession& s, const FileJobs::Control& c) {
         Result r;
@@ -408,6 +409,7 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
         job.reads = move ? QStringList() : from;
         job.changes = move ? from + to : to;
         job.quick = newName || b.small;
+        job.place = destFolder;
         const QString plain = move ? remote::movePairsCommand(pairs, replacing) : remote::copyPairsCommand(pairs, replacing);
         job.command = newName ? plain : remote::watched(plain, destFolder, to);
         if (!newName)
@@ -592,6 +594,7 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
         j.what = QStringLiteral("Uploading %1 to %2").arg(named(tops), place);
         j.icon = QStringLiteral("upload");
         j.changes = tops;
+        j.place = tops.size() == 1 && !folders.isEmpty() ? tops.first() : destFolder;
         j.quick = files.size() <= 20 && total < 8 * 1024 * 1024;
         struct R {
             QStringList errors;
@@ -696,6 +699,8 @@ void ServerPage::downloadTo(const QStringList& remotes, const QSet<QString>& dir
     j.what = quiet ? QStringLiteral("Downloading %1 for the Drop").arg(named(remotes)) : QStringLiteral("Downloading %1 to %2").arg(named(remotes), place);
     j.icon = QStringLiteral("download");
     j.reads = remotes;
+    j.place = localFolder;
+    j.onPc = true;
     j.quick = quick || quiet;   // (Explorer waits for a drop)
     struct R {
         QStringList tops, errors;
@@ -1567,6 +1572,7 @@ void ServerPage::compressSelection(remote::ArchiveKind kind)
     job.icon = QStringLiteral("archive");
     job.reads = chosenPaths();
     job.changes = {path};
+    job.place = in;
     job.command = remote::compressCommand(in, names, archive, kind);
     runJob(job, [this, path, in, was, archive, of = job.items](const Result& r) {
         if (r.code == 0) {
@@ -1615,6 +1621,7 @@ void ServerPage::extractSelection(bool intoOwnFolder)
     job.icon = QStringLiteral("archive");
     job.reads = archives;
     job.changes = made;
+    job.place = made.value(0);
     job.command = QStringLiteral("s=0; %1; exit $s").arg(parts.join(QStringLiteral("; ")));
     runJob(job, [this, made, folders, was, of = job.items](const Result& r) {
         if (r.code == 0 && !made.isEmpty()) {

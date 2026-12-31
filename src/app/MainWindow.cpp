@@ -6,10 +6,13 @@
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "FileIcons.h"
+#include "FilesChrome.h"
 #include "GoBox.h"
 #include "GoWindow.h"
 #include "GuidePage.h"
 #include "IconButton.h"
+#include "Jobs.h"
+#include "JobsView.h"
 #include "LayoutWatch.h"
 #include "MenuHelp.h"
 #include "Page.h"
@@ -19,6 +22,7 @@
 #include "Shortcuts.h"
 #include "StagingPage.h"
 #include "Themes.h"
+#include "Tray.h"
 #include "YouTubePage.h"
 #include "core/Format.h"
 
@@ -285,6 +289,9 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     m_sidebarEdge->reset = [this] { setSidebarWidth(usualSidebarWidth(), true); };
     v->addWidget(body, 1);
     setCentralWidget(central);
+    m_jobsView = new JobsView(central, m_jobsBtn);
+    connect(m_jobsBtn, &QAbstractButton::clicked, this, [this] { m_jobsView->isOpen() ? m_jobsView->shut() : m_jobsView->open(false); });
+    connect(m_jobsView, &JobsView::settingsWanted, this, [this] { m_youtube->openSettings(SettingsDialog::NotificationsPage); });
     m_player = new Player(m_s, this);
     setProperty("playerRoot", QVariant::fromValue<QWidget*>(central));   // in whose corner a film goes on
     connect(m_player, &Player::backWanted, this, &MainWindow::showFilm);
@@ -322,12 +329,16 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     applyOpacity();
     m_notKept->setVisible(appdata::isTemporary());
     updateHeader();
+    buildTray();
     if (appdata::isTemporary()) log(QStringLiteral("App data isn't kept: settings are lost when the app closes."));
 }
 
 MainWindow::~MainWindow()
 {
     qApp->removeEventFilter(this);
+    Tray::it()->setMenu(nullptr);
+    Jobs::it()->setSettings(nullptr);                         // (they outlive this window)
+    Jobs::it()->setInFront({});
     delete m_player;                                          // before the pages that show it
     for (auto it = m_effectsDefault.cbegin(); it != m_effectsDefault.cend(); ++it)
         QApplication::setEffectEnabled(Qt::UIEffect(it.key()), it.value());
@@ -392,6 +403,8 @@ QWidget* MainWindow::buildHeader()
     connect(m_lockBox, &QCheckBox::toggled, this, [this](bool on) {
         if (m_lockAct) m_lockAct->setChecked(on);   // the menu item does the rest
     });
+    m_jobsBtn = new JobsButton;
+    h->addWidget(m_jobsBtn);
     m_samplePill = new QLabel(QStringLiteral("● Sample Channels"));
     m_samplePill->setObjectName(QStringLiteral("pill"));
     m_samplePill->setProperty("tone", QStringLiteral("warn"));
@@ -572,7 +585,7 @@ void MainWindow::buildMenus()
         if (!msg.isEmpty()) log(msg);
     });
     file->addSeparator();
-    QAction* quit = file->addAction(QStringLiteral("&Quit"), this, &QWidget::close);
+    QAction* quit = file->addAction(QStringLiteral("&Quit"), this, &MainWindow::quit);
     quit->setShortcut(QKeySequence(QStringLiteral("Ctrl+Q")));
 
     QMenu* edit = mb->addMenu(QStringLiteral("&Edit"));
@@ -663,6 +676,15 @@ void MainWindow::buildMenus()
         applyOpacity();
         saveSettingsSoon();
     });
+    m_jobsAct = m_viewMenu->addAction(QStringLiteral("&Jobs"));
+    m_jobsAct->setCheckable(true);
+    m_jobsAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+J")));
+    m_jobsAct->setToolTip(QStringLiteral("Everything that runs, waits, failed and is done, of all pages."));
+    connect(m_jobsAct, &QAction::triggered, this, [this](bool on) { on ? m_jobsView->open(true) : m_jobsView->shut(); });
+    connect(m_jobsView, &JobsView::shown, m_jobsAct, &QAction::setChecked);
+    const auto jobsKeys = [this] { m_jobsBtn->setKeys(m_jobsAct->shortcut().toString(QKeySequence::NativeText)); };
+    jobsKeys();
+    connect(m_jobsAct, &QAction::changed, this, jobsKeys);
     m_sidebarAct = m_viewMenu->addAction(QStringLiteral("Show &Sidebar"));
     m_sidebarAct->setCheckable(true);
     m_sidebarAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+B")));
@@ -730,7 +752,7 @@ void MainWindow::buildMenus()
     QMenu* settings = mb->addMenu(QStringLiteral("&Settings"));
     const QStringList pages = {QStringLiteral("&Library…"), QStringLiteral("&New Channels…"), QStringLiteral("&Downloads…"),
                                QStringLiteral("&Playing…"), QStringLiteral("&Jellyfin Server…"), QStringLiteral("&YouTube Sign-In…"), QStringLiteral("Download &Tools…"),
-                               QStringLiteral("&Keyboard Shortcuts…")};
+                               QStringLiteral("N&otifications…"), QStringLiteral("&Keyboard Shortcuts…")};
     for (int i = 0; i < pages.size(); ++i) {
         QAction* a = settings->addAction(pages.at(i), this, [this, i] { m_youtube->openSettings(i); });
         if (i == 0) a->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
@@ -1338,8 +1360,141 @@ void MainWindow::log(const QString& text)
 
 void MainWindow::saveSettingsSoon() { m_saveTimer.start(); }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Beside the clock
+
+bool MainWindow::staysBesideTheClock() const { return m_s.keepRunning && Tray::it()->available(); }
+
+void MainWindow::buildTray()
+{
+    Jobs* jobs = Jobs::it();
+    jobs->setSettings(&m_s);
+    jobs->setInFront([this] { return !m_away && isVisible() && !isMinimized() && QApplication::activeWindow(); });
+    m_trayMenu = new QMenu(this);
+    // What runs, in two lines beside the ring.
+    auto* head = new TrayHead;
+    auto* first = new QWidgetAction(m_trayMenu);
+    first->setDefaultWidget(head);
+    m_trayMenu->addAction(first);
+    m_trayHead = [head, first] {
+        head->refresh();
+        first->setText(head->words());           // (where the desktop draws the menu itself)
+    };
+    m_trayMenu->addSeparator();
+    const auto add = [this](const char* icon, const QString& text, std::function<void()> run) {
+        QAction* a = m_trayMenu->addAction(text, this, std::move(run));
+        a->setProperty("sign", QString::fromLatin1(icon));
+        return a;
+    };
+    QAction* open = add("forward", QStringLiteral("Open " APP_NAME), [this] { comeBack(); });
+    m_trayMenu->setDefaultAction(open);
+    add("list", QStringLiteral("Jobs…"), [this] {
+        comeBack();
+        m_jobsView->open(false);
+    });
+    m_trayPause = add("pause", QStringLiteral("Pause All"), [] {
+        Jobs* j = Jobs::it();
+        const QString said = j->canPauseAny() ? j->pauseAll() : j->resumeAll();
+        Q_UNUSED(said);
+    });
+    m_trayMenu->addSeparator();
+    add("sliders", QStringLiteral("Settings…"), [this] {
+        comeBack();
+        m_youtube->openSettings(SettingsDialog::NotificationsPage);
+    });
+    add("power", QStringLiteral("Quit"), [this] { quit(); });
+    connect(m_trayMenu, &QMenu::aboutToShow, this, [this] {
+        updateTray();
+        for (QAction* a : m_trayMenu->actions())
+            if (const QString icon = a->property("sign").toString(); !icon.isEmpty()) a->setIcon(PopMenu::picture(icon));
+    });
+    Tray* tray = Tray::it();
+    tray->setMenu(m_trayMenu);
+    connect(tray, &Tray::opened, this, &MainWindow::comeBack);
+    connect(jobs, &Jobs::changed, this, &MainWindow::updateTray);
+    connect(jobs, &Jobs::optionsChanged, this, &MainWindow::updateTray);
+    connect(jobs, &Jobs::windowWanted, this, &MainWindow::comeBack);
+    connect(jobs, &Jobs::listWanted, this, [this] { m_jobsView->open(false); });
+    updateTray();
+}
+
+void MainWindow::updateTray()
+{
+    Tray* tray = Tray::it();
+    // It is there as long as it is of use: notifications come from it, too.
+    const QString never = QStringLiteral("never");
+    tray->setShown(tray->available() && (m_s.keepRunning || m_away || m_s.tellFailed != never || m_s.tellDone != never || m_s.tellLook != never));
+    const core::jobs::Overall o = Jobs::it()->overall();
+    QString tip = QStringLiteral(APP_NAME);
+    if (o.running + o.paused + o.waiting) tip += QLatin1Char('\n') + core::jobs::countText(o);
+    if (o.left >= 0) tip += QStringLiteral(", ") + core::jobs::leftText(o.left);
+    if (o.unseen) tip += QStringLiteral("\n%1 failed").arg(core::fmt::count(o.unseen));
+    tray->setState(o.unseen ? QStringLiteral("err") : o.running ? QStringLiteral("busy") : QString(), tip);
+    m_trayHead();
+    const bool pause = Jobs::it()->canPauseAny(), resume = !pause && Jobs::it()->canResumeAny();
+    m_trayPause->setText(resume ? QStringLiteral("Resume All") : QStringLiteral("Pause All"));
+    m_trayPause->setProperty("sign", resume ? QStringLiteral("play") : QStringLiteral("pause"));
+    menus::setAvailable(m_trayPause, pause || resume, o.running ? QStringLiteral("What runs now can't be paused, only stopped.") : QStringLiteral("Nothing is running."));
+}
+
+// The window goes, everything that runs goes on.
+void MainWindow::goAway()
+{
+    m_jobsView->shut();
+    if (m_player->film() && !m_player->paused()) m_player->toggle();    // nobody sees it
+    m_s.geometry = saveGeometry();
+    m_away = true;
+    QApplication::setQuitOnLastWindowClosed(false);                     // a window opened from there may close again
+    m_awayToo.clear();
+    for (QWidget* w : QApplication::topLevelWidgets())
+        if (w != this && w->isVisible() && !qobject_cast<QMenu*>(w) && isAncestorOf(w->parentWidget() ? w->parentWidget() : w)) {
+            m_awayToo << w;
+            w->hide();
+        }
+    hide();
+    updateTray();
+    if (!m_s.trayTold) {
+        m_s.trayTold = true;
+        Tray::it()->say({QStringLiteral(APP_NAME " keeps running here"), QStringLiteral("A click on this icon opens the window again. To quit, right-click it."), {}, [this] { comeBack(); }});
+    }
+    m_saveTimer.stop();
+    m_s.save(appdata::settingsFile());
+}
+
+void MainWindow::comeBack()
+{
+    if (m_away) {
+        m_away = false;
+        QApplication::setQuitOnLastWindowClosed(true);
+        show();
+        for (const QPointer<QWidget>& w : std::exchange(m_awayToo, {}))
+            if (w) w->show();
+        updateTray();
+    }
+    if (isMinimized()) setWindowState(windowState() & ~Qt::WindowMinimized);
+    raise();
+    activateWindow();
+}
+
+void MainWindow::quit()
+{
+    // The question about what isn't finished has its place in the window.
+    if (m_away && std::any_of(m_pages.cbegin(), m_pages.cend(), [](Page* p) { return p->unfinished().has_value(); })) comeBack();
+    m_quits = true;
+    const bool closed = close();
+    m_quits = false;
+    if (closed && m_away) QCoreApplication::exit(0);                    // no window was closed that the app would end with
+}
+
 void MainWindow::closeEvent(QCloseEvent* e)
 {
+    // (The system signs the user out or shuts down: the app ends as every other.)
+    if (!m_quits && !property("quits").toBool() && !qApp->isSavingSession() && staysBesideTheClock()) {
+        e->ignore();
+        goAway();
+        return;
+    }
+    setProperty("quits", false);
     // One question for all that isn't finished, and nothing stops before the answer.
     QStringList what;
     Page::Unfinished ask;
@@ -1359,5 +1514,7 @@ void MainWindow::closeEvent(QCloseEvent* e)
     m_s.geometry = saveGeometry();
     m_saveTimer.stop();
     m_s.save(appdata::settingsFile());
+    Jobs::it()->save();
+    Tray::it()->setShown(false);
     QMainWindow::closeEvent(e);
 }

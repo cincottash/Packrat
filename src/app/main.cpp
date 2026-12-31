@@ -2,9 +2,13 @@
 #include "BuiltinTorrents.h"
 #include "ConsolePage.h"
 #include "GuidePage.h"
+#include "Jobs.h"
+#include "JobsSample.h"
+#include "JobsView.h"
 #include "MainWindow.h"
 #include "Net.h"
 #include "NetworkPage.h"
+#include "OneCopy.h"
 #include "Dashboard.h"
 #include "OverviewPage.h"
 #include "TorrentsPage.h"
@@ -20,6 +24,7 @@
 #include "TailscalePage.h"
 #include "Themes.h"
 #include "Tools.h"
+#include "Tray.h"
 #include "JellyfinPage.h"
 #include "JellyfinPlaces.h"
 #include "LibraryCheckPage.h"
@@ -36,8 +41,10 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QFont>
 #include <QIcon>
 #include <QImageReader>
@@ -46,6 +53,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 #include <cstdio>
@@ -273,6 +281,16 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(space, &SpacePage::guideWanted, guide, showGuide);
     QObject::connect(console, &ConsolePage::guideWanted, guide, showGuide);
     overview->setPages({youtube, torrents, server, transfer, staging, docker, checks});
+    // A job in the list: its page, a folder on a server (the Files page) or one of this PC.
+    QObject::connect(Jobs::it(), &Jobs::wanted, server, [server, window](const QString& page, const QString& name, const QString& place) {
+        if (!*window) return;
+        if (name.isEmpty() && !place.isEmpty() && QFileInfo::exists(place)) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(place));
+            return;
+        }
+        (*window)->showPage(name.isEmpty() ? page : QStringLiteral("server"));
+        if (!name.isEmpty()) server->showPath(name, place);
+    });
     return {torrents, transfer, server, checks, space, overview, console, network, vpn, tailscale, docker, jellyfin, guide};
 }
 
@@ -394,6 +412,10 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
         if (auto* gp = qobject_cast<GuidePage*>(p); gp && cli.isSet(QStringLiteral("guide-article"))) gp->showArticle(cli.value(QStringLiteral("guide-article")));
     }
     w.show();
+    if (cli.isSet(QStringLiteral("jobs"))) {
+        sampleJobs(&w);
+        w.jobsView()->open(false);
+    }
     if (cli.isSet(QStringLiteral("download"))) youtube->startDownload();
     int rc = 1;
     int delay = cli.isSet(QStringLiteral("download")) ? 3500 : 900;
@@ -553,6 +575,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("tailscale-tab"), QStringLiteral("With --screenshot: the Tailscale page's tab (0: Machines ... 6: Settings)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("guide-article"), QStringLiteral("With --screenshot --page guide: the article shown (server, anywhere ...)."), QStringLiteral("id")});
     cli.addOption({QStringLiteral("settings-page"), QStringLiteral("With --screenshot: the Settings window at this page."), QStringLiteral("n")});
+    cli.addOption({QStringLiteral("jobs"), QStringLiteral("With --screenshot or --sample: made-up jobs in the list of jobs.")});
     cli.addOption({QStringLiteral("sample"), QStringLiteral("Open made-up sample channels whose downloads are only simulated (nothing is saved).")});
     cli.addOption({QStringLiteral("update-all"), QStringLiteral("Check every channel and download what's chosen, with no window, then quit "
                                                                 "(for Windows Task Scheduler). The log goes to update-all.log in the app data folder.")});
@@ -588,6 +611,9 @@ int main(int argc, char* argv[])
     } else if (appdata::resolve(cli.value(QStringLiteral("data-folder")), nullptr).isEmpty()) {
         return 0;   // first run cancelled
     }
+    // Beside the clock it can't be seen that it runs already: started again, that one comes back.
+    OneCopy one(appdata::isTemporary() ? QString() : appdata::folder());
+    if (!unattended && !cli.isSet(QStringLiteral("sample")) && one.another()) return 0;
     Settings settings;
     settings.load(appdata::settingsFile());
     // A server already trusted with OpenSSH on this PC (`ssh user@host`) isn't asked about again; the file is only read.
@@ -609,15 +635,21 @@ int main(int argc, char* argv[])
         return app.exec();
     }
 
+    if (!sample) {
+        Tray::use(Tray::real());               // everything else has a stand-in that shows nothing
+        Jobs::it()->setFile(QDir(appdata::folder()).filePath(QStringLiteral("jobs.json")));
+    }
     auto* youtube = new YouTubePage(settings, engine, sample ? nullptr : &tools);
     auto* staging = new StagingPage(settings);
     MainWindow* wp = nullptr;
     const QList<Page*> more = serverPages(settings, &wp, youtube, staging, sample ? nullptr : &tools);
     MainWindow w(settings, youtube, staging, more);
     wp = &w;
+    QObject::connect(&one, &OneCopy::startedAgain, &w, &MainWindow::comeBack);
     if (sample) youtube->setChannels(core::sampleChannels(sampleDefaults(settings)));
     else youtube->setChannels(core::loadChannels(QDir(appdata::folder()).filePath(QStringLiteral("channels.json")), settings.defaults));
     w.show();
+    if (sample && cli.isSet(QStringLiteral("jobs"))) sampleJobs(&w);
     if (const QString line = appdata::describe(takenOver); !line.isEmpty()) w.log(line);
     if (settings.layoutTidied)
         w.log(QStringLiteral("The cards and the columns are back in their usual places, this once, so that everything fits the "
@@ -626,5 +658,7 @@ int main(int argc, char* argv[])
     if (!sample)
         for (Page* p : more)
             if (auto* t = qobject_cast<TorrentsPage*>(p)) QTimer::singleShot(0, t, &TorrentsPage::startIfChosen);
-    return app.exec();
+    const int code = app.exec();
+    Tray::use({});                             // the icon goes while there still is an application
+    return code;
 }

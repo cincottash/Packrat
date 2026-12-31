@@ -90,6 +90,12 @@ QInputDialog QLineEdit { min-width: 380px; }
 QFrame#header, QFrame#bottomBar { background: @card; border: none; }
 QFrame#header { border-bottom: 1px solid @border; }
 QFrame#bottomBar { border-top: 1px solid @border; }
+/* The list of jobs (JobsView.cpp paints its box and its shadow). */
+QFrame#jobsView, QFrame#jobsBox, QWidget#jobsSheet, QWidget#jobRow, QFrame#bottomBar[round="true"] { background: transparent; border: none; }
+QFrame#bottomBar[round="true"] { border-top: 1px solid @border; }
+QLabel#jobsTitle { font-size: 11pt; font-weight: 600; background: transparent; }
+QFrame#jobsBox QLabel { background: transparent; }
+QPushButton#jobDo, QPushButton#jobsPauseAll { padding-top: 4px; padding-bottom: 4px; }
 QFrame#card { background: @card; border: 1px solid @border; border-radius: 8px; }
 QFrame#card[held="true"] { border: 1px solid @accent; }
 QFrame#card[over="true"] { border-color: @muted; }   /* the list of cards, lying over them */

@@ -81,6 +81,7 @@ signals:
     void changed();                         // something to save
     void stateChanged();                    // what it does, or how many pairs there are
     void serversWanted();                   // to add one
+    void wanted();                          // its tab is to be seen
 
 private:
     struct Task {
@@ -112,6 +113,8 @@ private:
     syncrun::Job job(const SyncPair& p) const;
     void setProblem(const QString& id, const QString& text, bool bad);
     void plan(const QString& id);           // when it runs by itself next
+    void runNow(const QString& id);         // the next run by itself, now
+    void reportJobs();                      // what runs, waits and comes next, in the window's list of jobs
 
     Settings& m_s;
     Page* m_page;

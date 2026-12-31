@@ -169,6 +169,12 @@ void fields(Settings& s, F&& f)
     f("jellyfin_url", s.jellyfinUrl);
     f("cookies_browser", s.cookiesBrowser);
     f("auto_update_tools", s.autoUpdateTools);
+    f("tell_failed", s.tellFailed);
+    f("tell_done", s.tellDone);
+    f("tell_look", s.tellLook);
+    f("quiet_hours", s.quietHours);
+    f("keep_running", s.keepRunning);
+    f("tray_told", s.trayTold);
 }
 
 void get(const QJsonObject& o, const char* k, QString& v) { if (o.value(QLatin1String(k)).isString()) v = o.value(QLatin1String(k)).toString(); }
@@ -408,6 +414,11 @@ void Settings::resetOptions()
     jellyfinUrl = d.jellyfinUrl;
     cookiesBrowser = d.cookiesBrowser;
     autoUpdateTools = d.autoUpdateTools;
+    tellFailed = d.tellFailed;
+    tellDone = d.tellDone;
+    tellLook = d.tellLook;
+    quietHours = d.quietHours;
+    keepRunning = d.keepRunning;
     shortcuts = d.shortcuts;
 }
 
@@ -438,5 +449,10 @@ void Settings::restoreOptions(const Settings& b)
     jellyfinUrl = b.jellyfinUrl;
     cookiesBrowser = b.cookiesBrowser;
     autoUpdateTools = b.autoUpdateTools;
+    tellFailed = b.tellFailed;
+    tellDone = b.tellDone;
+    tellLook = b.tellLook;
+    quietHours = b.quietHours;
+    keepRunning = b.keepRunning;
     shortcuts = b.shortcuts;
 }
