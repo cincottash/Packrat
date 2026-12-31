@@ -4,7 +4,6 @@
 #include <libtorrent/alert_types.hpp>
 #include <libtorrent/create_torrent.hpp>
 #include <libtorrent/hasher.hpp>
-#include <libtorrent/io_context.hpp>
 #include <libtorrent/ip_filter.hpp>
 #include <libtorrent/load_torrent.hpp>
 #include <libtorrent/magnet_uri.hpp>
@@ -40,18 +39,26 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <memory>
 #include <thread>
 
 namespace lt = libtorrent;
 
+#ifdef Q_OS_WIN
+// The thread of a session that ends: libtorrent keeps it to itself. (Naming a private member is allowed in an explicit
+// instantiation, and nowhere else.)
+namespace {
+using ThreadMember = std::shared_ptr<std::thread> lt::session_proxy::*;
+template <ThreadMember M> struct ThreadOf {
+    friend std::shared_ptr<std::thread> threadOf(lt::session_proxy& p) { return p.*M; }
+};
+std::shared_ptr<std::thread> threadOf(lt::session_proxy& p);
+template struct ThreadOf<&lt::session_proxy::m_thread>;
+}
+#endif
+
 struct BuiltinTorrents::Impl {
     std::unique_ptr<lt::session> ses;
-    // The session runs on a loop and a thread of ours. MSYS2's libtorrent (2.1.2) is put together from parts that were
-    // compiled in two ways: one starts Asio's timer thread as a Windows thread, another waits for its end as if it were a
-    // POSIX one, and so doesn't wait at all. Taking such a loop apart frees what that thread still reads: a crash now and
-    // then, at the end. So on Windows the loop is never taken apart: a few hundred bytes for each start of the engine.
-    lt::io_context* loop = nullptr;
-    std::thread thread;
     QString resumeDir, sessionFile;
     // A complete torrent counts as done only once its data is on disk: libtorrent keeps written pieces in memory
     // for a while, and Staging must never copy a file that is still partly in memory.
@@ -60,24 +67,24 @@ struct BuiltinTorrents::Impl {
     QSet<QString> before;
     QHash<QString, QSet<int>> complete;   // a torrent -> its files that were complete at the last look
 
-    void begin(lt::session_params params)
-    {
-        loop = new lt::io_context(1);
-        ses = std::make_unique<lt::session>(std::move(params), *loop);
-        thread = std::thread([l = loop] { l->run(); });
-    }
-    // Waits until the trackers have been told (within stop_tracker_timeout) and everything is written.
+    // Ends the session: waits until the trackers have been told (within stop_tracker_timeout) and everything is written.
     void end()
     {
-        if (ses) {
-            const lt::session_proxy proxy = ses->abort();
-            ses.reset();
-            if (thread.joinable()) thread.join();
-        }
-#ifndef Q_OS_WIN
-        delete loop;
+        if (!ses) return;
+#ifdef Q_OS_WIN
+        // MSYS2's libtorrent is put together from parts that were compiled in two ways: one starts Asio's timer thread as a
+        // Windows thread, another waits for its end as if it were a POSIX one, and so doesn't wait at all. Taking the
+        // session's loop apart then frees what that thread still reads: a crash now and then, at the end. So its thread is
+        // waited for here, and what the proxy holds stays, asleep: a little memory for each start of the engine.
+        // (A loop of our own, which libtorrent offers, only works if Boost here is the very one it was built with.)
+        auto* left = new lt::session_proxy(ses->abort());
+        ses.reset();
+        const std::shared_ptr<std::thread> loop = threadOf(*left);
+        if (loop && loop->joinable()) loop->join();
+#else
+        const lt::session_proxy proxy = ses->abort();   // (waits at the end of this block)
+        ses.reset();
 #endif
-        loop = nullptr;
     }
 };
 
@@ -456,7 +463,7 @@ void BuiltinTorrents::start(Done done)
         // others for more than a minute ("Writing to Disk"). This is the way of 2.0: written at once.
         params.disk_io_constructor = lt::mmap_disk_io_constructor;
 #endif
-        d->begin(std::move(params));
+        d->ses = std::make_unique<lt::session>(std::move(params));
         // The limits hold for every peer: by itself, libtorrent leaves those in the home network out of them.
         const std::uint32_t limited = 1u << static_cast<std::uint32_t>(lt::session::global_peer_class_id);
         lt::address_v6::bytes_type last;
@@ -784,7 +791,7 @@ bool BuiltinTorrents::makeTorrent(const QString& file, const QString& torrentOut
     try {
         const QFileInfo fi(file);
         lt::create_torrent t(lt::list_files(QDir::toNativeSeparators(fi.absoluteFilePath()).toStdString()), 16 * 1024, lt::create_torrent::v1_only);
-        // Not with lt::set_piece_hashes: it makes a loop of its own and takes it apart (see Impl).
+        // Not with lt::set_piece_hashes: it makes a loop of its own and takes it apart (see Impl::end).
         QFile in(fi.absoluteFilePath());
         if (!in.open(QIODevice::ReadOnly)) {
             if (error) *error = QStringLiteral("%1 couldn't be read.").arg(file);
