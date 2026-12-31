@@ -11,6 +11,8 @@ remedy beside it.
 A check only reads. It asks the server for one list of its files, over SSH, and Jellyfin for what it knows about them.
 Nothing changes until you choose a remedy and have seen what it will do.
 
+The cards can be dragged, sized, folded and locked, as on the other pages. A taller one names more of what it found.
+
 ## What it needs
 
 | With this | It finds |
@@ -48,6 +50,9 @@ Every remedy shows the exact list first: each old name with its new one, each fi
 - A file that changed in the last few minutes can't be ticked: it may still be downloading.
 - Keeping one file of two only works while the kept one is really there.
 - **Rename…** takes subtitles and pictures along and never writes over a file. **Undo** gives the old names back.
+- **Undo** is in the message at the bottom, and in **Tools > Library Check** (**Ctrl+Z**) until the next check. After that
+  the Trash on the Files page still has what went there.
+- **Stop** ends it after what is being done right now. What is done stays done, and Undo takes it back.
 - On a server that is **Read Only** in its settings a check works, and every remedy is greyed out.
 
 **Look Up Again…** changes only what Jellyfin knows, not your files. It needs an administrator of Jellyfin.

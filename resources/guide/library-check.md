@@ -16,7 +16,7 @@ One of the two is enough to begin with. The page says what it couldn't look at.
 Open **Library Check** and click **Check Now**. A check only reads. It changes nothing, on the server or in Jellyfin.
 open: librarycheck
 ### Look at a list
-Each kind has a card with its number. **Show** opens the list. Right-click a line for everything you can do with it.
+Each kind has a card with its number. **Show** opens the list. Right-click a line for everything you can do with it. Make a card taller and it names more of them.
 ### Give files a better name
 **Rename…** shows every old name with its new one before anything happens. Subtitles and folders go along. Not the right film? **Choose Match…** looks for another one.
 ### Get missing posters
@@ -25,7 +25,7 @@ Each kind has a card with its number. **Show** opens the list. Right-click a lin
 **Compare…** puts the files of one film side by side. Choose the one to keep. The other one goes to the Trash.
 ### Clear away what's left over
 Tick what may go in **Left-Over Files** and click **Move to Trash…**. Nothing is ticked before, and the list of what goes comes first.
-tip: Was it the wrong one? **Undo** puts it back at once, and later you find it in the Trash on the **Files** page.
+tip: Was it the wrong one? **Undo** puts it back. Until the next check it's in the **Tools** menu too, under **Library Check**. Later you find it in the Trash on the **Files** page.
 
 ## What Is Never Offered
 - A file that changed in the last few minutes: it may still be on its way.
