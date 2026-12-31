@@ -290,7 +290,9 @@ bool isQuiet(const QString& hours, const QTime& now)
 bool shouldTell(const Telling& t, Kind kind, int took, const QTime& now, bool inFront)
 {
     if (kind == Kind::App) return true;                      // the answer to a click: where the window went
+    if (kind == Kind::Urgent) return !inFront;
     if (inFront || isQuiet(t.quiet, now)) return false;      // the list has it
+    if (kind == Kind::Alert) return true;
     const QString& how = kind == Kind::Failed ? t.failed : kind == Kind::Look ? t.look : t.done;
     if (how == QLatin1String("never")) return false;
     bool minutes = false;

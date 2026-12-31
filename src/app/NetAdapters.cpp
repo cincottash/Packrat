@@ -14,6 +14,7 @@
 #include <QUdpSocket>
 
 #include <algorithm>
+#include <iterator>
 
 namespace netadapters {
 
@@ -132,6 +133,17 @@ QStringList outgoingAddresses()
         if (s.waitForConnected(500) && usable(s.localAddress())) out << s.localAddress().toString();
     }
     return out;
+}
+
+bool hasNetwork()
+{
+    for (const Adapter& a : list()) {
+        if (!a.up || a.vpn || a.addresses.isEmpty()) continue;
+        const QString what = a.name + QLatin1Char(' ') + a.description;
+        const char* const made[] = {"virtual", "host-only", "vmware", "vethernet", "docker", "virbr", "veth", "br-", "loopback"};
+        if (std::none_of(std::begin(made), std::end(made), [&what](const char* m) { return what.contains(QLatin1String(m), Qt::CaseInsensitive); }) && a.name != QLatin1String("lo")) return true;
+    }
+    return !outgoingAddresses().isEmpty();              // over a VPN, a phone, or an adapter with an odd name
 }
 
 }  // namespace netadapters

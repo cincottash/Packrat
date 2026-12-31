@@ -1,5 +1,6 @@
 #include "DockerPage.h"
 
+#include "Alerts.h"
 #include "AppData.h"
 #include "ReadOnly.h"
 #include "Asks.h"
@@ -181,6 +182,7 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
             m_containers->choose(id);
         });
     }
+    connect(m_docker, &DockerHost::stopping, this, [this](const QStringList& names) { Alerts::it()->meant(m_docker->profile().name, names); });
     connect(m_stacks->newButton(), &QPushButton::clicked, this, &DockerPage::newStack);
     w->addWidget(m_stack, 1);
     b->addWidget(m_work, 1);

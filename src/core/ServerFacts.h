@@ -74,6 +74,14 @@ struct Facts {
 };
 QString factsCommand();
 Facts parseFacts(const QString& output);
+// The same, but only what the watching needs every 2 minutes (Health.h): drives, updates, services, containers and
+// temperatures. parseFacts() and parseSample() read it.
+QString watchCommand();
+
+// What a command's output is made of: "@@name" and the lines after it.
+QHash<QString, QStringList> sections(const QString& output);
+QHash<QString, QString> pairs(const QString& line);            // lsblk -P: NAME="sda1" SIZE="24000277250048" ...
+QString diskKind(const QHash<QString, QString>& disk);         // of a disk's pairs: "Hard Disk", "NVMe SSD", "USB Drive" ...
 
 // What changes all the time: asked for every few seconds while the page is looked at.
 struct Moving {                                 // a file being read or written by a copying program

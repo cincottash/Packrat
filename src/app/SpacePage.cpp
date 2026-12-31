@@ -886,6 +886,18 @@ void SpacePage::choosePlace(const QString& path, const QString& title)
     showAll();
 }
 
+void SpacePage::showDrive(const QString& name, const QString& folder, const QString& title)
+{
+    if (isBusy() || m_sample) return;                 // what runs goes on: the page shows it
+    const int i = m_servers->findData(name);
+    if (i < 0) return;
+    if (i != m_servers->currentIndex()) {
+        m_servers->setCurrentIndex(i);
+        emit m_servers->activated(i);
+    }
+    choosePlace(folder, title);
+}
+
 void SpacePage::fillPlaces()
 {
     const QSignalBlocker quiet(m_places);

@@ -16,6 +16,20 @@ const char kDf[] =
     "d=$(LC_ALL=C $t df -PkT 2>/dev/null); [ -n \"$d\" ] || d=$(LC_ALL=C $t df -PkTl 2>/dev/null); "
     "[ -n \"$d\" ] || d=$(LC_ALL=C df -Pk 2>/dev/null); echo '@@df'; printf '%s\\n' \"$d\"; ";
 
+// The parts that more than one of the commands below ask for.
+const char kLsblk[] = "echo '@@lsblk'; lsblk -Pb -o NAME,KNAME,PKNAME,TYPE,SIZE,ROTA,TRAN,MODEL 2>/dev/null; ";
+const char kSystem[] = "echo '@@system'; ( . /etc/os-release 2>/dev/null; echo \"n:$PRETTY_NAME\" ); echo \"k:$(uname -r)\"; echo \"m:$(uname -m)\"; echo \"h:$(uname -n)\"; ";
+const char kUpdates[] = "echo '@@updates'; cat /var/lib/update-notifier/updates-available 2>/dev/null; ";
+const char kFailed[] = "echo '@@failed'; systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}'; ";
+const char kDocker[] =
+    "echo '@@docker'; command -v docker >/dev/null 2>&1 && { $t docker ps -a --format '{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Image}}' 2>/dev/null && echo '#answers' || echo '#denied'; }; ";
+// (Not drivetemp's sensors: asking a hard disk for its temperature can keep it from going to sleep.)
+const char kHeat[] =
+    "echo '@@heat'; for h in /sys/class/hwmon/hwmon*; do c=$(cat \"$h/name\" 2>/dev/null); [ \"$c\" = drivetemp ] && continue; "
+    "for t in \"$h\"/temp*_input; do [ -r \"$t\" ] && printf '%s\\t%s\\t%s\\n' \"$c\" \"$(cat \"${t%_input}_label\" 2>/dev/null)\" \"$(cat \"$t\" 2>/dev/null)\"; done; done; ";
+
+}  // namespace
+
 QHash<QString, QStringList> sections(const QString& output)
 {
     QHash<QString, QStringList> all;
@@ -31,6 +45,8 @@ QHash<QString, QStringList> sections(const QString& output)
     }
     return all;
 }
+
+namespace {
 
 QStringList words(const QString& l) { return l.split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts); }
 
@@ -101,7 +117,8 @@ QList<Drive> readDf(const QStringList& lines)
     return kept;
 }
 
-// lsblk -P: NAME="sda1" SIZE="24000277250048" ...
+}  // namespace
+
 QHash<QString, QString> pairs(const QString& line)
 {
     QHash<QString, QString> p;
@@ -112,6 +129,20 @@ QHash<QString, QString> pairs(const QString& line)
     }
     return p;
 }
+
+QString diskKind(const QHash<QString, QString>& disk)
+{
+    const QString name = disk.value(QStringLiteral("KNAME")), way = disk.value(QStringLiteral("TRAN"));
+    const bool turns = disk.value(QStringLiteral("ROTA")) == QLatin1String("1");
+    if (name.startsWith(QLatin1String("vd")) || name.startsWith(QLatin1String("xvd")) || disk.value(QStringLiteral("MODEL")).contains(QLatin1String("Virtual"), Qt::CaseInsensitive))
+        return QStringLiteral("Virtual Disk");
+    if (way == QLatin1String("usb")) return turns ? QStringLiteral("USB Hard Disk") : QStringLiteral("USB Drive");
+    if (name.startsWith(QLatin1String("nvme"))) return QStringLiteral("NVMe SSD");
+    if (name.startsWith(QLatin1String("mmcblk"))) return QStringLiteral("Memory Card");
+    return turns ? QStringLiteral("Hard Disk") : QStringLiteral("SSD");
+}
+
+namespace {
 
 void addDisks(QList<Drive>& drives, const QStringList& lsblk)
 {
@@ -142,13 +173,7 @@ void addDisks(QList<Drive>& drives, const QStringList& lsblk)
         d.model = p.value(QStringLiteral("MODEL"));
         d.model.replace(QLatin1Char('_'), QLatin1Char(' '));
         d.diskSize = p.value(QStringLiteral("SIZE")).toLongLong();
-        const QString name = p.value(QStringLiteral("KNAME")), way = p.value(QStringLiteral("TRAN"));
-        const bool turns = p.value(QStringLiteral("ROTA")) == QLatin1String("1");
-        if (name.startsWith(QLatin1String("vd")) || name.startsWith(QLatin1String("xvd")) || d.model.contains(QLatin1String("Virtual"), Qt::CaseInsensitive)) d.kind = QStringLiteral("Virtual Disk");
-        else if (way == QLatin1String("usb")) d.kind = turns ? QStringLiteral("USB Hard Disk") : QStringLiteral("USB Drive");
-        else if (name.startsWith(QLatin1String("nvme"))) d.kind = QStringLiteral("NVMe SSD");
-        else if (name.startsWith(QLatin1String("mmcblk"))) d.kind = QStringLiteral("Memory Card");
-        else d.kind = turns ? QStringLiteral("Hard Disk") : QStringLiteral("SSD");
+        d.kind = diskKind(p);
     }
 }
 
@@ -242,26 +267,25 @@ int driveOf(const QList<Drive>& drives, const QString& path)
 QString factsCommand()
 {
     // Each part says nothing when its tool isn't there. Only questions: nothing is started, installed or changed.
-    return QString::fromLatin1(kDf) +
-           QStringLiteral(
-               "echo '@@lsblk'; lsblk -Pb -o NAME,KNAME,PKNAME,TYPE,SIZE,ROTA,TRAN,MODEL 2>/dev/null; "
-               "echo '@@system'; ( . /etc/os-release 2>/dev/null; echo \"n:$PRETTY_NAME\" ); echo \"k:$(uname -r)\"; echo \"m:$(uname -m)\"; echo \"h:$(uname -n)\"; "
+    return QString::fromLatin1(kDf) + QLatin1String(kLsblk) + QLatin1String(kSystem) + QString::fromLatin1(
                "echo '@@board'; for f in board_vendor board_name sys_vendor product_name; do echo \"$f:$(cat /sys/class/dmi/id/$f 2>/dev/null)\"; done; "
                "echo \"model:$(tr -d '\\000' < /proc/device-tree/model 2>/dev/null)\"; "
                "echo '@@cpu'; grep -m1 'model name' /proc/cpuinfo 2>/dev/null; echo \"threads:$(nproc 2>/dev/null)\"; "
                "echo '@@gpu'; lspci 2>/dev/null | grep -iE 'vga|3d controller|display controller'; "
-               "echo '@@nvidia'; command -v nvidia-smi >/dev/null 2>&1 && $t nvidia-smi --query-gpu=name,temperature.gpu,utilization.gpu --format=csv,noheader,nounits 2>/dev/null; "
-               "echo '@@updates'; cat /var/lib/update-notifier/updates-available 2>/dev/null; "
-               "echo '@@restart'; [ -e /var/run/reboot-required ] && echo yes; "
-               "echo '@@failed'; systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}'; "
+               "echo '@@nvidia'; command -v nvidia-smi >/dev/null 2>&1 && $t nvidia-smi --query-gpu=name,temperature.gpu,utilization.gpu --format=csv,noheader,nounits 2>/dev/null; ") + QLatin1String(kUpdates) + QString::fromLatin1(
+               "echo '@@restart'; [ -e /var/run/reboot-required ] && echo yes; ") + QLatin1String(kFailed) + QString::fromLatin1(
                "echo '@@who'; LC_ALL=C who 2>/dev/null; "
                "echo '@@ping'; command -v ping >/dev/null 2>&1 && { echo asked; LC_ALL=C ping -n -c 1 -W 2 1.1.1.1 2>/dev/null | grep -o 'time=[0-9.]*'; }; "
                "echo '@@services'; for s in jellyfin smbd nfs-server tailscaled docker qbittorrent-nox nginx; do "
-               "l=$(systemctl show -p LoadState -p ActiveState \"$s\" 2>/dev/null | tr '\\n' ' '); case \"$l\" in *LoadState=loaded*) echo \"$s ${l##*ActiveState=}\";; esac; done; "
-               "echo '@@docker'; command -v docker >/dev/null 2>&1 && { $t docker ps -a --format '{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Image}}' 2>/dev/null && echo '#answers' || echo '#denied'; }; "
+               "l=$(systemctl show -p LoadState -p ActiveState \"$s\" 2>/dev/null | tr '\\n' ' '); case \"$l\" in *LoadState=loaded*) echo \"$s ${l##*ActiveState=}\";; esac; done; ") + QLatin1String(kDocker) + QString::fromLatin1(
                "echo '@@tailscale'; command -v tailscale >/dev/null 2>&1 && { a=$($t tailscale ip -4 2>/dev/null | head -n 1); $t tailscale status --peers=false >/dev/null 2>&1 && echo \"${a:-off}\" || echo off; }; "
                "echo '@@jellyfin'; command -v curl >/dev/null 2>&1 && curl -fsS -m 3 http://localhost:8096/System/Info/Public 2>/dev/null | grep -o '\"Version\":\"[^\"]*\"'; "
                "echo '@@end'");
+}
+
+QString watchCommand()
+{
+    return QString::fromLatin1(kDf) + QLatin1String(kLsblk) + QLatin1String(kSystem) + QLatin1String(kUpdates) + QLatin1String(kFailed) + QLatin1String(kDocker) + QLatin1String(kHeat);
 }
 
 int memoryBuiltIn(qint64 total)
@@ -415,10 +439,7 @@ QString sampleCommand(bool withPrograms)
         "echo '@@net'; n=0; for i in /sys/class/net/*; do [ -e \"$i/device\" ] || continue; n=1; "
         "echo \"${i##*/} $(cat \"$i/statistics/rx_bytes\") $(cat \"$i/statistics/tx_bytes\")\"; done 2>/dev/null; "
         "if [ $n = 0 ]; then i=$(ip route show default 2>/dev/null | sed -n 's/.* dev \\([^ ]*\\).*/\\1/p' | head -n 1); "
-        "[ -n \"$i\" ] && echo \"$i $(cat /sys/class/net/$i/statistics/rx_bytes) $(cat /sys/class/net/$i/statistics/tx_bytes)\"; fi 2>/dev/null; "
-        // (Not drivetemp's sensors: asking a hard disk for its temperature can keep it from going to sleep.)
-        "echo '@@heat'; for h in /sys/class/hwmon/hwmon*; do c=$(cat \"$h/name\" 2>/dev/null); [ \"$c\" = drivetemp ] && continue; "
-        "for t in \"$h\"/temp*_input; do [ -r \"$t\" ] && printf '%s\\t%s\\t%s\\n' \"$c\" \"$(cat \"${t%_input}_label\" 2>/dev/null)\" \"$(cat \"$t\" 2>/dev/null)\"; done; done; "
+        "[ -n \"$i\" ] && echo \"$i $(cat /sys/class/net/$i/statistics/rx_bytes) $(cat /sys/class/net/$i/statistics/tx_bytes)\"; fi 2>/dev/null; ") + QLatin1String(kHeat) + QStringLiteral(
         // The files that copying programs of this user have open, how far they are, and whether they are written.
         "echo '@@moving'; ps -eo pid=,comm= 2>/dev/null | awk '$2 ~ /^(rsync|sftp-server|scp|cp|mv|curl|wget|wget2|aria2c|yt-dlp|ffmpeg|dd|rclone|unzip|unrar|7z|7za|7zz|tar)$/ {print $1, $2}' | head -n 24 | "
         "while read -r p c; do [ -r /proc/$p/fd ] || continue; for f in /proc/$p/fd/*; do l=$(readlink \"$f\" 2>/dev/null); "

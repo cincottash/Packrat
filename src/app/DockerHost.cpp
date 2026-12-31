@@ -432,6 +432,7 @@ void DockerHost::container(const Container& c, Do what, Done done)
     QStringList ids{c.id};
     if (what == Do::Restart || what == Do::Start)
         for (const Container* with : m_host.sharingNetworkOf(c)) ids << with->id;       // without it they'd have no network
+    if (what == Do::Stop) emit stopping({c.name});
     change(c.id, QStringLiteral("%1 %2").arg(QLatin1String(words[int(what)]), c.name), containerCommand(m_host.cli, what, ids), std::move(done));
 }
 
@@ -454,6 +455,12 @@ void DockerHost::setRestart(const Container& c, const QString& policy, Done done
 void DockerHost::stack(const Stack& s, StackDo what, Done done)
 {
     static const char* const words[] = {"Starting", "Stopping", "Restarting", "Updating", "Taking down"};
+    if (what == StackDo::Stop || what == StackDo::TakeDown) {
+        QStringList names;
+        for (const Container& c : m_host.containers)
+            if (c.stack == s.name) names << c.name;
+        emit stopping(names);
+    }
     change(QStringLiteral("stack:") + s.name, QStringLiteral("%1 %2").arg(QLatin1String(words[int(what)]), s.name), stackCommand(m_host.cli, s, what, QString(), m_host.followersOf(s, true)), std::move(done));
 }
 

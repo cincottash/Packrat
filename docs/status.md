@@ -28,6 +28,7 @@ the rest is built and tested on test data, but not yet against a real Jellyfin s
 | **Tailscale: the page** | 🟡 Built, being tried | Machines, services, DNS, users, access rules, change log and settings, on the PC and the phone. Every change tested against a stand-in for Tailscale's service, not yet with a real network's key. |
 | **Docker** | 🟡 Built, being tried | Containers, stacks, images, volumes, networks, compose files, updates and Clean Up, on the PC and the phone. Every command tested with a real Docker 29 on a test system on this PC, not yet on the real server. |
 | **Overview** | 🟡 Built, being tried | Every number read from a real Ubuntu server: drives, load, memory, network, hardware, updates. The cards tried off-screen in every way; not yet used for long. |
+| **Health and Alerts** | 🟡 Built, being tried | The watching, every rule and every button tested against a test server on this PC, and what drives say about themselves with sample answers. Not yet with real drives. |
 | **VPN: ExpressVPN** | 🟡 Built, being tried | Connecting and disconnecting tried for real; the new page's other parts (locations, blocking, split tunnel, speed test, sign-in) against a stand-in for its tool. |
 | **VPN: Windscribe, WireGuard, OpenVPN, Windows** | 🟠 Untested | Built from their documentation and source code, and tested against stand-ins; not yet with the real programs. |
 | **Network** | 🟠 Started | DuckDNS and Nginx Proxy Manager are untested. |

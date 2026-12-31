@@ -99,6 +99,7 @@ public:
     Dashboard* board(int tab) const { return tab ? m_fileBoard : m_treeBoard; }
     QMenu* menuFor(const std::vector<quint32>& nodes);            // the right-click menu
     void choosePlace(const QString& place, const QString& title);
+    void showDrive(const QString& server, const QString& folder, const QString& title);     // chosen, not scanned (Health and Alerts)
     static QString keptFolder();
 
 signals:

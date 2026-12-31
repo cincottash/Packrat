@@ -16,6 +16,7 @@
 #include "ListTable.h"
 #include "MainWindow.h"
 #include "MenuHelp.h"
+#include "OverviewPage.h"
 #include "Page.h"
 #include "ServerPage.h"
 #include "SettingsDialog.h"
@@ -363,6 +364,13 @@ void SpacePage::goEntries(QList<GoEntry>& to) const
     auto* self = const_cast<SpacePage*>(this);
     for (const int i : {0, 1})
         to << E{.group = E::Pages, .id = QStringLiteral("tab/space/%1").arg(i), .title = tabName(m_bar, i), .detail = title(), .also = title(), .icon = i ? q("list") : q("columns"), .run = [self, i] { self->showTab(i); }};
+}
+
+void OverviewPage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<OverviewPage*>(this);
+    to << E{.group = E::Pages, .id = q("tab/overview/dashboard"), .title = q("Dashboard"), .detail = title(), .also = title(), .icon = q("overview"), .run = [self] { self->showTab(DashboardTab); }};
+    to << E{.group = E::Pages, .id = q("tab/overview/health"), .title = q("Health and Alerts"), .detail = title(), .also = title() + q(" smart drives rules quiet hours"), .icon = q("bell"), .run = [self] { self->showTab(HealthTab); }};
 }
 
 void VpnPage::goEntries(QList<GoEntry>& to) const

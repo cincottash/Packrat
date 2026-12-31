@@ -55,6 +55,8 @@ public:
     void look(const QString& page, const QString& headline, const QString& text);
     // Something began without anybody there: "Bonanza S04E01 is being downloaded". Told like what is done, however short it took.
     void begun(const QString& page, const QString& headline, const QString& text);
+    // Health and Alerts (Alerts.h): the same way out, with the same quiet hours. urgent: also in these. show: a click on it.
+    void alert(const QString& headline, const QString& text, bool urgent, Do show);
 
     // ---- for the window
     const core::jobs::Book& book() const { return m_book; }
@@ -101,12 +103,13 @@ private:
     const Hands* hands(const core::jobs::Job& j) const;
     void touch(bool ended = false);
     void end(const QString& id, State how, const QString& detail, const QString& headline);
-    void tell(core::jobs::Kind kind, const core::jobs::Job& job, const QString& headline);
+    void tell(core::jobs::Kind kind, const core::jobs::Job& job, const QString& headline, Do show = {});
     void sayNow();
     struct Said {
         core::jobs::Kind kind;
         core::jobs::Job job;
         QString headline;
+        Do show;                               // instead of the job's page
     };
 
     core::jobs::Book m_book;

@@ -464,6 +464,7 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
     }
     connect(session, &ShellSession::opened, this, [this, t, p, secret, keep, round] {
         if (round > 0 && !secret.isEmpty()) serverSecretWorked(p, secret, keep);   // typed now, and it has worked
+        else if (round > 0) emit SignIns::all().worked(p.name);                    // trusted now
         if (t) {
             t->setProperty("open", true);
             t->setFocus();

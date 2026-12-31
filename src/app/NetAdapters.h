@@ -29,5 +29,7 @@ const Adapter* connectedVpn(const QList<Adapter>& all);
 // The addresses this PC reaches the internet from (IPv4, and IPv6 if it has it), as its routes are now: what an
 // ordinary web request uses. Nothing is sent to find out.
 QStringList outgoingAddresses();
+// Whether this PC is on any network: one without the internet counts too, one that is only made up (virtual machines) not.
+bool hasNetwork();
 
 }  // namespace netadapters

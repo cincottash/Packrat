@@ -25,6 +25,7 @@ Chosen at the first start; **File ▸ Change App Data Folder** moves it.
 | Channels and their videos | `channels.json` |
 | Finished and failed [jobs](jobs.md#what-is-kept) (at most 200) | `jobs.json` |
 | [On the Way to Jellyfin](on-the-way.md#what-is-kept): the files, how far each is, and the switches of the four steps | `way.json` |
+| [Health and Alerts](health.md#what-is-kept): the history (at most 500 lines), the open alerts, what the drives said last | `alerts.json` |
 | The last Library Check, and what is ignored | `library_check.json` |
 | [Automatic Downloads](automatic-downloads.md): the feeds and their entries, the rules, what came | `auto_downloads.json` |
 | yt-dlp, ffmpeg, Deno | `tools\` |

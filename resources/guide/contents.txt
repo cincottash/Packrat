@@ -34,8 +34,9 @@ group: Network | network | Tailscale, your domain
 tailscale-key
 tailscale-network
 own-address
-group: Console and Services | console | Overview, commands, Docker
+group: Console and Services | console | Overview, alerts, commands, Docker
 overview
+pc: health
 console
 docker
 pc: group: The Phone App | phone | Everything on the phone

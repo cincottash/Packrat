@@ -844,6 +844,21 @@ QWidget* SettingsDialog::notificationsPage()
     v->addLayout(form);
 
     v->addSpacing(6);
+    v->addWidget(heading(QStringLiteral("HEALTH AND ALERTS")));
+    auto* watch = new QCheckBox(QStringLiteral("Watch the Servers While Packrat Runs"));
+    watch->setObjectName(QStringLiteral("healthOn"));
+    watch->setChecked(m_s.healthOn);
+    v->addWidget(watch);
+    auto* watched = note(QStringLiteral("Every 2 minutes Packrat asks your servers how they are, and only reads. Which servers, which rules and what is told: Overview > Health and Alerts. Off: it doesn't connect to a server by itself for this."));
+    watched->setContentsMargins(24, 0, 0, 0);
+    watched->setMaximumWidth(640);
+    v->addWidget(watched);
+    connect(watch, &QCheckBox::toggled, this, [this, say](bool on) {
+        m_s.healthOn = on;
+        say();
+    });
+
+    v->addSpacing(6);
     v->addWidget(heading(QStringLiteral("WHEN THE WINDOW IS CLOSED")));
     auto* keep = new QCheckBox(QStringLiteral("Keep Running Beside the Clock"));
     keep->setObjectName(QStringLiteral("keepRunning"));

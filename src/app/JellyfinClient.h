@@ -71,6 +71,7 @@ public:
     const core::jelly::Info& info() const { return m_info; }
     bool atLeast(int major, int minor) const { return core::jelly::atLeast(m_info.version, major, minor); }
     void findServer(const QString& typed, std::function<void(const Server&, const QString& error)> then);
+    void answers(const QString& address, std::function<void(bool)> then);     // is Jellyfin there? Asked without the sign-in
     void signIn(const QString& typed, const QString& name, const QString& password, bool stay, Done done);
     void quickConnect(const QString& typed, bool stay, std::function<void(const QString& code)> code, Done done);
     void stopQuickConnect();

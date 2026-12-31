@@ -65,6 +65,17 @@ QString iconOf(const QString& text)
         add("overview", {"Its Dashboard"});
         add("tasks", {"Scan All Libraries"});
         add("power", {"Sign Out"});
+        // Health and Alerts
+        add("info", {"Show Details"});
+        add("text", {"Show Log"});
+        add("play", {"Start"});
+        add("console", {"Start in the Console", "Update in the Console"});
+        add("space", {"What Takes Up Space"});
+        add("question", {"What Helps"});
+        add("overview", {"Show Dashboard"});
+        add("docker", {"Show Docker"});
+        add("minus", {"Hide Until It Happens Again", "Remove from List"});
+        add("trash", {"Clear History"});
         return h;
     }();
     return all.value(text.startsWith(QLatin1String("Undo ")) && text != QLatin1String("Undo Last Run") ? QStringLiteral("Undo") : text);

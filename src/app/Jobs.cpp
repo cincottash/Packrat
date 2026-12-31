@@ -127,6 +127,14 @@ void Jobs::begun(const QString& page, const QString& headline, const QString& te
     tell(cj::Kind::Done, j, headline);
 }
 
+void Jobs::alert(const QString& headline, const QString& text, bool urgent, Do show)
+{
+    cj::Job j;
+    j.page = QStringLiteral("overview");
+    j.detail = text;
+    tell(urgent ? cj::Kind::Urgent : cj::Kind::Alert, j, headline, std::move(show));
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The window
 
@@ -299,14 +307,14 @@ void Jobs::forget()
 // ---------------------------------------------------------------------------------------------------------------
 // Notifications
 
-void Jobs::tell(cj::Kind kind, const cj::Job& job, const QString& headline)
+void Jobs::tell(cj::Kind kind, const cj::Job& job, const QString& headline, Do show)
 {
     cj::Telling t;
     if (m_s) t = {m_s->tellFailed, m_s->tellDone, m_s->tellLook, m_s->quietHours};
     if (job.telling == QLatin1String("never") || (job.telling == QLatin1String("failed") && kind == cj::Kind::Done)) return;
     if (!job.telling.isEmpty()) (kind == cj::Kind::Done ? t.done : t.failed) = QStringLiteral("always");
     if (!cj::shouldTell(t, kind, job.took, now().time(), m_inFront && m_inFront())) return;
-    m_said << Said{kind, job, headline};
+    m_said << Said{kind, job, headline, std::move(show)};
     if (!m_saySoon.isActive()) m_saySoon.start();
 }
 
@@ -323,18 +331,22 @@ void Jobs::sayNow()
         const Said& s = l.first();
         n.title = bold(s);
         n.text = s.job.detail;
-        n.tone = s.kind == cj::Kind::Failed ? QStringLiteral("err") : s.kind == cj::Kind::Done ? QStringLiteral("ok") : QString();
+        n.tone = s.kind == cj::Kind::Failed || s.kind == cj::Kind::Alert || s.kind == cj::Kind::Urgent ? QStringLiteral("err") : s.kind == cj::Kind::Done ? QStringLiteral("ok") : QString();
         const cj::Job j = s.job;
-        n.open = [this, j] {
+        n.open = [this, j, show = s.show] {
             emit windowWanted();
-            if (const Hands* h = hands(j); h && h->job.show) h->job.show();
+            if (show) show();
+            else if (const Hands* h = hands(j); h && h->job.show) h->job.show();
             else emit wanted(j.page, QString(), QString());
         };
     } else {
         const auto failed = std::count_if(l.cbegin(), l.cend(), [](const Said& s) { return s.kind == cj::Kind::Failed; });
         const auto looks = std::count_if(l.cbegin(), l.cend(), [](const Said& s) { return s.kind == cj::Kind::Look; });
-        const auto done = l.size() - failed - looks;
+        const auto isAlert = [](const Said& s) { return s.kind == cj::Kind::Alert || s.kind == cj::Kind::Urgent; };
+        const auto alerts = std::count_if(l.cbegin(), l.cend(), isAlert);
+        const auto done = l.size() - failed - looks - alerts;
         QStringList head;
+        if (alerts) head << core::fmt::countOf(alerts, QStringLiteral("alert"), QStringLiteral("alerts"));
         if (done) head << QStringLiteral("%1 finished").arg(core::fmt::countOf(done, QStringLiteral("job"), QStringLiteral("jobs")));
         if (failed) head << (done ? QStringLiteral("%1 failed").arg(core::fmt::count(failed)) : QStringLiteral("%1 failed").arg(core::fmt::countOf(failed, QStringLiteral("job"), QStringLiteral("jobs"))));
         if (looks) head << QStringLiteral("files need a look");
@@ -345,10 +357,11 @@ void Jobs::sayNow()
         const qsizetype more = lines.size() - 3;
         if (more > 0) lines = lines.mid(0, 3) << QStringLiteral("and %1 more").arg(core::fmt::count(more));
         n.text = lines.join(QLatin1Char('\n'));
-        n.tone = failed ? QStringLiteral("err") : QStringLiteral("ok");
-        n.open = [this] {
+        n.tone = failed || alerts ? QStringLiteral("err") : QStringLiteral("ok");
+        n.open = [this, show = alerts == l.size() ? l.first().show : Do()] {
             emit windowWanted();
-            emit listWanted();
+            if (show) show();
+            else emit listWanted();
         };
     }
     Tray::it()->say(n);

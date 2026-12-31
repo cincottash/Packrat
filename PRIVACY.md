@@ -81,6 +81,10 @@ in Windows Credential Manager, or on Linux in a file that only your user can rea
 - **Set-Up Backup** writes the compose files, settings and lists you chose from your server into a folder of your choice
   on your computer. Passwords in them are left out, or locked with a password of yours. A backup of Jellyfin, if you ask
   for one, is made by Jellyfin itself and holds its users with their scrambled passwords.
+- **Health and Alerts** asks the servers you let it watch every 2 minutes how they are, and once a day what their drives say
+  about themselves. It only reads. The last 500 alerts, the names of servers, containers and services, and the drives'
+  values with their serial numbers are kept on your computer. While it is on, Packrat also asks your Jellyfin whether it
+  answers. Nothing of it goes anywhere else.
 - **Media Info** reads what is inside a film on your server or your computer. It isn't kept and goes nowhere else.
 - **Library Check** converts a film on your server only. The film's name and how far it is are kept there for a week, under
   your own user.

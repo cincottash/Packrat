@@ -333,6 +333,8 @@ QScrollArea#guideScroll, QWidget#guideIn { background: transparent; border: none
 QFrame#guideSide { background: transparent; border: none; border-right: 1px solid @border; }
 QFrame#guideBar { background: transparent; border: none; border-bottom: 1px solid transparent; }
 QFrame#guideBar[line="true"] { border-bottom: 1px solid @border; }
+QFrame#ruleList { background: @input; border: 1px solid @border; border-radius: 6px; }
+QLabel#ruleHead { color: @muted; font-weight: 600; padding: 7px 0 4px 0; }
 QFrame#vpnFrame { background: transparent; border: 1px solid @border; border-radius: 8px; }
 QFrame#vpnRail { background: transparent; border: none; border-right: 1px solid @border; }
 QListView#posters, QListView#savedCommands { background: transparent; border: none; border-radius: 0; }

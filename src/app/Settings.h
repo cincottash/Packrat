@@ -139,6 +139,12 @@ struct Settings {
 
     // Overview (its own page)
     QString overviewServer;              // by name; empty: the Files page's
+    QString overviewTab = QStringLiteral("dashboard");   // dashboard, health
+
+    // Health and Alerts (Alerts.h)
+    bool healthOn = true;                // the servers are watched while the app runs
+    QStringList healthRules;             // the rules that were changed: "full=on,90,notify" (core/Health.h)
+    QStringList healthServers;           // chosen by hand: "+name" watched, "-name" not; the others by themselves
     bool overviewConnects = true;        // it connects by itself when it's opened (until it was disconnected by hand)
 
     // Jellyfin (its own page; the sign-in itself is in the system's credential store)

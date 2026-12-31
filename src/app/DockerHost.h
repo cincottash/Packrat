@@ -111,6 +111,7 @@ signals:
     void working();                                        // something started, went on or ended
     void ending(const QString& key, bool ok, bool stopped, const QString& why);   // one of line(), before working()
     void knownChanged();
+    void stopping(const QStringList& containers);          // the user stops these now, by name: no reason for an alert
 
 private:
     void took(const core::docker::Host& h);

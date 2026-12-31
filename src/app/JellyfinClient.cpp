@@ -588,6 +588,18 @@ void JellyfinClient::askServer(const QString& typed, bool)
     });
 }
 
+void JellyfinClient::answers(const QString& address, std::function<void(bool)> then)
+{
+    QString at = address;
+    while (at.endsWith(QLatin1Char('/'))) at.chop(1);
+    QNetworkReply* r = m_net->get(request(at, q("/System/Info/Public"), {}, false, 10000));
+    connect(r, &QNetworkReply::finished, this, [this, r, then] {
+        r->deleteLater();
+        const Answer a = answerOf(r);
+        then(a.ok() && parseInfo(a.json().object()).isJellyfin());
+    });
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The parts
 

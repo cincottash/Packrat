@@ -7,6 +7,8 @@
 How your server is doing, on one page: its drives, how busy it is, what is being copied, who is watching. It uses the SSH
 connection you already have. Nothing is installed on the server, and the page only reads.
 
+Its second tab, **[Health and Alerts](health.md)**, says what needs attention.
+
 ## Your own dashboard
 
 - **Customize** opens a list of all cards. Tick the ones you want; some have parts of their own (single drives, the busiest

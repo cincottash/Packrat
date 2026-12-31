@@ -1,5 +1,6 @@
 #include "BackupRunner.h"
 
+#include "Alerts.h"
 #include "AppData.h"
 #include "JellyfinClient.h"
 #include "Jobs.h"
@@ -902,9 +903,7 @@ void BackupRunner::ended(const QString& how, const Made& m)
     for (const Missed& x : m.manifest.missed) missed << q("%1: %2").arg(x.path.isEmpty() ? x.name : x.path, x.why);
     Jobs::it()->done(job, missed.isEmpty() ? amount : q("%1, %2 not in it").arg(amount, fmt::count(missed.size())), q("%1 is backed up").arg(server));
 
-    // >>> HEALTH AND ALERTS: the only place that knows that a backup of a server was made and is good. When src/app/Alerts.h
-    // >>> is in the branch: Alerts::it()->setLastBackup(server, m.manifest.made);
-
+    Alerts::it()->setLastBackup(server, m.manifest.made);
     if (missed.isEmpty()) emit told(q("Backed up: %1.").arg(amount), q("ok"), {});
     else emit told(missed.size() == 1 ? q("Backed up: %1. Not in it: %2.").arg(amount, m.manifest.missed.first().name) : q("Backed up: %1. %2 aren't in it.").arg(amount, fmt::count(missed.size())), q("warn"), missed.join(QLatin1Char('\n')));
     tidy(server);
@@ -949,6 +948,11 @@ void BackupRunner::listAgain()
             const bool others = std::any_of(m_s.servers.cbegin(), m_s.servers.cend(), [&](const core::SshProfile& x) { return x.name == b.manifest.server && (!p || x.name != p->name); });
             if (!others) m_backups << b;
         }
+        // (None at all says nothing: the folder may be on a drive that isn't there now.)
+        QHash<QString, QDateTime> newest;
+        for (const Backup& b : all)
+            if (QDateTime& t = newest[b.manifest.server]; !t.isValid() || b.manifest.made > t) t = b.manifest.made;
+        for (auto it = newest.cbegin(); it != newest.cend(); ++it) Alerts::it()->setLastBackup(it.key(), it.value());
         const bool first = !std::exchange(m_listed, true);
         emit listChanged();
         emit stateChanged();

@@ -71,7 +71,9 @@ private:
 };
 
 // What the user is told while the window isn't in front (Settings > Notifications).
-enum class Kind { Failed, Done, Look, App };                 // Look: files that need a look; App: said by the app about itself
+// Look: files that need a look; App: said by the app about itself. Alert: Health and Alerts, which has its own rules for what
+// is told; Urgent: one of those that can't wait until the morning.
+enum class Kind { Failed, Done, Look, App, Alert, Urgent };
 struct Telling {
     QString failed = QStringLiteral("always");               // always, never
     QString done = QStringLiteral("5");                      // always, never, or after so many minutes of work: "1", "5", "30"

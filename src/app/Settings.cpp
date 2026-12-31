@@ -126,6 +126,10 @@ void fields(Settings& s, F&& f)
     f("docker_volumes_table_state", s.dockerVolumesTableState);
     f("docker_networks_table_state", s.dockerNetworksTableState);
     f("overview_server", s.overviewServer);
+    f("overview_tab", s.overviewTab);
+    f("health_on", s.healthOn);
+    f("health_rules", s.healthRules);
+    f("health_servers", s.healthServers);
     f("overview_connects", s.overviewConnects);
     f("jellyfin_server", s.jellyfinServer);
     f("jellyfin_user", s.jellyfinUser);
@@ -440,6 +444,7 @@ void Settings::resetOptions()
     tellLook = d.tellLook;
     quietHours = d.quietHours;
     keepRunning = d.keepRunning;
+    healthOn = d.healthOn;
     shortcuts = d.shortcuts;
 }
 
@@ -475,5 +480,6 @@ void Settings::restoreOptions(const Settings& b)
     tellLook = b.tellLook;
     quietHours = b.quietHours;
     keepRunning = b.keepRunning;
+    healthOn = b.healthOn;
     shortcuts = b.shortcuts;
 }
