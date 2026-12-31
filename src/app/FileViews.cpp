@@ -618,7 +618,7 @@ public:
     QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
         const QFontMetrics fm(o.font);
-        const int text = fm.horizontalAdvance(i.data(Qt::DisplayRole).toString());
+        const int text = fm.horizontalAdvance(i.data(Qt::DisplayRole).toString()) + 2;   // (rounded, and a scaled screen's letters are up to 1 px wider: "16.5 ...")
         return QSize(text + (i.column() == RemoteModel::Name ? kRowPad + 34 + 10 : i.column() == RemoteModel::PlaysOn ? 20 + kSign : 20), 44);
     }
 
