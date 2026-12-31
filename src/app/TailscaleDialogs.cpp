@@ -308,11 +308,17 @@ void AskDialog::showBusy(bool on)
     if (on) m_focus = focusWidget();       // the button is greyed out meanwhile and loses the focus
     m_ok->setEnabled(m_ready && !on);
     if (!on && m_focus) m_focus->setFocus();
-    m_doing->setText(on ? m_busyText : QString());
+    m_doing->setText(on ? m_busyText : m_foot);
     if (on && m_error->isVisible()) {      // its room stays, so nothing moves when there is another one
         m_error->setMinimumHeight(m_error->height());
         m_error->clear();
     }
+}
+
+void AskDialog::setFoot(const QString& text)
+{
+    m_foot = text;
+    if (!m_busy) m_doing->setText(text);
 }
 
 void AskDialog::hint(const QString& text)

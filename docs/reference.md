@@ -33,6 +33,9 @@ Chosen at the first start; **File ▸ Change App Data Folder** moves it.
 | The last scans of What Takes Up Space (names and sizes of the files, at most 12) | `space\` |
 | Sync Folders: how both sides of each pair looked after its last sync (names, sizes and dates), to tell a new file from a deleted one | `sync\` |
 
+[Set-Up Backup](backup.md) writes into the folder you choose for it, and nowhere else: one folder per backup, with its files and
+a `manifest.json`.
+
 ## On your server
 
 For a command put [on a schedule](server.md#commands-on-a-schedule), under your own user:
@@ -53,7 +56,7 @@ is done is taken out after a week, the next time Packrat connects.
 ## Passwords and keys
 
 Passwords, keys and tokens (servers, qBittorrent, Jellyfin, DuckDNS, Nginx Proxy Manager, torrent feeds whose address
-has a key in it) are kept in Windows Credential Manager under `Packrat/…`, never in a file. On Linux they're files in
+has a key in it, the backup password) are kept in Windows Credential Manager under `Packrat/…`, never in a file. On Linux they're files in
 the app data folder that only your user can read. The phone app keeps its key and saved passwords encrypted by Android's
 Keystore, and none of it goes into Android's backups.
 

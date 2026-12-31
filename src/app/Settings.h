@@ -182,6 +182,15 @@ struct Settings {
     QStringList spacePlaces;             // what is scanned on each server: "server<tab>folder, or * for all drives<tab>its name"
     bool spaceConnects = false;          // the page connects by itself when it's opened (after the first time); it never scans by itself
     int spaceTab = 0;                    // Tree View, File View
+    QString backupServer;                // Set-Up Backup: by name; empty: the Files page's
+    bool backupConnects = false;         // the page connects by itself when it's opened (after the first time)
+    QString backupFolder;                // on this PC; empty: none chosen yet
+    QString backupWhen = QStringLiteral("hand");      // "hand", "0@04:00": every day, "7@04:00": every Sunday
+    QString backupSince, backupRan;      // when that was chosen, and when the last one was made by itself (ISO)
+    int backupKeep = 8;                  // of those made by itself; 0: all
+    QString backupTell = QStringLiteral("failed");    // "failed", "always", "never"
+    QStringList backupParts{QStringLiteral("docker"), QStringLiteral("npm"), QStringLiteral("more"), QStringLiteral("packrat")};   // Jellyfin writes on the server for it: only when ticked
+    QStringList backupExtra;             // files that were added: "server<tab>path"
 
     // Torrents: qBittorrent's Web UI (its password in the credential store) or the built-in engine (libtorrent)
     QString torrentEngine = QStringLiteral("qbittorrent");   // qbittorrent, builtin

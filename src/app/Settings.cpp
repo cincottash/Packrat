@@ -157,6 +157,16 @@ void fields(Settings& s, F&& f)
     f("space_places", s.spacePlaces);
     f("space_connects", s.spaceConnects);
     f("space_tab", s.spaceTab);
+    f("backup_server", s.backupServer);
+    f("backup_connects", s.backupConnects);
+    f("backup_folder", s.backupFolder);
+    f("backup_when", s.backupWhen);
+    f("backup_since", s.backupSince);
+    f("backup_ran", s.backupRan);
+    f("backup_keep", s.backupKeep);
+    f("backup_tell", s.backupTell);
+    f("backup_parts", s.backupParts);
+    f("backup_extra", s.backupExtra);
     f("tables_keep_widths", s.tablesKeepWidths);
     f("staging_show", s.stagingShow);
     f("torrents_show", s.torrentsShow);

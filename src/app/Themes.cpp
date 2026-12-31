@@ -166,6 +166,7 @@ QPlainTextEdit { background: @log_bg; border: 1px solid @border; border-radius: 
 QPlainTextEdit[words="true"] { font-family: "@family"; font-size: @sizept; }
 QTextEdit#activity { background: @log_bg; border: 1px solid @border; border-radius: 6px;
     font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; padding: 4px; }
+QAbstractScrollArea#changedLines { background: @log_bg; border: 1px solid @border; border-radius: 6px; }
 QTableView { background: @input; alternate-background-color: @log_bg; border: 1px solid @border; border-radius: 6px;
     gridline-color: @border; selection-background-color: @chosen; selection-color: @text; outline: none; }   /* (as the Files page's rows) */
 QTableView::item { padding: 2px 6px; }

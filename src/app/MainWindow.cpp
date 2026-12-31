@@ -201,7 +201,7 @@ QString whyNoFind(const Page* page)
 // The same for Select All in the List: the pages whose lists take several rows at once.
 QString whyNoSelectAll(const Page* page)
 {
-    static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"), QStringLiteral("transfer"), QStringLiteral("server"), QStringLiteral("librarycheck")};
+    static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"), QStringLiteral("transfer"), QStringLiteral("server"), QStringLiteral("librarycheck"), QStringLiteral("backup")};
     const bool files = page && page->key() == QLatin1String("space") && page->findChild<QWidget*>(QStringLiteral("spaceFiles"))->isVisible();   // its ticks
     if (!page || !(with.contains(page->key()) || files)) return QStringLiteral("There is no list here to choose several things in.");
     for (const QAbstractItemView* v : page->findChildren<QAbstractItemView*>())
@@ -226,7 +226,7 @@ struct Planned {
 const Planned kPages[] = {   // the icon of each has its key's name (FileIcons.cpp)
     {"SOURCES", "youtube", "YouTube"},    {"SOURCES", "torrents", "Torrents"}, {"LIBRARY", "staging", "Staging"},
     {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},
-    {"TOOLS", "librarycheck", "Library Check"}, {"TOOLS", "space", "What Takes Up Space"},
+    {"TOOLS", "librarycheck", "Library Check"}, {"TOOLS", "space", "What Takes Up Space"}, {"TOOLS", "backup", "Set-Up Backup"},
     {"SYSTEM", "overview", "Overview"},   {"SYSTEM", "console", "Console"},    {"SYSTEM", "network", "Network"},
     {"SYSTEM", "vpn", "VPN"},             {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},
     {"SYSTEM", "jellyfin", "Jellyfin"},   {"SYSTEM", "guide", "Guide"},

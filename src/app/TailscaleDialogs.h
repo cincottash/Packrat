@@ -32,6 +32,7 @@ public:
     void command(const QString& text);                                // one to type elsewhere: on a line of its own, with Copy
     void setWork(std::function<void(Tailnet::Done)> work) { m_work = std::move(work); }
     void setBusyText(const QString& text) { m_busyText = text; }     // while the work goes on, beside the buttons
+    void setFoot(const QString& text);                                // ... and else: what the button will do, in a few words
     void setReady(bool ready, const QString& why = QString());        // may OK be pressed; why not, as its tooltip
     void hint(const QString& text);                                   // what is wrong with what was typed, in red under it; empty: nothing
     QPushButton* okButton() const { return m_ok; }
@@ -59,7 +60,7 @@ private:
     QPushButton *m_ok, *m_cancel;
     QPointer<QWidget> m_focus;
     std::function<void(Tailnet::Done)> m_work;
-    QString m_busyText = QStringLiteral("Asking Tailscale…");
+    QString m_busyText = QStringLiteral("Asking Tailscale…"), m_foot;
     bool m_ready = true, m_busy = false;
 };
 

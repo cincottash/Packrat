@@ -83,8 +83,9 @@ void Jobs::end(const QString& id, State how, const QString& detail, const QStrin
         return tell(cj::Kind::Done, *ended, headline);
     }
     const Before was = m_before.value(id);
-    m_before.insert(id, {detail, false});
-    if (was.sentence != detail) return tell(cj::Kind::Failed, *ended, headline);
+    // One that has its own say and failed in the quiet hours is told when it fails again after them.
+    m_before.insert(id, {detail, false, !j.telling.isEmpty() && m_s && cj::isQuiet(m_s->quietHours, now().time())});
+    if (was.sentence != detail || was.quiet) return tell(cj::Kind::Failed, *ended, headline);
     if (was.seen) m_book.markSeen(ended->number);
 }
 
@@ -302,6 +303,8 @@ void Jobs::tell(cj::Kind kind, const cj::Job& job, const QString& headline)
 {
     cj::Telling t;
     if (m_s) t = {m_s->tellFailed, m_s->tellDone, m_s->tellLook, m_s->quietHours};
+    if (job.telling == QLatin1String("never") || (job.telling == QLatin1String("failed") && kind == cj::Kind::Done)) return;
+    if (!job.telling.isEmpty()) (kind == cj::Kind::Done ? t.done : t.failed) = QStringLiteral("always");
     if (!cj::shouldTell(t, kind, job.took, now().time(), m_inFront && m_inFront())) return;
     m_said << Said{kind, job, headline};
     if (!m_saySoon.isActive()) m_saySoon.start();

@@ -23,6 +23,7 @@ struct Job {
     double share = -1;             // how far: 0 to 1; below 0: not known
     qint64 left = -1;              // seconds; below 0: not known. Shown behind the detail
     QDateTime at;                  // waiting: when it starts by itself, if it does. Ended: when that was
+    QString telling;               // what is told when it ends, where the job has a choice of its own: "always", "failed", "never"; empty: as in the settings
     QString server, place;         // where it is to be seen, also after the next start: a server's name and a path there, or a folder of this PC
     // Set by the list:
     QDateTime since;               // when it began to run

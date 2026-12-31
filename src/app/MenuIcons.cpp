@@ -29,12 +29,13 @@ QString iconOf(const QString& text)
         add("rename", {"Rename"});
         add("into", {"Go Into"});
         add("space", {"Scan"});
-        add("trash", {"Move to Trash", "Move to the Trash", "Delete Permanently", "Trash", "Remove Channel", "Remove", "Remove Rule", "Clean Up"});
+        add("trash", {"Move to Trash", "Move to the Trash", "Delete Permanently", "Trash", "Remove Channel", "Remove", "Remove Rule", "Clean Up", "Move to Recycle Bin"});
         add("info", {"Properties"});
         add("columns", {"Columns in the List"});
         add("link", {"Copy Path", "Copy Video Links", "Copy Address", "Edit Address"});
-        add("restore", {"Undo", "Undo Last Run", "Reset Layout", "Stop Ignoring", "Bring Back Packrat's Commands", "Allow Again"});
+        add("restore", {"Undo", "Undo Last Run", "Reset Layout", "Stop Ignoring", "Bring Back Packrat's Commands", "Allow Again", "Restore"});
         add("folder", {"Show in Files", "Choose Folder", "New Folder", "New Command Folder", "Open Library Folder", "Open Channel Folder", "Open Staging Folder", "Open Ready Folder"});
+        add("backup", {"Back Up Now"});
         add("file", {"Add .torrent File"});
         add("text", {"New Text File"});
         add("upload", {"Upload Files", "Upload Folder"});

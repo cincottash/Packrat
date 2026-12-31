@@ -124,6 +124,7 @@ private:
     struct Before {
         QString sentence;
         bool seen = false;
+        bool quiet = false;                    // it wasn't told: it was in the quiet hours
     };
     QHash<QString, Before> m_before;
 };

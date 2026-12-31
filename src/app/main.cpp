@@ -1,4 +1,5 @@
 #include "AppData.h"
+#include "BackupPage.h"
 #include "BuiltinTorrents.h"
 #include "ConsolePage.h"
 #include "GuidePage.h"
@@ -269,6 +270,17 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         if (*window) (*window)->showPage(QStringLiteral("server"));
         server->showPath(name, path);
     });
+    auto* backup = new BackupPage(s);
+    QObject::connect(server, &ServerPage::serversChanged, backup, &BackupPage::serversChanged);
+    QObject::connect(network, &NetworkPage::serverEdited, backup, &BackupPage::serversChanged);
+    QObject::connect(tailscale, &TailscalePage::serverEdited, backup, &BackupPage::serversChanged);
+    QObject::connect(docker, &DockerPage::serverEdited, backup, &BackupPage::serversChanged);
+    QObject::connect(overview, &OverviewPage::serverEdited, backup, &BackupPage::serversChanged);
+    QObject::connect(backup, &BackupPage::serverEdited, server, &ServerPage::serversEdited);
+    QObject::connect(backup, &BackupPage::serversWanted, server, &ServerPage::addServer);
+    QObject::connect(backup, &BackupPage::serverEditWanted, server, &ServerPage::editServer);
+    backup->setInUse([server, &s](const QString& name) { return server->isConnected() && s.currentServer == name; });
+    backup->setJellyfin(&jellyfin->client());
     auto* guide = new GuidePage(s);
     guide->setState([&s, guide, server, torrents, tailscale, docker](const QString& name) { return guideState(name, guide->isVisible(), s, server, torrents, tailscale, docker); });
     QObject::connect(guide, &GuidePage::pageWanted, guide, [window](const QString& key) {
@@ -294,6 +306,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(docker, &DockerPage::guideWanted, guide, showGuide);
     QObject::connect(checks, &LibraryCheckPage::guideWanted, guide, showGuide);
     QObject::connect(space, &SpacePage::guideWanted, guide, showGuide);
+    QObject::connect(backup, &BackupPage::guideWanted, guide, showGuide);
     QObject::connect(console, &ConsolePage::guideWanted, guide, showGuide);
     overview->setPages({youtube, torrents, server, transfer, staging, docker, checks});
     // A job in the list: its page, a folder on a server (the Files page) or one of this PC.
@@ -306,7 +319,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         (*window)->showPage(name.isEmpty() ? page : QStringLiteral("server"));
         if (!name.isEmpty()) server->showPath(name, place);
     });
-    return {torrents, transfer, server, checks, space, overview, console, network, vpn, tailscale, docker, jellyfin, guide};
+    return {torrents, transfer, server, checks, space, backup, overview, console, network, vpn, tailscale, docker, jellyfin, guide};
 }
 
 // The made-up channels are saved to the library folder of the settings, or to the system's Videos folder.
@@ -432,6 +445,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
         if (auto* op = qobject_cast<OverviewPage*>(p)) op->showSampleForScreenshot();
         if (auto* cp = qobject_cast<ConsolePage*>(p); cp && s.page == cp->key()) cp->showSampleForScreenshot();
         if (auto* sp = qobject_cast<SpacePage*>(p)) sp->showSampleForScreenshot(cli.value(QStringLiteral("space-tab")).toInt());
+        if (auto* bp = qobject_cast<BackupPage*>(p)) bp->showSampleForScreenshot();
         if (auto* vp = qobject_cast<VpnPage*>(p)) vp->showSampleForScreenshot(cli.value(QStringLiteral("vpn")), cli.value(QStringLiteral("vpn-tab")), cli.value(QStringLiteral("vpn-state")));
         if (auto* jp = qobject_cast<JellyfinPage*>(p)) jp->showSampleForScreenshot(cli.value(QStringLiteral("jellyfin")));
         if (auto* tp = qobject_cast<TorrentsPage*>(p); tp && cli.isSet(QStringLiteral("automatic"))) {

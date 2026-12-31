@@ -19,6 +19,7 @@ first screen.
 | **[Overview](overview.md)** | How your server is doing: a dashboard you put together yourself |
 | **[Files and your server](server.md)** | Saved SSH servers, signing in with a key, the file manager, the console, saved commands and their schedules |
 | **[What Takes Up Space](space.md)** | The biggest folders and files of a server, by type and as a map |
+| **[Set-Up Backup](backup.md)** | The files that make a server what it is, copied to the PC, compared and put back |
 | **[Torrents](torrents.md)** | qBittorrent or the built-in engine, VPN only, searching torrent sites |
 | **[Automatic Downloads](automatic-downloads.md)** | Feeds and rules for new episodes and films, limits, a time for each YouTube channel |
 | **[The phone app](phone.md)** | Installing it, adding a server, files, config files, services, console |
