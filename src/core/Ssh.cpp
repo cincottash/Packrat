@@ -1085,23 +1085,6 @@ QString SshSession::uploadPart(const QString& local, const QString& remote)
     return unfinishedName(remote, f.absoluteFilePath(), f.size(), f.lastModified(), QStringLiteral(".yta-part"));
 }
 
-bool SshSession::renameOver(const QString& from, const QString& to, QString* error)
-{
-    if (!mayChange(error)) return false;
-    LIBSSH2_SFTP* s = sftp(error);
-    if (!s) return false;
-    if (!stat(to, nullptr, nullptr)) return rename(from, to, error);
-    const QByteArray f = from.toUtf8(), t = to.toUtf8();
-    if (libssh2_sftp_posix_rename_ex(s, f.constData(), size_t(f.size()), t.constData(), size_t(t.size())) == 0) return true;
-    const int why = libssh2_session_last_errno(m_session);
-    const bool unknown = why == LIBSSH2_FX_OP_UNSUPPORTED || (why == LIBSSH2_ERROR_SFTP_PROTOCOL && libssh2_sftp_last_error(s) == LIBSSH2_FX_OP_UNSUPPORTED);
-    if (!unknown) {
-        if (error) *error = sftpError(s, m_session);
-        return false;
-    }
-    return removeFile(to, error) && rename(from, to, error);   // a server without OpenSSH's own rename
-}
-
 bool SshSession::upload(const QString& local, const QString& remote, const std::function<bool(qint64, qint64)>& progress, QString* error)
 {
     if (!mayChange(error)) return false;
@@ -1245,7 +1228,7 @@ bool SshSession::read(const QString& remote, qint64 from, const std::function<bo
     return ok;
 }
 
-bool SshSession::download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error)
+bool SshSession::download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error, QString* named)
 {
     RemoteEntry info;
     if (!stat(remote, &info, error)) return false;
@@ -1277,11 +1260,21 @@ bool SshSession::download(const QString& remote, const QString& local, const std
         if (error) *error = written ? QStringLiteral("Only %1 of %2 bytes came.").arg(done).arg(info.size) : why;
         return false;
     }
-    QFile::remove(local);
-    if (!out.rename(local)) {
+    // (It was free when the download began. What has come there since is somebody's own.)
+    QString at = local;
+    const QFileInfo f(local);
+    for (int n = 2; QFileInfo::exists(at) || QFileInfo(at).isSymLink(); ++n) {
+        if (!named || n > 9999) {
+            if (error) *error = QStringLiteral("Something named %1 is there now.").arg(f.fileName());
+            return false;
+        }
+        at = f.dir().filePath(f.completeBaseName() + QStringLiteral(" (%1)").arg(n) + (f.suffix().isEmpty() ? QString() : QLatin1Char('.') + f.suffix()));
+    }
+    if (!out.rename(at)) {
         if (error) *error = out.errorString();
         return false;
     }
+    if (named) *named = at;
     return true;
 }
 

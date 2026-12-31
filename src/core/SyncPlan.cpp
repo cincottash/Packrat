@@ -449,6 +449,7 @@ QByteArray toJson(const State& s, const Folders& of)
                                      {QStringLiteral("when"), s.when.isValid() ? s.when.toUTC().toString(Qt::ISODate) : QString()},
                                      {QStringLiteral("mount"), s.serverMount},
                                      {QStringLiteral("pcMount"), s.pcMount},
+                                     {QStringLiteral("drives"), QJsonArray::fromStringList(s.serverDrives)},
                                      {QStringLiteral("aside"), QJsonArray::fromStringList(s.aside)},
                                      {QStringLiteral("alike"), list(s.alike)},
                                      {QStringLiteral("files"), list(s.files)}})
@@ -465,6 +466,7 @@ State fromJson(const QByteArray& data, const Folders& of)
     s.when = QDateTime::fromString(o.value(QStringLiteral("when")).toString(), Qt::ISODate);
     s.serverMount = o.value(QStringLiteral("mount")).toString();
     s.pcMount = o.value(QStringLiteral("pcMount")).toString();
+    for (const QJsonValue& v : o.value(QStringLiteral("drives")).toArray()) s.serverDrives << v.toString();
     for (const QJsonValue& v : o.value(QStringLiteral("aside")).toArray()) s.aside << v.toString();
     const auto list = [&o](const QString& key, QMap<QString, Known>* to) {
         const QJsonObject from = o.value(key).toObject();
@@ -481,17 +483,37 @@ State fromJson(const QByteArray& data, const Folders& of)
     return s;
 }
 
+QString drivesCommand()
+{
+    return QStringLiteral(
+        "k_p=$(pwd -P); k_p=${k_p%/}; awk '{ m = $2; gsub(/\\\\040/, \" \", m); gsub(/\\\\011/, \"\\t\", m); gsub(/\\\\134/, \"\\\\\\\\\", m); print m }' /proc/self/mounts 2>/dev/null | "
+        "while IFS= read -r m; do case \"$m\" in \"$k_p\"/?*) printf 'D%s\\0' \"${m#\"$k_p\"/}\";; esac; done; ");
+}
+
+void missDrives(ServerListing* now, State* last)
+{
+    const auto below = [](const QString& path, const QString& folder) { return path.startsWith(folder + QLatin1Char('/')); };
+    QStringList known = now->drives;
+    for (const QString& d : std::as_const(last->serverDrives)) {
+        if (known.contains(d) || std::none_of(last->files.keyBegin(), last->files.keyEnd(), [&](const QString& f) { return below(f, d); })) continue;
+        known << d;
+        now->list.odd.insert(d, Odd::NoDrive);
+    }
+    last->serverDrives = known;
+}
+
 QString listCommand(const QString& folder)
 {
-    // T: its clock. M: the drive. Then a line for each thing (c: a folder that can't be looked into), and E when it came
+    // T: its clock. M: the drive. D: a drive in it. Then a line for each thing (c: a folder that can't be looked into), and E when it came
     // to its end: without that one, or with another number than 0, files are missing from the list.
     return QStringLiteral(
                "if ! [ -d %1 ]; then printf 'N\\0'; exit 0; fi; cd -- %1 || exit 1; "
-               "printf 'T%s\\0' \"$(date +%s)\"; printf 'M%s\\0' \"$(stat -c %m . 2>/dev/null)\"; "
+               "printf 'T%s\\0' \"$(date +%s)\"; printf 'M%s\\0' \"$(stat -c %m . 2>/dev/null)\"; %2"
                "LC_ALL=C find . -ignore_readdir_race -mindepth 1 "
                "\\( -type d \\( -name '.Trash-*' -o -name '.packrat-*' -o -name 'lost+found' -o -name '@eaDir' -o -name '#recycle' \\) -prune \\) "
                "-o \\( -type d \\( ! -readable -o ! -executable \\) -printf 'c\\t0\\t0\\t%P\\0' -prune \\) "
                "-o -printf '%y\\t%s\\t%T@\\t%P\\0'; printf 'E%s\\0' \"$?\"")
+        .replace(QLatin1String("%2"), drivesCommand())
         .replace(QLatin1String("%1"), shellQuote(folder));
 }
 
@@ -512,6 +534,7 @@ ServerListing parseList(const QByteArray& out)
         if (c < 0) {
             if (line.startsWith('T')) r.clock = line.sliced(1).trimmed().toLongLong();
             else if (line.startsWith('M')) r.mount = QString::fromUtf8(line.sliced(1)).trimmed();
+            else if (line.startsWith('D')) r.drives << QString::fromUtf8(line.sliced(1));
             else if (line.startsWith('E')) ended = line.sliced(1).trimmed() == "0";
             continue;
         }

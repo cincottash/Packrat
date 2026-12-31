@@ -674,9 +674,13 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
                 QByteArray out, err;
                 int code = 0;
                 QString e;
-                s.exec(remote::movePairsCommand(finish, over, forGood), &out, &err, &code, &e);
+                const bool ran = s.exec(remote::movePairsCommand(finish, over, forGood), &out, &err, &code, &e);
                 r.gone = remote::parseTrashed(QString::fromUtf8(out)).moved;
-                for (const QString& f : failedLines(QString::fromUtf8(out)))
+                const QStringList failed = failedLines(QString::fromUtf8(out));
+                if (!ran || (code != 0 && failed.isEmpty()))
+                    r.errors << QStringLiteral("The files are there, but they may not have their real names yet: %1 Upload them once more, and what is there already isn't sent again.")
+                                    .arg(plainWhy(!e.isEmpty() ? e : firstLine(QString::fromUtf8(err))));
+                for (const QString& f : failed)
                     r.errors << QStringLiteral("%1 is there whole, but couldn't get its real name (something may have taken it meanwhile).").arg(baseName(f));
             }
             r.stopped = c.stopped();
@@ -823,10 +827,12 @@ void ServerPage::downloadTo(const QStringList& remotes, const QSet<QString>& dir
         for (int i = 0; i < files.size() && !c.stopped(); ++i) {
             QString err;
             QDir().mkpath(QFileInfo(files.at(i).second).absolutePath());
+            QString named;                                     // (another one, when something came to have its name meanwhile)
             const bool ok = s.download(files.at(i).first, files.at(i).second, [&](qint64 d, qint64) {
                 c.tell(before + d, total);
                 return !c.stopped();
-            }, &err);
+            }, &err, &named);
+            if (const qsizetype top = r.tops.indexOf(files.at(i).second); ok && top >= 0) r.tops[top] = named;
             if (!ok && !c.stopped()) r.errors << QStringLiteral("%1: %2").arg(baseName(files.at(i).first), plainWhy(err));
             before += sizes.at(i);
         }
@@ -1296,6 +1302,22 @@ void ServerPage::emptyTrash()
 
 QString ServerPage::undoText() const { return m_undo.isEmpty() ? QString() : m_undo.last().text; }
 
+// New names, in an order that works: one that is another item's old name (a swap, a shift of numbers) goes through a
+// temporary name first.
+static QList<QPair<QString, QString>> renameSteps(const QList<QPair<QString, QString>>& pairs)
+{
+    QSet<QString> olds;
+    for (const auto& pr : pairs) olds << pr.first;
+    if (std::none_of(pairs.cbegin(), pairs.cend(), [&olds](const auto& pr) { return olds.contains(pr.second) && pr.second != pr.first; })) return pairs;
+    QList<QPair<QString, QString>> steps, second;
+    for (int i = 0; i < pairs.size(); ++i) {
+        const QString tmp = pairs.at(i).first + QStringLiteral(".yta-rename-%1").arg(i);
+        steps << qMakePair(pairs.at(i).first, tmp);
+        second << qMakePair(tmp, pairs.at(i).second);
+    }
+    return steps + second;
+}
+
 void ServerPage::undo()
 {
     if (refused()) return;
@@ -1355,7 +1377,7 @@ void ServerPage::undo()
             now << it->first;
         }
         // Never over something that's at the old place now: that one is left, and the message says so.
-        job.command = remote::movePairsCommand(back);
+        job.command = remote::movePairsCommand(step.kind == UndoStep::Rename ? renameSteps(back) : back);
         for (const remote::TrashItem& t : step.trashed) now << t.originalPath;
         if (!step.trashed.isEmpty()) {
             job.changes += trashFiles(step.trashed);
@@ -1434,29 +1456,12 @@ void ServerPage::renameSelection()
 bool ServerPage::renameTo(const QList<QPair<QString, QString>>& pairs, const Picked& was, std::function<void(bool ok)> done)
 {
     if (pairs.isEmpty() || !m_conn->isOpen()) return false;
-    // A new name that's another chosen item's old one (a swap, a shift of numbers): through temporary names first.
-    QSet<QString> olds;
     QStringList held, froms;
     for (const auto& pr : pairs) {
-        olds << pr.first;
         froms << pr.first;
         held << pr.first << pr.second;
     }
     if (heldBack(held, true)) return false;
-    bool chain = false;
-    for (const auto& pr : pairs) chain = chain || (olds.contains(pr.second) && pr.second != pr.first);
-    QList<QPair<QString, QString>> steps;
-    if (chain) {
-        QList<QPair<QString, QString>> second;
-        for (int i = 0; i < pairs.size(); ++i) {
-            const QString tmp = pairs.at(i).first + QStringLiteral(".yta-rename-%1").arg(i);
-            steps << qMakePair(pairs.at(i).first, tmp);
-            second << qMakePair(tmp, pairs.at(i).second);
-        }
-        steps += second;
-    } else {
-        steps = pairs;
-    }
     Job job;
     job.items = named(froms);
     job.what = QStringLiteral("Renaming %1").arg(job.items);
@@ -1464,7 +1469,7 @@ bool ServerPage::renameTo(const QList<QPair<QString, QString>>& pairs, const Pic
     job.icon = QStringLiteral("rename");
     job.changes = held;
     job.quick = true;
-    job.command = remote::movePairsCommand(steps);   // (a name that's taken is never written over; the dialog checks this too)
+    job.command = remote::movePairsCommand(renameSteps(pairs));   // (a name that's taken is never written over; the dialog checks this too)
     runJob(job, [this, pairs, was, done](const Result& r) {
         if (done) done(r.code == 0);
         if (r.code == 0) {

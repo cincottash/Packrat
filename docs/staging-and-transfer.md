@@ -36,6 +36,10 @@ shows land.
 What was sent is remembered: Transfer doesn't count it again, and Staging shows it as **Sent** when it has left the Ready
 folder. **Media Info…** there shows what is inside a film (see [Media Info](server.md#media-info)). **Send Again** in the right-click menu makes a file count as new.
 
+What is there already is never written over. A file of the same name with another size stays as it is, and the one here says
+**Name Is Taken**. **Send Again** replaces it: once the new file is complete, the one that was there goes to the server's
+Trash (in a folder, to the Recycle Bin).
+
 **Take Sent Files Out of the Folder** removes a file from the folder here once it has arrived. The downloads themselves stay
 (the Ready folder holds second names of them). To keep every file safe:
 

@@ -114,14 +114,13 @@ public:
     bool removeTree(const QString& path, QString* error, qint64* gone = nullptr);   // a folder and everything in it; gone: how many items went
     // When it was last changed (seconds since 1970), and its rights (0644; -1: as they are).
     bool setTime(const QString& path, qint64 seconds, int mode, QString* error);
-    // Gives `from` the name `to`, in place of a file that's there.
-    bool renameOver(const QString& from, const QString& to, QString* error);
     // progress(done, total) returns false to stop. A remote file that's smaller is carried on with, so `remote` is
     // uploadPart()'s name: an unfinished file never has the real one, and only the very same local file is carried on
     // with. false when the source couldn't be read to its end.
     static QString uploadPart(const QString& local, const QString& remote);
     bool upload(const QString& local, const QString& remote, const std::function<bool(qint64, qint64)>& progress, QString* error);
-    bool download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error);
+    // Never over something that is there by the end: it then gets the next free name, told in `named`; without that it fails.
+    bool download(const QString& remote, const QString& local, const std::function<bool(qint64, qint64)>& progress, QString* error, QString* named = nullptr);
     // A file from `from` on, piece by piece: to(bytes, how many) returns false to stop (it says why itself).
     bool read(const QString& remote, qint64 from, const std::function<bool(const char*, qint64)>& to, QString* error);
     // The first maxBytes of a file, into memory (the preview pane's pictures and text).

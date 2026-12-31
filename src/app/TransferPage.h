@@ -119,7 +119,18 @@ private:
     std::function<QString()> m_other;
     void read(bool quiet);
     QString methodNote() const;             // under Method
+    // rsync runs once or more: what isn't there yet (what is there stays, whatever it is); then the files of Send Again;
+    // then, without sending anything, a look at what the ones it left alone are.
+    enum class Pass { Preview, New, Again, Look };
     void startRsync(bool dryRun, const QString& host);
+    void runRsync(Pass pass);
+    void passDone();                        // it went well: the next one, or the end
+    QStringList leftAlone() const;          // the files rsync hasn't named
+    void sortOut(bool seen);                // ... and what is there under their names
+    void putReplacedAway();                 // what Send Again replaced in a folder: to the Recycle Bin
+    QString trashName() const;              // "the server's Trash", "the Recycle Bin"
+    QString takenTip() const;
+    static QString namesTaken(int n, bool before = false);
     void findRoute(bool dryRun);
     void startSftp();
     void onRsyncOutput();
@@ -173,6 +184,13 @@ private:
     bool m_takesOut = false;                // the running transfer takes the sent files out of the folder
     QString m_runFrom, m_runTo;             // the running transfer's folders, whatever is chosen meanwhile
     QStringList m_named;                    // what rsync has named: the files it sends
+    bool m_rsyncNow = false;                // this run goes by rsync, not by the built-in copy
+    Pass m_pass = Pass::New;
+    QString m_host, m_replacedAs;
+    qint64 m_passed = 0;                    // sent by the passes before this one
+    QSet<QString> m_taken, m_otherDate, m_unseen;   // left alone: another file has the name; it only has another date; not known
+    int m_replaced = 0;                     // files that went to the Trash or the Recycle Bin for Send Again
+    QStringList m_keptBeside;               // ... and those that couldn't: they lie beside the new one
     qint64 m_sent = 0, m_moved = 0;         // of the running transfer: done, and really sent by it
     QElapsedTimer m_clock;
     QStringList m_tops;                     // the folders at the top of the folder sent, with what is left out of the list

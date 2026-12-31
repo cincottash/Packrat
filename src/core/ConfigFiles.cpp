@@ -205,7 +205,7 @@ bool undoSave(SshSession& s, OpenFile* f, QString* error)
     QString why;
     int code = -1;
     if (!run(s, QStringLiteral("[ -f %2 ] || { echo 'There is no older version.' >&2; exit 2; }; "
-                               "cp -p -- %1 %3 && cat -- %2 > %1 && mv -f -- %3 %2").arg(p, old, swap), nullptr, &code, &why)) {
+                               "cp -p -- %1 %3 || { rm -f -- %3; exit 1; }; cat -- %2 > %1 || { cat -- %3 > %1 && rm -f -- %3; exit 1; }; mv -f -- %3 %2").arg(p, old, swap), nullptr, &code, &why)) {
         if (error) *error = why;
         return false;
     }

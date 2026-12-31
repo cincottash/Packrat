@@ -106,6 +106,7 @@ bool remember(const Job& j, const Compared& c)
     State s = after(c.plan, {}, c.at);
     s.serverMount = c.last.serverMount;
     s.pcMount = c.last.pcMount;
+    s.serverDrives = c.last.serverDrives;
     for (const QString& p : c.last.aside)
         if (c.pc.files.contains(p) || c.server.files.contains(p)) s.aside << p;
     return saveState(j, s);
@@ -159,6 +160,8 @@ Compared compare(SshSession& s, const Job& j, Control& c)
     if (l.missing) return no(QStringLiteral("There's no folder %1 on %2 now. Check that its drive is mounted there, or make the folder on the Files page.").arg(serverFolder, j.of.server));
     if (!l.ok) return no(QStringLiteral("The files in %1 on %2 couldn't all be read, so nothing was compared.").arg(serverFolder, j.of.server));
     if (lower(r.last.serverMount, l.mount)) return no(QStringLiteral("The drive at %1 isn't mounted on %2 now, so nothing was compared.").arg(r.last.serverMount, j.of.server) + goneFor);
+    r.drives = l.drives;
+    missDrives(&l, &r.last);
     r.server = l.list;
     // Its clock was read somewhere between the two moments; only what's outside of them is a difference.
     r.rules.clock = l.clock <= 0 ? 0 : l.clock < before ? l.clock - before : l.clock > after ? l.clock - after : 0;
@@ -315,10 +318,16 @@ bool Runner::there(QString* why)
     }
     QByteArray out;
     int code = 0;
-    if (!m_s.look(QStringLiteral("[ -d %1 ] && cd -- %1 && printf 'M%s' \"$(stat -c %m . 2>/dev/null)\"").replace(QLatin1String("%1"), shellQuote(m_server)), &out, nullptr, &code, nullptr) && m_s.lost())
+    if (!m_s.look(QStringLiteral("[ -d %1 ] && cd -- %1 && { printf 'M%s\\0' \"$(stat -c %m . 2>/dev/null)\"; %2}").replace(QLatin1String("%2"), drivesCommand()).replace(QLatin1String("%1"), shellQuote(m_server)), &out, nullptr, &code, nullptr) && m_s.lost())
         return true;                            // the next call finds out, and connects again
-    if (!out.startsWith('M') || QString::fromUtf8(out.mid(1)).trimmed() != m_what.last.serverMount) {
+    const QList<QByteArray> said = out.split('\0');
+    if (!out.startsWith('M') || QString::fromUtf8(said.first().mid(1)).trimmed() != m_what.last.serverMount) {
         *why = QStringLiteral("The folder %1 on %2 isn't there any more. Check that its drive is mounted.").arg(m_server, m_j.of.server);
+        return false;
+    }
+    for (const QString& d : m_what.drives) {
+        if (said.contains('D' + d.toUtf8())) continue;
+        *why = QStringLiteral("The drive at %1 on %2 isn't there any more. Check that it is mounted.").arg(joinRemote(m_server, d), m_j.of.server);
         return false;
     }
     return true;
@@ -613,6 +622,7 @@ Runner::Did Runner::down(const QString& path, const File& from, std::optional<Fi
         if (!pcFolder(parentOf(path))) return failed(QStringLiteral("The folder %1 couldn't be made.").arg(native(folder)));
         if (!QFileInfo(folder).isDir()) return halt(QStringLiteral("The folder %1 isn't there any more. Check that its drive is connected.").arg(native(folder)));
         const qint64 before = m_p.bytes;
+        QFile::remove(half);                    // (this app's own copy, from a run that was cut off just before the end)
         const bool ok = m_s.download(onServer(path), half, [&](qint64 done, qint64) {
             m_p.bytes = before + done;
             say();
@@ -847,6 +857,7 @@ Report Runner::go(const QList<Choice>& choices)
     m_r.state = after(m_what.plan, m_done, m_r.ended);
     m_r.state.serverMount = m_what.last.serverMount;
     m_r.state.pcMount = m_what.last.pcMount;
+    m_r.state.serverDrives = m_what.last.serverDrives;
     m_r.state.aside = m_aside;
     for (const QString& p : m_what.last.aside)
         if (m_what.pc.files.contains(p) || m_what.server.files.contains(p)) m_r.state.aside << p;

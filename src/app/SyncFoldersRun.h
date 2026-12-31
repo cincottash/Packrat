@@ -53,6 +53,7 @@ struct Compared {
     QString why;                                // a sentence: nothing can run, and this is why
     core::sync::Rules rules;                    // with the clocks' difference in it
     core::sync::Listing pc, server;
+    QStringList drives;                         // folders in the server's one that are drives of their own now
     core::sync::State last;
     core::sync::Plan plan;
     QDateTime at;

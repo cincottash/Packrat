@@ -2583,7 +2583,7 @@ void YouTubePage::onAllDone(bool stopped)
                             .arg(c->name, core::fmt::countOf(gone.size(), QStringLiteral("older video"), QStringLiteral("older videos")),
                                  core::fmt::count(c->options.keepNewest), listed(names)));
                 for (const QString& t : std::as_const(stuck))
-                    logBad(QStringLiteral("%1: “%2” is older than the newest %3, but couldn't go to the Recycle Bin: another program has it open, or its drive has no Recycle Bin. It's tried again after the next download.")
+                    logBad(QStringLiteral("%1: “%2” is older than the newest %3, but couldn't go to the Recycle Bin: another program has it open, or its drive has no Recycle Bin or too small a one. It's tried again after the next download.")
                                .arg(c->name, t, core::fmt::count(c->options.keepNewest)));
             }
             m_model->refresh();

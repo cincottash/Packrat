@@ -3,6 +3,7 @@
 #include "CheckTimes.h"
 #include "Naming.h"
 #include "Nfo.h"
+#include "SyncDisk.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -392,16 +393,21 @@ QStringList keepNewest(Channel& c, QStringList* stuck)
     QStringList deleted;
     const int keep = c.options.keepNewest;
     const QString root = QDir::cleanPath(c.folder());
+    qint64 binned = 0;                                       // (Windows deletes for good what is too big for the Recycle Bin)
     for (const Video* old : pastNewest(c, keep)) {
         Video* v = c.find(old->id);
         if (v != old) continue;
         const QFileInfo fi(v->file);
         const QStringList beside = filesBeside(v->file);
         // The video first: while it can't go (a player has it open), everything of it stays, for the next time.
-        if (!remover()(fi.absoluteFilePath(), false)) {
+        qint64 size = fi.size();
+        for (const QString& f : beside) size += QFileInfo(f).size();
+        const qint64 room = sync::binRoom()(fi.absoluteFilePath());
+        if ((room >= 0 && binned + size > room) || !remover()(fi.absoluteFilePath(), false)) {
             if (stuck) *stuck << v->title;
             continue;
         }
+        binned += size;
         for (const QString& f : beside) remover()(f, false);
         // A video in a folder of its own (title naming): its poster goes too, and the folder once it's empty.
         const QDir dir = fi.absoluteDir();

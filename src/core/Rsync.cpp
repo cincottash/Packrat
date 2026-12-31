@@ -16,6 +16,13 @@ QString wslPath(const QString& windowsPath)
     return QStringLiteral("/mnt/%1%2").arg(m.captured(1).toLower(), rest.isEmpty() ? QString() : QLatin1Char('/') + rest);
 }
 
+QString windowsPath(const QString& wslPath)
+{
+    static const QRegularExpression mounted(QStringLiteral("^/mnt/([a-z])(/.*)?$"));
+    const auto m = mounted.match(wslPath);
+    return m.hasMatch() ? m.captured(1).toUpper() + QLatin1Char(':') + (m.captured(2).isEmpty() ? QStringLiteral("/") : m.captured(2)) : wslPath;
+}
+
 QStringList wslArgs(const Options& o) { return QStringList{QStringLiteral("--exec"), QStringLiteral("rsync")} + rsyncArgs(o); }
 
 #ifdef Q_OS_WIN
@@ -29,9 +36,9 @@ QStringList programArgs(const Options& o) { return rsyncArgs(o); }
 QStringList rsyncArgs(const Options& o)
 {
     // Folders 755 and files 644 on the server: a Windows drive seen from WSL says 777 for everything.
-    // (--partial alone puts what is half-sent under the file's own name, over the complete one that is there.)
-    QStringList a = {QStringLiteral("-rltp"), QStringLiteral("--chmod=D755,F644"), o.again || o.keepThere ? QStringLiteral("--partial-dir=.rsync-partial") : QStringLiteral("--partial"),
-                     QStringLiteral("--protect-args"), QStringLiteral("--no-inc-recursive"), QStringLiteral("--info=progress2,name1")};
+    // (--partial alone would put what is half-sent under the file's own name.)
+    QStringList a = {QStringLiteral("-rltp"), QStringLiteral("--chmod=D755,F644"), QStringLiteral("--partial-dir=.rsync-partial"),
+                     QStringLiteral("--protect-args"), QStringLiteral("--no-inc-recursive"), o.dryRun ? QStringLiteral("--out-format=%i %n") : QStringLiteral("--info=progress2,name1")};
     const bool remote = o.destination.contains(QLatin1Char('@')) && o.destination.contains(QLatin1Char(':')) &&
                         !QRegularExpression(QStringLiteral("^[A-Za-z]:[\\\\/]")).match(o.destination).hasMatch();
     if (remote) {
@@ -43,6 +50,7 @@ QStringList rsyncArgs(const Options& o)
     if (o.dryRun) a << QStringLiteral("--dry-run");
     if (o.removeSent) a << QStringLiteral("--remove-source-files");
     if (o.again) a << QStringLiteral("--ignore-times");
+    if (!o.replacedAs.isEmpty()) a << QStringLiteral("--backup") << QStringLiteral("--suffix=") + o.replacedAs;
     if (o.keepThere) a << QStringLiteral("--ignore-existing");
     if (!o.only.isEmpty()) a << QStringLiteral("--from0") << QStringLiteral("--files-from=-");
     for (QString rel : o.only.isEmpty() ? o.leaveOut : QStringList()) {
@@ -64,9 +72,22 @@ QByteArray onlyList(const Options& o)
     return out;
 }
 
+bool parseItem(const QString& line, Item* item)
+{
+    static const QRegularExpression re(QStringLiteral("^[<>ch.]([fdLDS])(\\S{9,}) (.+)$"));
+    const auto m = re.match(line);
+    if (!m.hasMatch()) return false;
+    item->folder = m.captured(1) == QLatin1String("d");
+    item->isNew = m.captured(2).startsWith(QLatin1Char('+'));
+    item->otherSize = m.captured(2).at(1) == QLatin1Char('s');
+    item->otherDate = m.captured(2).at(2).toLower() == QLatin1Char('t');
+    item->name = printedName(m.captured(3));
+    return true;
+}
+
 bool parseProgress(const QString& line, Progress* p)
 {
-    static const QRegularExpression re(QStringLiteral("^\\s*([\\d,.]+)\\s+(\\d+)%\\s+(\\S+)\\s+(\\d+:\\d+:\\d+)(?:\\s*\\([^)]*\\))?(.*)$"));
+    static const QRegularExpression re(QStringLiteral("^\\s*([\\d,.]+)B?\\s+(\\d+)%\\s+(\\S+)\\s+(\\d+:\\d+:\\d+)(?:\\s*\\([^)]*\\))?(.*)$"));
     const auto m = re.match(line);
     if (!m.hasMatch()) return false;
     QString bytes = m.captured(1);

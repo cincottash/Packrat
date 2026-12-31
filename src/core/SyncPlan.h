@@ -35,6 +35,7 @@ enum class Odd {
     Link,           // a symbolic link (or a junction): what's behind it belongs to another place
     Special,        // a pipe, a socket, a device
     Closed,         // a folder that can't be looked into: what it holds isn't known
+    NoDrive,        // a folder that was a drive of its own, and isn't now: what it holds isn't known either
     SameName,       // names that differ only in upper and lower case, or in how an accent is stored
     WindowsName,    // a name Windows can't have
     LongPath,       // more than Windows takes
@@ -61,6 +62,7 @@ struct State {
     QMap<QString, Known> files;
     QDateTime when;                             // of the last sync; not valid: there was none
     QString serverMount, pcMount;               // the drives the folders were on
+    QStringList serverDrives;                   // folders in the server's folder that were drives of their own
     QMap<QString, Known> alike;                 // looked into and found the same, though their times differ
     QStringList aside;                          // older versions kept beside (Odd::Aside)
 };
@@ -111,6 +113,11 @@ struct Plan {
 };
 
 // Files that have the same size on both sides but may differ inside: only a look at the contents tells.
+struct ServerListing;
+// The drives in the server's folder that files were on after the last sync and that aren't mounted now: what was on them
+// isn't deleted, it only can't be seen. They are left alone (NoDrive) and stay known.
+void missDrives(ServerListing* now, State* last);
+QString drivesCommand();                        // in the folder: a "D<folder>" for each drive in it, as listCommand has them
 QStringList toCheck(const Listing& pc, const Listing& server, const State& last, const Rules& r);
 // sameInside: the paths from toCheck() whose contents are the same. One that couldn't be read isn't in it.
 Plan plan(const Listing& pc, const Listing& server, const State& last, const Rules& r, const QSet<QString>& sameInside = {});
@@ -190,6 +197,7 @@ struct ServerListing {
     Listing list;
     qint64 clock = 0;                           // the server's time when the listing began
     QString mount;                              // the drive the folder is on
+    QStringList drives;                         // folders in it that are drives of their own
     QString why;                                // the server's words when it isn't complete
 };
 ServerListing parseList(const QByteArray& out);

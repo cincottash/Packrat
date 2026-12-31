@@ -9,19 +9,22 @@ namespace core::rsync {
 
 // D:\Media\Ready -> /mnt/d/Media/Ready (WSL's view of a Windows drive). A path that's already a Unix one is kept.
 QString wslPath(const QString& windowsPath);
+QString windowsPath(const QString& wslPath);   // the other way round; what isn't on a Windows drive is kept
 
 struct Options {
     QString source;            // a local folder (Windows path); its contents are sent
     QString destination;       // "user@host:/path" or a local folder (Windows path)
     int port = 22;             // for a server
     QString identity;          // the key ssh signs in with ("~/.ssh/packrat_ed25519", as WSL sees it); empty: ssh's own
-    bool dryRun = false;       // list what would be sent, send nothing
+    bool dryRun = false;       // list what would be sent, send nothing: a line for each file that differs (parseItem)
     bool removeSent = false;   // take sent files out of the source folder
     QStringList leaveOut;      // files not sent, relative to the source ("Show/S01/E01.mkv")
+    // (What is half-sent always waits in a folder of its own beside the file, never under the file's name.)
     // Written once more, also what is there with the same size and date. The file there is only replaced once the new one is
-    // complete: what is half-sent waits in a folder of its own beside it.
+    // complete, and is kept beside it: its name with replacedAs behind it.
     bool again = false;
-    // What is there under a file's name stays as it is, whatever it is, and what is half-sent waits in a folder of its own too.
+    QString replacedAs;
+    // What is there under a file's name stays as it is, whatever it is.
     bool keepThere = false;
     QStringList only;          // these files and no others; their names go to rsync's input (onlyList)
 };
@@ -40,8 +43,14 @@ struct Progress {
     QString timeLeft;          // "0:01:23"
     QString after;             // a file's name that came right behind it, in the same line
 };
-// One line of --info=progress2: "  1,234,567  45%   11.23MB/s    0:00:12 (xfr#2, to-chk=5/9)".
+// One line of --info=progress2: "  1,234,567  45%   11.23MB/s    0:00:12 (xfr#2, to-chk=5/9)"; rsync 3.5 writes "1,234,567B".
 bool parseProgress(const QString& line, Progress* p);
+// One line of a dry run: "<f+++++++++ TV/a.mkv" isn't there yet, "<f.s....... b.mkv" is there with another size.
+struct Item {
+    QString name;
+    bool folder = false, isNew = false, otherSize = false, otherDate = false;
+};
+bool parseItem(const QString& line, Item* item);
 // A file's name as rsync prints it: "Am\\#303\\#251lie.mkv" is Amélie.mkv (letters its language settings don't know).
 QString printedName(const QString& printed);
 double speedOf(const QString& text);       // "11.23MB/s" -> bytes a second (rsync counts in 1024s); 0: not a speed
