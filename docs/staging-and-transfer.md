@@ -62,7 +62,7 @@ with its folders and its rules:
 
 **Compare…** lists every difference before anything runs: what is new, changed or deleted, and on which side. Each file has
 an arrow for where it goes, and a click changes it. Nothing that deletes is ticked beforehand. **Compare All…** does it for
-every pair in one window. **Edit Pair…**, **Last Report…** and **Remove Pair…** are in the right-click menu of a card.
+every pair in one window. **Edit Pair…**, **Last Report…** and **Remove Pair…** are behind the **⋯** button of a card, and in its right-click menu.
 
 What was the same after the last sync is remembered, so a deleted file can be told from a new one. In the first sync
 nothing counts as deleted. Files of the same size with different dates are read on both sides to see if they are the same.

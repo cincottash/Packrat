@@ -275,27 +275,20 @@ void SyncFolders::rebuild()
             auto* card = new PairCard(this, id, title);
             body->addWidget(card);
             m_cards.insert(id, card);
-            // Its right click: what every card has, and the pair's own.
+            // The pair's own commands and what every card has: with a right click, and with the button beside Hide.
+            auto* more = new ToolIcon(QStringLiteral("more"), QStringLiteral("More Commands"));
+            more->setAccessibleName(QStringLiteral("More Commands"));
+            more->setObjectName(QStringLiteral("cardMore"));   // (flat, and without the room that a tool bar's button has around it)
+            more->setSize(20);
+            more->setFixedSize(30, 22);                        // (no higher than the title row was)
+            m_board->cards()->addToHead(id, more);
+            connect(more, &QToolButton::clicked, this, [this, id, f, more] {
+                QMenu* m = pairMenu(id, f);
+                if (m) m->popup(more->mapToGlobal(QPoint(more->width() - m->sizeHint().width(), more->height() + 4)));
+            });
             f->disconnect(SIGNAL(customContextMenuRequested(QPoint)));
             connect(f, &QWidget::customContextMenuRequested, this, [this, id, f](const QPoint& at) {
-                if (!m_board || !pair(id)) return;
-                QMenu* m = m_board->cards()->menuFor(id, f);
-                m->setAttribute(Qt::WA_DeleteOnClose);
-                QAction* first = m->actions().value(0);
-                const auto entry = [&](const QString& text, const std::function<void()>& run) {
-                    auto* a = new QAction(text, m);
-                    connect(a, &QAction::triggered, this, run);
-                    m->insertAction(first, a);
-                    return a;
-                };
-                const bool works = now(id).phase != Now::Idle;
-                const QString wait = QStringLiteral("Wait until it's done, or stop it."), why = problem(*pair(id));
-                menus::setAvailable(entry(QStringLiteral("Compare…"), [this, id] { compare({id}); }), !works && why.isEmpty(), works ? wait : why);
-                menus::setAvailable(entry(QStringLiteral("Last Report…"), [this, id] { showReport(id); }), now(id).report.has_value(), QStringLiteral("It hasn't synced since " APP_NAME " was started."), QStringLiteral("What became of every file in the last sync."));
-                menus::setAvailable(entry(QStringLiteral("Edit Pair…"), [this, id] { editPair(id); }), !works, wait, QStringLiteral("Its name, its folders and its server."));
-                menus::setAvailable(entry(QStringLiteral("Remove Pair…"), [this, id] { removePair(id); }), !works, wait, QStringLiteral("The files stay on both sides."));
-                m->insertSeparator(first);
-                m->popup(f->mapToGlobal(at));
+                if (QMenu* m = pairMenu(id, f)) m->popup(f->mapToGlobal(at));
             });
         }
         m_board->cards()->setMain(m_s.syncPairs.first().id);
@@ -306,6 +299,28 @@ void SyncFolders::rebuild()
     }
     m_pages->setCurrentIndex(m_board ? 1 : 0);
     showBottom();
+}
+
+QMenu* SyncFolders::pairMenu(const QString& id, QWidget* card)
+{
+    if (!m_board || !pair(id)) return nullptr;
+    QMenu* m = m_board->cards()->menuFor(id, card);
+    m->setAttribute(Qt::WA_DeleteOnClose);
+    QAction* first = m->actions().value(0);
+    const auto entry = [&](const QString& text, const std::function<void()>& run) {
+        auto* a = new QAction(text, m);
+        connect(a, &QAction::triggered, this, run);
+        m->insertAction(first, a);
+        return a;
+    };
+    const bool works = now(id).phase != Now::Idle;
+    const QString wait = QStringLiteral("Wait until it's done, or stop it."), why = problem(*pair(id));
+    menus::setAvailable(entry(QStringLiteral("Compare…"), [this, id] { compare({id}); }), !works && why.isEmpty(), works ? wait : why);
+    menus::setAvailable(entry(QStringLiteral("Last Report…"), [this, id] { showReport(id); }), now(id).report.has_value(), QStringLiteral("It hasn't synced since " APP_NAME " was started."), QStringLiteral("What became of every file in the last sync."));
+    menus::setAvailable(entry(QStringLiteral("Edit Pair…"), [this, id] { editPair(id); }), !works, wait, QStringLiteral("Its name, its folders and its server."));
+    menus::setAvailable(entry(QStringLiteral("Remove Pair…"), [this, id] { removePair(id); }), !works, wait, QStringLiteral("The files stay on both sides."));
+    m->insertSeparator(first);
+    return m;
 }
 
 void SyncFolders::show(const QString& id)

@@ -19,6 +19,7 @@ class CardBoard;
 class ElideLabel;
 class Notice;
 class PairCard;
+class QMenu;
 class QPushButton;
 class QScrollArea;
 class QStackedWidget;
@@ -96,6 +97,7 @@ private:
     SyncPair* own(const QString& id);
     void rebuild();                         // the cards
     void show(const QString& id);           // what a card says
+    QMenu* pairMenu(const QString& id, QWidget* card);   // a pair's commands
     void showBottom();
     void saveSoon() { emit changed(); }
     void add(const Task& t);

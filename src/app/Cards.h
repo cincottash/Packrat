@@ -132,6 +132,7 @@ public:
     PanelEdge* leftEdge() const { return m_edge; }                 // between the columns
     QAbstractButton* lockButton(const QString& title) const { return m_cards.value(title).lock; }
     QMenu* menuFor(const QString& title, QWidget* parent);         // a right click on the card
+    void addToHead(const QString& title, QWidget* button);        // left of Hide / Show, so it is there while the card is folded too
     int leftWidth() const;
     void setLeftWidth(int px, bool save);                          // kept (save) or only shown while dragging
     bool mainLeft() const;                                         // the main card is in the left column

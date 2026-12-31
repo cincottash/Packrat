@@ -366,6 +366,14 @@ QFrame* Cards::make(const QString& title, QVBoxLayout** body, QLabel** titleLabe
     return frame;
 }
 
+void Cards::addToHead(const QString& title, QWidget* button)
+{
+    const Card c = m_cards.value(title);
+    if (!c.head) return;
+    auto* l = static_cast<QHBoxLayout*>(c.head->layout());
+    l->insertWidget(l->indexOf(c.toggle), button);
+}
+
 QMenu* Cards::menuFor(const QString& title, QWidget* parent)
 {
     auto* m = new QMenu(parent);
