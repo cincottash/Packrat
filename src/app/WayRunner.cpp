@@ -138,6 +138,10 @@ void WayRunner::setPages(TransferPage* transfer, TorrentsPage* torrents, Jellyfi
     if (transfer) {
         transfer->setOther([this] { return m_sender->busy() ? QStringLiteral("A file on its way to Jellyfin is being sent right now. Pause All in Staging lets this run go first.") : QString(); });
         connect(transfer, &TransferPage::goalChanged, this, [this] {
+            if (const TransferPage::Goal g = goal(); !m_sample && !g.rsync) {   // what rsync couldn't send goes on now
+                m_book.methodChanged(now());
+                soon(200);
+            }
             if (!m_show.isActive()) m_show.start();
         });
         connect(transfer, &TransferPage::finished, this, [this] {

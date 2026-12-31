@@ -110,7 +110,7 @@ protected:
             p->setPen(tint("text"));
             p->drawText(QRect(r.left(), top, r.width(), fm.height()), Qt::AlignVCenter | Qt::AlignLeft, fm.elidedText(text, Qt::ElideMiddle, r.width()));
             p->setFont(small);
-            p->setPen(tint("muted"));
+            p->setPen(onChosen(tint("muted"), o.state & QStyle::State_Selected));
             p->drawText(QRect(r.left(), top + fm.height() + 1, r.width(), sm.height()), Qt::AlignVCenter | Qt::AlignLeft, sm.elidedText(under, Qt::ElideMiddle, r.width()));
         } else if (i.column() < WayRows::Now) {
             circle(p, o, i);
@@ -562,7 +562,7 @@ void WayView::buildFiles()
     m_table->setOwnRows(true);
     m_table->verticalHeader()->setDefaultSectionSize(48);
     m_table->setMinimumHeight(180);                  // three files
-    ListColumns columns{QStringLiteral("staging_way"), {380, 98, 88, 88, 88, 340, 90}, WayRows::File, 170, 46, WayRows::Now, Qt::AscendingOrder};
+    ListColumns columns{QStringLiteral("staging_way"), {380, 98, 88, 88, 88, 340, 90}, WayRows::File, 250, 46, WayRows::Now, Qt::AscendingOrder};
     columns.least = {0, 0, 0, 0, 0, 170, 0};
     columns.goFirst = {WayRows::Since};
     columns.longest = {{WayRows::Now, QStringLiteral("Being downloaded: 23%, 88.8 MB/s, 10 min left")}};
@@ -745,7 +745,7 @@ void WayView::fillSteps()
             tip = QStringLiteral("A file counts as downloaded only when all of it is there.");
             break;
         case way::Named:
-            line = self ? QStringLiteral("Sure matches only, others wait for a look") : QStringLiteral("Add to Ready Folder on this page");
+            line = self ? QStringLiteral("Sure matches only, others wait for a look") : QStringLiteral("Add to Ready Folder on the tab Files");
             tip = QStringLiteral("The names are made in %1.").arg(native(m_page->readyFolder()));
             break;
         case way::Sent: {
@@ -884,7 +884,7 @@ void WayView::fillDetails()
     if (!f) {
         head = m_rows->rows().isEmpty() ? QStringLiteral("There is no file to choose yet.") : QStringLiteral("Choose a file to see how far it is and what can be done.");
     } else if (keys.size() == 1) {
-        title = (f->title.isEmpty() ? f->name() : f->title).toUpper();
+        title = f->title.isEmpty() ? f->name() : f->title.toUpper();   // (a file's name stays as it is written)
         head = book.headText(*f, m_way->world(), m_way->now());
         more = book.moreText(*f, m_way->world(), m_way->now());
     } else {
@@ -982,6 +982,7 @@ QString WayView::words(Act a, bool before)
     case Again: return QStringLiteral("Try Again");
     case Back: return before ? QStringLiteral("Put on Its Way") : QStringLiteral("Put Back");
     case Open: return QStringLiteral("Open in Jellyfin");
+    case Method: return QStringLiteral("Choose Method…");
     default: return QStringLiteral("Choose Match…");
     }
 }
@@ -997,6 +998,7 @@ WayView::Act WayView::actOf(const way::File& f)
         case Trouble::SameName: return Choose;
         case Trouble::TakenOut: return Add;
         case Trouble::SignIn: return SignIn;
+        case Trouble::Method: return Method;
         case Trouble::CutOff: return Nothing;
         default: return Again;
         }
@@ -1066,6 +1068,9 @@ QString WayView::whyNot(Act a) const
             else if (busy) no = QStringLiteral("Jellyfin is looking for it right now.");
             else no = m_way->whyNot(way::Seen);
             break;
+        case Method:
+            if (f->trouble != Trouble::Method) no = QStringLiteral("It doesn't wait for another method.");
+            break;
         case Again:
             if (!there || f->state != way::State::Look) no = QStringLiteral("There is nothing to try again.");
             break;
@@ -1093,7 +1098,7 @@ void WayView::run(Act a)
         const way::File* f = book.find(k);
         if (!f) continue;
         const Act own = actOf(*f);
-        if (own == a || (a == Choose && own == Add && f->trouble == Trouble::None) || (a == Send && own == Again && f->step == way::Sent) || (a == Look && own == Again && f->step == way::Seen)) keys << k;
+        if (own == a || (a == Choose && own == Add && f->trouble == Trouble::None) || (a == Send && (own == Again || own == Method) && f->step == way::Sent) || (a == Look && own == Again && f->step == way::Seen)) keys << k;
     }
     if (a == SignIn && noJellyfin() && first() && first()->step == way::Seen) return emit m_page->pageWanted(QStringLiteral("jellyfin"));
     if (keys.isEmpty()) return;
@@ -1113,6 +1118,7 @@ void WayView::run(Act a)
     case Look:
     case Again: m_way->ask(keys); return;
     case SignIn: signIn(); return;
+    case Method: emit m_page->pageWanted(QStringLiteral("transfer")); return;
     case Back:
         if (keys.size() > 5 && book.find(keys.first())->before) {
             if (!asks::sure(window(), {QStringLiteral("Put %1 on their way?").arg(files(keys.size())), QStringLiteral("They go through the four steps as new files do: what goes by itself is done with them too. The downloads themselves stay as they are."),
@@ -1155,8 +1161,24 @@ void WayView::leaveOut()
     const QModelIndexList rows = m_table->selectionModel()->selectedRows();
     m_nextRow = rows.isEmpty() ? -1 : std::min_element(rows.cbegin(), rows.cend(), [](const QModelIndex& a, const QModelIndex& b) { return a.row() < b.row(); })->row();
     m_way->leaveOut(keys);
+    m_outNow = keys;
     m_page->tell(keys.size() == 1 ? QStringLiteral("%1 is left out. Nothing was deleted.").arg(core::fmt::breakable(name)) : QStringLiteral("%1 are left out. Nothing was deleted.").arg(files(keys.size())),
                  QStringLiteral("ok"), QStringLiteral("Undo"), [way = QPointer<WayRunner>(m_way), keys] { if (way) way->putBack(keys); });
+}
+
+QString WayView::whyNoUndo() const
+{
+    for (const QString& k : m_outNow)
+        if (const way::File* f = m_way->book().find(k); f && f->leftOut) return {};
+    return QStringLiteral("Nothing to undo yet.");
+}
+
+void WayView::undo()
+{
+    if (!whyNoUndo().isEmpty()) return;
+    const QStringList keys = std::exchange(m_outNow, {});
+    m_way->putBack(keys);
+    m_page->tell(keys.size() == 1 ? QStringLiteral("It is back on its way.") : QStringLiteral("%1 are back on their way.").arg(files(keys.size())), QStringLiteral("ok"));
 }
 
 void WayView::play()
@@ -1230,6 +1252,7 @@ void WayView::rowMenu(const QPoint& pos)
     entry(Send, words(Send, false));
     entry(Look, words(Look, false));
     if (own == SignIn) entry(SignIn, words(SignIn, false));
+    if (own == Method) entry(Method, words(Method, false));
     if (own == Again) entry(Again, words(Again, false));
     m.addSeparator();
     if (f->leftOut || f->before) entry(Back, words(Back, f->before));
@@ -1240,6 +1263,7 @@ void WayView::rowMenu(const QPoint& pos)
     menus::setAvailable(m.addAction(QStringLiteral("Show in Folder"), this, [this, path] { m_page->showFile(path); }), !m_way->isSample() && QFileInfo::exists(path), QStringLiteral("The download isn't there any more."));
     menus::setAvailable(m.addAction(QStringLiteral("Copy New Name"), this, [name = native(f->target)] { QApplication::clipboard()->setText(name); }), one && !f->target.isEmpty(), one ? QStringLiteral("It has no name yet.") : QStringLiteral("Choose one file first."));
     entry(Open, words(Open, false));
+    menus::giveIcons(&m);
     m.exec(m_table->viewport()->mapToGlobal(pos));
 }
 

@@ -40,7 +40,8 @@ enum class Trouble {
     TakenOut,                                        // it isn't in the Ready folder any more
     Different,                                       // the server has another file of this name
     Room, Away, SignIn, ReadOnly, Cut, NotSent,      // Sent
-    NotSeen                                          // Seen
+    NotSeen,                                         // Seen
+    Method                                           // Sent: not with the method of the Transfer page (rsync can't sign in)
 };
 bool heals(Trouble t);                               // it is tried again by itself, also while it needs a look
 
@@ -177,6 +178,7 @@ public:
     void sent(const QString& key, const QString& to, const QDateTime& now);
     void notSent(const QString& key, Trouble t, const QString& why, const QDateTime& now);   // None: stopped, goes on later
     void serverBack(const QDateTime& now);           // it answered again: what waited for it goes on
+    void methodChanged(const QDateTime& now);        // files are sent another way now
     void scanned(const QStringList& keys, const QDateTime& now);
     void seen(const QString& key, const QString& item, bool poster, bool words, const QDateTime& now);
     void notSeen(const QString& key, bool stillLooking, const QDateTime& now);   // stillLooking: its scan goes on

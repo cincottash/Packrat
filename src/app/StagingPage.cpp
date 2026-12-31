@@ -814,7 +814,8 @@ void StagingPage::buildMenu()
     refresh->setShortcut(QKeySequence(Qt::Key_F5));
     QAction* add = m_menu->addAction(QStringLiteral("&Add to Ready Folder"), this, [this] { onWay() ? m_wayView->run(WayView::Add) : addToReady(true); });
     add->setShortcut(QKeySequence(QStringLiteral("Ctrl+Return")));
-    m_menu->addAction(QStringLiteral("&Undo Last Run"), this, [this] { undoLast(true); });
+    QAction* undo = m_menu->addAction(QStringLiteral("&Undo Last Run"), this, [this] { onWay() ? m_wayView->undo() : undoLast(true); });
+    undo->setShortcut(QKeySequence::Undo);
     m_menu->addSeparator();
     QAction* choose = m_menu->addAction(QStringLiteral("&Choose Match…"), this, [this] { onWay() ? m_wayView->run(WayView::Choose) : chooseMatch(selectedSourceRows()); });
     choose->setShortcut(QKeySequence(QStringLiteral("Ctrl+M")));
@@ -830,7 +831,7 @@ void StagingPage::buildMenu()
     m_menu->addSeparator();
     QAction* imdb = m_menu->addAction(QStringLiteral("Download IMDb &Titles…"), this, &StagingPage::downloadImdb);
     // Greyed-out commands say why (hovered); they work again when the menu closes.
-    connect(m_menu, &QMenu::aboutToShow, this, [this, refresh, add, choose, info, openStaging, openReady, imdb] {
+    connect(m_menu, &QMenu::aboutToShow, this, [this, refresh, add, undo, choose, info, openStaging, openReady, imdb] {
         const QString busy = QStringLiteral("Wait for the files being made, or stop them.");
         menus::setAvailable(refresh, m_refreshBtn->isEnabled(), busy);
         if (onWay()) {                                 // for what is chosen in its list
@@ -842,7 +843,9 @@ void StagingPage::buildMenu()
             menus::setAvailable(choose, m_matchBtn->isEnabled(), m_matchBtn->toolTip());
         }
         menus::setAvailable(info, onWay() ? !m_wayView->onePath().isEmpty() : selectedSourceRows().size() == 1, QStringLiteral("Choose one video in the list first."));
-        menus::setAvailable(m_menu->actions().at(2), m_undoBtn->isEnabled(), m_working ? busy : QStringLiteral("Nothing to undo yet."));
+        undo->setText(onWay() ? QStringLiteral("&Undo Leave Out") : QStringLiteral("&Undo Last Run"));
+        const QString noUndo = onWay() ? m_wayView->whyNoUndo() : m_undoBtn->isEnabled() ? QString() : m_working ? busy : QStringLiteral("Nothing to undo yet.");
+        menus::setAvailable(undo, noUndo.isEmpty(), noUndo);
         const QString staging = stagingFolder();
         menus::setAvailable(openStaging, QFileInfo(staging).isDir(),
                             staging.isEmpty() ? QStringLiteral("No staging folder chosen yet.")
@@ -1814,6 +1817,7 @@ void StagingPage::rowMenu(const QPoint& pos)
     const QString id = first->match.imdbId;
     menus::setAvailable(m.addAction(QStringLiteral("Open on IMDb"), this, [id] { QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.imdb.com/title/%1/").arg(id))); }),
                         !id.isEmpty(), QStringLiteral("Its IMDb ID isn't known."));
+    menus::giveIcons(&m);
     m.exec(m_table->viewport()->mapToGlobal(pos));
 }
 

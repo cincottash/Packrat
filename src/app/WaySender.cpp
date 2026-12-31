@@ -288,7 +288,7 @@ void WaySender::sendRsync()
         if (code == 0 && how == QProcess::NormalExit) return sentWith(true, Trouble::None, {});
         const QString last = core::rsync::tellingLine(m_errors), why = core::rsync::explain(code, last);
         if (why.contains(QLatin1String("is full"))) return sentWith(false, Trouble::Room, QStringLiteral("The drive of %1 is full.").arg(name()));
-        if (why.contains(QLatin1String("couldn't sign in"))) return sentWith(false, Trouble::NotSent, QStringLiteral("rsync couldn't sign in to %1: choose Built-In Copy on the Transfer page.").arg(name()));
+        if (why.contains(QLatin1String("couldn't sign in"))) return sentWith(false, Trouble::Method, QStringLiteral("rsync couldn't sign in to %1.").arg(name()));
         // 10, 12, 30, 35 and 255: the line to the other side broke.
         if (code == 255 || code == 10 || code == 12 || code == 30 || code == 35) return sentWith(false, Trouble::Cut, QStringLiteral("The connection to %1 was cut.").arg(name()));
         sentWith(false, Trouble::NotSent, why);

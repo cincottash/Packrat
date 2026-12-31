@@ -26,6 +26,7 @@ public:
         QList<StagingRow> rows;                  // the files chosen in the list
         QString db;                              // IMDb's title list
         bool imdbInFolders = true;
+        bool onServer = false;                   // the files are on the server: its paths have "/"
         int ofShow = 0;                          // how many files of the list are episodes of the same shows
         bool spread = false;                     // some of those have another match than the chosen ones
     };

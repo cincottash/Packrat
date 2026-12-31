@@ -117,7 +117,7 @@ public:
     QList<Page::Doing> doing() const;
 
     // What can be done with the chosen files: the button at the bottom right, a double click, Enter.
-    enum Act { Nothing, Choose, Add, Send, SignIn, Look, Again, Back, Open };
+    enum Act { Nothing, Choose, Add, Send, SignIn, Look, Again, Back, Open, Method };
     static QString words(Act a, bool before);
     Act act() const;                                 // of the chosen ones
     QString whyNot(Act a) const;                     // why it can't be done now; empty: it can
@@ -132,6 +132,8 @@ public:
     ListTable* table() const { return m_table; }
     void leaveOut();
     QString whyNoOut() const;                        // why Leave Out can't be done; empty: it can
+    void undo();                                     // what was left out last is put back
+    QString whyNoUndo() const;
 
 signals:
     void settingsChanged();
@@ -165,6 +167,7 @@ private:
     StagingPage* m_page;
     WayRunner* m_way;
     CardBoard* m_board = nullptr;
+    QStringList m_outNow;                            // what was left out last: Undo puts it back
     QList<WayStep*> m_steps;
     WaySteps* m_row = nullptr;
     ElideLabel *m_stepsNote = nullptr, *m_filesNote = nullptr;

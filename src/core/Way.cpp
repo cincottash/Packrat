@@ -100,6 +100,7 @@ bool heals(Trouble t)
     case Trouble::SignIn:
     case Trouble::ReadOnly:
     case Trouble::Cut:
+    case Trouble::Method:
     case Trouble::NotSeen: return true;
     default: return false;
     }
@@ -607,12 +608,22 @@ void Book::notSent(const QString& key, Trouble t, const QString& why, const QDat
     }
 }
 
+void Book::methodChanged(const QDateTime& now)
+{
+    for (File& f : m_files) {
+        if (f.step != Sent || f.trouble != Trouble::Method) continue;
+        const bool asked = f.asked;
+        enter(f, Sent, now);
+        f.asked = asked;
+    }
+}
+
 void Book::serverBack(const QDateTime& now)
 {
     m_away = {};
     for (File& f : m_files) {
         if (f.step != Sent || f.state == State::Busy) continue;
-        if (f.trouble != Trouble::Away && f.trouble != Trouble::Cut && f.trouble != Trouble::SignIn && f.trouble != Trouble::ReadOnly) continue;
+        if (f.trouble != Trouble::Away && f.trouble != Trouble::Cut && f.trouble != Trouble::SignIn && f.trouble != Trouble::ReadOnly && f.trouble != Trouble::Method) continue;
         const bool asked = f.asked;
         enter(f, Sent, now);
         f.asked = asked;
@@ -943,6 +954,7 @@ QString Book::moreText(const File& f, const World& w, const QDateTime& now) cons
         case Trouble::SignIn: return QStringLiteral("It goes on by itself after a sign-in to %1.").arg(w.server);
         case Trouble::NotSeen: return QStringLiteral("The file is on the server. Jellyfin is asked again every 15 minutes.");
         case Trouble::NotSent: return QStringLiteral("The file stays in the ready folder. ") + others;
+        case Trouble::Method: return QStringLiteral("Choose Built-In Copy as the method on the Transfer page, and it goes on by itself. ") + others;
         default: return QStringLiteral("The download stays as it is. ") + others;
         }
     }
@@ -1055,7 +1067,7 @@ bool Book::fromJson(const QByteArray& json)
         }
         f.step = qBound(int(Downloaded), get("step").toInt(), int(StepCount));
         f.state = State(qBound(0, get("state").toInt(), int(State::Done)));
-        f.trouble = Trouble(qBound(0, get("trouble").toInt(), int(Trouble::NotSeen)));
+        f.trouble = Trouble(qBound(0, get("trouble").toInt(), int(Trouble::Method)));
         f.why = get("why").toString();
         f.next = at(get("next"));
         f.tries = qMax(0, get("tries").toInt());
