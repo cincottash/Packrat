@@ -835,13 +835,13 @@ void ConsolePage::tellRuns(const QString& server)
                 j.icon = QStringLiteral("clock");
                 j.title = c.name;
                 Jobs::it()->set(this, j);
-                const QString said = QStringLiteral("%1, %2: %3").arg(server, core::cron::dayAndTime(QDateTime::fromSecsSinceEpoch(r.start, core::cron::zoneOf(st->look))), res.text);
+                const QString said = QStringLiteral("%1, %2: %3").arg(server, core::cron::dayAndTime(QDateTime::fromSecsSinceEpoch(r.start)), res.text);
                 if (bad) Jobs::it()->failed(j.id, said, QStringLiteral("“%1” failed on its schedule").arg(c.name));
                 else Jobs::it()->done(j.id, said, QStringLiteral("“%1” ran on its schedule").arg(c.name));
                 break;                                        // (the newest is enough)
             }
             if (text.isEmpty() || (bad && tone == QLatin1String("ok"))) {
-                text = QStringLiteral("“%1” ran on %2, %3: %4.").arg(c.name, server, core::cron::dayAndTime(QDateTime::fromSecsSinceEpoch(r.start, core::cron::zoneOf(st->look))), res.text);
+                text = QStringLiteral("“%1” ran on %2, %3: %4.").arg(c.name, server, core::cron::dayAndTime(QDateTime::fromSecsSinceEpoch(r.start)), res.text);
                 tone = res.tone;
                 id = c.id;
             }

@@ -1,10 +1,11 @@
 // How far something is, in a list: a bar and the percentage beside it, the same on every page. The bars are all one length and
 // level with the middle of their numbers; what is under way is in the accent color, what is finished in the ok color, what is
-// paused or waits in gray. A cell without a share is drawn as any other.
+// paused or waits in gray. A cell without a share is drawn as any other state: its sign as an icon, and its words.
 #pragma once
 
 #include "DashParts.h"
 #include "ListTable.h"
+#include "PathCells.h"
 #include "Themes.h"
 
 #include <QApplication>
@@ -64,12 +65,12 @@ inline void draw(QPainter* p, const QRect& cell, const QPalette& pal, const QFon
 }
 
 // The delegate of a column that shows it (over the hover tint, as the other columns).
-class Delegate : public HoverDelegate {
+class Delegate : public pathcells::StateCell {
 public:
-    using HoverDelegate::HoverDelegate;
+    using StateCell::StateCell;
     QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
-        const QSize s = HoverDelegate::sizeHint(o, i);
+        const QSize s = StateCell::sizeHint(o, i);
         return i.data(kShareRole).isValid() ? QSize(width(o.fontMetrics), s.height()) : s;
     }
 
@@ -78,7 +79,7 @@ protected:
     {
         const QVariant share = i.data(kShareRole);
         if (!share.isValid()) {
-            HoverDelegate::paintCell(p, o, i);
+            StateCell::paintCell(p, o, i);
             return;
         }
         // The row's background only: the base class would write the words too, under the bar.

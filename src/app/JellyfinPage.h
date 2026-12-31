@@ -82,6 +82,7 @@ public:
     QString title() const override { return QStringLiteral("Jellyfin"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
+    QString goMissing() const override;
     void goOpened() override;
     QString statusText() const override;
     QString statusTone() const override;

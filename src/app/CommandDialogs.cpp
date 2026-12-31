@@ -393,7 +393,7 @@ PlanDialog::PlanDialog(Settings& s, CommandHost& host, const QString& id, const 
     results->horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     results->horizontalHeader()->setStretchLastSection(true);
     results->setColumnWidth(0, results->fontMetrics().horizontalAdvance(QStringLiteral("Wednesday, September 30 at 12:30 AM")) + 24);
-    results->setColumnWidth(1, results->fontMetrics().horizontalAdvance(QStringLiteral("59 min 59 s")) + 24);
+    results->setColumnWidth(1, results->fontMetrics().horizontalAdvance(cron::took(0)) + 24);
     results->setFixedHeight(34 * 3 + 36);
     body()->addWidget(results);
 
@@ -568,6 +568,8 @@ void PlanDialog::showState()
     const QList<cron::Run> runs = st ? st->runs.value(m_id) : QList<cron::Run>();
     const QTimeZone zone = st ? cron::zoneOf(st->look) : QTimeZone::systemTimeZone();
     results->clearSpans();
+    const bool otherClock = QDateTime::currentDateTime().offsetFromUtc() != QDateTime::currentDateTime(zone).offsetFromUtc();
+    results->horizontalHeaderItem(0)->setText(otherClock ? QStringLiteral("Last Results, Server's Clock") : QStringLiteral("Last Results"));
     results->setRowCount(int(qMax<qsizetype>(runs.size(), 1)));
     if (runs.isEmpty()) {
         auto* none = new QTableWidgetItem(m_host.looking(server->currentData().toString()) ? QStringLiteral("Looking at the server…") : QStringLiteral("It hasn't run yet."));

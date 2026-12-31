@@ -326,6 +326,33 @@ Cards::Cards(Settings& s, const QString& pageKey, QObject* parent) : QObject(par
     connect(this, &Cards::changed, LayoutWatch::it(), &LayoutWatch::changed);
 }
 
+namespace {
+// A head with a drop-down in it is higher than the others: it begins higher up, so that its title stands level with the title
+// of the card beside it.
+class HeadRow : public QWidget {
+protected:
+    bool event(QEvent* e) override
+    {
+        const bool done = QWidget::event(e);
+        if (e->type() == QEvent::LayoutRequest || e->type() == QEvent::Show) level();
+        return done;
+    }
+
+private:
+    void level()
+    {
+        QLayout* card = parentWidget() ? parentWidget()->layout() : nullptr;
+        const QWidget* plain = findChild<QToolButton*>(QString(), Qt::FindDirectChildrenOnly);     // Hide: as high as a head without anything else
+        if (!card || !layout() || !plain) return;
+        const int top = 10 - qBound(0, (layout()->sizeHint().height() - plain->sizeHint().height()) / 2, 6);
+        QMargins m = card->contentsMargins();
+        if (m.top() == top) return;
+        m.setTop(top);
+        card->setContentsMargins(m);
+    }
+};
+}  // namespace
+
 QFrame* Cards::make(const QString& title, QVBoxLayout** body, QLabel** titleLabel)
 {
     auto* frame = new QFrame;
@@ -334,7 +361,7 @@ QFrame* Cards::make(const QString& title, QVBoxLayout** body, QLabel** titleLabe
     lay->setContentsMargins(14, 10, 14, 12);
     lay->setSpacing(8);
     // The title row: a drag from it moves the card (CardMover); only Hide / Show fold it.
-    auto* headRow = new QWidget;
+    auto* headRow = new HeadRow;
     auto* head = new QHBoxLayout(headRow);
     head->setContentsMargins(0, 0, 0, 0);
     auto* t = new CardTitle(title);

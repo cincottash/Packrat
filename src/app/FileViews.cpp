@@ -209,9 +209,9 @@ void drawName(QPainter* p, const QRect& t, const QFont& f, const QString& name, 
         QTextLayout::FormatRange r;
         r.start = at;
         r.length = n;
-        r.format.setForeground(mark);
-        r.format.setFontUnderline(true);
-        r.format.setUnderlineColor(mark);
+        QColor back = mark;                                // a field behind the letters: blue and underlined, they looked like a link
+        back.setAlphaF(0.38f);
+        r.format.setBackground(back);
         parts << r;
     }
     QTextLayout l(shown, f);

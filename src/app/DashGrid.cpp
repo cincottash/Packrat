@@ -1003,7 +1003,7 @@ void DashGrid::press(const QString& id, const QPointF& global, bool corner)
     QFrame* f = card(id);
     m_held = id;
     m_corner = corner;
-    m_before = m_now;
+    m_before = m_asked = m_now;
     m_startRect = f->geometry();
     m_startCells = cellRect(m_now.at(indexOf(m_now, id)));
     m_spot = m_startRect;
@@ -1078,6 +1078,10 @@ void DashGrid::move(const QPointF& global)
         m_out = v && !v->rect().adjusted(-40, -60, 40, 60).contains(v->mapFromGlobal(global.toPoint())) && !(m_beside && m_beside->isOver(global.toPoint()));
         l = m_out ? m_before : moved(m_before, m_held, cell.x(), cell.y(), m_columns);
     }
+    // The others go up to where there is room, already now: what is shown while it is held is what is there afterwards.
+    if (l == m_asked) return;
+    m_asked = l;
+    if (l != m_before) l = closed(l, m_columns, m_held);
     if (l == m_now) return;
     take(l, true);
     grow();

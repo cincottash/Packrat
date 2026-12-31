@@ -3,6 +3,7 @@
 #pragma once
 
 #include "JellyfinPlaces.h"
+#include "PathCells.h"
 #include "JellyfinPosters.h"
 
 class Player;
@@ -182,7 +183,7 @@ private:
     dash::Rows* m_rows;
     QLabel* m_later;
     QVBoxLayout* m_lines;
-    QList<QLabel*> m_labels;
+    QList<pathcells::SignLabel*> m_labels;
 };
 
 // VLC, the browser and every device that can be told to play, each with a button.

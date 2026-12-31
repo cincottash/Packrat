@@ -810,6 +810,7 @@ QWidget* TorrentsPage::buildRight()
         // The Tools menu's own Remove… (its Delete key shown, and changeable with a right-click).
         m.addAction(m_removeAct);
         menus::setAvailable(m_removeAct, m_removeBtn->isEnabled(), off);
+        menus::giveIcons(&m);
         m.exec(m_table->viewport()->mapToGlobal(pos));
         menus::setAvailable(m_removeAct, true, QString());
     });
@@ -997,6 +998,7 @@ void TorrentsPage::buildSearch(QVBoxLayout* b)
         });
         menus::setAvailable(m.addAction(QStringLiteral("Open Its Page"), this, [page] { QDesktopServices::openUrl(QUrl(page)); }), !page.isEmpty(),
                             QStringLiteral("The site gave no page for it."));
+        menus::giveIcons(&m);
         m.exec(m_results->viewport()->mapToGlobal(pos));
     });
 }

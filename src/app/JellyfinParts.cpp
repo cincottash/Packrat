@@ -558,7 +558,7 @@ void Form::edited()
         (s ? static_cast<QWidget*>(s->button()) : m_last.data())->setFocus();
     }
     may(m_save, !m_known ? QStringLiteral("Not read from the server yet.") : m_busy ? QStringLiteral("Being saved.") : !is ? QStringLiteral("Nothing was changed.") : bad.second);
-    m_undo->setEnabled(is && !m_busy);
+    may(m_undo, m_busy ? QStringLiteral("Being saved.") : !is ? QStringLiteral("Nothing was changed.") : QString());
     m_said->setText(m_busy ? QStringLiteral("Saving…") : bad.second);
     tint(m_said, bad.second.isEmpty() || m_busy ? QString() : QStringLiteral("err"));
     emit changed();

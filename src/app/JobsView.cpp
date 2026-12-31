@@ -644,9 +644,9 @@ JobsView::JobsView(QWidget* over, JobsButton* button) : QFrame(over), m_over(ove
     connect(m_close, &QToolButton::clicked, this, &JobsView::shut);
     connect(m_pauseAll, &QPushButton::clicked, this, [this] {
         const bool pause = Jobs::it()->canPauseAny();
-        const QString said = pause ? Jobs::it()->pauseAll() : Jobs::it()->resumeAll();
+        const QString said = pause ? Jobs::it()->pauseAll(true) : Jobs::it()->resumeAll();   // (that it is paused is seen in the list)
         refresh();
-        say(said);
+        if (pause && !said.isEmpty()) say(said);
     });
     connect(m_clear, &QToolButton::clicked, this, [this] { Jobs::it()->clearDone(); });
     connect(m_more, &QToolButton::clicked, this, [this] { setAll(!m_all); });

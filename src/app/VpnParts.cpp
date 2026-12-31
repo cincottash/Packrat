@@ -3,6 +3,7 @@
 #include "DashParts.h"
 #include "Fields.h"
 #include "FileIcons.h"
+#include "TerminalScreen.h"
 #include "MenuHelp.h"
 #include "core/Format.h"
 
@@ -250,8 +251,13 @@ void RailButton::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    const QColor c = isChecked() ? palette().color(QPalette::Highlight) : palette().color(underMouse() || hasFocus() ? QPalette::WindowText : QPalette::PlaceholderText);
+    QColor c = isChecked() ? palette().color(QPalette::Highlight) : palette().color(underMouse() || hasFocus() ? QPalette::WindowText : QPalette::PlaceholderText);
     const QRectF box = QRectF(rect()).adjusted(4, 1, -4, -1);
+    if (isChecked()) {                                    // as it is seen on its field: some light themes have a pale accent
+        const QColor a = palette().color(QPalette::Highlight), w = palette().color(QPalette::Window);
+        const auto on = [](float x, float y) { return x * 0.16f + y * 0.84f; };
+        c = TerminalScreen::readable(a, QColor::fromRgbF(on(a.redF(), w.redF()), on(a.greenF(), w.greenF()), on(a.blueF(), w.blueF())));
+    }
     if (isChecked() || underMouse()) {                    // the chosen one: a field behind it too, some themes have nearly one color
         QColor back = palette().color(isChecked() ? QPalette::Highlight : QPalette::WindowText);
         back.setAlphaF(isChecked() ? 0.16f : 0.06f);

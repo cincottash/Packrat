@@ -193,7 +193,7 @@ bool Jobs::canResumeAny() const
     return std::any_of(l.cbegin(), l.cend(), [this](const cj::Job& j) { return can(j.number, Resume); });
 }
 
-QString Jobs::pauseAll()
+QString Jobs::pauseAll(bool onlyWhatGoesOn)
 {
     QList<qint64> which;
     QStringList goesOn;
@@ -212,7 +212,7 @@ QString Jobs::pauseAll()
                          : goesOn.size() == 1 ? QStringLiteral("%1 can't be paused and goes on.").arg(goesOn.first())
                          : goesOn.size() == 2 ? QStringLiteral("%1 and %2 can't be paused and go on.").arg(goesOn.at(0), goesOn.at(1))
                                               : QStringLiteral("%1 and %2 others can't be paused and go on.").arg(goesOn.first(), core::fmt::count(goesOn.size() - 1));
-    if (!paused) return rest;
+    if (!paused || onlyWhatGoesOn) return rest;
     return QStringLiteral("Paused %1.").arg(core::fmt::countOf(paused, QStringLiteral("job"), QStringLiteral("jobs"))) + (rest.isEmpty() ? QString() : QLatin1Char(' ') + rest);
 }
 

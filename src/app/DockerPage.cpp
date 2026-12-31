@@ -289,7 +289,10 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     connect(m_docker, &DockerHost::working, this, &DockerPage::reportJobs);
     connect(m_docker, &DockerHost::ending, this, [this](const QString& key, bool ok, bool stopped, const QString& why) {
         const QString id = QStringLiteral("docker/%1/%2").arg(m_docker->profile().name, key);
-        if (ok) Jobs::it()->done(id, QStringLiteral("On %1").arg(m_docker->profile().name));
+        const core::jobs::Job* job = Jobs::it()->book().find(id);
+        const QString what = job ? job->title : QString();
+        if (ok) Jobs::it()->done(id, (what.startsWith(QLatin1String("Updating")) ? QStringLiteral("Done, %1 has the newest image") : what.startsWith(QLatin1String("Downloading")) ? QStringLiteral("Done, the image is on %1")
+                                                                                                                             : QStringLiteral("Done on %1")).arg(m_docker->profile().name));
         else if (stopped) Jobs::it()->drop(id);
         else Jobs::it()->failed(id, why);
     });

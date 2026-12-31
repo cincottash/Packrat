@@ -26,14 +26,14 @@ public:
     void setStrip(QWidget* strip);                                 // at its top: what the panel is moved by (SidePanels)
     void showMessage(const QString& text);                         // nothing chosen, several chosen, ...
     void showItem(const core::RemoteEntry& e, const QString& name, const QStringList& chips, const Facts& facts);
-    // After showItem, for a film or a sound file: its title, "Film, 56.9 GB" under it in place of the chips, and what is in
+    // After showItem, for a film or a sound file: its title, "Film, 56.9 GB" under it in place of its kind and size, and what is in
     // it once that is known (setMedia). picture: it has one, or it is on its way.
     void showPlayed(const QString& title, const QString& line, bool picture);
     void setMedia(const core::media::Info& i, const QString& line);
     bool showsMedia() const;                                       // tests
     void setImage(const QPixmap& img);                             // its picture
     void setText(const QString& text);                             // the start of a text file
-    void addChip(const QString& text);
+    void addChip(const QString& text);                              // one more word in the line under the name
     void addFacts(const Facts& facts, int at = -1);                // more found later (a video's length, ...); at: before that one
     void setInside(const QList<core::RemoteEntry>& first, int more);   // a folder's first items, and how many more there are
     void setCommands(bool on);                                     // Open, Download, ...: there and working (not in the Trash)
@@ -62,11 +62,9 @@ private:
     QScrollArea* m_area;   // all of it: in a low window it scrolls, so nothing is cut off
     QLabel* m_picture;
     QLabel* m_name;
-    QWidget* m_chipRow;
     QLabel* m_line;                                                // "Film, 56.9 GB, 1:53:07"
     MediaSections* m_media;
     QLabel* m_factsTitle;
-    QList<QLabel*> m_chips;
     QWidget* m_commands;
     QPushButton* m_open;
     QPushButton* m_download;

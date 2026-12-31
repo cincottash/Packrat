@@ -66,7 +66,7 @@ public:
     void run(qint64 number, Action a);         // what the page gave for it; nothing if the page is gone
     QString stopTip(qint64 number) const;
     // Everything that runs and can be paused. What came of it, as a sentence: also what goes on because it can't be.
-    QString pauseAll();
+    QString pauseAll(bool onlyWhatGoesOn = false);
     QString resumeAll();
     bool canPauseAny() const;
     bool canResumeAny() const;

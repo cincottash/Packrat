@@ -10,6 +10,7 @@
 #include "HalfFiles.h"
 #include "Jobs.h"
 #include "ListTable.h"
+#include "PathCells.h"
 #include "MediaInfoDialog.h"
 #include "MenuHelp.h"
 #include "PageTable.h"
@@ -313,6 +314,11 @@ QWidget* TransferPage::buildLeft()
         updateButtons();
     };
     connect(&HalfFiles::all(), &HalfFiles::changed, this, &TransferPage::look);   // complete now: its size is another too
+    connect(&SentFiles::all(), &SentFiles::changed, this, [this] {                // On the Way to Jellyfin sent one of them
+        if (m_running) return;
+        markKnown();
+        updateButtons();
+    }, Qt::QueuedConnection);
     m_serverPart->setVisible(m_toServer->isChecked());
     m_folderPart->setVisible(m_toFolder->isChecked());
     connect(m_onServer, &QLineEdit::editingFinished, this, [this] { m_s.transferTo = m_onServer->typed(); saveSettingsSoon(); updateButtons(); });
@@ -411,6 +417,7 @@ QWidget* TransferPage::buildRight()
     columns.goFirst = {1};
     columns.longest = {{2, kThere}};
     m_files->setColumns(columns, &m_s.transferTableState, &m_s.tablesKeepWidths);
+    m_files->setItemDelegateForColumn(2, new pathcells::StateCell(m_files));
     m_files->installEventFilter(this);   // Delete
     connect(m_files, &ListTable::columnsChanged, this, &TransferPage::saveSettingsSoon);
     m_files->setContextMenuPolicy(Qt::CustomContextMenu);
@@ -552,6 +559,7 @@ void TransferPage::fileMenu(const QPoint& pos)
     menus::setAvailable(show, QFileInfo::exists(local), QStringLiteral("The file isn't in the folder any more."));
     m.addSeparator();
     menus::setAvailable(m.addAction(QStringLiteral("Refresh"), this, &TransferPage::listFiles), !m_running, running);
+    menus::giveIcons(&m);
     m.exec(m_files->viewport()->mapToGlobal(pos));
 }
 
@@ -932,9 +940,17 @@ QString TransferPage::landsText(bool going) const
         return whole.replace(QLatin1Char(' '), QChar(0xA0));
     };
     if (tops.isEmpty()) return going ? QString() : QStringLiteral("The files land in %1.").arg(core::fmt::breakable(m_toServer->isChecked() ? target() : QDir::toNativeSeparators(target())));
+    bool loose = false;                                        // files beside the folders: where they land is told too
+    for (int i = 0; i < m_fileModel->rowCount() && !loose; ++i)
+        loose = !pathOf(i).contains(QLatin1Char('/')) && !(going && (hasArrived(statusOf(i)) || isHalf(statusOf(i))));
+    const QString into = core::fmt::breakable(m_toServer->isChecked() ? target() : QDir::toNativeSeparators(target()));
+    const QString others = loose ? QStringLiteral(" Loose files land in %1.").arg(into) : QString();
     const bool films = tops.contains(QLatin1String("Movies")), shows = tops.contains(QLatin1String("TV"));
-    if (films && shows) return QStringLiteral("Films land in %1, shows in %2.").arg(at(QStringLiteral("Movies")), at(QStringLiteral("TV")));
-    if (films || shows) return (films ? QStringLiteral("Films land in %1.") : QStringLiteral("Shows land in %1.")).arg(at(films ? QStringLiteral("Movies") : QStringLiteral("TV")));
+    if (films && shows) return QStringLiteral("Films land in %1, shows in %2.").arg(at(QStringLiteral("Movies")), at(QStringLiteral("TV"))) + others;
+    if (films || shows) return (films ? QStringLiteral("Films land in %1.") : QStringLiteral("Shows land in %1.")).arg(at(films ? QStringLiteral("Movies") : QStringLiteral("TV"))) + others;
+    if (loose)
+        return tops.size() == 1 ? QStringLiteral("The files land in %1 and in its folder %2.").arg(into, core::fmt::breakable(tops.first()))
+                                : QStringLiteral("The files land in %1 and in %2 folders there.").arg(into, core::fmt::count(tops.size()));
     return tops.size() == 1 ? QStringLiteral("The files land in %1.").arg(at(tops.first()))
                             : QStringLiteral("The files land in %1 and %2 beside it.").arg(at(tops.first()), core::fmt::countOf(tops.size() - 1, QStringLiteral("folder"), QStringLiteral("folders")));
 }
@@ -1053,6 +1069,8 @@ void TransferPage::reportJob(qint64 left)
     j.page = key();
     j.icon = toServer ? QStringLiteral("upload") : QStringLiteral("copy");
     j.title = core::jobs::titleOf(all);
+    if (const QString from = QFileInfo(QDir::cleanPath(m_runFrom)).fileName(); all.size() > 1 && j.title == files(all.size()) && !from.isEmpty())
+        j.title = QStringLiteral("%1, %2").arg(from, j.title);  // "13 files" says nothing: "Holiday, 13 files"
     const QString to = toServer && server() ? server()->name : QFileInfo(target()).fileName().isEmpty() ? QDir::toNativeSeparators(target()) : QFileInfo(target()).fileName();
     QStringList l{all.size() == 1 ? QStringLiteral("To %1").arg(to) : QStringLiteral("%1 of %2 to %3").arg(core::fmt::count(there), files(all.size()), to)};
     if (m_speed > 0) l << core::fmt::speed(m_speed);
@@ -1664,8 +1682,8 @@ void TransferPage::done(bool ok, const QString& message, bool dryRun)
         }
         const QString id = jobId();
         if (stopped) Jobs::it()->drop(id);
-        else if (ok) Jobs::it()->done(id, sent == 0 ? QStringLiteral("Everything was there already") : QStringLiteral("%1, %2, %3").arg(where, files(sent), core::fmt::size(m_moved)), QStringLiteral("%1 has arrived").arg(what));
-        else Jobs::it()->failed(id, said, all == 1 || failed == all || sent + there == 0 ? QStringLiteral("%1 wasn't sent").arg(what) : QStringLiteral("%1 wasn't sent completely").arg(what));
+        else if (ok) Jobs::it()->done(id, sent == 0 ? QStringLiteral("Everything was there already") : what.endsWith(files(sent)) ? QStringLiteral("%1, %2").arg(where, core::fmt::size(m_moved)) : QStringLiteral("%1, %2, %3").arg(where, files(sent), core::fmt::size(m_moved)), QStringLiteral("%1 has arrived").arg(what));
+        else Jobs::it()->failed(id, (m_toServer->isChecked() ? QStringLiteral("Upload: %1") : QStringLiteral("Copy: %1")).arg(said), all == 1 || failed == all || sent + there == 0 ? QStringLiteral("%1 wasn't sent").arg(what) : QStringLiteral("%1 wasn't sent completely").arg(what));
         m_current->setText(said);
         m_stats->setText(m_moved > 0 ? QStringLiteral("%1 in %2").arg(core::fmt::size(m_moved), core::fmt::timeLeft(qMax<qint64>(1, m_clock.elapsed() / 1000)).remove(QLatin1Char('~')))
                                      : QStringLiteral(" "));

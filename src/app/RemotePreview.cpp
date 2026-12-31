@@ -261,19 +261,6 @@ RemotePreview::RemotePreview(QWidget* parent) : QWidget(parent)
     m_name->setWordWrap(true);
     m_name->setTextFormat(Qt::PlainText);
     m_name->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    m_chipRow = new QWidget;
-    auto* chips = new QHBoxLayout(m_chipRow);
-    chips->setContentsMargins(0, 0, 0, 0);
-    chips->setSpacing(7);
-    for (int i = 0; i < 3; ++i) {
-        auto* c = new QLabel;
-        c->setObjectName(QStringLiteral("chip"));
-        c->setTextFormat(Qt::PlainText);
-        c->hide();
-        chips->addWidget(c);
-        m_chips << c;
-    }
-    chips->addStretch(1);
     m_line = new QLabel;
     m_line->setObjectName(QStringLiteral("muted"));
     m_line->setTextFormat(Qt::PlainText);
@@ -312,8 +299,8 @@ RemotePreview::RemotePreview(QWidget* parent) : QWidget(parent)
     m_message->setWordWrap(true);
     m_message->setTextFormat(Qt::PlainText);
     m_message->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-    m_insideTitle = new QLabel(QStringLiteral("Inside"));
-    m_insideTitle->setObjectName(QStringLiteral("muted"));
+    m_insideTitle = new QLabel(QStringLiteral("INSIDE"));
+    m_insideTitle->setObjectName(QStringLiteral("cardTitle"));
     m_inside = new InsideList;
     m_inside->onOpen = [this](const QString& n) { emit insideOpened(n); };
     m_text = new QPlainTextEdit;
@@ -322,7 +309,6 @@ RemotePreview::RemotePreview(QWidget* parent) : QWidget(parent)
     m_text->setMinimumHeight(120);
     v->addWidget(m_picture);
     v->addWidget(m_name);
-    v->addWidget(m_chipRow);
     v->addWidget(m_line);
     v->addWidget(m_message);
     v->addWidget(m_commands);
@@ -347,7 +333,7 @@ void RemotePreview::showMessage(const QString& text)
     m_message->setText(text);
     m_message->show();
     m_played = false;
-    for (QWidget* w : QList<QWidget*>{m_picture, m_name, m_chipRow, m_line, m_commands, m_media, m_factsTitle, m_facts, m_insideTitle, m_inside, m_text}) w->hide();
+    for (QWidget* w : QList<QWidget*>{m_picture, m_name, m_line, m_commands, m_media, m_factsTitle, m_facts, m_insideTitle, m_inside, m_text}) w->hide();
     m_text->clear();
     m_inside->items.clear();
 }
@@ -360,10 +346,8 @@ void RemotePreview::showItem(const core::RemoteEntry& e, const QString& name, co
     m_nameText = name;
     m_name->setText(core::fmt::breakable(name));
     m_message->hide();
-    for (int i = 0; i < m_chips.size(); ++i) {
-        m_chips.at(i)->setText(chips.value(i));
-        m_chips.at(i)->setVisible(i < chips.size());
-    }
+    m_line->setText(chips.join(QStringLiteral(", ")));
+    m_factsTitle->setText(e.isDir ? QStringLiteral("FOLDER") : QStringLiteral("FILE"));
     m_factList = facts;
     m_played = false;
     m_hasPicture = true;
@@ -379,8 +363,8 @@ void RemotePreview::showItem(const core::RemoteEntry& e, const QString& name, co
     m_download->style()->unpolish(m_download);
     m_download->style()->polish(m_download);
     writeFacts();
-    for (QWidget* w : QList<QWidget*>{m_picture, m_name, m_chipRow, m_facts}) w->show();
-    for (QWidget* w : QList<QWidget*>{m_line, m_media, m_factsTitle, m_insideTitle, m_inside, m_text}) w->hide();
+    for (QWidget* w : QList<QWidget*>{m_picture, m_name, m_line, m_factsTitle, m_facts}) w->show();
+    for (QWidget* w : QList<QWidget*>{m_media, m_insideTitle, m_inside, m_text}) w->hide();
     m_inside->items.clear();
     m_text->clear();
     if (other) m_area->verticalScrollBar()->setValue(0);
@@ -395,7 +379,7 @@ void RemotePreview::showPlayed(const QString& title, const QString& line, bool p
     m_name->setToolTip(title == m_nameText ? QString() : m_nameText);
     m_line->setText(line);
     m_line->show();
-    m_chipRow->hide();
+    m_factsTitle->hide();
     m_download->hide();                                            // (it is behind the "…")
     m_mediaInfo->show();
     // Until it is known what is in it, nothing is written that would move down then.
@@ -515,7 +499,7 @@ void RemotePreview::writeFacts()
     const QString wide = m_played && !m_media->sections.isEmpty() ? QStringLiteral(" width='%1'").arg(m_media->column(qMax(80, m_area->viewport()->width() - 36))) : QString();
     QString html = QStringLiteral("<table cellspacing='0' cellpadding='0'>");
     for (const auto& [label, value] : std::as_const(m_factList)) {
-        if (m_played && label == QLatin1String("Size")) continue;      // the line under the name has it
+        if (label == QLatin1String("Size") && (m_played || m_line->text().contains(value))) continue;      // the line under the name has it
         const QString shown = value.contains(QLatin1Char('/')) ? core::fmt::breakable(value) : value;   // a path goes on in the next line
         html += QStringLiteral("<tr><td%4 style='color:%1; padding-right:%5px; padding-bottom:7px; white-space:nowrap'>%2</td><td style='padding-bottom:7px'>%3</td></tr>")
                     .arg(muted, label.toHtmlEscaped(), shown.toHtmlEscaped(), wide, wide.isEmpty() ? QStringLiteral("14") : QStringLiteral("0"));
@@ -525,12 +509,8 @@ void RemotePreview::writeFacts()
 
 void RemotePreview::addChip(const QString& text)
 {
-    for (QLabel* c : std::as_const(m_chips))
-        if (c->isHidden()) {
-            c->setText(text);
-            c->show();
-            return;
-        }
+    if (!m_line->text().contains(text)) m_line->setText(m_line->text().isEmpty() ? text : m_line->text() + QStringLiteral(", ") + text);
+    writeFacts();                                                  // (its size isn't said twice)
 }
 
 void RemotePreview::addFacts(const Facts& facts, int at)

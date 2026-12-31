@@ -719,7 +719,7 @@ void OverviewPage::showCards()
             l << Row{.name = all.at(i).name, .text = degrees(all.at(i).celsius), .tone = heatTone(all.at(i).celsius)};
         }
         const bool rows = part("temperature", q("others"));
-        m_heat->setNumber(all.isEmpty() ? (now.ok ? QStringLiteral("Unknown") : none) : degrees(all.first().celsius), all.isEmpty() ? QString() : all.first().name, all.isEmpty() ? QString() : heatTone(all.first().celsius));
+        m_heat->setNumber(all.isEmpty() ? (now.ok ? QStringLiteral("Unknown") : none) : degrees(all.first().celsius), all.isEmpty() ? QString() : all.first().name, all.isEmpty() ? q("muted") : heatTone(all.first().celsius));
         m_heat->setToolTip(all.isEmpty() ? QStringLiteral("This server's sensors don't say.") : others.join(QLatin1Char('\n')));
         if (m_heatRows) m_heatRows->setRows(rows ? l : QList<Row>());
     }

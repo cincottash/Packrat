@@ -186,6 +186,7 @@ QHeaderView::up-arrow, QHeaderView::down-arrow { image: none; width: 0; height: 
 /* The line under the headings is the header's own, so it reaches past the last column too. */
 QHeaderView { background: @card; border: none; border-bottom: 1px solid @border; border-top-left-radius: 5px; border-top-right-radius: 5px; }
 QTableCornerButton::section { background: @card; border: none; }
+QWidget#headEnd { background: @card; border: none; border-bottom: 1px solid @border; border-top-right-radius: 5px; }
 QLabel#pill { border-radius: 11px; padding: 3px 12px; font-weight: 600; }
 /* A state that something can be done about: "Restart Needed". */
 QPushButton#pill { background: @warn_bg; color: @warn; border: 1px solid @warn_bg; border-radius: 6px; font-weight: 600; padding: 6px 14px; }

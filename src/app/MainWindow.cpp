@@ -458,12 +458,13 @@ QWidget* MainWindow::buildSidebar()
         it->setToolTip(QStringLiteral("%1 comes in a later build.").arg(QString::fromLatin1(p.title)));
         m_sidebar->addItem(it);
     }
-    // The open page clicked once more: the guide goes back to its first view.
+    // The open page clicked once more: the guide and Library Check go back to their first view.
     connect(m_sidebar, &QListWidget::itemClicked, this, [this] {
         if (m_film && m_stack->currentWidget() == m_film) pageChanged();   // from its film to the page itself
         if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->takeKeyboard();
         if (std::exchange(m_sidebarChanged, false)) return;      // this click opened it
         if (auto* g = qobject_cast<GuidePage*>(m_stack->currentWidget())) g->showHome();
+        if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->openedAgain();
     });
     return holder;
 }

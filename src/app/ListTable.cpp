@@ -1,5 +1,8 @@
 #include "ListTable.h"
 
+#include "FileViews.h"
+#include "TerminalScreen.h"
+
 #include <QApplication>
 #include <QCursor>
 #include <QHeaderView>
@@ -58,6 +61,8 @@ protected:
 constexpr int kFillLeast = 140;   // the wide column in a narrow list: at least; below it the list scrolls sideways
 constexpr int kGrowMost = 420;    // a column widened for its values: at most (a double-click on its edge: any width)
 constexpr int kSteady = 24;       // values that need this much less than before leave the column as it is
+
+QColor onChosen(const QColor& c, bool chosen) { return chosen ? TerminalScreen::readable(c, fileviews::chosenColor(QApplication::palette())) : c; }
 
 void HoverDelegate::paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& i) const
 {
@@ -366,9 +371,40 @@ bool ListTable::eventFilter(QObject* watched, QEvent* e)
 }
 
 // Scrolled sideways, and a column made narrower: the list would scroll back, and the edge leave the pointer.
+// The band of the headings goes on over the scroll bar: it ended before it, with a notch in the list's corner.
+void ListTable::placeHeadEnd()
+{
+    QScrollBar* bar = verticalScrollBar();
+    const int high = horizontalHeader()->isHidden() ? 0 : horizontalHeader()->height();
+    const bool on = high > 0 && bar->isVisibleTo(this) && objectName() != QLatin1String("files");     // (the Files page's list has no such band)
+    if (on && !m_headEnd) {
+        m_headEnd = new QWidget(this);
+        m_headEnd->setObjectName(QStringLiteral("headEnd"));
+        m_headEnd->setAttribute(Qt::WA_StyledBackground);
+        m_headEnd->setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+    if (const int above = on ? high : 0; above != m_barFrom) {
+        m_barFrom = above;
+        bar->setStyleSheet(above > 0 ? QStringLiteral("QScrollBar:vertical { margin-top: %1px; }").arg(above) : QString());
+    }
+    if (!m_headEnd) return;
+    const QRect in = contentsRect();
+    const int left = horizontalHeader()->geometry().right() + 1 - kHeadRound;     // over the round corner of the headings
+    m_headEnd->setGeometry(left, horizontalHeader()->y(), in.right() + 1 - left, high);
+    m_headEnd->setVisible(on);
+    if (on) m_headEnd->raise();
+}
+
+void ListTable::resizeEvent(QResizeEvent* e)
+{
+    QTableView::resizeEvent(e);
+    placeHeadEnd();
+}
+
 void ListTable::updateGeometries()
 {
     QTableView::updateGeometries();
+    placeHeadEnd();
     QScrollBar* bar = horizontalScrollBar();
     if (!m_edgeDown || !m_edgeMoved || bar->maximum() >= m_scrolled) return;
     bar->setMaximum(m_scrolled);

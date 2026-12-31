@@ -110,10 +110,15 @@ protected:
     void scrollContentsBy(int dx, int dy) override;
     void paintEvent(QPaintEvent* e) override;
     void updateGeometries() override;
+    void resizeEvent(QResizeEvent* e) override;
     void selectionChanged(const QItemSelection& now, const QItemSelection& before) override;
     bool eventFilter(QObject* watched, QEvent* e) override;   // the headings: an edge held down
 
 private:
+    static constexpr int kHeadRound = 5;      // px, as QHeaderView in Themes.cpp
+    void placeHeadEnd();
+    QWidget* m_headEnd = nullptr;
+    int m_barFrom = 0;                        // where the scroll bar begins, under the band of the headings
     QPoint contentPos(QPoint viewportPos) const;
     int columnsRight() const;                 // the viewport x where the last column ends
     QPoint intoColumns(QPoint viewportPos) const;
@@ -174,6 +179,9 @@ private:
     int m_resortDelay = 500;
     bool m_resortPending = false;
 };
+
+// A color of the theme as it is on a chosen row: moved until it can be read there (a gray on a gray-green in some themes).
+QColor onChosen(const QColor& c, bool chosen = true);
 
 // Paints the hover tint under a cell of the hovered row: the theme's accent, faint, so it reads as "here" and never
 // as "selected". A delegate of its own for a column derives from it and draws the cell in paintCell().

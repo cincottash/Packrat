@@ -219,7 +219,11 @@ QLabel* AskDialog::row(QFormLayout* f, const QString& label, QWidget* field, con
     auto* v = new QVBoxLayout;
     v->setContentsMargins(0, 0, 0, 0);
     QLabel* l = under(v, field, hint, lines);
-    f->addRow(label, v);
+    auto* name = new QLabel(label);
+    name->setBuddy(field);
+    field->ensurePolished();
+    if (const int h = field->sizeHint().height(); h < 48) name->setFixedHeight(h);     // in line with the field, not with the field and its hint
+    f->addRow(name, v);
     return l;
 }
 
