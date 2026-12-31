@@ -822,8 +822,9 @@ bool SshSession::look(const QString& command, QByteArray* out, QByteArray* err, 
     bool stopped = false, broken = false;
     for (;;) {
         bool any = false;
-        ssize_t n;
-        while ((n = libssh2_channel_read(ch, buf, sizeof buf)) > 0) {
+        ssize_t n = 0;
+        // About 1 MB in one go: cancel() is asked in between, and can take away what came, also while a lot comes.
+        for (int part = 0; part < 64 && (n = libssh2_channel_read(ch, buf, sizeof buf)) > 0; ++part) {
             if (out) out->append(buf, qsizetype(n));
             any = true;
         }
