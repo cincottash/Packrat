@@ -135,6 +135,7 @@ private:
     void showMenu();
     void say(const QString& text, bool problem);
     void saveSettingsSoon();
+    void signOut();
     void signedOut();
     void keepWidth();
     void scanAll();

@@ -79,7 +79,7 @@ public:
     FileFilm(const QString& page, const QString& path, QObject* parent = nullptr);                                    // here
     FileFilm(const QString& page, const RemoteFilm::Login& login, const QString& path, QObject* parent = nullptr);    // there
     QString page() const override { return m_page; }
-    QString id() const override { return m_path; }
+    QString id() const override;
     QString title() const override;
     QString about() const override;
     bool isSound() const override;

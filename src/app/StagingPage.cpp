@@ -1565,6 +1565,7 @@ void StagingPage::play(const QString& path)
         else fail(QStringLiteral("%1 couldn't be started.").arg(name));
     };
     if (!m_player || (m_s.playVideosIn == QLatin1String("vlc") && !vlc.isEmpty())) return elsewhere(path);
+    if (m_player->goOn(key(), path)) return;                  // (it plays already, in the corner)
     auto* film = new FileFilm(key(), path);
     const auto leave = [player = m_player] {
         if (player) player->close();

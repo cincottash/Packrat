@@ -48,10 +48,14 @@ protected:
     void enterEvent(QEnterEvent*) override;
     void leaveEvent(QEvent*) override;
     void contextMenuEvent(QContextMenuEvent* e) override;
+    void changeEvent(QEvent* e) override;
     bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
     void arrange();
+    void colorWords();
+    void putMiddle();
+    void makeRoom();
     void showState();
     void showTime();
     void fadeTo(double to);
@@ -70,8 +74,8 @@ private:
     double m_fade = 1;
     QVariantAnimation m_fading;
     QTimer m_rest;
-    bool m_menu = false, m_moved = false, m_toggled = false;
-    QPoint m_pressed, m_from;
+    bool m_menu = false, m_moved = false, m_toggled = false, m_there = true;   // m_there: the controls are, or come
+    QPoint m_pressed;
     int m_edge = 0;                                           // the corner player's edge that is dragged: 1 left, 2 top, 3 both
     QRect m_was;
 };

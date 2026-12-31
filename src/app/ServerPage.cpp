@@ -2482,7 +2482,9 @@ void ServerPage::openChosen(bool inNewTab)
         setFileView(FileView::Gallery, false);
         m_galleryFrom = from;   // Esc and Back return there
     } else if (m_player && isPlayed(e)) {
-        m_player->open(new FileFilm(key(), RemoteFilm::Login{m_conn->profile(), m_conn->secret(), knownHostsFile()}, pathOf(e)), 0);
+        auto film = std::make_unique<FileFilm>(key(), RemoteFilm::Login{m_conn->profile(), m_conn->secret(), knownHostsFile()}, pathOf(e));
+        if (m_player->goOn(film->page(), film->id())) return;   // (it plays already, in the corner)
+        m_player->open(film.release(), 0);
         m_player->goBack();
     } else if (core::files::isText(e.name)) {
         showText(e);

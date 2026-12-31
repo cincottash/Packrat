@@ -174,8 +174,18 @@ void JellyFilm::take(const QJsonObject& answer, double at)
     m_streams.clear();
     for (const QJsonValue& v : s.value(q("MediaStreams")).toArray()) m_streams << parseStream(v.toObject());
     const auto number = [&s](const char* key) { return s.value(QLatin1String(key)).toInt(-1); };
-    if (m_sound < 0) m_sound = number("DefaultAudioStreamIndex");
-    if (m_subtitle < 0) m_subtitle = number("DefaultSubtitleStreamIndex");
+    if (m_sound < 0) {
+        m_sound = number("DefaultAudioStreamIndex");
+        if (const int own = like("Audio", m_soundWish); own >= 0 && own != m_sound) {
+            m_sound = own;
+            if (!s.value(q("TranscodingUrl")).toString().isEmpty()) return ask(at);   // (what is converted has only one)
+        }
+    }
+    if (m_subtitle < 0 && !m_noSubtitle) {
+        m_subtitle = number("DefaultSubtitleStreamIndex");
+        if (m_subtitleWish == QLatin1String("off")) m_subtitle = -1;
+        else if (const int own = like("Subtitle", m_subtitleWish); own >= 0) m_subtitle = own;
+    }
 
     VideoEngine::Film f;
     f.title = fullName(item());
@@ -225,11 +235,12 @@ void JellyFilm::tell(const QString& path, double at, bool paused, const char* ev
                   {q("VolumeLevel"), qMin(100, m_volume)}, {q("PlayMethod"), m_converted ? q("Transcode") : q("DirectPlay")}, {q("CanSeek"), true}, {q("AudioStreamIndex"), m_sound}, {q("SubtitleStreamIndex"), m_subtitle}};
     if (event) o.insert(q("EventName"), q(event));
     ++m_open;
-    const bool last = path.endsWith(QLatin1String("Stopped"));
-    m_c.send("POST", path, {}, QJsonDocument(o).toJson(QJsonDocument::Compact), [self = QPointer<JellyFilm>(this), c = QPointer<JellyfinClient>(&m_c), d = m_do, id = item().id, last](const JellyfinClient::Answer& a) {
+    const bool look = path.endsWith(QLatin1String("Stopped")) || path.endsWith(QLatin1String("Playing"));
+    m_c.send("POST", path, {}, QJsonDocument(o).toJson(QJsonDocument::Compact), [self = QPointer<JellyFilm>(this), c = QPointer<JellyfinClient>(&m_c), d = m_do, id = item().id, look](const JellyfinClient::Answer& a) {
         if (self) --self->m_open;
-        if (!last || !a.ok() || !c) return;
-        // Where it was left is Jellyfin's to say: its places show it at once.
+        if (!look || !a.ok() || !c) return;
+        // Where it was left, and that a watched one isn't watched any more once it's begun again, is Jellyfin's to say: its
+        // places show it at once.
         c->get(q("/Items/") + id, {{q("userId"), c->userId()}}, [d](const JellyfinClient::Answer& b) {
             const Item now = b.ok() ? parseItem(b.json().object()) : Item();
             if (d && !now.id.isEmpty()) emit d->changed(now);
@@ -256,11 +267,10 @@ void JellyFilm::over(double at, bool finished)
 {
     ++m_round;                                                // an answer still on its way isn't wanted any more
     if (m_session.isEmpty()) return;
-    if (m_begun) tell(q("/Sessions/Playing/Stopped"), finished ? qMax(at, double(item().ticks) / kTicks) : at, false);
+    if (std::exchange(m_begun, false)) tell(q("/Sessions/Playing/Stopped"), finished ? qMax(at, double(item().ticks) / kTicks) : at, false);
     if (m_converted) m_c.send("DELETE", q("/Videos/ActiveEncodings"), {{q("deviceId"), m_c.deviceId()}, {q("playSessionId"), m_session}}, {}, [](const JellyfinClient::Answer&) {});
     m_from = finished ? 0 : at;
-    m_begun = false;
-    m_session.clear();
+    if (!finished) m_session.clear();                         // (from its end one can go back into it: then it's told anew)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -303,16 +313,44 @@ QList<FilmSource::Track> JellyFilm::subtitles() const
     return l;
 }
 
+QString JellyFilm::languageOf(int index) const
+{
+    for (const Stream& s : m_streams)
+        if (s.index == index) return language(s.language);
+    return {};
+}
+
+int JellyFilm::like(const char* type, const QString& wanted) const
+{
+    if (wanted.isEmpty() || wanted == language({})) return -1;
+    for (const Stream& s : m_streams)
+        if (s.type == QLatin1String(type) && !s.forced && language(s.language) == wanted) return s.index;
+    return -1;
+}
+
+void JellyFilm::soundChosen(int index)
+{
+    m_sound = index;
+    m_soundWish = languageOf(index);
+}
+
+void JellyFilm::subtitleChosen(int index)
+{
+    m_subtitle = index;
+    m_noSubtitle = index < 0;
+    m_subtitleWish = index < 0 ? q("off") : languageOf(index);
+}
+
 bool JellyFilm::setSound(int index)
 {
     if (m_sound == index) return false;
-    m_sound = index;
+    soundChosen(index);
     return m_converted;
 }
 
 void JellyFilm::setSubtitle(VideoEngine& e, int index)
 {
-    m_subtitle = index;
+    subtitleChosen(index);
     for (const Stream& s : std::as_const(m_streams))
         if (s.index == index && s.text) return e.addSubtitle(subtitleAddress(s), s.title, s.language);
 }
@@ -356,6 +394,8 @@ bool JellyFilm::go(const QString& id)
         m_source.clear();
         m_streams.clear();
         m_chapters.clear();
+        m_session.clear();
+        m_begun = m_noSubtitle = false;
         m_sound = m_subtitle = -1;
         emit changed();
         return true;

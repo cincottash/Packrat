@@ -84,6 +84,13 @@ PlayerSlot::PlayerSlot(Player& p, const QString& page, QWidget* parent) : QWidge
     });
 }
 
+PlayerSlot::~PlayerSlot()
+{
+    if (!m_p || !m_p->box() || m_p->box()->parentWidget() != this) return;
+    m_p->rest();                                              // (it isn't this page's to take along)
+    m_p->placeSoon();                                         // a film that still plays goes on in the corner
+}
+
 void PlayerSlot::paintEvent(QPaintEvent*)
 {
     QPainter p(this);
@@ -137,7 +144,10 @@ FilmList::FilmList(QWidget* parent) : QListWidget(parent)
         const int r = row(i);
         if (r >= 0 && r < m_lines.size()) emit chosen(m_lines.at(r).key);
     };
-    connect(this, &QListWidget::itemClicked, this, choose);
+    connect(this, &QListWidget::itemClicked, this, [this, choose](QListWidgetItem* i) {
+        emit clickedOn();
+        choose(i);
+    });
     auto* enter = new QShortcut(QKeySequence(Qt::Key_Return), this, nullptr, nullptr, Qt::WidgetShortcut);
     connect(enter, &QShortcut::activated, this, [this, choose] { if (currentItem()) choose(currentItem()); });
 }
@@ -210,6 +220,7 @@ PlayerCards::PlayerCards(Dashboard* board, Player& p, const QString& page) : QOb
             b->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
             b->setMinimumContentsLength(6);
             b->setAccessibleName(q(name));
+            b->view()->viewport()->installEventFilter(this);
             form->addRow(q(name), b);
             m_boxes.insert(q(id), b);
             connect(b, &QComboBox::activated, this, [this, b, id = q(id)] {
@@ -218,6 +229,7 @@ PlayerCards::PlayerCards(Dashboard* board, Player& p, const QString& page) : QOb
                 else if (id == QLatin1String("sound")) m_p.setSound(key);
                 else if (id == QLatin1String("quality")) m_p.setQuality(key);
                 else m_p.setSpeed(key);
+                if (std::exchange(m_pointed, false)) giveKeys();
             });
         }
         l->addWidget(dash::scrolled(in), 1);
@@ -226,11 +238,13 @@ PlayerCards::PlayerCards(Dashboard* board, Player& p, const QString& page) : QOb
     board->add(Kind{.id = q("chapters"), .name = q("Chapters"), .usual = QRect(8, 4, 4, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
         l->addWidget(m_chapters = new FilmList, 1);
         connect(m_chapters, &FilmList::chosen, this, [this](const QString& key) { m_p.seek(key.toDouble()); });
+        connect(m_chapters, &FilmList::clickedOn, this, &PlayerCards::giveKeys);
         showLists();
     }});
     board->add(Kind{.id = q("next"), .name = q("Up Next"), .usual = QRect(8, 8, 4, 4), .least = QSize(3, 3), .fill = [this](QVBoxLayout* l) {
         l->addWidget(m_next = new FilmList, 1);
         connect(m_next, &FilmList::chosen, this, [this](const QString& key) { m_p.next(key); });
+        connect(m_next, &FilmList::clickedOn, this, &PlayerCards::giveKeys);
         showLists();
     }});
     connect(&p, &Player::changed, this, &PlayerCards::refresh);
@@ -241,6 +255,19 @@ PlayerCards::PlayerCards(Dashboard* board, Player& p, const QString& page) : QOb
 }
 
 bool PlayerCards::mine() const { return m_p.film() && (m_page == m_p.film()->page() || (m_page.isEmpty() && m_p.film()->page() != QLatin1String("jellyfin"))); }
+
+// After a click beside the film the next Space still pauses it.
+void PlayerCards::giveKeys()
+{
+    if (m_slot && m_p.box() && m_p.box()->parentWidget() == m_slot) m_p.box()->setFocus();
+}
+
+bool PlayerCards::eventFilter(QObject* o, QEvent* e)
+{
+    if (e->type() == QEvent::MouseButtonRelease) m_pointed = true;
+    if (e->type() == QEvent::Show || e->type() == QEvent::KeyPress) m_pointed = false;
+    return QObject::eventFilter(o, e);
+}
 
 void PlayerCards::refresh()
 {
@@ -277,6 +304,7 @@ void PlayerCards::showFilm()
         if (!b) {
             b = new QPushButton;
             b->setObjectName(q("film_") + a.id);
+            b->setFocusPolicy(Qt::TabFocus);                  // (clicked, it doesn't take Space from the film)
             m_row->addWidget(b);
             connect(b, &QPushButton::clicked, this, [this, id = a.id, b] {
                 if (!mine()) return;
@@ -396,6 +424,8 @@ FilmPage::FilmPage(Settings& s, Player& p, QWidget* parent) : Page(parent), m_p(
     v->addWidget(m_board, 1);
     for (const QKeySequence& k : {QKeySequence(Qt::ALT | Qt::Key_Left), QKeySequence(Qt::Key_Back)})
         connect(new QShortcut(k, this), &QShortcut::activated, this, &FilmPage::backWanted);
+    for (const Qt::Key k : {Qt::Key_Escape, Qt::Key_Backspace})   // as on Jellyfin's page
+        connect(new QShortcut(QKeySequence(k), this, nullptr, nullptr, Qt::WidgetWithChildrenShortcut), &QShortcut::activated, this, &FilmPage::backWanted);
     connect(&p, &Player::filmChanged, this, &FilmPage::showHead);
     showHead();
 }
