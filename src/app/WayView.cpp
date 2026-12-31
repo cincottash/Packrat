@@ -350,7 +350,8 @@ int WayStep::leastWidth() const
 
 int WayStep::heightFor(int width) const
 {
-    return 24 + qMax(20, m_box->sizeHint().height()) + 6 + qMax(m_line->heightForWidth(qMax(40, width - 26)), m_line->fontMetrics().height());
+    // (28: the margins and the frame's own line at both sides. Two too few, and with some folder names the last line is cut.)
+    return 24 + qMax(20, m_box->sizeHint().height()) + 6 + qMax(m_line->heightForWidth(qMax(40, width - 28)), m_line->fontMetrics().height());
 }
 
 void WayStep::resizeEvent(QResizeEvent* e)
