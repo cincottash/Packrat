@@ -658,10 +658,11 @@ void LibraryChecker::toTrash(const QList<Finding>& all, Then then)
                 ++o.done;
                 names.remove(i.originalPath);
             }
-            const QString why = !ran && stopped() ? q("It was stopped before.") : !ran ? lost(server) : !t.stayed.isEmpty() ? q("Its drive has no Trash, and none could be made there. Files can move it to another one's.") : whyOf(err, q("The server didn't move it."));
+            if (!ran && stopped()) continue;                             // (what didn't go any more is still in the list: that says enough)
+            const QString why = !ran ? lost(server) : !t.stayed.isEmpty() ? q("Its drive has no Trash, and none could be made there. Files can move it to another one's.") : whyOf(err, q("The server didn't move it."));
             for (const QString& p : std::as_const(paths))
                 if (names.contains(p)) o.stayed << qMakePair(names.value(p), why);
-            if (!ran && !stopped()) {
+            if (!ran) {
                 o.error = lost(server);
                 for (const Finding& f : all.mid(at + kBatch)) o.stayed << qMakePair(f.name, o.error);
                 break;
@@ -832,11 +833,7 @@ void LibraryChecker::rename(const Plan& p, bool scan, Then then)
         }
         for (qsizetype at = 0; at < p.moves.size(); at += kBatch) {
             const QList<Move> some = p.moves.mid(at, kBatch);
-            if (stopped()) {
-                for (const Move& m : p.moves.mid(at))
-                    if (!m.isDir) o.stayed << qMakePair(nameOf(m.from), q("It was stopped before."));
-                break;
-            }
+            if (stopped()) break;
             QList<QPair<QString, QString>> pairs;
             for (const Move& m : some) pairs << qMakePair(m.from, m.to);
             QByteArray out, err;
@@ -863,6 +860,20 @@ void LibraryChecker::rename(const Plan& p, bool scan, Then then)
             }, Qt::QueuedConnection);
         }
         o.stopped = stopped();
+        // Folders made for files that didn't come (stopped, or the server refused): away again, or the next check lists them
+        // as left over. rmdir takes only empty ones.
+        if (o.error.isEmpty()) {
+            QSet<QString> used;
+            for (const Move& m : std::as_const(o.moved))
+                for (QString in = m.to.section(QLatin1Char('/'), 0, -2); !in.isEmpty() && !used.contains(in); in = in.section(QLatin1Char('/'), 0, -2)) used.insert(in);
+            QString command;
+            for (qsizetype i = o.made.size() - 1; i >= 0; --i)
+                if (!used.contains(o.made.at(i))) command += QLatin1Char(' ') + core::shellQuote(o.made.takeAt(i));
+            QByteArray out;
+            int code = 0;
+            QString error;
+            if (!command.isEmpty()) s.exec(QStringLiteral("rmdir --") + command + QStringLiteral(" 2>/dev/null"), &out, nullptr, &code, &error);
+        }
         return o;
     }, [this, p, scan, then](const Outcome& o) {
         // What has its new name isn't one Jellyfin can't match any more.
@@ -1015,7 +1026,6 @@ void LibraryChecker::lookUpNext()
 {
     if (m_at >= m_lookups.size() || *m_stop) {
         m_outcome.stopped = m_at < m_lookups.size();
-        for (int i = m_at; i < m_lookups.size(); ++i) m_outcome.stayed << qMakePair(m_lookups.at(i).of.name, q("It was stopped before."));
         const Then then = std::exchange(m_then, {});
         if (m_outcome.done > 0) keep();
         end();
