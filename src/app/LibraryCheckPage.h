@@ -214,7 +214,7 @@ private:
     QPushButton* m_bannerButton;
     QString m_bannerDoes;
     QWidget* m_way;
-    QPushButton* m_back;
+    QToolButton* m_back;
     QToolButton* m_wayHome;
     QLabel *m_wayArrow, *m_wayText;
     Notice* m_notice;

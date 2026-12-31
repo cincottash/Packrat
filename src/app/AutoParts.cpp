@@ -318,10 +318,15 @@ QVariant TriedModel::data(const QModelIndex& i, int role) const
         return themed(QStringLiteral("muted"));
     case Qt::DecorationRole:
         if (i.column() != Sign) return {};
-        return icons::icon(r->bad ? QStringLiteral("alert") : r->came ? QStringLiteral("download") : r->good ? QStringLiteral("check") : QStringLiteral("minus"),
-                           themed(r->waits || r->bad ? QStringLiteral("warn") : r->came ? QStringLiteral("accent") : r->good ? QStringLiteral("ok") : QStringLiteral("muted")));
+    {
+        const QString sign = r->bad ? QStringLiteral("alert") : r->came ? QStringLiteral("download") : r->good ? QStringLiteral("check") : QStringLiteral("minus");
+        const QColor color = themed(r->waits || r->bad ? QStringLiteral("warn") : r->came ? QStringLiteral("accent") : r->good ? QStringLiteral("ok") : QStringLiteral("muted"));
+        QIcon two = icons::icon(sign, color);
+        for (const qreal dpr : {1.0, 2.0}) two.addPixmap(icons::icon(sign, onChosen(color, true)).pixmap(QSize(16, 16), dpr), QIcon::Selected);      // read on a chosen row, too
+        return two;
+    }
     case Qt::AccessibleTextRole:
-        if (i.column() == Sign) return r->bad ? QStringLiteral("Failed") : r->came ? QStringLiteral("Downloaded") : r->good ? QStringLiteral("Fits") : QStringLiteral("Doesn't fit");
+        if (i.column() == Sign) return r->bad ? QStringLiteral("Failed") : r->came ? QStringLiteral("Added") : r->good ? QStringLiteral("Fits") : QStringLiteral("Doesn't fit");
         break;
     case Qt::ToolTipRole:
         if (i.column() == Result || i.column() == Sign) return r->tip.isEmpty() ? r->result : r->tip;
@@ -540,7 +545,7 @@ TurnOnDialog::TurnOnDialog(const ad::Rule& r, const QList<Entry>& now, const QSt
             l << LineList::Line{.id = e.id, .text = e.bytes > 0 ? QStringLiteral("%1   %2").arg(core::fmt::size(e.bytes), e.title) : e.title, .tip = e.title};
         list->setLines(l);
         list->setRoom(1, 8);
-        v->addWidget(list, 1);
+        v->addWidget(list);
         m_later = new QRadioButton(QStringLiteral("Only What Comes From Now On"));
         m_later->setChecked(true);
         v->addWidget(m_later);

@@ -1076,7 +1076,7 @@ void DashGrid::move(const QPointF& global)
         // Outside the page: back where it came from.
         const QWidget* v = view();
         m_out = v && !v->rect().adjusted(-40, -60, 40, 60).contains(v->mapFromGlobal(global.toPoint())) && !(m_beside && m_beside->isOver(global.toPoint()));
-        l = m_out ? m_before : moved(m_before, m_held, cell.x(), cell.y(), m_columns);
+        l = m_out ? m_before : moved(m_before, m_held, inLine(m_before, m_held, cell.x(), m_columns), cell.y(), m_columns);
     }
     // The others go up to where there is room, already now: what is shown while it is held is what is there afterwards.
     if (l == m_asked) return;

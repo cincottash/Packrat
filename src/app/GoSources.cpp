@@ -128,6 +128,16 @@ void GoWindow::commandsIn(QMenu* menu, const QStringList& where, const QString& 
         if (a->isSeparator() || !a->isVisible() || qobject_cast<QWidgetAction*>(a) || a->property("goItself").toBool()) continue;
         const QString no = !whyNot.isEmpty() ? whyNot : a->isEnabled() ? QString() : a->toolTip().isEmpty() || a->toolTip() == plain(a->text()).remove(QStringLiteral("…")) ? q("It can't be used right now.") : a->toolTip();
         if (QMenu* sub = a->menu()) {
+            // One that holds a slider only: it opens by itself.
+            const auto in = sub->actions();
+            if (!in.isEmpty() && std::all_of(in.cbegin(), in.cend(), [](const QAction* x) { return qobject_cast<const QWidgetAction*>(x) != nullptr; })) {
+                const QString title = plain(sub->title());
+                to << E{.group = E::Commands, .id = q("do/") + (where + QStringList{title}).join(QLatin1Char('/')), .title = title + q("…"), .detail = where.join(q(", ")), .icon = q("sliders"), .whyNot = no, .likely = likely,
+                        .run = [sub = QPointer<QMenu>(sub), win = &w] {
+                            if (sub) sub->popup(win->mapToGlobal(QPoint((win->width() - sub->sizeHint().width()) / 2, win->height() / 4)));
+                        }};
+                continue;
+            }
             commandsIn(sub, where + QStringList{plain(sub->title())}, page, likely, no, to);
             continue;
         }
@@ -417,6 +427,8 @@ void LibraryCheckPage::goEntries(QList<GoEntry>& to) const
     lists << librarycheck::kIgnored;
     for (const int i : std::as_const(lists))
         to << E{.group = E::Pages, .id = q("tab/librarycheck/") + librarycheck::listKey(i), .title = librarycheck::listTitle(i), .detail = title(), .also = title(), .icon = q("librarycheck"), .run = [self, i] { self->openList(i); }};
+    if (!m_checker->found(core::check::Kind::Twice).isEmpty())
+        to << E{.group = E::Commands, .id = q("do/librarycheck/compare"), .title = q("Compare the Same Film Twice…"), .detail = title(), .also = title() + q(" duplicates"), .icon = q("duplicate"), .run = [self] { self->openCompare(); }};
 }
 
 void GuidePage::goEntries(QList<GoEntry>& to) const

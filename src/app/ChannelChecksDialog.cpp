@@ -32,7 +32,7 @@ const QString kOther = QStringLiteral("?");
 
 QString settingsText(const Settings& s)
 {
-    if (!s.autoCheck) return QStringLiteral("now not by itself");
+    if (!s.autoCheck) return QStringLiteral("now by hand");
     if (s.autoCheckHours == 24) return QStringLiteral("now every day");
     return s.autoCheckHours == 1 ? QStringLiteral("now every hour") : QStringLiteral("now every %1 hours").arg(s.autoCheckHours);
 }

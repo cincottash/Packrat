@@ -884,7 +884,7 @@ void WayView::fillDetails()
     if (!f) {
         head = m_rows->rows().isEmpty() ? QStringLiteral("There is no file to choose yet.") : QStringLiteral("Choose a file to see how far it is and what can be done.");
     } else if (keys.size() == 1) {
-        title = f->title.isEmpty() ? f->name() : f->title.toUpper();   // (a file's name stays as it is written)
+        title = f->title.isEmpty() ? f->name() : f->title;             // (names stay as they are written)
         head = book.headText(*f, m_way->world(), m_way->now());
         more = book.moreText(*f, m_way->world(), m_way->now());
     } else {
@@ -1124,7 +1124,7 @@ void WayView::run(Act a)
             if (!asks::sure(window(), {QStringLiteral("Put %1 on their way?").arg(files(keys.size())), QStringLiteral("They go through the four steps as new files do: what goes by itself is done with them too. The downloads themselves stay as they are."),
                                        QStringLiteral("Put on Their Way"), false, QStringLiteral("Put on Their Way")})) return;
         }
-        m_way->putBack(keys);
+        putBack(keys);
         return;
     case Open: {
         const way::File* f = book.find(keys.first());
@@ -1200,7 +1200,18 @@ void WayView::putAllOnTheirWay()
                                                      : QStringLiteral("Every step waits for a click, so nothing happens by itself. The downloads themselves stay as they are.");
     if (!asks::sure(window(), {QStringLiteral("Put %1 on %2 way?").arg(files(keys.size()), one ? QStringLiteral("its") : QStringLiteral("their")), more, one ? QStringLiteral("Put on Its Way") : QStringLiteral("Put on Their Way"), false,
                                one ? QStringLiteral("Put on Its Way") : QStringLiteral("Put on Their Way")})) return;
+    putBack(keys);
+}
+
+// They leave the list of what was here before: when none is left in it, the list shows where they are now.
+void WayView::putBack(const QStringList& keys)
+{
     m_way->putBack(keys);
+    const auto all = m_way->book().all();
+    const QString show = m_show->currentData().toString();
+    if ((show != QLatin1String("before") && show != QLatin1String("out")) || std::any_of(all.cbegin(), all.cend(), [&show](const way::File* f) { return show == QLatin1String("out") ? f->leftOut : f->before; })) return;
+    m_show->setCurrentIndex(m_show->findData(QStringLiteral("today")));
+    if (keys.size() > 1) m_page->tell(QStringLiteral("%1 are on their way.").arg(files(keys.size())), QStringLiteral("ok"));
 }
 
 void WayView::signIn()

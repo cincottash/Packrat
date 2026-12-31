@@ -162,8 +162,11 @@ ConvertDialog::ConvertDialog(ConvertJobs& jobs, JellyfinClient* jelly, Settings&
     } else {
         m_table = cells(this, {q("File"), q("Now"), q("After"), q("Size")}, &m_model);
         m_table->setAccessibleName(q("Files That Will Be Converted"));
+        const auto nameOf = [](const One& o) { return o.of.path.section(QLatin1Char('/'), -1); };
         for (const One& o : std::as_const(m_all)) {
-            QList<QStandardItem*> row{pagetable::cell(o.of.path.section(QLatin1Char('/'), -1)), pagetable::cell({}), pagetable::cell({}), pagetable::cell({})};
+            // Two of one name: the folders tell them apart.
+            const bool twice = std::count_if(m_all.cbegin(), m_all.cend(), [&](const One& x) { return nameOf(x) == nameOf(o); }) > 1;
+            QList<QStandardItem*> row{pagetable::cell(twice ? QStringLiteral("%1/%2").arg(o.of.path.section(QLatin1Char('/'), -2, -2), nameOf(o)) : nameOf(o)), pagetable::cell({}), pagetable::cell({}), pagetable::cell({})};
             for (QStandardItem* i : std::as_const(row)) i->setToolTip(o.of.path);
             m_model->appendRow(row);
         }

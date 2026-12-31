@@ -321,6 +321,8 @@ void ConsolePage::takeKeyboard()
     else if (m_openBtn->isEnabled()) m_openBtn->setFocus(Qt::OtherFocusReason);
 }
 
+static QString typedIn() { return QStringLiteral("The command is typed in. Press Enter to run it."); }
+
 void ConsolePage::log(const QString& text, bool) { m_note->setText(text); }
 
 void ConsolePage::focusSearch()
@@ -459,7 +461,7 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
             }
             quiet->deleteLater();
             session->write(text.toUtf8());
-            log(QStringLiteral("The command is typed in. Press Enter to run it."));
+            log(typedIn());
         });
     }
     connect(session, &ShellSession::opened, this, [this, t, p, secret, keep, round] {
@@ -659,6 +661,7 @@ void ConsolePage::watchTyped(TerminalWidget* term)
 {
     connect(term, &TerminalWidget::send, this, [this, term](const QByteArray& keys) {
         const bool gone = std::any_of(keys.cbegin(), keys.cend(), [](char c) { return c == '\r' || c == '\x03' || c == '\x04' || c == '\x15'; });
+        if (gone && m_note->text() == typedIn()) log({});
         if (!gone || term->property("typed").toString().isEmpty()) return;
         term->setProperty("typed", QString());
         term->setProperty("typedLine", QString());

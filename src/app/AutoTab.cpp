@@ -472,10 +472,10 @@ void AutoTab::tryRule()
     if (!isOpen(m_show)) {
         const QSignalBlocker quiet(m_show);
         m_show->clear();
-        m_show->addItem(QStringLiteral("This Rule and Close Ones"), QStringLiteral("near"));
+        m_show->addItem(QStringLiteral("Close Ones"), QStringLiteral("near"));
         m_show->addItem(QStringLiteral("Only What Fits"), QStringLiteral("fits"));
         m_show->addItem(QStringLiteral("All Entries"), QStringLiteral("all"));
-        m_show->addItem(QStringLiteral("Downloaded So Far"), QStringLiteral("came"));
+        m_show->addItem(QStringLiteral("Added So Far"), QStringLiteral("came"));
         m_show->setCurrentIndex(qMax(0, m_show->findData(m_s.autoShow)));
         fitShow();
     }
@@ -486,7 +486,7 @@ void AutoTab::tryRule()
         return f ? f->name : QString();
     };
     QList<TriedModel::Row> rows;
-    int all = 0, fit = 0, failed = 0;
+    int all = 0, fit = 0, failed = 0, taken = 0;
     if (!r) {                                                // no rule yet: what is there, to make one like it
         for (const ad::Item* i : book.items()) {
             ++all;
@@ -512,7 +512,8 @@ void AutoTab::tryRule()
             }
             if (const ad::Taken* t = book.takenItem(*v.item)) {
                 const ad::Rule* by = book.rule(t->rule);
-                row.came = v.why == ad::Why::Came;
+                row.came = v.why == ad::Why::Came || (v.why == ad::Why::OtherName && ad::Book::blocks(*t));
+                taken += row.came;
                 row.bad = t->state == ad::Taken::Failed;
                 if (t->bytes > 0) row.bytes = t->bytes;      // the torrent's own size, not the feed's word
                 if (!t->problem.isEmpty()) row.tip = t->problem;
@@ -542,8 +543,9 @@ void AutoTab::tryRule()
         for (int i = 0; i < chosen.size(); ++i) pagetable::selectId(m_table, chosen.at(i), i > 0);
     m_table->verticalScrollBar()->setValue(at);
     m_count->setText(!r ? countOf(all, QStringLiteral("entry"), QStringLiteral("entries"))
-                     : show == QLatin1String("came") ? QStringLiteral("%1 downloaded").arg(core::fmt::count(rows.size() - failed)) + (failed ? QStringLiteral(", %1 failed").arg(core::fmt::count(failed)) : QString())
-                                                     : QStringLiteral("%1 of %2 fit").arg(core::fmt::count(fit), countOf(all, QStringLiteral("entry"), QStringLiteral("entries"))));
+                     : show == QLatin1String("came") ? QStringLiteral("%1 added").arg(core::fmt::count(rows.size() - failed)) + (failed ? QStringLiteral(", %1 failed").arg(core::fmt::count(failed)) : QString())
+                     : fit == 0 && taken > 0 ? QStringLiteral("%1 of %2 added, no other fits").arg(core::fmt::count(taken), countOf(all, QStringLiteral("entry"), QStringLiteral("entries")))
+                                             : QStringLiteral("%1 of %2 fit").arg(core::fmt::count(fit), countOf(all, QStringLiteral("entry"), QStringLiteral("entries"))));
     QString empty;
     if (book.feeds.isEmpty()) empty = QStringLiteral("Nothing to Try It On Yet\nWith a feed, its entries are here, each with the reason why it fits or doesn't.");
     else if (show == QLatin1String("came") && r) empty = QStringLiteral("Nothing Yet\nThis rule hasn't downloaded anything.");
@@ -559,7 +561,7 @@ void AutoTab::fitShow()
 {
     const int card = m_table->width(), wants = m_show->fontMetrics().horizontalAdvance(m_show->currentText()) + 52;
     m_showLabel->setVisible(card >= 480);
-    m_show->setFixedWidth(qMin(wants, qBound(100, card - 400, 260)));
+    m_show->setFixedWidth(qMin(wants, qBound(136, card - 330, 260)));
 }
 
 void AutoTab::resizeEvent(QResizeEvent* e)
@@ -582,6 +584,11 @@ void AutoTab::updateButtons()
     const ad::Rule* r = rule();
     const bool on = r && r->on;
     m_turn->setText(on ? QStringLiteral("Turn Off Rule") : QStringLiteral("Turn On Rule…"));
+    if (const QString look = on ? QString() : QStringLiteral("primary"); m_turn->objectName() != look) {      // (the filled one is for what the page is for)
+        m_turn->setObjectName(look);
+        m_turn->style()->unpolish(m_turn);
+        m_turn->style()->polish(m_turn);
+    }
     const QString why = !r ? QStringLiteral("Make a rule first, with New Rule…") : ad::problemOf(*r);
     menus::setAvailable(m_turn, on || why.isEmpty(), why);
     menus::setAvailable(m_remove, r != nullptr, why);
@@ -835,7 +842,7 @@ void AutoTab::removeFeed(const QString& id)
     const QStringList only = m_a->rulesOnlyWith(id);
     QString more = QStringLiteral("Its entries go too. What was downloaded stays, and nothing of it comes again.");
     if (!only.isEmpty()) more += QStringLiteral(" %1 at no other feed, and is off then.").arg(only.size() == 1 ? QStringLiteral("The rule %1 looks").arg(only.first()) : QStringLiteral("Each of the rules %1 looks").arg(only.join(QStringLiteral(", "))));
-    if (!asks::sure(this, {QStringLiteral("Remove the feed %1?").arg(name), more, QStringLiteral("Remove"), false, QStringLiteral("Automatic Downloads")})) return;
+    if (!asks::sure(this, {QStringLiteral("Remove the feed %1?").arg(name), more, QStringLiteral("Remove"), false, QStringLiteral("Remove Feed")})) return;
     m_a->removeFeed(id);
     refresh();
     emit told(QStringLiteral("%1 was removed.").arg(name), {}, {}, {});
@@ -903,7 +910,7 @@ void AutoTab::removeRule(const QString& id)
 {
     const ad::Rule* r = m_a->book().rule(id);
     if (!r) return;
-    if (!asks::sure(this, {QStringLiteral("Remove the rule %1?").arg(r->name), QStringLiteral("What it downloaded stays, and doesn't come again by another rule."), QStringLiteral("Remove"), false, QStringLiteral("Automatic Downloads")})) return;
+    if (!asks::sure(this, {QStringLiteral("Remove the rule %1?").arg(r->name), QStringLiteral("What it downloaded stays, and doesn't come again by another rule."), QStringLiteral("Remove"), false, QStringLiteral("Remove Rule")})) return;
     const QList<ad::Rule>& all = m_a->book().rules;
     const int at = int(std::find_if(all.cbegin(), all.cend(), [&](const ad::Rule& x) { return x.id == id; }) - all.cbegin());
     if (at >= all.size()) return;

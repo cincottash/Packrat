@@ -163,28 +163,34 @@ void WayJellyfin::ask(const QByteArray& verb, const QString& path, const Query& 
 // ---------------------------------------------------------------------------------------------------------------
 // Looking for new files
 
+// Jellyfin in a container knows the folders by other names: the more of the end is the same, the surer it is this one.
+int WayJellyfin::likeness(const QJsonObject& library, const Wanted& w)
+{
+    QStringList to = parts(w.to.section(QLatin1Char(':'), 1).isEmpty() ? w.to : w.to.section(QLatin1Char(':'), 1));
+    if (!to.isEmpty()) to.removeLast();
+    int score = 0;
+    for (const QJsonValue& f : library.value(q("Locations")).toArray()) {
+        const QStringList lib = parts(f.toString());
+        for (qsizetype at = 0; at < to.size(); ++at) {
+            int n = 0;
+            while (n < lib.size() && n <= at && lib.at(lib.size() - 1 - n) == to.at(at - n)) ++n;
+            score = std::max(score, n);
+        }
+    }
+    return score;
+}
+
 QStringList WayJellyfin::librariesFor(const QJsonArray& folders, const QList<Wanted>& l)
 {
     QStringList ids;
     for (const Wanted& w : l) {
-        QStringList to = parts(w.to.section(QLatin1Char(':'), 1).isEmpty() ? w.to : w.to.section(QLatin1Char(':'), 1));
-        if (!to.isEmpty()) to.removeLast();
-        // Jellyfin in a container knows the folders by other names: the more of the end is the same, the surer it is this one.
         int best = 0;
         QStringList mine;
         for (const QJsonValue& v : folders) {
             const QJsonObject o = v.toObject();
             const QString id = o.value(q("ItemId")).toString();
             if (id.isEmpty()) continue;
-            int score = 0;
-            for (const QJsonValue& f : o.value(q("Locations")).toArray()) {
-                const QStringList lib = parts(f.toString());
-                for (qsizetype at = 0; at < to.size(); ++at) {
-                    int n = 0;
-                    while (n < lib.size() && n <= at && lib.at(lib.size() - 1 - n) == to.at(at - n)) ++n;
-                    score = std::max(score, n);
-                }
-            }
+            const int score = likeness(o, w);
             if (score == 0 || score < best) continue;
             if (score > best) mine.clear();
             best = score;
@@ -295,6 +301,9 @@ void WayJellyfin::next(std::shared_ptr<Search> s)
                 const QJsonObject o = v.toObject();
                 s->a.scanning = s->a.scanning || o.value(q("RefreshStatus")).toString() == QLatin1String("Active") || o.contains(q("RefreshProgress"));
             }
+            const QJsonArray all = a.json().array();
+            for (const Wanted& w : std::as_const(s->left))
+                if (a.ok() && !w.to.isEmpty() && std::none_of(all.cbegin(), all.cend(), [&w](const QJsonValue& v) { return likeness(v.toObject(), w) > 0; })) s->a.nowhere << w.key;
             s->done(s->a);
         });
         return;

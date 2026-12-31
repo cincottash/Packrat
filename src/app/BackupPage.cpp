@@ -243,7 +243,7 @@ void BackupPage::makeBoard()
         const bool locked = std::any_of(b->manifest.files.cbegin(), b->manifest.files.cend(), [](const File& f) { return f.part == kLocked; });
         menus::setAvailable(m->add(q("lock"), q("Save Passwords and Keys…"), [this, id] { saveKeys(id); }), one && locked, one ? q("They aren't in this backup.") : single);
         m->addSeparator();
-        m->add(q("trash"), q("Move to Recycle Bin…"), [this, ids] { remove(ids); }, QKeySequence::Delete, true);
+        m->add(q("trash"), q("Move to Recycle Bin…"), [this, ids] { remove(ids); }, QKeySequence::Delete);
         m->popup(m_backups->viewport()->mapToGlobal(at));
     });
     connect(m_backups, &QAbstractItemView::doubleClicked, this, [this](const QModelIndex& i) {
@@ -949,7 +949,7 @@ void BackupPage::remove(const QStringList& ids)
     // Is a good one left?
     const auto left = std::count_if(m_runner->backups().cbegin(), m_runner->backups().cend(), [&](const Backup& one) { return one.good && one.manifest.server == b->manifest.server && !ids.contains(one.id()); });
     const QString what = ids.size() == 1 ? q("the backup of %1").arg(dayText(b->manifest.made, m_runner->now())) : q("%1 backups").arg(ids.size());
-    asks::Sure s{.text = q("Move %1 to the Recycle Bin?").arg(what), .more = q("It can be put back from there. Nothing on the server changes."), .yes = q("Move to Recycle Bin")};
+    asks::Sure s{.text = q("Move %1 to the Recycle Bin?").arg(what), .more = q("It can be put back from there. Nothing on the server changes."), .yes = q("Move to Recycle Bin"), .title = ids.size() == 1 ? q("Remove Backup") : q("Remove Backups")};
     if (ids.size() > 1) s.more = q("They can be put back from there. Nothing on the server changes.");
     if (!left) s.more += q("\nNo good backup of %1 is left in the folder then.").arg(b->manifest.server);
     if (!asks::sure(this, s)) return;

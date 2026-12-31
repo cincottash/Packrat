@@ -726,13 +726,16 @@ QList<Verdict> judge(const Book& book, const Rule& rule, const Library& library,
         const Read& r = i.read;
         const feed::Entry& e = i.entry;
         const QString never = QStringLiteral("Never, as you chose");
-        if (!nameFits(any, r.words)) return {Why::OtherName, book.isNever(i) ? never : QStringLiteral("Other name")};
+        if (!nameFits(any, r.words)) {
+            const Taken* t = book.takenItem(i);              // (added by another rule, or by hand)
+            return {Why::OtherName, book.isNever(i) ? never : t && Book::blocks(*t) ? cameText(*t, now) : QStringLiteral("Other name")};
+        }
         if (book.isNever(i)) return {Why::Never, never};
         if (const Taken* t = book.takenItem(i)) {
             if (Book::blocks(*t)) return {Why::Came, cameText(*t, now)};
             const QDateTime again = Book::again(*t);
             if (!again.isValid()) return {Why::Failed, QStringLiteral("It couldn't be added")};
-            if (again > now) return {Why::Failed, QStringLiteral("Tried again at %1").arg(timeOf(again))};
+            if (again > now) return {Why::Failed, on ? QStringLiteral("Tried again at %1").arg(timeOf(again)) : QStringLiteral("It couldn't be added")};
         }
         for (const auto& [n, typed] : without)
             if (r.words.contains(QLatin1Char(' ') + n + QLatin1Char(' '))) return {Why::NotWith, QStringLiteral("“%1” is under Not With").arg(typed)};
@@ -742,7 +745,10 @@ QList<Verdict> judge(const Book& book, const Rule& rule, const Library& library,
         if (!rule.qualities.isEmpty() && !rule.qualities.contains(r.quality)) return {Why::Quality, QStringLiteral("Quality is %1p").arg(r.quality)};
         if (e.link.isEmpty() && (on || !i.linkLater))
             return {Why::NoLink, i.kept ? QStringLiteral("The feed doesn't have it any more") : i.linkLater ? QStringLiteral("Its link comes with the next look") : QStringLiteral("No torrent in this entry")};
-        if (const Taken* t = book.takenKeys(r)) return {Why::Same, cameText(*t, now)};
+        if (const Taken* t = book.takenKeys(r)) {
+            const QString came = cameText(*t, now);          // (not this one: the same film or episode)
+            return {Why::Same, t->state == Taken::Added ? QStringLiteral("Another version was %1").arg(came.left(1).toLower() + came.mid(1)) : t->state == Taken::Trying ? QStringLiteral("Another version is being added") : came};
+        }
         const auto show = library.shows.constFind(r.plain);
         if (library.from == Library::Server && show != library.shows.cend()) {
             if (r.what == Read::Episodes && std::any_of(r.episodes.cbegin(), r.episodes.cend(), [&](int n) { return show->have.value(r.season).contains(n); })) return {Why::InLibrary, QStringLiteral("In the library already")};
@@ -957,7 +963,7 @@ QString ruleText(const Book& book, const Rule& r, const QDateTime& now, bool sho
         month += d.year() == today.year() && d.month() == today.month();
         if (!last.isValid() || t.at > last) last = t.at;
     }
-    if (month > 0) return QStringLiteral("On, %1 downloaded this month").arg(fmt::count(month));
+    if (month > 0) return QStringLiteral("On, %1 added this month").arg(fmt::count(month));
     return last.isValid() ? QStringLiteral("On, the last one came %1").arg(sinceText(last, now)) : QStringLiteral("On, nothing found yet");
 }
 
@@ -966,7 +972,7 @@ QString cameText(const Taken& t, const QDateTime& now)
     if (t.state == Taken::Trying) return QStringLiteral("Being added");
     if (t.state == Taken::Failed) return QStringLiteral("It couldn't be added");
     const bool today = t.at.toLocalTime().date() == now.toLocalTime().date();
-    return today ? QStringLiteral("Downloaded today, %1").arg(timeOf(t.at)) : QStringLiteral("Downloaded %1").arg(sinceText(t.at, now));
+    return today ? QStringLiteral("Added today, %1").arg(timeOf(t.at)) : QStringLiteral("Added %1").arg(sinceText(t.at, now));
 }
 
 }  // namespace core::autodl

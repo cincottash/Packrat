@@ -11,6 +11,7 @@
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "FileDrop.h"
+#include "ShowInFolder.h"
 #include "HalfFiles.h"
 #include "Jobs.h"
 #include "LimitCombo.h"
@@ -806,6 +807,15 @@ QWidget* TorrentsPage::buildRight()
         m.addSeparator();
         menus::setAvailable(m.addAction(QStringLiteral("Open in Staging"), this, [this] { m_stagingBtn->click(); }), m_stagingBtn->isEnabled(),
                             m_connected ? QStringLiteral("Choose one torrent only.") : off);
+        const QList<QbtTorrent> these = selectedTorrents();
+        const QString place = these.size() == 1 ? these.first().contentPath : QString();
+        menus::setAvailable(m.addAction(QStringLiteral("Show in Folder"), this, [place] { showInFolder(place); }), !place.isEmpty() && QFileInfo::exists(place),
+                            these.size() > 1 ? QStringLiteral("Choose one torrent only.") : QStringLiteral("Its files aren't on this PC now."));
+        m.addAction(these.size() > 1 ? QStringLiteral("Copy Magnet Links") : QStringLiteral("Copy Magnet Link"), this, [these] {
+            QStringList l;
+            for (const QbtTorrent& t : these) l << QStringLiteral("magnet:?xt=urn:btih:%1&dn=%2").arg(t.hash, QString::fromLatin1(QUrl::toPercentEncoding(t.name)));
+            QGuiApplication::clipboard()->setText(l.join(QLatin1Char('\n')));
+        });
         m.addSeparator();
         // The Tools menu's own Remove… (its Delete key shown, and changeable with a right-click).
         m.addAction(m_removeAct);
@@ -1132,12 +1142,18 @@ void TorrentsPage::added(const QString& name, bool ok, const QString& said)
     if (ok) {
         const QString t = QStringLiteral("Added %1. %2").arg(name.isEmpty() ? QStringLiteral("the torrent") : what, said).trimmed();
         log(t);
-        tell(t, QStringLiteral("ok"));
+        ++m_togetherOk;
+        if (m_together < 2) tell(t, QStringLiteral("ok"));
     } else if (said == TorrentEngine::hasItAlready()) {
         log(QStringLiteral("%1 is already in the list.").arg(what));
         tell(QStringLiteral("%1 is already in the list.").arg(what));
     } else {
         fail(QStringLiteral("%1 wasn't added. %2").arg(what, said));
+    }
+    // Several dropped together have one message.
+    if (m_together > 0 && --m_together == 0 && (m_togetherOk > 1 || (m_togetherOk > 0 && m_togetherOthers > 0))) {
+        const QString left = m_togetherOthers == 1 ? QStringLiteral(" 1 file isn't a torrent and was left out.") : m_togetherOthers > 1 ? QStringLiteral(" %1 files aren't torrents and were left out.").arg(core::fmt::count(m_togetherOthers)) : QString();
+        tell(QStringLiteral("%1 added.").arg(core::fmt::countOf(m_togetherOk, QStringLiteral("torrent"), QStringLiteral("torrents"))) + left, QStringLiteral("ok"));
     }
     refresh();
 }
@@ -1597,6 +1613,9 @@ void TorrentsPage::addLink()
     const auto note = [this](const QString& text, const QString& tone) {
         say(m_linkNote, text, tone, true);
         m_linkNote->show();
+        QTimer::singleShot(10000, m_linkNote, [this, text] {    // with nothing in the field there is nothing left to say
+            if (m_link->text().trimmed().isEmpty() && m_linkNote->text() == text) m_linkNote->hide();
+        });
     };
     if (link.isEmpty()) {
         note(QStringLiteral("Paste a magnet link first, or the address of a .torrent file."), QStringLiteral("err"));
@@ -1675,6 +1694,16 @@ void TorrentsPage::dropEvent(QDropEvent* e)
     e->setDropAction(Qt::CopyAction);
     e->accept();
     if (dropped.isEmpty()) return tell(QStringLiteral("Only .torrent files and magnet links can be dropped here. Videos belong on the Staging page."), QStringLiteral("warn"));
+    // With other files among them: those are named, before the torrents' own messages come.
+    QStringList others;
+    for (const QString& p : FileDrop::pathsIn(e->mimeData()))
+        if (!dropped.contains(p)) others << QFileInfo(p).fileName();
+    if (!others.isEmpty())
+        log(others.size() == 1 ? QStringLiteral("%1 isn't a torrent and was left out.").arg(others.first()) : QStringLiteral("%1 files aren't torrents and were left out.").arg(core::fmt::count(others.size())));
+    m_together = int(dropped.size());
+    m_togetherOk = 0;
+    m_togetherOthers = int(others.size());
+    if (m_together < 2 && others.isEmpty()) m_together = 0;
     // Afterwards: the program they come from waits until this returns, and a question may come first.
     QTimer::singleShot(0, this, [this, dropped] {
         for (const QString& d : dropped) {

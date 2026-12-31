@@ -30,6 +30,7 @@ namespace way = core::way;
 using way::Trouble;
 
 namespace {
+constexpr int kScanAgainAfter = 4;                   // questions without an answer, a good two minutes
 constexpr int kLookEvery = 10 * 1000;                // a slow drive is looked at less often
 constexpr int kLongest = 5 * 60 * 1000;
 constexpr int kMostWaiting = 20;                     // jobs that only wait: so many in the list
@@ -602,8 +603,14 @@ void WayRunner::askJellyfin(const way::Todo& t)
         for (const WayJellyfin::Wanted& w : l) {
             const auto it = a.found.constFind(w.key);
             if (it != a.found.cend()) self->m_book.seen(w.key, it->id, it->poster, it->words, self->now());
-            else self->m_book.notSeen(w.key, a.scanning || a.notAsked.contains(w.key), self->now());
+            else self->m_book.notSeen(w.key, a.scanning || a.notAsked.contains(w.key), self->now(),
+                                      a.nowhere.contains(w.key) ? QStringLiteral("None of its libraries seems to look into the folder the file is in.") : QString());
         }
+        // Not there after the first questions: it looks once more. (Its first look may have been over before a file was there.)
+        QList<WayJellyfin::Wanted> late;
+        for (const WayJellyfin::Wanted& w : l)
+            if (const way::File* f = self->m_book.find(w.key); f && f->state == way::State::Busy && f->step == way::Seen && f->tries == kScanAgainAfter && !a.scanning && !a.found.contains(w.key)) late << w;
+        if (!late.isEmpty() && self->m_jelly->problem(true).isEmpty()) self->m_jelly->scan(late, [](bool, const QString&) {});
         self->touch();
         self->soon();
     });

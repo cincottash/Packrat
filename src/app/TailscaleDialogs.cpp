@@ -340,6 +340,14 @@ void AskDialog::showProblem(const QString& text)
     m_error->show();                       // (the window grows by it: BaseStyle)
 }
 
+void AskDialog::onlyClose()
+{
+    m_ok->hide();
+    m_ok->setDefault(false);
+    m_cancel->setText(QStringLiteral("Close"));
+    m_cancel->setDefault(true);
+}
+
 void AskDialog::accept()
 {
     if (m_busy || !m_ready) return;
@@ -355,6 +363,7 @@ void AskDialog::accept()
             return;
         }
         self->showBusy(false);
+        if (text == notWanted()) return;
         self->showProblem(text.isEmpty() ? QStringLiteral("That didn't work.") : text);
     });
 }

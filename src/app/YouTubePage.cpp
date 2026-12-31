@@ -1375,6 +1375,9 @@ void YouTubePage::addChannel()
         m_addNote->style()->unpolish(m_addNote);
         m_addNote->style()->polish(m_addNote);
         m_addNote->show();
+        QTimer::singleShot(10000, m_addNote, [this, text] {     // with nothing in the field there is nothing left to say
+            if (m_urlEdit->text().trimmed().isEmpty() && m_addNote->text() == text) m_addNote->hide();
+        });
     };
     if (pasted.isEmpty()) {
         showNote(QStringLiteral("Paste a channel's link first, such as youtube.com/@name."), QStringLiteral("err"));
@@ -1438,6 +1441,7 @@ void YouTubePage::onLookedUp(const QString& url, const core::Channel& found)
                 .arg(c->name, core::fmt::countOf(existing, QStringLiteral("video"), QStringLiteral("videos"))));
     m_channels << c;
     refreshChannelList();
+    m_search->clear();                                        // (what was looked for in another channel's titles)
     selectChannel(int(m_channels.size()) - 1);
     updateButtons();
     updateProgress();
@@ -2781,7 +2785,7 @@ void YouTubePage::updateProgress()
     stats << (st == State::Running ? core::fmt::speed(m_queue->speed(), m_s.speedUnit) : QStringLiteral("Paused"));
     stats << QStringLiteral("%1 of %2 Done").arg(core::fmt::count(qMin(m_queue->total(), finished)), core::fmt::count(m_queue->total()));   // (several run at the same time)
     const qint64 secs = m_queue->secondsLeft();
-    if (secs >= 0) stats << QStringLiteral("Time Left: %1").arg(core::fmt::timeLeft(secs));
+    if (secs >= 0 && st == State::Running) stats << QStringLiteral("Time Left: %1").arg(core::fmt::timeLeft(secs));
     else if (st == State::Running) stats << QStringLiteral("Time Left: Measuring…");
     if (const QString then = afterWords(m_s.afterDownload); !then.isEmpty()) stats << QStringLiteral("then %1").arg(then);
     m_progStats->setParts(stats, {1});

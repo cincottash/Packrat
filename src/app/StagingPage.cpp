@@ -1,5 +1,6 @@
 #include "StagingPage.h"
 
+#include "ShowInFolder.h"
 #include "ActivityLog.h"
 #include "AppData.h"
 #include "Asks.h"
@@ -176,18 +177,6 @@ QList<StagingRow> scanAndMatch(const QString& folder, const QString& ready, cons
         rows << r;
     }
     return rows;
-}
-
-// A file's folder, with the file chosen in it.
-void showInFolder(const QString& path)
-{
-#ifdef Q_OS_WIN
-    QProcess p;
-    p.setProgram(QStringLiteral("explorer.exe"));
-    p.setNativeArguments(QStringLiteral("/select,\"%1\"").arg(QDir::toNativeSeparators(path)));
-    if (QFileInfo::exists(path) && p.startDetached()) return;
-#endif
-    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 }
 
 QString videosAnd(int videos, int subtitles)    // "13 videos and 1 subtitle"
@@ -1991,7 +1980,7 @@ void StagingPage::runDone(const core::ReadyResult& res, const QList<core::ReadyI
     if (videos + subtitles > 0) parts << QStringLiteral("%1 added").arg(videosAnd(videos, subtitles));
     if (names > 0) parts << QStringLiteral("%1 renamed").arg(videos + subtitles > 0 ? core::fmt::count(names) : core::fmt::countOf(names, QStringLiteral("video"), QStringLiteral("videos")));
     if (parts.isEmpty() && res.failed == 0) parts << (res.stopped ? QStringLiteral("nothing was added") : QStringLiteral("everything was there already"));
-    const QString how = res.copied == 0 && res.linked > 0 ? QStringLiteral(" They are links and take no extra space.") : QString();
+    const QString how = res.copied == 0 && res.linked > 0 ? videos + subtitles == 1 ? QStringLiteral(" It is a link and takes no extra space.") : QStringLiteral(" They are links and take no extra space.") : QString();
     if (res.failed > 0) {
         // The reasons first, the sum last: that is what Activity shows at its end.
         if (reasons.size() > 1)

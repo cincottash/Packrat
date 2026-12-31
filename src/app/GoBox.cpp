@@ -413,7 +413,10 @@ GoBox::GoBox(QWidget* window, QStringList& recent) : QWidget(window), m_recent(r
     m_field->setPlaceholderText(QStringLiteral("Go to a Page, a Command, a Film…"));
     m_field->setMaxLength(200);
     m_field->installEventFilter(this);
-    connect(m_field, &QLineEdit::textChanged, this, [this] { look(); });
+    connect(m_field, &QLineEdit::textChanged, this, [this] {
+        m_moved = false;
+        look();
+    });
     m_list->clicked = [this](int entry, bool inFiles) { start(entry, inFiles); };
     const auto label = [this](const QString& text, const char* name) {
         auto* l = new QLabel(text, this);
@@ -579,7 +582,7 @@ void GoBox::look(bool keep, const QString& was)
     for (int i = 0; i < l.size(); ++i) {
         if (l.at(i).head) continue;
         if (at < 0) at = i;
-        if (!was.isEmpty() && m_entries.at(l.at(i).entry).id == was) {
+        if (m_moved && !was.isEmpty() && m_entries.at(l.at(i).entry).id == was) {     // (what comes in later may be better than a first row nobody chose)
             at = i;
             break;
         }
@@ -666,6 +669,7 @@ void GoBox::step(int by)
         if (!l.at(at).head) break;
     }
     if (l.at(at).head) return;
+    m_moved = true;
     m_list->setCurrentIndex(m_list->model->index(at));
     // The heading above the first row of a kind is seen as well.
     if (at > 0 && l.at(at - 1).head) m_list->scrollTo(m_list->model->index(at - 1));
@@ -684,6 +688,7 @@ void GoBox::turn(int pages)
         at = next;
         --left;
     }
+    m_moved = true;
     m_list->setCurrentIndex(m_list->model->index(at));
     if (at > 0 && l.at(at - 1).head) m_list->scrollTo(m_list->model->index(at - 1));
     m_list->scrollTo(m_list->model->index(at));

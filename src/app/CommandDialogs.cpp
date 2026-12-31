@@ -263,7 +263,7 @@ FillDialog::FillDialog(const Command& c, const QString& server, CommandHost& hos
     tick->setSpacing(2);
     m_ask = new QCheckBox(QStringLiteral("Ask Before Running"));
     m_ask->setToolTip(QStringLiteral("It is only typed into the session then, and runs when Enter is pressed there. Whether it is ticked at first is chosen under Edit…."));
-    auto* why = new QLabel(QStringLiteral("On for every command that changes something."));
+    auto* why = new QLabel(QStringLiteral("It is on for every command that changes something."));
     why->setObjectName(QStringLiteral("muted"));
     why->setContentsMargins(26, 0, 0, 0);
     tick->addWidget(m_ask);
@@ -708,7 +708,7 @@ void PlanDialog::save(std::function<void(bool, const QString&)> done)
                           QStringLiteral("The command itself, its last ten results and the schedule as it was before are kept there in ~/.local/share/packrat."),
                       had ? QStringLiteral("Change Lines") : QStringLiteral("Add Lines"), [self, name, before, after, line, keep, done](bool yes) {
                           if (!self) return;
-                          if (!yes) return done(false, {});
+                          if (!yes) return done(false, notWanted());
                           self->m_host.write(name, {before, after, self->m_id, line, false}, [self, keep, done](const QString& problem) {
                               if (!self) return;
                               if (!problem.isEmpty()) return done(false, problem);
@@ -894,8 +894,8 @@ AskDialog* commanddialogs::edit(QWidget* parent, const Command& c, bool isNew, c
         if (!*byHand && !text.isEmpty()) ask->setChecked(!reads);
         const bool warn = !ask->isChecked() && !reads && !text.isEmpty();
         fields::say(why, warn ? QStringLiteral("This may change something on the server, and one click will run it.")
-                                : ask->isChecked() ? QStringLiteral("It is only typed into the session, and runs when Enter is pressed there. On for every command that changes something.")
-                                                   : QStringLiteral("It runs on one click. On for every command that changes something."), warn ? QStringLiteral("warn") : QString());
+                                : ask->isChecked() ? QStringLiteral("It is only typed into the session, and runs when Enter is pressed there. This is on for every command that changes something.")
+                                                   : QStringLiteral("It runs on one click. This is on for every command that changes something."), warn ? QStringLiteral("warn") : QString());
         d->setReady(!title.isEmpty() && !text.isEmpty() && problem.isEmpty(), !problem.isEmpty() ? problem : title.isEmpty() ? QStringLiteral("It has no name yet.") : QStringLiteral("There is no command yet."));
     };
     QObject::connect(name, &QLineEdit::textChanged, d, show);

@@ -204,7 +204,12 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
     m_wayRow = new QHBoxLayout(m_way);
     m_wayRow->setContentsMargins(0, 0, 0, 0);
     m_wayRow->setSpacing(4);
-    m_back = new QPushButton(q("Back"));
+    m_back = new QToolButton;                                    // (as on the Jellyfin page and in the player)
+    m_back->setObjectName(q("crumb"));
+    m_back->setText(q("Back"));
+    m_back->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    m_back->setIconSize(QSize(16, 16));
+    m_back->setCursor(Qt::PointingHandCursor);
     m_wayHome = new QToolButton;
     m_wayHome->setObjectName(q("crumb"));
     m_wayHome->setProperty("arrow", true);                       // (muted: only the last one is where this is)
@@ -222,7 +227,7 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
     m_wayRow->addWidget(m_wayText);
     m_wayRow->addStretch(1);
     b->addWidget(m_way);
-    connect(m_back, &QPushButton::clicked, this, [this] {
+    connect(m_back, &QToolButton::clicked, this, [this] {
         if (m_place == Compare && !m_fromCards) openList(int(Kind::Twice));
         else openCards();
     });
@@ -348,7 +353,7 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
     m_menu->addAction(q("&Stop"), m_checker, &LibraryChecker::stop);
     m_menu->addAction(q("&Undo"), this, &LibraryCheckPage::undo)->setShortcut(QKeySequence::Undo);
     m_menu->addSeparator();
-    m_menu->addAction(q("&Back"), m_back, &QPushButton::click)->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Left));
+    m_menu->addAction(q("&Back"), m_back, &QToolButton::click)->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Left));
     m_menu->addAction(q("C&ustomize Cards"), this, [this] {
         openCards();
         m_cards->setCustomizing(!m_cards->customizing());
@@ -766,6 +771,12 @@ void LibraryCheckPage::cardMain(int list)
         return;
     }
     openList(list);
+    // What the button says is asked about all of them. What goes to the Trash is ticked by hand.
+    FindingsList* l = m_lists.value(list);
+    if (l && l->ticked().isEmpty()) {
+        if (Kind(list) == Kind::LeftOver) return tell(q("Tick what should go to the Trash."));
+        l->allBox()->click();
+    }
     doMain();
 }
 

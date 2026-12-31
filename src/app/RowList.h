@@ -92,7 +92,7 @@ protected:
         const themes::Theme& t = themes::now() ? *themes::now() : themes::forChoice(m_s.theme);   // (the one pointed at, in a preview)
         const bool chosen = o.state & QStyle::State_Selected;
         const QColor ink = o.palette.color(chosen ? QPalette::HighlightedText : QPalette::Text);
-        const QColor faint = QColor(t.c(QStringLiteral("muted")));
+        const QColor faint = onChosen(QColor(t.c(QStringLiteral("muted"))), chosen);
         const QRect r = o.rect.adjusted(10, 0, -8, 0);
         p->save();
         p->setRenderHint(QPainter::Antialiasing);

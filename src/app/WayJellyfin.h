@@ -36,6 +36,7 @@ public:
         QHash<QString, Found> found;                 // by Wanted::key
         QStringList notAsked;                        // too many at once: later
         bool scanning = false;                       // it is still looking through a library
+        QStringList nowhere;                         // no library seems to look into the folder it is in
     };
     explicit WayJellyfin(Settings& s, QObject* parent = nullptr);
     void setClient(JellyfinClient* c);
@@ -54,6 +55,7 @@ public:
     void scan(const QList<Wanted>& l, std::function<void(bool ok, const QString& why)> done);
     void find(const QList<Wanted>& l, std::function<void(const Answer&)> done);
 
+    static int likeness(const QJsonObject& library, const Wanted& w);                    // how surely the file is in one of its folders; 0: not
     static QStringList librariesFor(const QJsonArray& folders, const QList<Wanted>& l);   // their ids; empty: all of them
     static bool isFile(const QString& path, const QString& target);   // Jellyfin's path of an item, and ours in the Ready folder
 

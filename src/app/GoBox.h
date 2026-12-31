@@ -79,6 +79,7 @@ private:
     QList<GoEntry> m_entries;
     core::go::Index m_index;
     QStringList m_lastShown;                                        // of the last used, since the box was opened
+    bool m_moved = false;                            // a row was chosen by hand since the last letter
     QPointer<QWidget> m_before;                                     // had the keyboard
     GoField* m_field;
     GoList* m_list;

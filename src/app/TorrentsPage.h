@@ -166,7 +166,8 @@ private:
     void addLink();
     void addFile();
     void addTorrentFile(const QString& file);
-    void added(const QString& name, bool ok, const QString& said);   // the answer to a link, a file and a search result
+    void added(const QString& name, bool ok, const QString& said);
+    int m_together = 0, m_togetherOk = 0, m_togetherOthers = 0;   // several that were dropped: one message for all   // the answer to a link, a file and a search result
     void whenReady(const QString& what, std::function<void()> then); // at once, or (asked first) after the engine has started
     void selectTorrent(const QString& hash);
     bool has(const QString& hash) const;

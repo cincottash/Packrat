@@ -645,6 +645,9 @@ void Book::scanned(const QStringList& keys, const QDateTime& now)
         it->scannedAt = now;
         it->next = now.addSecs(kAsks[0]);
     }
+    // The others that wait are asked about with them: a new look may have found those too.
+    for (File& f : m_files)
+        if (f.step == Seen && f.state == State::Busy && f.next.isValid() && f.next > now.addSecs(kAsks[0])) f.next = now.addSecs(kAsks[0]);
 }
 
 void Book::seen(const QString& key, const QString& item, bool poster, bool words, const QDateTime& now)
@@ -658,7 +661,7 @@ void Book::seen(const QString& key, const QString& item, bool poster, bool words
     it->next = poster && words ? QDateTime() : now.addSecs(2 * 60);   // they come a little later
 }
 
-void Book::notSeen(const QString& key, bool stillLooking, const QDateTime& now)
+void Book::notSeen(const QString& key, bool stillLooking, const QDateTime& now, const QString& why)
 {
     const auto it = m_files.find(key);
     if (it == m_files.end() || it->step < Seen) return;
@@ -678,7 +681,7 @@ void Book::notSeen(const QString& key, bool stillLooking, const QDateTime& now)
         return;
     }
     const bool asked = f.asked;
-    look(f, Trouble::NotSeen, QStringLiteral("Jellyfin has looked and doesn't show it."), now);
+    look(f, Trouble::NotSeen, QStringLiteral("Jellyfin has looked and doesn't show it.") + (why.isEmpty() ? QString() : QLatin1Char(' ') + why), now);
     f.asked = asked;
     f.next = now.addSecs(kLookAgain);
 }
@@ -894,17 +897,17 @@ QString Book::nowText(const File& f, const World& w, const QDateTime& now) const
     if (f.state == State::Busy) {
         switch (f.step) {
         case Downloaded:
-            if (f.checking) return f.held ? QStringLiteral("Another program is still writing it") : QStringLiteral("Is it complete? It is watched for a minute");
+            if (f.checking) return f.held ? QStringLiteral("Another program is still writing it") : QStringLiteral("Waiting a minute to see that it is complete");
             if (!f.pausedBy.isEmpty())
                 return f.share >= 0 ? QStringLiteral("Paused in %1 at %2").arg(f.pausedBy, far(f.share)) : QStringLiteral("Paused in %1").arg(f.pausedBy);
             return running(QStringLiteral("Being downloaded"));
         case Named: return QStringLiteral("Being added to the ready folder");
         case Sent: return running(QStringLiteral("Being sent"));
-        default: return QStringLiteral("Jellyfin is looking for it");
+        default: return f.tries < 3 ? QStringLiteral("Jellyfin is looking for it") : QStringLiteral("Jellyfin is still looking for it, for up to 10 minutes");
         }
     }
     const bool self = byItself(f.step) || f.asked;
-    if (f.step == Downloaded) return QStringLiteral("Is it complete? It is watched for a minute");
+    if (f.step == Downloaded) return QStringLiteral("Waiting a minute to see that it is complete");
     if (f.step == Named && !f.sure) return QStringLiteral("Its name is being looked up");
     if (!self) {
         switch (f.step) {

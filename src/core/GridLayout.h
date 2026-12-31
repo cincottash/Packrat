@@ -24,6 +24,8 @@ int rows(const Layout& l);
 Layout tidy(Layout l, int columns);
 // The card held over a place: the others make room, then everything moves up. from: the layout before the drag.
 Layout moved(const Layout& from, const QString& id, int x, int y, int columns);
+// Where a card held near another one's edge goes: in line with it, not a step beside it (up to a quarter of its own width).
+int inLine(const Layout& l, const QString& id, int x, int columns);
 Layout resized(const Layout& from, const QString& id, int w, int h, int columns);
 // A new card at the first place that has room for it, from the top.
 Layout added(const Layout& l, Cell c, int columns);

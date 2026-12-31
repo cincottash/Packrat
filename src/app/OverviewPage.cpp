@@ -616,7 +616,7 @@ void OverviewPage::showHead()
     const bool there = m_facts.ok && (m_connectedHere || m_sample);
     const core::SshProfile* p = server();
     m_name->setText(p ? p->name : QStringLiteral("No Server"));
-    setTone(m_dot, m_connecting ? QStringLiteral("warn") : there ? (m_error.isEmpty() ? QStringLiteral("ok") : QStringLiteral("warn")) : QString());
+    setTone(m_dot, m_connecting ? QStringLiteral("busy") : there ? (m_error.isEmpty() ? QStringLiteral("ok") : QStringLiteral("warn")) : QString());
     QStringList about;
     if (there) {
         QString system = m_facts.system;

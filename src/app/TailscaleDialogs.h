@@ -33,6 +33,8 @@ public:
     void setWork(std::function<void(Tailnet::Done)> work) { m_work = std::move(work); }
     void setBusyText(const QString& text) { m_busyText = text; }     // while the work goes on, beside the buttons
     void setFoot(const QString& text);                                // ... and else: what the button will do, in a few words
+    void onlyClose();                                                 // there is nothing to agree to: Close is the only button
+    static QString notWanted() { return QStringLiteral("\u0001"); }  // the work's answer when somebody thought better of it: nothing is said
     void setReady(bool ready, const QString& why = QString());        // may OK be pressed; why not, as its tooltip
     void hint(const QString& text);                                   // what is wrong with what was typed, in red under it; empty: nothing
     QPushButton* okButton() const { return m_ok; }

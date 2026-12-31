@@ -24,7 +24,7 @@ public:
     using Facts = QList<QPair<QString, QString>>;                  // "Size", "7.8 GB"
     explicit RemotePreview(QWidget* parent = nullptr);
     void setStrip(QWidget* strip);                                 // at its top: what the panel is moved by (SidePanels)
-    void showMessage(const QString& text);                         // nothing chosen, several chosen, ...
+    void showMessage(const QString& text, const QString& title = {}, const QString& line = {});                         // nothing chosen, several chosen, ...
     void showItem(const core::RemoteEntry& e, const QString& name, const QStringList& chips, const Facts& facts);
     // After showItem, for a film or a sound file: its title, "Film, 56.9 GB" under it in place of its kind and size, and what is in
     // it once that is known (setMedia). picture: it has one, or it is on its way.

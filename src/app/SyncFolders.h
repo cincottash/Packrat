@@ -38,6 +38,7 @@ public:
         double pace = 0;                    // the same as the bar counts, for the time left
         QString problem;                    // a sentence, on its card until the next look
         bool bad = false;                   // it didn't work (red), or it only waits for the user
+        bool ran = false;                   // what didn't work was the sync itself, not the look before it
         std::optional<syncrun::Report> report;   // of the last run
         bool byItself = false;              // nobody asked for the work going on
     };

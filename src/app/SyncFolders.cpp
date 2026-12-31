@@ -621,6 +621,7 @@ void SyncFolders::setProblem(const QString& id, const QString& text, bool bad)
 void SyncFolders::looked(const Task& t, const syncrun::Compared& c)
 {
     m_now[t.id].phase = Now::Idle;
+    m_now[t.id].ran = false;
     const SyncPair* p = pair(t.id);
     const QString before = m_told.value(t.id);
     // By itself: what has to be looked at stands on its card, and once in Activity.
@@ -675,6 +676,7 @@ void SyncFolders::ran(const Task& t, const syncrun::Report& r)
     Now& n = m_now[t.id];
     n.phase = Now::Idle;
     n.paused = false;
+    n.ran = true;
     if (SyncPair* p = own(t.id)) {
         n.report = r;
         QSet<QString> done;

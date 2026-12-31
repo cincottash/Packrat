@@ -1793,8 +1793,8 @@ void ServerPage::loadPreview()
             QStringList what;
             if (dirs > 0) what << core::fmt::countOf(dirs, QStringLiteral("folder"), QStringLiteral("folders"));
             if (single > 0) what << QStringLiteral("%1 (%2)").arg(core::fmt::countOf(single, QStringLiteral("file"), QStringLiteral("files")), core::fmt::size(bytes));
-            m_preview->showMessage(QStringLiteral("%1 chosen\n%2%3").arg(items(sel.size()), what.join(QStringLiteral(", ")),
-                                                                         dirs > 0 ? QStringLiteral("\n\nProperties (Alt+Enter) counts what is in the folders.") : QString()));
+            m_preview->showMessage(dirs > 0 ? QStringLiteral("Properties (Alt+Enter) counts what is in the folders.") : QString(),
+                                   QStringLiteral("%1 Chosen").arg(core::fmt::countOf(sel.size(), QStringLiteral("Item"), QStringLiteral("Items"))), what.join(QStringLiteral(", ")));
             if (!trash) m_preview->offerDownload();
         }
         emit previewReady();
@@ -1882,7 +1882,7 @@ void ServerPage::loadPreview()
             pane->setInside(in.mid(0, kShown), qMax(0, count - kShown));
         }
         emit self->previewReady();
-        if (!e.isDir || !line || !line->isOpen()) return;
+        if (!e.isDir || e.isLink || !line || !line->isOpen()) return;      // (a link is no folder of its own: 0 B)
         // How much is in the folder, all the way down.
         line->run<QString>([path, now, seq](core::SshSession& s) {
             if (now->load() != seq) return QString();

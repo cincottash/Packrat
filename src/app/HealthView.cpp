@@ -164,6 +164,7 @@ public:
     {
         m_narrow = narrow;
         while (QLayoutItem* it = m_grid->takeAt(0)) delete it;
+        for (int row = 0; row < m_grid->rowCount(); ++row) m_grid->setRowMinimumHeight(row, 0);
         int at = 0;
         m_heads.at(1)->setVisible(!narrow);
         m_heads.at(2)->setVisible(!narrow);
@@ -185,7 +186,8 @@ public:
                 }
             ++at;
             if (narrow) {
-                m_grid->addWidget(r.head, at, 0, 1, 2);
+                m_grid->setRowMinimumHeight(at, r.head->sizeHint().height() + 8);      // nearer to its own boxes than to the ones above it
+                m_grid->addWidget(r.head, at, 0, 1, 2, Qt::AlignBottom);
                 ++at;
                 m_grid->addWidget(r.when, at, 0);
                 m_grid->addWidget(r.tell, at, 1);
@@ -756,13 +758,28 @@ void HealthView::startContainer(const QString& server, const QString& name)
     withContainer(server, name, [this, server, name](const core::docker::Container& c) {
         const auto told = [this, server, name](bool ok, const QString& why) {
             m_starting.clear();
-            if (ok) m_page->tell(QStringLiteral("“%1” was started.").arg(name), QStringLiteral("ok"));
-            else m_page->fail(QStringLiteral("“%1” didn't start: %2").arg(name, why));
+            if (ok) {
+                m_page->tell(QStringLiteral("“%1” was started.").arg(name), QStringLiteral("ok"));
+                QTimer::singleShot(4000, this, [this, server, name] { stayedOn(server, name); });
+            } else m_page->fail(QStringLiteral("“%1” didn't start: %2").arg(name, why));
             fillNow();
             Alerts::it()->lookAgain(server);
         };
         if (c.running()) return told(true, {});               // somebody was faster
         m_docker->container(c, core::docker::Do::Start, told);
+    });
+}
+
+// A moment later: one that stopped by itself at once didn't start, whatever Docker said.
+void HealthView::stayedOn(const QString& server, const QString& name)
+{
+    if (!m_starting.isEmpty() || !m_docker) return;
+    withContainer(server, name, [this, server, name](const core::docker::Container& c) {
+        const bool again = c.state == QLatin1String("restarting");
+        if (!again && c.running()) return;
+        m_page->tell(again ? QStringLiteral("“%1” started, but keeps stopping and starting again.").arg(name) : QStringLiteral("“%1” started, but stopped again right away.").arg(name),
+                     QStringLiteral("err"), QStringLiteral("Show Log"), [this, server, name] { showContainerLog(server, name); });
+        Alerts::it()->lookAgain(server);
     });
 }
 

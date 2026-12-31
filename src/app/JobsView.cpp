@@ -333,13 +333,14 @@ void JobRow::setJob(const cj::Job& j, const QDateTime& now)
     set(m_pause, active && all->can(j.number, paused ? Jobs::Resume : Jobs::Pause), paused ? QStringLiteral("Resume") : QStringLiteral("Pause"),
         (paused ? QStringLiteral("Resume %1") : QStringLiteral("Pause %1")).arg(j.title));
     const QString stop = all->stopTip(j.number);
+    m_close->setIconName(active ? QStringLiteral("stop") : QStringLiteral("close"));
     set(m_close, j.state == State::Failed || (!j.ended() && all->can(j.number, Jobs::Stop)),
         j.state == State::Failed ? QStringLiteral("Take It Out of the List") : !stop.isEmpty() ? stop : active ? QStringLiteral("Stop") : QStringLiteral("Take It Out of the Line"),
         (active ? QStringLiteral("Stop %1") : QStringLiteral("Remove %1")).arg(j.title));
     const bool starts = all->can(j.number, Jobs::Start), again = all->can(j.number, Jobs::Again);
     set(m_do, starts || again, QString(), QString());
     if (starts || again) m_do->setText(starts ? QStringLiteral("Start Now") : QStringLiteral("Try Again"));
-    if (j.state == State::Done) m_show->setIconName(!j.place.isEmpty() ? QStringLiteral("folder") : pageIcon(j.page));
+    if (j.state == State::Done) m_show->setIconName(!j.place.isEmpty() ? QStringLiteral("folder") : QStringLiteral("into"));
     set(m_show, j.state == State::Done && all->can(j.number, Jobs::Show), !j.place.isEmpty() ? QStringLiteral("Show in Folder") : QStringLiteral("Open Its Page"),
         QStringLiteral("Show %1").arg(j.title));
     if (words) setAccessibleName(m_job.title + QStringLiteral(", ") + m_detail);

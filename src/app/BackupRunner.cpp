@@ -584,7 +584,7 @@ QString BackupRunner::whyNoNpm() const
 {
     const core::SshProfile* p = server();
     if (!p) return q("There is no server yet.");
-    if (m_s.npmUrl.trimmed().isEmpty() || m_s.npmEmail.isEmpty() || secrets::load(q("npm")).isEmpty()) return q("Sign in to Nginx Proxy Manager on the Network page first.");
+    if (m_s.npmUrl.trimmed().isEmpty() || m_s.npmEmail.isEmpty() || secrets::load(q("npm")).isEmpty()) return q("Sign in on the Network page first.");
     if (isElsewhere(m_s.npmUrl.trimmed(), *p, m_conn->route())) return q("The Nginx Proxy Manager on the Network page is on another server.");
     return {};
 }
@@ -658,7 +658,7 @@ QString BackupRunner::whyNoJellyfin() const
     const core::SshProfile* p = server();
     if (!p) return q("There is no server yet.");
     if (m_there && !m_there->hasJellyfin) return q("There is no Jellyfin on this server.");
-    if (!m_jelly || !m_jelly->isSignedIn()) return q("Sign in on the Jellyfin page first, as an administrator.");
+    if (!m_jelly || !m_jelly->isSignedIn()) return q("Sign in as an administrator on the Jellyfin page.");
     if (isElsewhere(m_jelly->address(), *p, m_conn->route())) return q("The Jellyfin you are signed in to is on another server.");
     if (!m_jelly->isAdmin()) return q("Only an administrator of Jellyfin can have it made. Sign in as one on the Jellyfin page.");
     if (!m_jelly->info().version.isEmpty() && !m_jelly->atLeast(10, 11)) return q("This needs Jellyfin 10.11 or newer.");

@@ -762,8 +762,10 @@ Lines differences(const QString& then, const QString& now, int around)
     const auto keptA = [&](qsizetype x) { return x < head || x >= a.size() - tail || keepA[size_t(x - head)]; };
     const auto keptB = [&](qsizetype y) { return y < head || y >= b.size() - tail || keepB[size_t(y - head)]; };
     while (i < a.size() || j < b.size()) {
-        while (i < a.size() && !keptA(i)) all << Line{Line::Then, int(i + 1), a.at(i)}, ++i, ++result.different;
-        while (j < b.size() && !keptB(j)) all << Line{Line::Now, int(j + 1), b.at(j)}, ++j, ++result.different;
+        const qsizetype i0 = i, j0 = j;
+        while (i < a.size() && !keptA(i)) all << Line{Line::Then, int(i + 1), a.at(i)}, ++i;
+        while (j < b.size() && !keptB(j)) all << Line{Line::Now, int(j + 1), b.at(j)}, ++j;
+        result.different += int(std::max(i - i0, j - j0));          // a line that was changed is one, not two
         while (i < a.size() && j < b.size() && keptA(i) && keptB(j)) all << Line{Line::Same, int(j + 1), b.at(j)}, ++i, ++j;
     }
     // Only what's near a difference.

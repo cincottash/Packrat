@@ -159,6 +159,7 @@ private:
     void rowMenu(const QPoint& pos);
     void signIn();
     void putAllOnTheirWay();
+    void putBack(const QStringList& keys);
     void play();
     const core::way::File* first() const;            // of the chosen ones
     static bool isIn(const core::way::File& f, const QString& what, const QDateTime& now);

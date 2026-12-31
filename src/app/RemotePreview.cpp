@@ -183,7 +183,7 @@ private:
         const QFontMetrics fm(font());
         QFont small = font();                          // (as QLabel#cardTitle, Themes.cpp)
         small.setPointSizeF(font().pointSizeF() * 0.86);
-        small.setWeight(QFont::DemiBold);
+        small.setWeight(QFont::Bold);
         small.setLetterSpacing(QFont::AbsoluteSpacing, 0.6);
         const QFontMetrics sm(small);
         const auto words = [&](const QRect& r, const QString& t, const QColor& c) {
@@ -325,7 +325,7 @@ RemotePreview::RemotePreview(QWidget* parent) : QWidget(parent)
     showMessage(QStringLiteral("Choose a file to see it here."));
 }
 
-void RemotePreview::showMessage(const QString& text)
+void RemotePreview::showMessage(const QString& text, const QString& title, const QString& line)
 {
     m_image = QPixmap();
     m_nameText.clear();
@@ -334,6 +334,14 @@ void RemotePreview::showMessage(const QString& text)
     m_message->show();
     m_played = false;
     for (QWidget* w : QList<QWidget*>{m_picture, m_name, m_line, m_commands, m_media, m_factsTitle, m_facts, m_insideTitle, m_inside, m_text}) w->hide();
+    m_message->setVisible(!text.isEmpty());
+    if (!title.isEmpty()) {                          // several: a head as one alone has it
+        m_name->setText(title);
+        m_name->setToolTip(QString());
+        m_name->show();
+        m_line->setText(line);
+        m_line->setVisible(!line.isEmpty());
+    }
     m_text->clear();
     m_inside->items.clear();
 }

@@ -181,7 +181,7 @@ public:
     void methodChanged(const QDateTime& now);        // files are sent another way now
     void scanned(const QStringList& keys, const QDateTime& now);
     void seen(const QString& key, const QString& item, bool poster, bool words, const QDateTime& now);
-    void notSeen(const QString& key, bool stillLooking, const QDateTime& now);   // stillLooking: its scan goes on
+    void notSeen(const QString& key, bool stillLooking, const QDateTime& now, const QString& why = {});   // stillLooking: its scan goes on
     void askAgain();                                 // something changed in Jellyfin: those that wait for it are looked for now
 
     // ---- clicks

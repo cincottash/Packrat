@@ -121,6 +121,7 @@ private:
     // Something on a server, by a click: connected first (with questions, if it needs them), then done.
     void with(const QString& server, std::function<void()> then);
     void startContainer(const QString& server, const QString& name);
+    void stayedOn(const QString& server, const QString& name);
     void showContainerLog(const QString& server, const QString& name);
     void showServiceLog(const QString& server, const QString& name);
     void withContainer(const QString& server, const QString& name, std::function<void(const core::docker::Container&)> then);

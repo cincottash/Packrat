@@ -469,7 +469,7 @@ void PairCard::show(const SyncPair& p, const SyncFolders::Now& n)
         m_doing->setText(doing);
         m_far->setText(far.isEmpty() ? QStringLiteral(" ") : far);
     } else if (!n.problem.isEmpty()) {
-        status = n.bad ? QStringLiteral("Didn't sync") : QStringLiteral("Needs a look");
+        status = n.bad ? n.ran ? QStringLiteral("Didn't sync") : QStringLiteral("Couldn't compare") : QStringLiteral("Needs a look");
         tone = n.bad ? QStringLiteral("err") : QStringLiteral("warn");
     } else if (p.differ < 0 || !p.looked.isValid()) {
         status = p.looked.isValid() ? QStringLiteral("Other rules now, compare again") : QStringLiteral("Not compared yet");
