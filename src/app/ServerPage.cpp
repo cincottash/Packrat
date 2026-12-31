@@ -1929,6 +1929,7 @@ void ServerPage::connectCurrent()
         m_connecting = false;
         if (!ok) {
             m_jellyfinPath.clear();
+            m_showPath.clear();
             if (wasCancelled(error)) {   // Cancel is no error: the page offers Connect again
                 log(error);
                 updateButtons();
@@ -1976,6 +1977,8 @@ void ServerPage::connectCurrent()
         refreshStatus();
         openFolder(start, Nav::Same);
         if (!m_jellyfinPath.isEmpty()) showJellyfinPath(std::exchange(m_jellyfinPath, {}));
+        if (const QString path = std::exchange(m_showPath, {}); !path.isEmpty())   // after the folder that is being opened
+            m_conn->run<bool>([](core::SshSession&) { return true; }, [this, path, name = p.name](bool) { showPath(name, path); });
         lookAtDrives();
         countTrash();
     }, [this](const core::SshProfile& np) {   // Set Up Key Sign-In ran: the server's settings changed
@@ -2019,6 +2022,34 @@ void ServerPage::showJellyfinPath(const QString& path)
         m_selectAfter = {baseName(f.path)};
         openFolder(core::parentRemote(f.path));
     });
+}
+
+void ServerPage::showPath(const QString& server, const QString& path)
+{
+    if (path.isEmpty() || m_sample) return;
+    if (server != m_s.currentServer) {
+        m_showPath = path;
+        chooseServer(server);
+        if (server != m_s.currentServer) {               // (a job of the other one goes on)
+            m_showPath.clear();
+            return;
+        }
+        if (!m_conn->isOpen()) connectCurrent();
+        return;
+    }
+    if (!m_conn->isOpen()) {
+        m_showPath = path;
+        return connectCurrent();
+    }
+    m_selectAfter = {baseName(path)};
+    openFolder(core::parentRemote(path));
+}
+
+QString ServerPage::whyHeld(const QString& server, const QStringList& paths) const
+{
+    if (!m_conn->isOpen() || server != m_s.currentServer) return {};
+    const FileJobs::Job* j = m_jobs->inTheWay(paths, true);
+    return j ? QStringLiteral("The Files page works on this right now: %1. Wait for it, or stop it there.").arg(j->what) : QString();
 }
 
 void ServerPage::disconnect()

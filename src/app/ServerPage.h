@@ -176,6 +176,10 @@ public:
     void editServer(const QString& name = {});                // empty: the one shown here
     // A file or a folder by the name Jellyfin has for it: in Docker that is its container's. Connects first, if need be.
     void showJellyfinPath(const QString& path);
+    // Show in Files on another page: the folder that this is in, with it chosen. Connects first where that is needed.
+    void showPath(const QString& server, const QString& path);
+    // Why these mustn't be moved now (a job of this page works on them), as a sentence; empty: they may.
+    QString whyHeld(const QString& server, const QStringList& paths) const;
     // --screenshot --server-sample: the file manager as if connected, with made-up folders (README pictures; nothing
     // is connected and no command works).
     void showSampleForScreenshot();
@@ -391,6 +395,7 @@ private:
     int m_listSeq = 0;                                        // the listing asked for last: older ones aren't shown
     QStringList m_selectAfter;                                // chosen once the folder is there
     QString m_jellyfinPath;                                   // to be shown once the page is connected
+    QString m_showPath;                                       // the same for showPath()
     QString m_statusLines;                                    // the server menu's: drive, Jellyfin, uptime
     int m_ping = -1;                                          // milliseconds for a question and its answer
     bool m_paneAsked = false;                                 // the details pane in a window too narrow for it by itself
