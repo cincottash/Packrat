@@ -28,6 +28,7 @@ Chosen at the first start; **File ▸ Change App Data Folder** moves it.
 | The built-in torrent engine's torrents | `torrents\` |
 | The IMDb title list | `imdb\` |
 | The last scans of What Takes Up Space (names and sizes of the files, at most 12) | `space\` |
+| Sync Folders: how both sides of each pair looked after its last sync (names, sizes and dates), to tell a new file from a deleted one | `sync\` |
 
 ## Passwords and keys
 
