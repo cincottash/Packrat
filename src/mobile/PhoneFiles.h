@@ -153,6 +153,7 @@ signals:
     void propertiesReady(const QVariantMap& p);
 
 private:
+    bool staysPut(const QStringList& paths, const QString& verb);   // one of them has to stay where it is; that was said
     QString folderName(const QString& path) const;                       // "/": the system's drive, or "Everything"
     // A name asked for something in a folder, new or (old) there already. What's wrong with it stands under the box, also
     // what only the server knew: then it's asked again, with what was typed.

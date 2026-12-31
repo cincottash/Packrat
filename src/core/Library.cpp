@@ -1,8 +1,10 @@
 #include "Library.h"
 
 #include "CheckTimes.h"
+#include "KeptFile.h"
 #include "Naming.h"
 #include "Nfo.h"
+#include "SyncDisk.h"
 
 #include <QDir>
 #include <QDirIterator>
@@ -392,16 +394,21 @@ QStringList keepNewest(Channel& c, QStringList* stuck)
     QStringList deleted;
     const int keep = c.options.keepNewest;
     const QString root = QDir::cleanPath(c.folder());
+    qint64 binned = 0;                                       // (Windows deletes for good what is too big for the Recycle Bin)
     for (const Video* old : pastNewest(c, keep)) {
         Video* v = c.find(old->id);
         if (v != old) continue;
         const QFileInfo fi(v->file);
         const QStringList beside = filesBeside(v->file);
         // The video first: while it can't go (a player has it open), everything of it stays, for the next time.
-        if (!remover()(fi.absoluteFilePath(), false)) {
+        qint64 size = fi.size();
+        for (const QString& f : beside) size += QFileInfo(f).size();
+        const qint64 room = sync::binRoom()(fi.absoluteFilePath());
+        if ((room >= 0 && binned + size > room) || !remover()(fi.absoluteFilePath(), false)) {
             if (stuck) *stuck << v->title;
             continue;
         }
+        binned += size;
         for (const QString& f : beside) remover()(f, false);
         // A video in a folder of its own (title naming): its poster goes too, and the folder once it's empty.
         const QDir dir = fi.absoluteDir();
@@ -499,9 +506,7 @@ Channel Channel::fromJson(const QJsonObject& o, const ChannelOptions& defaults)
 QList<Channel> loadChannels(const QString& path, const ChannelOptions& defaults)
 {
     QList<Channel> out;
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return out;
-    const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    const QJsonObject root = kept::read(path);
     for (const QJsonValue& v : root.value(QLatin1String("channels")).toArray()) {
         Channel c = Channel::fromJson(v.toObject(), defaults);
         if (!c.id.isEmpty()) out << c;
@@ -516,10 +521,8 @@ bool saveChannels(const QString& path, const QList<Channel>& channels)
     QJsonObject root;
     root[QLatin1String("version")] = 1;
     root[QLatin1String("channels")] = list;
-    QSaveFile f(path);
-    if (!f.open(QIODevice::WriteOnly)) return false;
-    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    return f.commit();
+    QString why;                                                    // (the page says it)
+    return kept::write(path, QJsonDocument(root).toJson(QJsonDocument::Indented), &why);
 }
 
 qint64 estimateBytes(int seconds, const QString& quality)

@@ -114,6 +114,8 @@ public:
     void connectEngine();                  // sign in to qBittorrent, or start the built-in engine
     void disconnectEngine();
     void startIfChosen();                   // at the app's start: the chosen engine connects by itself
+    // The names of those in all, but not in sel, that have files of t too: with t they aren't deleted.
+    static QStringList sharingFiles(const core::QbtTorrent& t, const QList<core::QbtTorrent>& sel, const QList<core::QbtTorrent>& all);
     void setEngine(const QString& key);     // "qbittorrent" or "builtin"
     QString engineKey() const;
     bool isConnected() const { return m_connected; }

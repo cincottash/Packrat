@@ -634,6 +634,8 @@ QString stackCommand(const Cli& c, const Stack& s, StackDo what, const QString& 
     if (s.nameKnown) withFiles += QStringLiteral(" -p ") + shellQuote(s.name);
     for (const QString& f : s.files) withFiles += QStringLiteral(" -f ") + shellQuote(f);
     const QString folder = s.folder.isEmpty() ? parentRemote(s.file()) : s.folder;
+    // (Compose takes "./data" from the first file's folder. One made with another folder would start with empty ones.)
+    if (s.hasFile() && folder != parentRemote(s.file())) withFiles += QStringLiteral(" --project-directory ") + shellQuote(folder);
     const QString go = QStringLiteral("cd %1 2>/dev/null || cd /; ").arg(shellQuote(folder));
     QString there;
     for (const QString& f : s.files) there += QStringLiteral("[ -r %1 ] || { echo @@nofile %1; exit 66; }; ").arg(shellQuote(f));
@@ -1279,6 +1281,16 @@ QString offMeanwhile(const Followers& l)
 {
     return l.isEmpty() ? QString() : QStringLiteral(" %1 %2 no network until then, because it goes through %3.").arg(listOf(names(l)), hasHave(names(l)), throughWhat(l));
 }
+// A volume that Docker made without a name belongs to that one container: the next one gets a new, empty one.
+QString namelessOf(const QList<const Container*>& l)
+{
+    QStringList who;
+    for (const Container* c : l)
+        if (std::any_of(c->mounts.cbegin(), c->mounts.cend(), [](const Mount& m) { return m.volume && Volume{.name = m.from}.nameless(); })) who << c->name;
+    if (who.isEmpty()) return {};
+    return who.size() == 1 && l.size() == 1 ? QStringLiteral("\n\nIt keeps data in a volume without a name. That one stays, but made again it starts with an empty one.")
+                                            : QStringLiteral("\n\n%1 %2 data in a volume without a name. That one stays, but made again %3 with an empty one.").arg(listOf(who), who.size() == 1 ? QStringLiteral("keeps") : QStringLiteral("keep"), who.size() == 1 ? QStringLiteral("it starts") : QStringLiteral("they start"));
+}
 // ... or that is gone.
 QString cutOff(const Followers& l)
 {
@@ -1311,6 +1323,7 @@ ts::Ask askRemove(const Container& c, const Host& h, bool through)
 {
     QString t = c.alive() ? QStringLiteral("It's stopped and removed.") : QStringLiteral("It's removed.");
     t += QStringLiteral(" Its volumes, its folders on the server and its image stay; what it wrote anywhere else inside itself is gone.");
+    t += namelessOf({&c});
     t += c.stack.isEmpty() ? QStringLiteral("\n\nIt was made by hand (docker run). This app can't make it again the same way.")
          : c.canBeMadeAgain() ? QStringLiteral("\n\nIt belongs to the stack %1: starting the stack makes it again.").arg(c.stack)
                               : QStringLiteral("\n\nIt belongs to the stack %1, whose file isn't known here: this app can't make it again.").arg(c.stack);
@@ -1347,7 +1360,7 @@ ts::Ask askTakeDown(const Stack& s, const Host& h, bool through)
 {
     return {QStringLiteral("Take %1 Down?").arg(s.name),
             QStringLiteral("%1 %2 stopped and removed, with the stack's own network. Volumes, folders, images and the stack's file stay: Start makes everything again.")
-                .arg(listOf(namesOf(h.of(s))), s.total == 1 ? QStringLiteral("is") : QStringLiteral("are")) + cutOff(h.followersOf(s)) + (through && anyCarries(h.of(s)) ? QString(kThrough) : QString()),
+                .arg(listOf(namesOf(h.of(s))), s.total == 1 ? QStringLiteral("is") : QStringLiteral("are")) + namelessOf(h.of(s)) + cutOff(h.followersOf(s)) + (through && anyCarries(h.of(s)) ? QString(kThrough) : QString()),
             QStringLiteral("Take Down")};
 }
 ts::Ask askRemove(const Image& i)

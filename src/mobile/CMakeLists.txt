@@ -38,6 +38,7 @@ qt_add_executable(phone
     ../core/FileKinds.cpp
     ../core/Format.cpp
     ../core/Guide.cpp
+    ../core/KeptFile.cpp
     ../core/RemoteOps.cpp
     ../core/ServerCare.cpp
     ../core/ServerFacts.cpp

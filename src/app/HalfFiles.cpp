@@ -2,6 +2,7 @@
 
 #include "AppData.h"
 #include "core/Format.h"
+#include "core/KeptFile.h"
 #include "core/Services.h"
 #include "core/Unfinished.h"
 
@@ -12,7 +13,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
 
 #include <cmath>
 
@@ -47,9 +47,8 @@ void HalfFiles::read()
     m_all.clear();
     m_seen.clear();
     m_idsAt = {};
-    QFile f(file);
-    if (!f.open(QIODevice::ReadOnly)) return;
-    for (const QJsonValue& v : QJsonDocument::fromJson(f.readAll()).object().value(QLatin1String("files")).toArray()) {
+    const QJsonObject all = core::kept::read(file);
+    for (const QJsonValue& v : all.value(QLatin1String("files")).toArray()) {
         const QJsonObject o = v.toObject();
         Half h;
         h.path = o.value(QLatin1String("path")).toString();
@@ -80,10 +79,7 @@ void HalfFiles::save() const
         if (h.cutOff) o.insert(QStringLiteral("removed"), h.since.toString(Qt::ISODate));
         a.append(o);
     }
-    QSaveFile f(m_file);
-    if (!f.open(QIODevice::WriteOnly)) return;
-    f.write(QJsonDocument(QJsonObject{{QStringLiteral("files"), a}}).toJson(QJsonDocument::Indented));
-    f.commit();
+    core::kept::write(m_file, QJsonDocument(QJsonObject{{QStringLiteral("files"), a}}).toJson(QJsonDocument::Indented));
 }
 
 void HalfFiles::look(const QString& engine, const QList<core::QbtTorrent>& list)

@@ -1557,24 +1557,56 @@ void TorrentsPage::act(const QString& what)
     else m_engine->resume(h, done);
 }
 
+// Is a file (or folder) of one a file of the other, or in its folder?
+static bool sameFiles(const QbtTorrent& a, const QbtTorrent& b)
+{
+    const auto plain = [](const QString& p) { return QDir::cleanPath(QDir::fromNativeSeparators(p)).toCaseFolded(); };
+    const QString x = plain(a.contentPath), y = plain(b.contentPath);
+    return !a.contentPath.isEmpty() && !b.contentPath.isEmpty() && (x == y || x.startsWith(y + QLatin1Char('/')) || y.startsWith(x + QLatin1Char('/')));
+}
+
+QStringList TorrentsPage::sharingFiles(const QbtTorrent& t, const QList<QbtTorrent>& sel, const QList<QbtTorrent>& all)
+{
+    QStringList l;
+    for (const QbtTorrent& o : all)
+        if (std::none_of(sel.cbegin(), sel.cend(), [&o](const QbtTorrent& x) { return x.hash == o.hash; }) && sameFiles(t, o)) l << o.name;
+    return l;
+}
+
 void TorrentsPage::removeSelected()
 {
     const QList<QbtTorrent> sel = selectedTorrents();
     if (sel.isEmpty() || !m_connected) return;
     const bool one = sel.size() == 1;
+    // What another torrent in the list uses too is never deleted with this one.
+    QStringList shared, sharers;
+    for (const QbtTorrent& t : sel) {
+        const QStringList with = sharingFiles(t, sel, m_last);
+        if (!with.isEmpty()) shared << t.hash;
+        sharers << with;
+    }
+    sharers.removeDuplicates();
+    const bool noneToDelete = shared.size() == sel.size();
+    const QString others = sharers.size() == 1 ? QStringLiteral("“%1” uses").arg(sharers.first()) : QStringLiteral("%1 other torrents in the list use").arg(core::fmt::count(sharers.size()));
     QMessageBox box(QMessageBox::Question, one ? QStringLiteral("Remove Torrent") : QStringLiteral("Remove Torrents"),
                     one ? QStringLiteral("Remove “%1” from the list?").arg(sel.first().name) : QStringLiteral("Remove these %1 torrents from the list?").arg(core::fmt::count(sel.size())),
                     QMessageBox::NoButton, this);
     box.setTextFormat(Qt::PlainText);
     auto* alsoFiles = new QCheckBox(one ? QStringLiteral("Delete Its Files Too") : QStringLiteral("Delete Their Files Too"));
     box.setCheckBox(alsoFiles);
+    if (noneToDelete) {
+        alsoFiles->setEnabled(false);
+        alsoFiles->setToolTip(QStringLiteral("%1 the same files.").arg(others));
+    }
     QPushButton* yes = box.addButton(QStringLiteral("Remove"), QMessageBox::AcceptRole);
     QPushButton* no = box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
     box.setEscapeButton(no);
     // With the files something is lost for good: the button is red and says so, and Enter means Cancel.
     const auto follow = [&](bool files) {
-        const QString what = files ? (one ? QStringLiteral("Its files are deleted from the disk for good.") : QStringLiteral("Their files are deleted from the disk for good."))
-                                   : (one ? QStringLiteral("Its files stay where they are.") : QStringLiteral("Their files stay where they are."));
+        QString what = files ? (one ? QStringLiteral("Its files are deleted from the disk for good.") : QStringLiteral("Their files are deleted from the disk for good."))
+                             : (one ? QStringLiteral("Its files stay where they are.") : QStringLiteral("Their files stay where they are."));
+        if (noneToDelete) what = one ? QStringLiteral("Its files stay: %1 them too.").arg(others) : QStringLiteral("Their files stay: %1 them too.").arg(others);
+        else if (files && !shared.isEmpty()) what = QStringLiteral("Their files are deleted from the disk for good, but not those of %1: %2 them too.").arg(core::fmt::countOf(shared.size(), QStringLiteral("torrent"), QStringLiteral("torrents")), others);
         // (On the label itself later on: setInformativeText lays the whole window out anew, and the buttons moved away.)
         if (auto* more = box.findChild<QLabel*>(QStringLiteral("qt_msgbox_informativelabel"))) more->setText(what);
         else box.setInformativeText(what);
@@ -1593,8 +1625,9 @@ void TorrentsPage::removeSelected()
     if (box.clickedButton() != yes) return;
     const bool files = alsoFiles->isChecked();
     QStringList h;
-    for (const QbtTorrent& t : sel) h << t.hash;
-    m_engine->remove(h, files, [this, sel, files, one](bool ok, const QString& error) {
+    for (const QbtTorrent& t : sel)
+        if (!files || !shared.contains(t.hash)) h << t.hash;
+    const auto gone = [this, sel, files, one](bool ok, const QString& error) {
         if (ok) {
             const QString t = files ? QStringLiteral("Removed %1 and %2 files.").arg(named(sel), one ? QStringLiteral("its") : QStringLiteral("their"))
                                     : QStringLiteral("Removed %1. %2 files stay.").arg(named(sel), one ? QStringLiteral("Its") : QStringLiteral("Their"));
@@ -1604,6 +1637,11 @@ void TorrentsPage::removeSelected()
             fail(QStringLiteral("%1 didn't remove %2. %3").arg(who(), named(sel), error));
         }
         refresh();
+    };
+    if (!files || shared.isEmpty()) return m_engine->remove(h, files, gone);
+    m_engine->remove(shared, false, [self = QPointer<TorrentsPage>(this), h, gone](bool ok, const QString& error) {
+        if (self && ok) self->m_engine->remove(h, true, gone);
+        else if (self) gone(false, error);
     });
 }
 

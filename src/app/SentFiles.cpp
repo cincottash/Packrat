@@ -1,13 +1,13 @@
 #include "SentFiles.h"
 
 #include "AppData.h"
+#include "core/KeptFile.h"
 
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
 
 #include <algorithm>
 
@@ -29,9 +29,8 @@ void SentFiles::look()
     m_file = file;
     m_all.clear();
     m_names.clear();
-    QFile f(file);
-    if (!f.open(QIODevice::ReadOnly)) return;
-    for (const QJsonValue& v : QJsonDocument::fromJson(f.readAll()).object().value(QLatin1String("sent")).toArray()) {
+    const QJsonObject all = core::kept::read(file);
+    for (const QJsonValue& v : all.value(QLatin1String("sent")).toArray()) {
         const QJsonObject o = v.toObject();
         const One one{o.value(QLatin1String("to")).toString(), o.value(QLatin1String("name")).toString(), qint64(o.value(QLatin1String("size")).toDouble()),
                       QDateTime::fromString(o.value(QLatin1String("when")).toString(), Qt::ISODate)};
@@ -49,10 +48,7 @@ void SentFiles::save() const
         const One& o = list.at(i);
         a.append(QJsonObject{{QStringLiteral("to"), o.to}, {QStringLiteral("name"), o.name}, {QStringLiteral("size"), double(o.size)}, {QStringLiteral("when"), o.when.toString(Qt::ISODate)}});
     }
-    QSaveFile f(m_file);
-    if (!f.open(QIODevice::WriteOnly)) return;
-    f.write(QJsonDocument(QJsonObject{{QStringLiteral("sent"), a}}).toJson(QJsonDocument::Indented));
-    f.commit();
+    core::kept::write(m_file, QJsonDocument(QJsonObject{{QStringLiteral("sent"), a}}).toJson(QJsonDocument::Indented));
 }
 
 const SentFiles::One* SentFiles::sentTo(const QString& to, qint64 size)

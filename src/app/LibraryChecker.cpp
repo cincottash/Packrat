@@ -5,6 +5,7 @@
 #include "SshConnection.h"
 #include "core/Format.h"
 #include "core/Imdb.h"
+#include "core/KeptFile.h"
 
 #include <QCoreApplication>
 #include <QDir>
@@ -15,7 +16,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
-#include <QSaveFile>
 #include <QSet>
 #include <QThread>
 #include <QThreadPool>
@@ -106,9 +106,8 @@ void LibraryChecker::load()
     if (m_loaded) return;
     m_loaded = true;
     writer().waitForDone();
-    QFile f(file());
-    if (file().isEmpty() || !f.open(QIODevice::ReadOnly)) return;
-    for (const QJsonValue& v : QJsonDocument::fromJson(f.readAll()).object().value(q("servers")).toArray()) {
+    const QJsonObject all = core::kept::read(file());
+    for (const QJsonValue& v : all.value(q("servers")).toArray()) {
         const QJsonObject o = v.toObject();
         Kept k;
         k.report = Report::fromJson(o.value(q("last")).toObject());
@@ -130,12 +129,7 @@ void LibraryChecker::keep()
             for (const Ignored& i : it->ignored) ignored << i.toJson();
             servers << QJsonObject{{q("server"), it.key()}, {q("last"), it->report.toJson()}, {q("ignored"), ignored}};
         }
-        const QByteArray text = QJsonDocument(QJsonObject{{q("servers"), servers}}).toJson(QJsonDocument::Compact);
-        for (int i = 0; i < 5; ++i) {                                    // (Windows refuses it while a virus scanner has the old file open)
-            QSaveFile f(to);
-            if (f.open(QIODevice::WriteOnly) && f.write(text) == text.size() && f.commit()) return;
-            QThread::msleep(100);
-        }
+        core::kept::write(to, QJsonDocument(QJsonObject{{q("servers"), servers}}).toJson(QJsonDocument::Compact));
     });
 }
 

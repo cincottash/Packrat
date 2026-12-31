@@ -4,6 +4,8 @@
 #include "PathField.h"
 #include "core/Folders.h"
 
+#include <QCoreApplication>
+#include <QDateTime>
 #include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -21,12 +23,21 @@
 #include <QTemporaryDir>
 #include <QVBoxLayout>
 
+#include <utility>
+
 namespace appdata {
 
 namespace {
 
 const QString kNone = QStringLiteral("<none>");
 QString g_folder;
+struct Next {
+    QString folder;
+    bool theirs = false;
+};
+Next g_next;
+bool g_given = false;              // --data-folder: nothing is remembered
+
 QTemporaryDir* g_temp = nullptr;   // deleted (with its contents) when the app exits
 
 #ifndef Q_OS_WIN
@@ -35,20 +46,6 @@ QString choiceFile()
     return QDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)).filePath(QStringLiteral(APP_NAME "/data_folder"));
 }
 #endif
-
-#ifdef APP_OLD_NAME   // optional, for a renamed app: see AppData.h
-// The folder choice remembered under the app's old name (empty if none)
-QString oldNameChoice()
-{
-#ifdef Q_OS_WIN
-    QSettings reg(QStringLiteral("HKEY_CURRENT_USER\\Software\\" APP_ORG "\\" APP_OLD_NAME), QSettings::NativeFormat);
-    return reg.value(QStringLiteral("DataFolder")).toString();
-#else
-    QFile f(QDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation))
-                .filePath(QStringLiteral(APP_OLD_NAME "/data_folder")));
-    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).trimmed() : QString();
-#endif
-}
 
 // Copies the folder `from` and everything in it to `to` (which must not exist yet). False if anything failed.
 bool copyTree(const QString& from, const QString& to)
@@ -65,6 +62,21 @@ bool copyTree(const QString& from, const QString& to)
     }
     return true;
 }
+
+#ifdef APP_OLD_NAME   // optional, for a renamed app: see AppData.h
+// The folder choice remembered under the app's old name (empty if none)
+QString oldNameChoice()
+{
+#ifdef Q_OS_WIN
+    QSettings reg(QStringLiteral("HKEY_CURRENT_USER\\Software\\" APP_ORG "\\" APP_OLD_NAME), QSettings::NativeFormat);
+    return reg.value(QStringLiteral("DataFolder")).toString();
+#else
+    QFile f(QDir(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation))
+                .filePath(QStringLiteral(APP_OLD_NAME "/data_folder")));
+    return f.open(QIODevice::ReadOnly) ? QString::fromUtf8(f.readAll()).trimmed() : QString();
+#endif
+}
+
 #endif   // APP_OLD_NAME
 
 // Ask where to keep app data. Returns the folder, kNone, or empty if cancelled.
@@ -96,6 +108,14 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
     choice->addWidget(none);
     choice->addWidget(means);
     lay->addLayout(choice);
+    if (!firstRun) {
+        auto* then = new QLabel(QStringLiteral(APP_NAME " starts again with the new folder. All that is in the present one is taken along, and stays there too."));
+        then->setObjectName(QStringLiteral("muted"));
+        then->setWordWrap(true);
+        lay->addWidget(then);
+        QObject::connect(none, &QCheckBox::toggled, then, [then](bool on) { then->setEnabled(!on); });
+        then->setEnabled(!none->isChecked());
+    }
     auto* wrong = new QLabel;
     wrong->setProperty("tone", QStringLiteral("err"));
     wrong->setWordWrap(true);
@@ -121,7 +141,11 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
     QObject::connect(buttons, &QDialogButtonBox::accepted, &d, [&] {
         if (none->isChecked()) { d.accept(); return; }
         const QString p = path->text().trimmed();
-        if (const QString problem = core::folderProblem(p); !problem.isEmpty()) {
+        QString problem = core::folderProblem(p);
+        const QString there = QDir::cleanPath(QDir(p).absolutePath()) + QLatin1Char('/'), now = QDir::cleanPath(QDir(current).absolutePath()) + QLatin1Char('/');
+        if (problem.isEmpty() && !firstRun && current != kNone && there.compare(now, Qt::CaseInsensitive) != 0 && there.startsWith(now, Qt::CaseInsensitive))
+            problem = QStringLiteral("This folder lies inside the present one. Choose one outside of it.");
+        if (!problem.isEmpty()) {
             wrong->setText(problem);
             wrong->show();
             path->setFocus();
@@ -193,6 +217,7 @@ void rememberChoice(const QString& folder)
 
 QString resolve(const QString& override, QWidget* parent)
 {
+    g_given = !override.isEmpty();
     if (!override.isEmpty()) return useFolder(override) ? g_folder : QString();
     QString choice = rememberedChoice();
     if (choice.isEmpty() || (choice != kNone && !QDir(choice).exists() && !QDir().mkpath(choice))) {
@@ -215,8 +240,10 @@ QString adoptOldFolder(const QString& oldFolder)
     const QString renamed = QDir(old.path()).filePath(QStringLiteral(APP_NAME));
     if (QFileInfo::exists(renamed)) return QDir::toNativeSeparators(renamed);   // taken over before (or made by hand)
     if (!old.isDir()) return QDir::toNativeSeparators(renamed);                 // nothing to copy: start there
-    if (copyTree(old.filePath(), renamed)) return QDir::toNativeSeparators(renamed);
-    QDir(renamed).removeRecursively();   // only the half-made copy; the old folder stays in use
+    const QString half = renamed + QStringLiteral(".part");      // (killed in the middle of it, the next start begins anew)
+    QDir(half).removeRecursively();
+    if (copyTree(old.filePath(), half) && QDir().rename(half, renamed)) return QDir::toNativeSeparators(renamed);
+    QDir(half).removeRecursively();      // only the half-made copy; the old folder stays in use
     return oldFolder;
 }
 
@@ -252,19 +279,96 @@ QString describe(const TakenOver& t)
 bool change(QWidget* parent, QString* message)
 {
     const QString old = g_folder;
-    const QString oldSettings = settingsFile();
-    const QString choice = ask(parent, isTemporary() ? kNone : old, false);
-    if (choice.isEmpty()) return false;
-    if (!useFolder(choice)) {
-        if (message) *message = QStringLiteral("Couldn't use %1.").arg(choice);
-        return false;
+    const bool wasTemporary = isTemporary();
+    const QString choice = ask(parent, wasTemporary ? kNone : old, false);
+    if (choice.isEmpty() || (wasTemporary && choice == kNone)) return false;
+    if (choice == kNone) {
+        if (!useFolder(choice)) {
+            if (message) *message = QStringLiteral("No temporary folder could be made, so app data is kept in %1 as before.").arg(QDir::toNativeSeparators(old));
+            return false;
+        }
+        if (!g_given) rememberChoice(choice);
+        // The lists go on as they are until the app is closed.
+        for (const QFileInfo& f : QDir(old).entryInfoList({QStringLiteral("*.json"), QStringLiteral("known_hosts")}, QDir::Files)) QFile::copy(f.filePath(), QDir(g_folder).filePath(f.fileName()));
+        if (message) *message = QStringLiteral("App data is no longer kept when " APP_NAME " is closed. What was kept until now stays in %1.").arg(QDir::toNativeSeparators(old));
+        return true;
     }
-    rememberChoice(choice);
-    if (QFile::exists(oldSettings) && !QFile::exists(settingsFile())) QFile::copy(oldSettings, settingsFile());
-    if (message)
-        *message = choice == kNone ? QStringLiteral("App data will no longer be kept after you close the app.")
-                                   : QStringLiteral("App data folder is now %1.").arg(QDir::toNativeSeparators(g_folder));
+    if (!wasTemporary && QFileInfo(choice).canonicalFilePath() == QFileInfo(old).canonicalFilePath()) return false;
+    bool theirs = false;
+    if (QFile::exists(QDir(choice).filePath(QStringLiteral("settings.json"))) || QFile::exists(QDir(choice).filePath(QStringLiteral("channels.json")))) {
+        QMessageBox box(QMessageBox::Question, QStringLiteral("App Data Folder"), QStringLiteral("This folder has settings of " APP_NAME " already."), QMessageBox::NoButton, parent);
+        box.setInformativeText(QStringLiteral("Use them as they are, or take the present ones along? Those that are there are then kept in a folder beside them."));
+        auto* use = box.addButton(QStringLiteral("Use Those There"), QMessageBox::AcceptRole);
+        auto* along = box.addButton(QStringLiteral("Take Along"), QMessageBox::AcceptRole);
+        auto* no = box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
+        box.setEscapeButton(no);
+        box.setDefaultButton(use);
+        box.exec();
+        if (box.clickedButton() != use && box.clickedButton() != along) return false;
+        theirs = box.clickedButton() == use;
+    }
+    setNext(choice, theirs);
     return true;
+}
+
+bool changing() { return !g_next.folder.isEmpty(); }
+void setNext(const QString& folder, bool useTheirs) { g_next = {QDir::cleanPath(folder), useTheirs}; }
+void forgetNext() { g_next = {}; }
+
+QString takeNext()
+{
+    const Next next = std::exchange(g_next, {});
+    if (next.folder.isEmpty()) return {};
+    const QString from = g_folder;
+    if (!next.theirs) {
+        QList<QPair<QString, QString>> aside;      // where it was, where it is
+        QStringList made;
+        const QDir to(next.folder);
+        QString wrong, beside;
+        QDir().mkpath(next.folder);
+        for (const QFileInfo& f : QDir(from).entryInfoList(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot)) {
+            const QString target = to.filePath(f.fileName());
+            if ((QDir::cleanPath(from) + QLatin1Char('/')).startsWith(target + QLatin1Char('/'), Qt::CaseInsensitive)) {   // (the present folder itself)
+                wrong = target;
+                break;
+            }
+            if (QFileInfo::exists(target)) {
+                if (beside.isEmpty()) beside = to.filePath(QStringLiteral("before-") + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+                const QString there = QDir(beside).filePath(f.fileName());
+                if (!QDir().mkpath(beside) || !QDir().rename(target, there)) {
+                    wrong = target;
+                    break;
+                }
+                aside << qMakePair(target, there);
+            }
+            made << target;
+            if (f.isDir() && !f.isSymLink() ? copyTree(f.filePath(), target) : QFile::copy(f.filePath(), target)) continue;
+            wrong = target;
+            break;
+        }
+        if (!wrong.isEmpty()) {
+            // Only what was copied just now goes again; what was there has its name back.
+            for (const QString& p : std::as_const(made)) QFileInfo(p).isDir() ? QDir(p).removeRecursively() : QFile::remove(p);
+            for (const auto& [was, is] : std::as_const(aside)) QDir().rename(is, was);
+            if (!beside.isEmpty()) QDir().rmdir(beside);
+            return QStringLiteral("%1 couldn't be written, so the app data folder stays as it was: %2.").arg(QDir::toNativeSeparators(wrong), QDir::toNativeSeparators(from));
+        }
+    }
+    if (!g_given) rememberChoice(next.folder);
+    g_folder = next.folder;                         // (the temporary one goes with the app)
+    return {};
+}
+
+QStringList startArguments()
+{
+    QStringList l;
+    const QStringList now = QCoreApplication::arguments().mid(1);
+    for (int i = 0; i < now.size(); ++i) {
+        if (now.at(i) == QLatin1String("--data-folder")) ++i;
+        else if (!now.at(i).startsWith(QLatin1String("--data-folder="))) l << now.at(i);
+    }
+    if (g_given) l << QStringLiteral("--data-folder") << g_folder;
+    return l;
 }
 
 }  // namespace appdata

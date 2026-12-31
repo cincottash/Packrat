@@ -998,9 +998,21 @@ void PhoneFiles::forgetClipboard()
     emit clipboardChanged();
 }
 
+// The whole server, the user's own home and the system's folders: never moved, renamed or put in the Trash, as on the PC.
+bool PhoneFiles::staysPut(const QStringList& paths, const QString& verb)
+{
+    for (const QString& p : paths) {
+        const QString why = remote::staysPut(p, m_server.homeFolder());
+        if (why.isEmpty()) continue;
+        emit said(QStringLiteral("%1 can't be %2 here. %3").arg(p.section(QLatin1Char('/'), -1).isEmpty() ? p : p.section(QLatin1Char('/'), -1), verb, why));
+        return true;
+    }
+    return false;
+}
+
 void PhoneFiles::paste()
 {
-    if (m_clip.isEmpty() || searching() || !m_server.mayChange()) return;
+    if (m_clip.isEmpty() || searching() || !m_server.mayChange() || (m_cut && staysPut(m_clip, QStringLiteral("moved")))) return;
     QStringList taken;
     for (const Item& i : std::as_const(m_all)) taken << i.entry.name;
     QList<QPair<QString, QString>> pairs;
@@ -1072,6 +1084,7 @@ void PhoneFiles::rename()
     const QList<Item> l = chosen();
     if (l.size() != 1) return;
     const Item i = l.first();
+    if (staysPut({i.path}, QStringLiteral("renamed"))) return;
     askName({QStringLiteral("Rename"), {}, QStringLiteral("Rename"), core::parentRemote(i.path), i.entry.name, [from = i.path](core::SshSession& s, const QString& to) {
         QString error;
         core::RemoteEntry there;
@@ -1088,6 +1101,7 @@ void PhoneFiles::trash()
     const QString what = l.size() == 1 ? l.first().entry.name : items(int(l.size()));
     QStringList paths;
     for (const Item& i : l) paths << i.path;
+    if (staysPut(paths, QStringLiteral("moved to the Trash"))) return;
     m_ask(Question{QStringLiteral("Move to the Trash?"),
                    QStringLiteral("%1 goes to the server's Trash. The PC app can bring it back (Files, Trash).").arg(what), {}, {},
                    {QStringLiteral("Move to Trash"), QStringLiteral("Cancel")}, true},

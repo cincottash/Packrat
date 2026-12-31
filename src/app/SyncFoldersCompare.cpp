@@ -412,6 +412,7 @@ QString CompareModel::why(Odd o)
     case Odd::Link: return QStringLiteral("A link to another place");
     case Odd::Special: return QStringLiteral("Not a file and not a folder");
     case Odd::Closed: return QStringLiteral("This folder can't be opened");
+    case Odd::NoDrive: return QStringLiteral("The drive that was here isn't mounted now");
     case Odd::SameName: return QStringLiteral("These names differ only in upper and lower case");
     case Odd::WindowsName: return QStringLiteral("Windows can't have this name");
     case Odd::LongPath: return QStringLiteral("The path is longer than the 260 letters Windows takes");

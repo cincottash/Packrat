@@ -383,14 +383,7 @@ QWidget* MainWindow::buildHeader()
     m_notKept->setCursor(Qt::PointingHandCursor);
     m_notKept->setToolTip(QStringLiteral("App data isn't kept: settings and lists are lost when the app closes. Click to "
                                          "choose a folder for them."));
-    connect(m_notKept, &QToolButton::clicked, this, [this] {
-        QString msg;
-        if (appdata::change(this, &msg)) {
-            m_notKept->setVisible(appdata::isTemporary());
-            saveSettingsSoon();
-        }
-        if (!msg.isEmpty()) log(msg);
-    });
+    connect(m_notKept, &QToolButton::clicked, this, &MainWindow::changeDataFolder);
     h->addWidget(m_notKept);
     h->addStretch();
     // Lock Cards in plain sight, not only in the View menu, as in Groundhog (the user, 2026-12-28: "i like the lock
@@ -577,14 +570,7 @@ void MainWindow::buildMenus()
     QMenuBar* mb = menuBar();
 
     QMenu* file = mb->addMenu(QStringLiteral("&File"));
-    file->addAction(QStringLiteral("Change App &Data Folder…"), this, [this] {
-        QString msg;
-        if (appdata::change(this, &msg)) {
-            m_notKept->setVisible(appdata::isTemporary());
-            saveSettingsSoon();
-        }
-        if (!msg.isEmpty()) log(msg);
-    });
+    file->addAction(QStringLiteral("Change App &Data Folder…"), this, &MainWindow::changeDataFolder);
     file->addSeparator();
     QAction* quit = file->addAction(QStringLiteral("&Quit"), this, &MainWindow::quit);
     quit->setShortcut(QKeySequence(QStringLiteral("Ctrl+Q")));
@@ -1372,6 +1358,28 @@ void MainWindow::log(const QString& text)
 }
 
 void MainWindow::saveSettingsSoon() { m_saveTimer.start(); }
+
+void MainWindow::trouble(const QString& text)
+{
+    if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->fail(text);
+}
+
+void MainWindow::changeDataFolder()
+{
+    QString msg;
+    if (appdata::change(this, &msg)) {
+        m_notKept->setVisible(appdata::isTemporary());
+        if (!appdata::changing()) saveSettingsSoon();
+    }
+    if (appdata::changing()) {                       // the rest is done when all pages have saved for the last time (main.cpp)
+        quit();
+        if (isVisible() || m_away) {
+            appdata::forgetNext();
+            msg = QStringLiteral("The app data folder stays as it is, because " APP_NAME " wasn't closed.");
+        }
+    }
+    if (!msg.isEmpty()) log(msg);
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Beside the clock

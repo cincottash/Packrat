@@ -185,7 +185,8 @@ used() {
 # The old file to the Trash, its name to the new one. Whatever stops it in between: the next start carries it on.
 exchange() {
 	say exchanging
-	if ! grep -q '^MOVED' trash 2>/dev/null; then
+	# (again, after the server went down in here: the old one can be in the Trash already, without the line that says so)
+	if ! grep -q '^MOVED' trash 2>/dev/null && { [ "$1" != again ] || [ -e "$old" ] || [ ! -f "$half" ]; }; then
 		same
 		[ "$new" = "$old" ] || { [ ! -e "$new" ] && [ ! -L "$new" ]; } || fail taken
 		chgrp --reference="$old" -- "$half" 2>/dev/null; chmod --reference="$old" -- "$half" 2>/dev/null
@@ -223,7 +224,7 @@ if is converting || is checking; then            # whoever worked on it is gone:
 	tell kill KILL; left; fail restart
 fi
 if is ready || is exchanging; then
-	if is ready; then ( exec 9>&-; ready ) > /dev/null 2>&1 < /dev/null & else exchange; fi
+	if is ready; then ( exec 9>&-; ready ) > /dev/null 2>&1 < /dev/null & else exchange again; fi
 	exit 0
 fi
 is waiting || exit 0

@@ -50,7 +50,8 @@ or a quiet one with just your files. In the quiet one a bar comes up when someth
   renamed here. A folder that you may only empty in part isn't touched at all.
 - **Renaming** (F2): the new name is typed right in the list, without the ending chosen first. Enter keeps it, Tab keeps it
   and goes on to the next name (Shift+Tab to the one before), Esc leaves it as it was. A name that is taken is said right
-  there, and nothing is ever written over. With several chosen, F2 opens a window that renames them all at once.
+  there, and nothing is ever written over. With several chosen, F2 opens a window that renames them all at once:
+  either all of them get their new names, or none does.
 - **What is inside a film:** see [below](#media-info).
 - **Trash:** each drive has its own, as Linux desktops keep it (`.Trash-1000` at its top, `~/.local/share/Trash` for the
   home folder's drive), so deleting a season takes no time and no room elsewhere. Where the user may not make a folder at

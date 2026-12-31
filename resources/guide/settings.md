@@ -16,7 +16,7 @@ Useful from the start: Ctrl+K goes to anything, Ctrl+1 to Ctrl+9 open the pages,
 Drag a card by its top, where the pointer turns into a hand, to another place, or fold it with **Hide**. The padlock keeps it where it is. Drag a list's headings to move or resize its columns.
 tip: **View**, **Reset View Options…** puts everything back. Only the theme stays.
 ## Your Settings, and a Backup
-**Help**, **Open App Data Folder** shows the folder with everything Packrat remembers. Copy it somewhere safe while Packrat is closed, and you have a backup. **File**, **Change App Data Folder** moves it.
+**Help**, **Open App Data Folder** shows the folder with everything Packrat remembers. Copy it somewhere safe while Packrat is closed, and you have a backup. **File**, **Change App Data Folder** moves it: Packrat closes, copies everything and opens again.
 note: Passwords and keys aren't in it. Windows keeps them in its Credential Manager. After moving to a new computer, you type them once more.
 
 ## Next Steps

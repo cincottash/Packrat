@@ -24,6 +24,10 @@ When qBittorrent doesn't connect, the line under the button says why:
 | **… blocked this computer for a while** | Too many wrong passwords. Start qBittorrent again, then connect. |
 | **Another program answers at this address** | Give qBittorrent's Web UI another port, and use it in the address. |
 
+Two things are never touched: a file of yours that has the name of one in the torrent (the built-in engine refuses the
+torrent and says which file is in the way), and files that another torrent in the list uses too, when you remove one of the
+two with its files.
+
 **Open in Staging** takes a finished torrent's folder to the [Staging](staging-and-transfer.md#staging) page.
 
 ## Search

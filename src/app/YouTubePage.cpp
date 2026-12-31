@@ -2583,7 +2583,7 @@ void YouTubePage::onAllDone(bool stopped)
                             .arg(c->name, core::fmt::countOf(gone.size(), QStringLiteral("older video"), QStringLiteral("older videos")),
                                  core::fmt::count(c->options.keepNewest), listed(names)));
                 for (const QString& t : std::as_const(stuck))
-                    logBad(QStringLiteral("%1: “%2” is older than the newest %3, but couldn't go to the Recycle Bin: another program has it open, or its drive has no Recycle Bin. It's tried again after the next download.")
+                    logBad(QStringLiteral("%1: “%2” is older than the newest %3, but couldn't go to the Recycle Bin: another program has it open, or its drive has no Recycle Bin or too small a one. It's tried again after the next download.")
                                .arg(c->name, t, core::fmt::count(c->options.keepNewest)));
             }
             m_model->refresh();
@@ -2887,6 +2887,28 @@ void YouTubePage::runUnattended()
     for (int i = 0; i < m_channels.size(); ++i) all << i;
     m_startAfterCheck = true;
     checkChannels(all);
+}
+
+// The scheduled update was started while the window is open: the window does it.
+void YouTubePage::updateAll()
+{
+    if (m_headless || m_channels.isEmpty()) return;
+    log(QStringLiteral("The scheduled update: checking %1.").arg(core::fmt::countOf(m_channels.size(), QStringLiteral("channel"), QStringLiteral("channels"))));
+    QList<int> all;
+    for (int i = 0; i < m_channels.size(); ++i) all << i;
+    m_startAfterCheck = m_queue->state() == core::DownloadQueue::State::Idle;
+    checkChannels(all);
+}
+
+// A window was opened while the unattended update works: this one makes room, and the window goes on with it.
+void YouTubePage::handOver()
+{
+    if (!m_headless) return;
+    log(QStringLiteral(APP_NAME " was opened, so its window goes on with the update."));
+    m_startAfterCheck = false;
+    m_unattendedWaits = 360;                      // (no waiting for the lengths of the Shorts)
+    stopForQuit();
+    finishUnattended(0);
 }
 
 void YouTubePage::finishUnattended(int code)

@@ -90,6 +90,8 @@ public:
     // --update-all: check every channel and download what's chosen, with no window and no dialogs. The Activity
     // lines also go to update-all.log in the app data folder. unattendedDone() at the end.
     void runUnattended();
+    void updateAll();                            // the scheduled update, done by the window that is open
+    void handOver();                             // the unattended one ends for a window
     // Automatic Checks of Channels: the window, and the channels whose time has come (looked at three times a minute).
     void openChecks();
     void checkWhatIsDue();

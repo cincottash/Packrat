@@ -175,9 +175,14 @@ QString doers()
         "k_aside() { :; }; k_unaside() { :; }; "
         "no() { [ -n \"$k_quiet\" ] || printf 'FAIL\\t%s\\n' \"$1\"; s=1; }; k_quiet=; "
         "k_free() { { [ ! -e \"$1\" ] && [ ! -L \"$1\" ]; } || { printf 'something named %s is there now\\n' \"${1##*/}\" >&2; return 1; }; }; "
+        // What an item is now: every name in it, with its kind, size, time and number. A move onto another drive notes it
+        // before it copies (k_seen). Changed since: the original stays, as the copy may lack what was written to it.
+        "k_seen=; k_list() { LC_ALL=C find \"$1\" -printf '%p %y %s %T@ %i\\n' 2>/dev/null | LC_ALL=C sort | cksum; }; "
+        "k_still() { [ -z \"$k_seen\" ] || [ \"$(k_list \"$1\")\" = \"$k_seen\" ] || { echo 'it was changed while it was copied, so the original stays where it is' >&2; return 1; }; }; "
+        "k_rid() { k_still \"$1\" && rm -rf -- \"$1\"; }; "
         // a whole copy, then its name ($3: over what's there, $4 and $5: for k_aside)
         "k_whole() { k_d=$(mktemp -d \"${2%/*}/.packrat-XXXXXX\") || { k_d=; return 1; }; "
-        "cp -a -T -- \"$1\" \"$k_d/x\" && { if [ -n \"$3\" ]; then k_aside \"$2\" \"$4\" \"$5\"; else k_free \"$2\"; fi; } && mv -f -T -- \"$k_d/x\" \"$2\"; "
+        "cp -a -T -- \"$1\" \"$k_d/x\" && k_still \"$1\" && { if [ -n \"$3\" ]; then k_aside \"$2\" \"$4\" \"$5\"; else k_free \"$2\"; fi; } && mv -f -T -- \"$k_d/x\" \"$2\"; "
         "set -- $?; [ $1 = 0 ] || k_unaside; k_was=; k_clean; return $1; }; "
         // the drive a folder is on, and whether both items' folders are on the same one
         "k_on() { stat -c %d:%m -- \"${1%/*}/\" 2>/dev/null; }; "
@@ -188,7 +193,7 @@ QString doers()
         "case \"$k_e\" in *'ross-device link'|*'ross-device link (os error 18)') ;; *no-copy*) k_old=1;; *) printf '%s\\n' \"$k_e\" >&2; return 1;; esac; fi; "
         "if [ -n \"$k_old\" ] && k_near \"$1\" \"$2\"; then mv -f -T -- \"$1\" \"$2\"; return; fi; "
         "[ -w \"${1%/*}/\" ] || { printf 'nothing can be taken out of %s\\n' \"${1%/*}/\" >&2; return 1; }; "
-        "k_whole \"$1\" \"$2\" \"$3\" && rm -rf -- \"$1\"; }; "
+        "k_seen=$(k_list \"$1\"); k_whole \"$1\" \"$2\" \"$3\" && k_rid \"$1\"; set -- $?; k_seen=; return $1; }; "
         // A folder into one of the same name, file by file ($3: mv or cp). What is in both goes to k_hold's folder ($4: its
         // name) before the new one gets its place, and back when that fails.
         "k_hold() { k_h=; }; k_held() { :; }; "
@@ -214,9 +219,9 @@ QString doers()
         "moveOver() { if k_same \"$1\" \"$2\"; then false; elif ! k_dirs \"$1\" \"$2\"; then "
         "if k_near \"$1\" \"$2\"; then { k_aside \"$2\" \"$3\" \"$4\" && k_move \"$1\" \"$2\" over; } || { k_unaside; false; }; "
         "elif [ ! -w \"${1%/*}/\" ]; then printf 'nothing can be taken out of %s\\n' \"${1%/*}/\" >&2; false; "
-        "else k_whole \"$1\" \"$2\" over \"$3\" \"$4\" && rm -rf -- \"$1\"; fi; "
+        "else k_seen=$(k_list \"$1\"); k_whole \"$1\" \"$2\" over \"$3\" \"$4\" && k_rid \"$1\"; fi; "
         "elif k_near \"$1\" \"$2\"; then k_merge \"$1\" \"$2\" mv \"$5\" && find \"$1\" -depth -type d -exec rmdir -- {} +; "
-        "else k_merge \"$1\" \"$2\" cp \"$5\" && rm -rf -- \"$1\"; fi || no \"$1\"; k_was=; }; ");
+        "else k_seen=$(k_list \"$1\"); k_merge \"$1\" \"$2\" cp \"$5\" && k_rid \"$1\"; fi || no \"$1\"; k_was=; k_seen=; }; ");
 }
 
 // What all commands about the Trash need: this user's number (k_u), and k_bins, which prints every Trash of theirs: the

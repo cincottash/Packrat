@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 
 class QWidget;
 
@@ -18,8 +19,16 @@ QString resolve(const QString& override, QWidget* parent);
 bool isTemporary();
 QString settingsFile();                     // <folder>/settings.json
 QString folder();
-// File > Settings > Change app data folder: ask, move settings.json, remember. False if cancelled.
+// File > Change App Data Folder: ask. "Don't keep" is taken at once (true). Another folder is taken when the app has ended,
+// so that all it still writes goes along: changing() is true then, and the caller closes the app.
 bool change(QWidget* parent, QString* message);
+bool changing();
+void setNext(const QString& folder, bool useTheirs);   // useTheirs: what is there already is used, and nothing copied
+void forgetNext();                          // the app stayed open after all
+// After the app's end: copies all there is into the new folder and remembers it. What was there with the same name goes into
+// a folder beside it. Empty: done; else what went wrong (then the old folder stays in use, and nothing in the new one changed).
+QString takeNext();
+QStringList startArguments();               // for starting the app again after that
 
 #ifdef APP_OLD_NAME
 // Optional, only for an app that was renamed: compiled in when CMakeLists.txt defines APP_OLD_NAME (the name the

@@ -23,6 +23,8 @@ On the [Jellyfin](#jellyfin) page, open **Libraries** and click **Scan All Libra
 rsync is the fastest way and runs through WSL, Windows' own Linux. Without it, choose **Built-In Copy (SFTP)** under **Method**.
 ### Start Transfer stays grey
 The line beside it says why. **Send From** and **Send To** can't be the same folder, and with **Take Sent Files Out of the Folder** the files must be on a drive of this computer.
+### Name Is Taken
+Another file on the server has this name, with another size. It stays as it is, and yours isn't sent. To replace it, right-click yours and choose **Send Again**: the one there then goes to the server's Trash.
 ### Everything has been sent
 Packrat remembers what it sent. To send a file once more, right-click it and choose **Send Again**.
 ### The server's drive is full

@@ -1,10 +1,10 @@
 #include "Settings.h"
+#include "core/KeptFile.h"
 
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSaveFile>
 
 #include <algorithm>
 
@@ -262,9 +262,9 @@ void pick(T& v, std::initializer_list<T> allowed, const T& fallback)
 
 bool Settings::load(const QString& path)
 {
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return false;
-    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    core::kept::Was was;
+    const QJsonObject o = core::kept::read(path, &was);
+    if (was != core::kept::Was::Fine) return false;
     layoutVersion = 0;   // a file without it is from before it was kept
     fields(*this, [&](const char* k, auto& v) { get(o, k, v); });
     if (layoutVersion < kLayoutVersion) layoutTidied = resetLayout();
@@ -325,10 +325,7 @@ bool Settings::save(const QString& path) const
     for (const SyncPair& p : syncPairs) pairs.append(p.toJson());
     o[QLatin1String("sync_pairs")] = pairs;
     o[QLatin1String("saved_commands")] = savedCommands.toJson();
-    QSaveFile f(path);
-    if (!f.open(QIODevice::WriteOnly)) return false;
-    f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
-    return f.commit();
+    return core::kept::write(path, QJsonDocument(o).toJson(QJsonDocument::Indented));
 }
 
 void Settings::resetView()
