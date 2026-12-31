@@ -71,7 +71,7 @@ void LibraryCheckPage::doMain()
     if (!m_main->isEnabled() || m_main->isHidden()) return;
     const Findings l = chosen();
     switch (Kind(m_list)) {
-    case Kind::Names: return rename(l);
+    case Kind::Names: return l.size() == 1 && newName(l.first()).isEmpty() ? chooseMatch(l.first()) : rename(l);
     case Kind::Facts: return lookUp(l);
     case Kind::Twice: return openCompare(l.isEmpty() ? QString() : l.first().id);
     case Kind::LeftOver: return trash(l);
@@ -387,6 +387,7 @@ void LibraryCheckPage::chooseMatch(Finding f)
     a.rows << row;
     a.db = appdata::folder().isEmpty() ? QString() : QDir(appdata::folder()).filePath(q("imdb/titles.sqlite"));
     a.imdbInFolders = false;
+    a.onServer = true;
     const auto got = MatchDialog::ask(this, a);
     if (!got || got->automatic) return;
     m_checker->setMatch(f.id, got->match, got->match.numbered(f.release));

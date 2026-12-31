@@ -506,7 +506,7 @@ void LibraryCheckPage::addCard(int list, const QRect& usual)
         if (list == int(Kind::Episodes)) {
             c.one = new QWidget;
             auto* h = new QHBoxLayout(c.one);
-            h->setContentsMargins(0, 2, 0, 4);
+            h->setContentsMargins(0, 0, 0, 4);
             h->setSpacing(10);
             c.icon = new QLabel;
             c.name = new ElideLabel;
@@ -696,6 +696,8 @@ void LibraryCheckPage::showCard(int list)
         return QList<Row>{{names.mid(0, 2).join(q(", ")), {}}, {more(names.size() - 2, fewer ? q(" film or show") : QString(), fewer ? q(" films and shows") : QString()), {}}};
     };
     const QString big = core::fmt::count(n);
+    // The names below are fewer: "29 titles of 19 films and shows".
+    const QString of = shows.isEmpty() || names.size() >= l.size() ? QString() : QStringLiteral(" of ") + core::fmt::countOf(names.size(), q("film or show"), q("films and shows"));
     qint64 size = 0;
     for (const Finding& f : l) size += qMax(qint64(0), f.size);
     switch (k) {
@@ -704,7 +706,7 @@ void LibraryCheckPage::showCard(int list)
         c.text->setRows(two(l.first().name, l.value(1).name));
         break;
     case Kind::Facts:
-        set(big, whatOf(l, things(list, n)));
+        set(big, whatOf(l, things(list, n)) + of);
         c.text->setRows(pairs());
         break;
     case Kind::Episodes: {
@@ -735,7 +737,7 @@ void LibraryCheckPage::showCard(int list)
     }
     case Kind::Subtitles: {
         const QStringList none = m_s.checkLanguages;
-        set(big, whatOf(l, things(list, n)) + (none.size() == 1 ? QStringLiteral(", nothing in %1").arg(none.first()) : QString()));
+        set(big, whatOf(l, things(list, n)) + of + (none.size() == 1 ? QStringLiteral(", nothing in %1").arg(none.first()) : QString()));
         c.text->setRows(pairs());
         break;
     }
@@ -859,6 +861,11 @@ void LibraryCheckPage::focusSearch()
 void LibraryCheckPage::selectAll()
 {
     if (FindingsList* l = list()) l->selectAll();
+}
+
+void LibraryCheckPage::openedAgain()
+{
+    if (m_place != Cards) openCards();
 }
 
 void LibraryCheckPage::takeKeyboard()
@@ -1027,7 +1034,8 @@ void LibraryCheckPage::showBottom()
             switch (Kind(m_list)) {
             case Kind::Names: {
                 const int can = int(std::count_if(l.cbegin(), l.cend(), [](const Finding& f) { return !newName(f).isEmpty(); }));
-                button(m_main, can > 0 ? QStringLiteral("Rename %1…").arg(core::fmt::count(can)) : q("Rename…"), !change.isEmpty() ? change : can == 0 ? q("These need a match first: a double-click opens Choose Match.") : QString(), q("Shows every new name first."));
+                if (can == 0 && n == 1) button(m_main, q("Choose Match…"), change, q("Its name doesn't say what it is: choose the film or episode, then it can be renamed."));
+                else button(m_main, can > 0 ? QStringLiteral("Rename %1…").arg(core::fmt::count(can)) : q("Rename…"), !change.isEmpty() ? change : can == 0 ? q("These need a match first: a double-click opens Choose Match.") : QString(), q("Shows every new name first."));
                 break;
             }
             case Kind::Facts: {

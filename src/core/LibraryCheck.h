@@ -165,6 +165,8 @@ QString soundCodec(const QString& codec);     // "AC-3", "TrueHD", "LPCM": as sh
 QString pictureCodec(const jelly::Stream& s, const QString& container);   // "HEVC", "Xvid"
 
 enum class Keep { Better, Smaller, Newer, Plays };
+// One of them runs less than three quarters of the longest: a download that broke off, a sample or a trailer.
+bool muchShorter(const Version& v, const QList<Version>& all);
 int keepFirst(const QList<Version>& v, Keep rule);   // which one is kept unless another is chosen
 qint64 couldGo(const QList<Version>& v, Keep rule);  // the size of the others
 

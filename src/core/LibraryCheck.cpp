@@ -1486,10 +1486,19 @@ QString Plays::why() const
 
 int playing(const QList<Plays>& all) { return int(std::count_if(all.cbegin(), all.cend(), [](const Plays& p) { return p.whole(); })); }
 
+bool muchShorter(const Version& v, const QList<Version>& all)
+{
+    qint64 most = 0;
+    for (const Version& x : all) most = qMax(most, x.ticks);
+    return v.ticks > 0 && v.ticks < most / 4 * 3;
+}
+
 int keepFirst(const QList<Version>& v, Keep rule)
 {
     int best = 0;
-    const auto better = [rule](const Version& a, const Version& b) {      // a instead of b
+    const auto better = [rule, &v](const Version& a, const Version& b) {  // a instead of b
+        // Whatever the rule is: what isn't the whole film is never the one that stays.
+        if (const bool sa = muchShorter(a, v), sb = muchShorter(b, v); sa != sb) return sb;
         if (rule == Keep::Smaller && a.size != b.size) return a.size > 0 && (b.size <= 0 || a.size < b.size);
         if (rule == Keep::Newer && a.added != b.added) return a.added.isValid() && (!b.added.isValid() || a.added > b.added);
         if (rule == Keep::Plays && heavyText(a).isEmpty() != heavyText(b).isEmpty()) return heavyText(a).isEmpty();

@@ -67,6 +67,7 @@ public:
     void convertFile(const QString& server, const QString& path);          // a film of the Files page
     void focusSearch() override;
     void takeKeyboard() override;
+    void openedAgain() override;
     void selectAll() override;
     std::optional<Unfinished> unfinished() override;
     void stopForQuit() override;
