@@ -138,14 +138,16 @@ public:
         p->setPen(text);
         p->setFont(o.font);
         const QFontMetrics fm(o.font);
-        icons::paint(p, i.data(KeyRole).toString(), QRectF(r.left() + 13, r.center().y() - 7.5, 16, 16), text);
+        // A narrow sidebar takes its rows' gaps in first, so that "Library Check" is still whole beside its count.
+        const int give = qBound(0, 160 - r.width(), 8), nameAt = 38 - give;
+        icons::paint(p, i.data(KeyRole).toString(), QRectF(r.left() + 13 - give * 5 / 8, r.center().y() - 7.5, 16, 16), text);
         const QString badge = i.data(BadgeRole).toString();
         QFont bf = o.font;
         bf.setBold(true);
         const QFontMetrics bfm(bf);
-        const int bw = badge.isEmpty() ? 0 : bfm.horizontalAdvance(badge) + 14;
-        const int room = r.width() - 46 - (bw ? bw + 6 : 0);   // (the count keeps its distance to the name)
-        p->drawText(QRect(r.left() + 38, r.top(), room, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
+        const int bw = badge.isEmpty() ? 0 : bfm.horizontalAdvance(badge) + 14 - give / 2;
+        const int room = r.width() - nameAt - (bw ? bw + 11 : 8);   // (the count keeps its distance to the name)
+        p->drawText(QRect(r.left() + nameAt, r.top(), room, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
                     fm.elidedText(i.data(Qt::DisplayRole).toString(), Qt::ElideRight, room));
         if (!badge.isEmpty()) {
             QRect b(0, 0, bw, bfm.height() + 2);
@@ -191,7 +193,7 @@ QString whyNoFind(const Page* page)
 // The same for Select All in the List: the pages whose lists take several rows at once.
 QString whyNoSelectAll(const Page* page)
 {
-    static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"), QStringLiteral("transfer"), QStringLiteral("server")};
+    static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"), QStringLiteral("transfer"), QStringLiteral("server"), QStringLiteral("librarycheck")};
     const bool files = page && page->key() == QLatin1String("space") && page->findChild<QWidget*>(QStringLiteral("spaceFiles"))->isVisible();   // its ticks
     if (!page || !(with.contains(page->key()) || files)) return QStringLiteral("There is no list here to choose several things in.");
     for (const QAbstractItemView* v : page->findChildren<QAbstractItemView*>())
@@ -216,11 +218,10 @@ struct Planned {
 const Planned kPages[] = {   // the icon of each has its key's name (FileIcons.cpp)
     {"SOURCES", "youtube", "YouTube"},    {"SOURCES", "torrents", "Torrents"}, {"LIBRARY", "staging", "Staging"},
     {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},
-    {"TOOLS", "space", "What Takes Up Space"},
-    {"SYSTEM", "overview", "Overview"},
-    {"SYSTEM", "console", "Console"},     {"SYSTEM", "network", "Network"},    {"SYSTEM", "vpn", "VPN"},
-    {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},      {"SYSTEM", "jellyfin", "Jellyfin"},
-    {"SYSTEM", "guide", "Guide"},
+    {"TOOLS", "librarycheck", "Library Check"}, {"TOOLS", "space", "What Takes Up Space"},
+    {"SYSTEM", "overview", "Overview"},   {"SYSTEM", "console", "Console"},    {"SYSTEM", "network", "Network"},
+    {"SYSTEM", "vpn", "VPN"},             {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},
+    {"SYSTEM", "jellyfin", "Jellyfin"},   {"SYSTEM", "guide", "Guide"},
 };
 
 // The app's icon at `px` device pixels. It's drawn twice: up to 24 px without the whiskers and teeth.

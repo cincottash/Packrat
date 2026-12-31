@@ -133,6 +133,13 @@ void fields(Settings& s, F&& f)
     f("player_corner", s.playerCorner);
     f("list_states", s.listStates);
     f("docker_server", s.dockerServer);
+    f("check_server", s.checkServer);
+    f("check_connects", s.checkConnects);
+    f("check_look_in", s.checkLookIn);
+    f("check_languages", s.checkLanguages);
+    f("check_foreign_only", s.checkForeignOnly);
+    f("check_when", s.checkWhen);
+    f("check_keep", s.checkKeep);
     f("docker_connects", s.dockerConnects);
     f("docker_stacks", s.dockerStacks);
     f("space_server", s.spaceServer);

@@ -21,8 +21,20 @@ public:
     using QMenu::QMenu;
 
 protected:
+    void showEvent(QShowEvent* e) override
+    {
+        m_pressed = false;
+        QMenu::showEvent(e);
+    }
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        m_pressed = true;
+        QMenu::mousePressEvent(e);
+    }
     void mouseReleaseEvent(QMouseEvent* e) override
     {
+        // The end of the click that opened it, where it had to open under the pointer: that ticks nothing.
+        if (!std::exchange(m_pressed, false) && rect().contains(e->position().toPoint())) return;
         QAction* a = actionAt(e->position().toPoint());
         if (a && a->isCheckable() && a->isEnabled()) { a->trigger(); return; }
         QMenu::mouseReleaseEvent(e);
@@ -34,6 +46,9 @@ protected:
         if (toggleKey && a && a->isCheckable() && a->isEnabled()) { a->trigger(); return; }
         QMenu::keyPressEvent(e);
     }
+
+private:
+    bool m_pressed = false;
 };
 
 // on: enabled, with its usual tooltip (if any); off: greyed out, the tooltip saying why ("Stop the download first.").

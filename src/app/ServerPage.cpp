@@ -2052,6 +2052,12 @@ QString ServerPage::whyHeld(const QString& server, const QStringList& paths) con
     return j ? QStringLiteral("The Files page works on this right now: %1. Wait for it, or stop it there.").arg(j->what) : QString();
 }
 
+void ServerPage::showFileOf(const QString& server, const QString& path)
+{
+    chooseServer(server);
+    if (m_s.currentServer == server) showJellyfinPath(path);       // (work on the other one may go on: it stays there)
+}
+
 void ServerPage::disconnect()
 {
     m_jobs->close();

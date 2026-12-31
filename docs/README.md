@@ -15,6 +15,7 @@ first screen.
 | **[Getting started](getting-started.md)** | The first start, the window, and the first download in four steps |
 | **[YouTube](youtube.md)** | Channels, what to include, naming, Shorts, deleted videos, new videos by themselves |
 | **[Staging and Transfer](staging-and-transfer.md)** | Jellyfin names for downloaded films and shows, and sending them to the server |
+| **[Library Check](library-check.md)** | Finding wrong names, missing posters and episodes, doubles and left-over files |
 | **[Overview](overview.md)** | How your server is doing: a dashboard you put together yourself |
 | **[Files and your server](server.md)** | Saved SSH servers, signing in with a key, the file manager, the console |
 | **[What Takes Up Space](space.md)** | The biggest folders and files of a server, by type and as a map |

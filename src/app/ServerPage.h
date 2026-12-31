@@ -176,6 +176,7 @@ public:
     void editServer(const QString& name = {});                // empty: the one shown here
     // A file or a folder by the name Jellyfin has for it: in Docker that is its container's. Connects first, if need be.
     void showJellyfinPath(const QString& path);
+    void showFileOf(const QString& server, const QString& path);   // the same on that server (Library Check)
     // Show in Files on another page: the folder that this is in, with it chosen. Connects first where that is needed.
     void showPath(const QString& server, const QString& path);
     // Why these mustn't be moved now (a job of this page works on them), as a sentence; empty: they may.

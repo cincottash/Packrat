@@ -153,6 +153,15 @@ struct Settings {
     // Stacks seen on each server, so that one taken down stays in the list: "server<tab>name<tab>folder<tab>files"
     QStringList dockerStacks;
 
+    // Library Check
+    QString checkServer;                 // by name; empty: the Files page's
+    bool checkConnects = false;          // the page connects by itself when it's opened (after the first time)
+    QString checkLookIn;                 // only this library, by its name; empty: all of them
+    QStringList checkLanguages{QStringLiteral("English")};   // of the subtitles; none: not looked for
+    bool checkForeignOnly = false;       // ... only where the sound is in another language
+    QString checkWhen = QStringLiteral("hand");              // hand, day, week
+    int checkKeep = 0;                   // which of a film's two files is chosen first (core::check::Keep)
+
     // What Takes Up Space (its own page)
     QString spaceServer;                 // by name; empty: the Files page's
     QStringList spacePlaces;             // what is scanned on each server: "server<tab>folder, or * for all drives<tab>its name"

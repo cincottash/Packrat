@@ -31,6 +31,7 @@ const QHash<QString, QString>& all()
         {QStringLiteral("shield"), QStringLiteral("M12 3l8 3v6c0 5-3.500 8-8 9-4.500-1-8-4-8-9V6zM8.500 12l2.500 2.500 4.500-4.500")},
         {QStringLiteral("person"), QStringLiteral("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.500 20.500a7.500 7.500 0 0 1 15 0")},
         {QStringLiteral("alert"), QStringLiteral("M12 4l9.500 16h-19zM12 10v4.500M12 17.300h.01")},
+        {QStringLiteral("librarycheck"), QStringLiteral("M11 4a7 7 0 1 0 0 14a7 7 0 1 0 0-14zM20.500 20.500l-4.500-4.500M8 11.200l2.200 2.200 4-4.400")},
         {QStringLiteral("jellyfin"), QStringLiteral("M12 2.700C8 2.700 2 14.700 4 18.700c1.300 2.700 14.700 2.700 16 0 2-4-4-16-8-16zM12 9.300c-2 0-4 5.300-3.300 6.700.700 1.300 6 1.300 6.700 0C16 14.700 14 9.300 12 9.300z")},
         {QStringLiteral("guide"), QStringLiteral("M5 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H5zM13 6a2 2 0 0 1 2-2h5v14h-5a2 2 0 0 0-2 2")},
         // Files
