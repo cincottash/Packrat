@@ -6,6 +6,7 @@
 #include "core/Way.h"
 
 #include <QAbstractTableModel>
+#include <QFrame>
 #include <QList>
 #include <QSortFilterProxyModel>
 #include <QString>
