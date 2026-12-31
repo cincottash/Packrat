@@ -16,6 +16,7 @@
 #include "WrapRow.h"
 #include "core/Format.h"
 
+#include <QApplication>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>

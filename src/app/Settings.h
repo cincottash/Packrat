@@ -2,6 +2,7 @@
 // are kept apart, in channels.json.)
 #pragma once
 
+#include "SyncPair.h"
 #include "core/Library.h"
 #include "core/Ssh.h"
 
@@ -120,6 +121,8 @@ struct Settings {
     QString transferMethod = QStringLiteral("rsync");    // rsync (through WSL), sftp
     bool transferRemoveAfter = false;    // take the sent files out of the Ready folder
     QStringList transferLeftCards, transferRightCards;
+    int transferTab = 0;                 // Send Files, Sync Folders
+    QList<SyncPair> syncPairs;           // the pairs of Sync Folders (their cards' order is in boardCards)
 
     std::map<QString, QStringList> boardCards;   // the cards of tabs (CardBoard): "docker_containers/left"...
 

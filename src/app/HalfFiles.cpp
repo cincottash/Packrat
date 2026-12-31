@@ -63,6 +63,14 @@ void HalfFiles::read()
     }
 }
 
+QStringList HalfFiles::paths()
+{
+    read();
+    QStringList l;
+    for (const Half& h : std::as_const(m_all)) l << h.path;
+    return l;
+}
+
 void HalfFiles::save() const
 {
     QJsonArray a;

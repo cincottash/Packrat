@@ -57,6 +57,7 @@ void fields(Settings& s, F&& f)
     f("transfer_from", s.transferFrom);
     f("transfer_target", s.transferTarget);
     f("transfer_server", s.transferServer);
+    f("transfer_tab", s.transferTab);
     f("transfer_to", s.transferTo);
     f("transfer_folder", s.transferFolder);
     f("transfer_method", s.transferMethod);
@@ -245,6 +246,11 @@ bool Settings::load(const QString& path)
         if (!p.name.isEmpty()) servers << p;
     }
     for (const core::SshProfile& p : std::as_const(servers)) core::SshSession::setReadOnly(p.name, p.readOnly);
+    syncPairs.clear();
+    for (const QJsonValue& v : o.value(QLatin1String("sync_pairs")).toArray()) {
+        const SyncPair p = SyncPair::fromJson(v.toObject());
+        if (!p.id.isEmpty() && std::none_of(syncPairs.cbegin(), syncPairs.cend(), [&p](const SyncPair& q) { return q.id == p.id; })) syncPairs << p;
+    }
     pick(transferTarget, {QStringLiteral("server"), QStringLiteral("folder")}, QStringLiteral("server"));
     pick(transferMethod, {QStringLiteral("rsync"), QStringLiteral("sftp")}, QStringLiteral("rsync"));
     // Keep values sane even if the file was edited by hand.
@@ -279,6 +285,9 @@ bool Settings::save(const QString& path) const
         core::SshSession::setReadOnly(p.name, p.readOnly);
     }
     o[QLatin1String("servers")] = list;
+    QJsonArray pairs;
+    for (const SyncPair& p : syncPairs) pairs.append(p.toJson());
+    o[QLatin1String("sync_pairs")] = pairs;
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));

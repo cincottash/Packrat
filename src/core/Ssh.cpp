@@ -988,6 +988,26 @@ bool SshSession::rename(const QString& from, const QString& to, QString* error)
     return true;
 }
 
+bool SshSession::setTime(const QString& path, qint64 seconds, int mode, QString* error)
+{
+    if (!mayChange(error)) return false;
+    LIBSSH2_SFTP* s = sftp(error);
+    if (!s) return false;
+    LIBSSH2_SFTP_ATTRIBUTES a{};
+    a.flags = LIBSSH2_SFTP_ATTR_ACMODTIME;
+    a.atime = a.mtime = static_cast<unsigned long>(qBound<qint64>(0, seconds, 0xffffffffLL));   // (all that SFTP 3 can say)
+    if (mode >= 0) {
+        a.flags |= LIBSSH2_SFTP_ATTR_PERMISSIONS;
+        a.permissions = static_cast<unsigned long>(mode & 07777);
+    }
+    const QByteArray p = path.toUtf8();
+    if (libssh2_sftp_stat_ex(s, p.constData(), unsigned(p.size()), LIBSSH2_SFTP_SETSTAT, &a) != 0) {
+        if (error) *error = sftpError(s, m_session);
+        return false;
+    }
+    return true;
+}
+
 bool SshSession::makeFolder(const QString& path, QString* error)
 {
     if (!mayChange(error)) return false;

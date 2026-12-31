@@ -18,7 +18,8 @@ QString iconOf(const QString& text)
         add("plug", {"Connect", "Start Engine"});
         add("unlink", {"Disconnect"});
         add("refresh", {"Refresh", "Check for New Videos", "Refresh From Disk", "Check Now", "Check for Updates", "Update DuckDNS Now", "Try Failed Videos Again"});
-        add("plus", {"Add a Server", "Add Channel", "Add a VPN", "New Tab", "Open Session", "New Stack", "Add to Ready Folder"});
+        add("plus", {"Add a Server", "Add Channel", "Add a VPN", "New Tab", "Open Session", "New Stack", "Add to Ready Folder", "Add Pair"});
+        add("transfer", {"Compare All"});
         add("close", {"Close Tab", "Close Session", "Clear Status"});
         add("phone", {"Add to Phone"});
         add("cut", {"Cut"});

@@ -1462,10 +1462,10 @@ QList<Seen> seenNow(int paths, const QByteArray& output, qint64* now)
             s.closed = t.at(5).trimmed() != "0";
         } else if (s.type == 'f') {
             const QList<QByteArray> x = t.value(2).split(' ');
-            if (x.size() != 3) continue;
+            if (x.size() < 2) continue;
             s.size = x.at(0).toLongLong();
             s.modified = x.at(1).toLongLong();
-            s.file = QString::fromLatin1(x.at(2).trimmed());
+            s.file = QString::fromLatin1(x.value(2).trimmed());
         }
         l[i] = s;
     }

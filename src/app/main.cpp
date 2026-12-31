@@ -14,6 +14,8 @@
 #include "Settings.h"
 #include "SettingsDialog.h"
 #include "StagingPage.h"
+#include "SyncFolders.h"
+#include "SyncFoldersCompare.h"
 #include "DockerPage.h"
 #include "TailscalePage.h"
 #include "Themes.h"
@@ -376,6 +378,10 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
     // The Tailscale and the Docker page never show the real network or server in a picture, and ask nobody for one.
     for (Page* p : more) {
         if (auto* tp = qobject_cast<TailscalePage*>(p)) tp->showSampleForScreenshot(cli.value(QStringLiteral("tailscale-tab")).toInt());
+        if (auto* xp = qobject_cast<TransferPage*>(p); xp && cli.isSet(QStringLiteral("sync"))) {
+            xp->showTab(TransferPage::SyncTab);
+            xp->sync()->showSample(cli.value(QStringLiteral("sync")) == QLatin1String("compare") ? 1 : 0);
+        }
         if (auto* dp = qobject_cast<DockerPage*>(p)) dp->showSampleForScreenshot(cli.value(QStringLiteral("docker-tab")).toInt());
         if (auto* op = qobject_cast<OverviewPage*>(p)) op->showSampleForScreenshot();
         if (auto* sp = qobject_cast<SpacePage*>(p)) sp->showSampleForScreenshot(cli.value(QStringLiteral("space-tab")).toInt());
@@ -406,6 +412,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
             dlg->show();
             target = dlg;
         }
+        for (SyncCompare* d : w.findChildren<SyncCompare*>()) target = d;
         QTimer::singleShot(250, &w, [&, target, dlg] {
             rc = target->grab().save(out) ? 0 : 1;
             if (rc != 0) fprintf(stderr, "Can't save %s\n", qPrintable(out));
@@ -537,6 +544,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("vpn-state"), QStringLiteral("With --screenshot --page vpn: on, off, signin or missing."), QStringLiteral("state"), QStringLiteral("on")});
     cli.addOption({QStringLiteral("jellyfin"), QStringLiteral("With --screenshot --page jellyfin: home, library/movies, search/keaton, item/The General, users ... or sign-in."), QStringLiteral("place"), QStringLiteral("home")});
     cli.addOption({QStringLiteral("check"), QStringLiteral("With --screenshot --page librarycheck: names, facts, episodes, twice, leftover, subtitles, heavy, ignored, compare, rename or trash."), QStringLiteral("place")});
+    cli.addOption({QStringLiteral("sync"), QStringLiteral("With --screenshot --page transfer: Sync Folders with made-up pairs, or its Compare window (pairs, compare)."), QStringLiteral("what")});
     cli.addOption({QStringLiteral("docker-tab"), QStringLiteral("With --screenshot: the Docker page's tab (0: Containers ... 4: Networks)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("space-tab"), QStringLiteral("With --screenshot: What Takes Up Space's tab (0: Tree View, 1: File View)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("tailscale-tab"), QStringLiteral("With --screenshot: the Tailscale page's tab (0: Machines ... 6: Settings)."), QStringLiteral("number")});

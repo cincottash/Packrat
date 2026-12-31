@@ -22,6 +22,8 @@ The original files are never renamed or moved.
 
 ![The Transfer page: five named files ready to send to the media server with rsync](../.github/readme/transfer.png)
 
+The page has two tabs: **Send Files**, described here, and [Sync Folders](#sync-folders).
+
 Transfer sends the Ready folder to a [saved server](server.md) (rsync through WSL, or SFTP) or to a folder such as a
 mounted share. **Preview** shows what would be sent.
 
@@ -43,3 +45,39 @@ folder. **Send Again** in the right-click menu makes a file count as new.
 - The built-in copy checks the file on the server first. A file that was there already stays in the folder here.
 
 Setting up [key sign-in](server.md#adding-a-server) also gives WSL a copy of the key, for rsync.
+
+## Sync Folders
+
+Sync Folders keeps a folder on this PC and one on a server the same, in both directions or one way. Each pair has a card
+with its folders and its rules:
+
+| Rule | Choices |
+|---|---|
+| **Direction** | **Both Ways**, **PC to Server** or **Server to PC** |
+| **Deletions** | **Never Delete** (at first) or **Move to Trash on the Other Side** |
+| **Changed on Both Sides** | **Keep the Newer** (at first), **Ask Me** or **Keep Both**: the older one gets its date in its name |
+| **When** | **By Hand**, or by itself from every 15 minutes to every Sunday, while Packrat is running |
+
+**Compare…** lists every difference before anything runs: what is new, changed or deleted, and on which side. Each file has
+an arrow for where it goes, and a click changes it. Nothing that deletes is ticked beforehand. **Compare All…** does it for
+every pair in one window. **Edit Pair…**, **Last Report…** and **Remove Pair…** are in the right-click menu of a card.
+
+What was the same after the last sync is remembered, so a deleted file can be told from a new one. In the first sync
+nothing counts as deleted. Files of the same size with different dates are read on both sides to see if they are the same.
+
+So that no file is lost:
+
+- Nothing is written over or deleted for good. What is replaced goes to the Recycle Bin of the PC or to the Trash on the
+  server first. A drive without one keeps the older file beside the new one, with its date in the name.
+- A file is copied under another name, checked, given its date, and only then takes its place. A copy that was cut off is
+  carried on with by the next sync.
+- Nothing runs when a folder can't be reached, its drive isn't mounted, or it is empty although it had files last time.
+- A run by itself that would move more than 20 files or a tenth of the folder to the Trash stops and asks on the page.
+- A file that changes while it is copied waits for the next sync.
+- One way never changes the side the files come from, and never replaces a file that was changed on the other side.
+
+Left alone and named in the list are links, names that Windows can't have, names that differ only in upper and lower case,
+paths of more than 260 letters, and files that are still being downloaded. `Thumbs.db`, `desktop.ini`, `.DS_Store` and
+unfinished downloads are skipped. Empty folders aren't copied.
+
+With a server that is Read Only, only **Server to PC** works.

@@ -17,6 +17,7 @@
 #include "SentFiles.h"
 #include "SshConnection.h"
 #include "StagingPage.h"
+#include "SyncFolders.h"
 #include "Themes.h"
 #include "core/Folders.h"
 #include "core/Format.h"
@@ -27,6 +28,7 @@
 #include "core/Staging.h"
 
 #include <QButtonGroup>
+#include <QTabBar>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -142,11 +144,45 @@ TransferPage::TransferPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     QWidget* right = buildRight();
     h->addWidget(left, 0);
     h->addWidget(right, 1);
-    v->addWidget(columns, 1);
-    v->addWidget(buildBottom());
+    auto* send = new QWidget;
+    auto* sv = new QVBoxLayout(send);
+    sv->setContentsMargins(0, 0, 0, 0);
+    sv->setSpacing(0);
+    sv->addWidget(columns, 1);
+    sv->addWidget(buildBottom());
+    m_sync = new SyncFolders(s, this);
+    m_tabs = new QTabBar;
+    m_tabs->setDrawBase(false);
+    m_tabs->setExpanding(false);
+    m_tabs->setUsesScrollButtons(true);
+    m_tabs->setElideMode(Qt::ElideNone);
+    m_tabs->addTab(QStringLiteral("Send Files"));
+    m_tabs->addTab(QString());
+    nameTabs();
+    auto* top = new QHBoxLayout;
+    top->setContentsMargins(12, 10, 12, 0);
+    top->addWidget(m_tabs);
+    v->addLayout(top);
+    m_stack = new QStackedWidget;
+    m_stack->addWidget(send);
+    m_stack->addWidget(m_sync);
+    v->addWidget(m_stack, 1);
+    m_tabs->setCurrentIndex(qBound(0, s.transferTab, 1));
+    m_stack->setCurrentIndex(m_tabs->currentIndex());
+    connect(m_tabs, &QTabBar::currentChanged, this, [this](int i) {
+        m_stack->setCurrentIndex(i);
+        m_s.transferTab = i;
+        saveSettingsSoon();
+    });
+    connect(m_sync, &SyncFolders::changed, this, &TransferPage::saveSettingsSoon);
+    connect(m_sync, &SyncFolders::serversWanted, this, &TransferPage::serversWanted);
+    connect(m_sync, &SyncFolders::stateChanged, this, [this] {
+        nameTabs();
+        emit statusChanged();
+    });
     buildMenu();
     new FileDrop(this, [this](const QPoint& at, const QStringList& paths) {
-        if (m_running || paths.size() != 1 || !QFileInfo(paths.first()).isDir() || FileDrop::on(this, m_onServer).contains(at)) return QRect();
+        if (m_tabs->currentIndex() != SendFiles || m_running || paths.size() != 1 || !QFileInfo(paths.first()).isDir() || FileDrop::on(this, m_onServer).contains(at)) return QRect();
         if (overSendTo(at)) return fieldAt(m_to, m_toBrowse);
         const QRect from = fieldAt(m_from, m_fromBrowse);
         return from.isEmpty() ? FileDrop::on(this, m_filesCard) : from;
@@ -459,6 +495,15 @@ void TransferPage::buildMenu()
     m_menu->addAction(QStringLiteral("&Preview"), this, [this] { start(true, false); });
     m_menu->addAction(QStringLiteral("&Start Transfer"), this, [this] { start(false, true); })->setShortcut(QKeySequence(QStringLiteral("Ctrl+Return")));
     m_menu->addAction(QStringLiteral("S&top Transfer"), this, &TransferPage::stop);
+    m_menu->addSeparator();
+    m_menu->addAction(QStringLiteral("&Add Pair…"), this, [this] {
+        showTab(SyncTab);
+        m_sync->addPair();
+    })->setToolTip(QStringLiteral("Two folders for Sync Folders, one on this PC and one on a server."));
+    m_menu->addAction(QStringLiteral("&Compare All…"), this, [this] {
+        showTab(SyncTab);
+        m_sync->compareAll();
+    });
     // Greyed-out commands say why (hovered); they work again when the menu closes.
     connect(m_menu, &QMenu::aboutToShow, this, [this] {
         const QList<QAction*> a = m_menu->actions();
@@ -469,6 +514,9 @@ void TransferPage::buildMenu()
                             m_running ? running : m_method->currentData().toString() != QLatin1String("rsync") ? m_previewBtn->toolTip() : startWhy);
         menus::setAvailable(a.at(2), m_startBtn->isEnabled(), startWhy);
         menus::setAvailable(a.at(3), m_stopBtn->isEnabled(), QStringLiteral("Nothing is being sent."));
+        menus::setAvailable(a.at(5), !m_s.servers.isEmpty(), QStringLiteral("Add a server first."), a.at(5)->toolTip());
+        const QString none = m_sync->whyNotAll();
+        menus::setAvailable(a.at(6), none.isEmpty(), none, QStringLiteral("Lists what differs in every pair of Sync Folders."));
     });
 }
 
@@ -554,6 +602,16 @@ void TransferPage::applyLook()
         m_fileModel->item(i, 2)->setText(QString());
         setStatus(i, st, tip);
     }
+    m_sync->applyLook();
+}
+
+void TransferPage::showTab(int tab) { m_tabs->setCurrentIndex(qBound(0, tab, m_tabs->count() - 1)); }
+
+void TransferPage::nameTabs()
+{
+    const int n = m_sync->count();
+    const QString text = n > 0 ? QStringLiteral("Sync Folders %1").arg(core::fmt::count(n)) : QStringLiteral("Sync Folders");
+    if (m_tabs->tabText(SyncTab) != text) m_tabs->setTabText(SyncTab, text);
 }
 
 QString TransferPage::source() const
@@ -596,6 +654,7 @@ void TransferPage::serversChanged()
     m_s.transferServer = m_serverCombo->currentData().toString();
     markKnown();
     updateButtons();
+    m_sync->serversChanged();
 }
 
 void TransferPage::listFiles()
@@ -1537,32 +1596,40 @@ void TransferPage::done(bool ok, const QString& message, bool dryRun)
 
 QList<Page::Doing> TransferPage::doing() const
 {
-    if (!m_running || m_dryRun) return {};
-    return {{QStringLiteral("Transfer"), m_sending.isEmpty() ? QStringLiteral("Starting") : m_sending.section(QLatin1Char('/'), -1), m_bar->value() / 100.0, m_speed}};
+    if (!m_running || m_dryRun) return m_sync->doing();
+    return QList<Doing>{{QStringLiteral("Transfer"), m_sending.isEmpty() ? QStringLiteral("Starting") : m_sending.section(QLatin1Char('/'), -1), m_bar->value() / 100.0, m_speed}} + m_sync->doing();
 }
 
 QString TransferPage::badge() const { const int n = waiting(); return n > 0 ? core::fmt::count(n) : QString(); }
-QString TransferPage::statusText() const { return m_running ? (m_dryRun ? QStringLiteral("● Previewing") : QStringLiteral("● Sending")) : QStringLiteral("● Ready"); }
-QString TransferPage::statusTone() const { return m_running ? QStringLiteral("busy") : QStringLiteral("ok"); }
+QString TransferPage::statusText() const
+{
+    if (m_running) return m_dryRun ? QStringLiteral("● Previewing") : QStringLiteral("● Sending");
+    return m_sync->busy() ? m_sync->statusText() : QStringLiteral("● Ready");
+}
+QString TransferPage::statusTone() const { return m_running || m_sync->busy() ? QStringLiteral("busy") : QStringLiteral("ok"); }
 void TransferPage::setActivityShown(bool shown) { m_cards->setOpen(kActivity, shown); }
 bool TransferPage::activityShown() const { return m_cards->isOpen(kActivity); }
 void TransferPage::resetView()
 {
     m_cards->resetView();
     m_files->resetColumns();   // widths, order and sort as at the start; File fills the list again
+    m_sync->resetView();
 }
-void TransferPage::selectAll() { m_files->selectAll(); }
+void TransferPage::selectAll() { if (m_tabs->currentIndex() == SendFiles) m_files->selectAll(); }
 void TransferPage::saveState() { m_files->keepState(); }
 
 std::optional<Page::Unfinished> TransferPage::unfinished()
 {
+    if (!m_running && m_sync->running()) return Unfinished{QStringLiteral("Stop the sync and quit?"), QStringLiteral("What's copied stays, and the next sync carries on where this one ended.")};
     if (!m_running) return std::nullopt;
+    if (m_sync->running()) return Unfinished{QStringLiteral("Stop the transfer and the sync, and quit?"), QStringLiteral("The next runs carry on where they stopped.")};
     return Unfinished{QStringLiteral("Stop the transfer and quit?"), QStringLiteral("The next run carries on where it stopped.")};
 }
 
 void TransferPage::stopForQuit()
 {
     if (m_running) stop();
+    m_sync->stopAll();
 }
 
 void TransferPage::log(const QString& text, bool detailed)

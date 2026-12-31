@@ -33,6 +33,7 @@ public:
     std::optional<Half> ofLink(const QString& path);        // also under another name of the same file (the Ready folder's)
     QString why(const Half& h) const;                       // for a tip: how far it is, and what to do
     bool isEmpty() { read(); return m_all.isEmpty(); }
+    QStringList paths();                                    // of all of them (Sync Folders leaves them alone)
 
 signals:
     void changed();                                         // other files than before are half
