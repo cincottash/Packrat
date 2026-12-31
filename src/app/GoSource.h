@@ -28,7 +28,7 @@ struct GoEntry {
     QString keys = {};                  // its shortcut: "Ctrl+M"
     QString whyNot = {};                // it can't be used now, and why, as a sentence: grey, with this instead of the detail
     int likely = 0;                     // 0 to 50: comes before others that fit as well
-    bool main = false;                  // comes before others that fit a little better too: the pages, before their tabs
+    bool chief = false;                  // comes before others that fit a little better too: the pages, before their tabs
     std::function<void()> run = {};     // Enter. The page it came from is shown first
     std::function<void()> inFiles = {}; // Ctrl+Enter: shown in Files, if it is something there
     QString page = {};                  // the page that is shown first; filled in for what a page gives

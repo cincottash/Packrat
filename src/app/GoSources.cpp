@@ -92,7 +92,7 @@ void GoWindow::goEntries(QList<GoEntry>& to) const
         if (!a) continue;                                            // (the page of a film)
         const QString tone = p->statusTone();
         const bool tells = tone == QLatin1String("warn") || tone == QLatin1String("busy") || tone == QLatin1String("err");
-        to << E{.group = E::Pages, .id = q("page/") + p->key(), .title = p->title(), .detail = tells ? quietly(p->statusText()) : QString(), .also = p->key(), .icon = p->key(), .likely = 20, .main = true, .run = [a] { a->trigger(); }};
+        to << E{.group = E::Pages, .id = q("page/") + p->key(), .title = p->title(), .detail = tells ? quietly(p->statusText()) : QString(), .also = p->key(), .icon = p->key(), .likely = 20, .chief = true, .run = [a] { a->trigger(); }};
     }
     // The commands of the page shown come first, then the window's, then those of the other pages.
     auto* shown = qobject_cast<Page*>(w.m_stack->currentWidget());

@@ -307,7 +307,7 @@ int Index::add(const Name& n)
     r.group = n.group;
     r.likely = std::clamp(n.likely, 0, 99);
     r.off = n.off;
-    r.main = n.main;
+    r.chief = n.chief;
     m_rows.push_back(r);
     m_titles.push_back(n.title);
     return int(m_rows.size()) - 1;
@@ -371,9 +371,9 @@ QList<Group> Index::find(const QString& typed, int most, int alone, int only) co
         Scored s{int(i), fit, 0};
         // What can't be used now counts as if it fitted one step less well.
         s.score = (fit >= Inside ? 1 : 0);
-        s.score = s.score * 16 + (r.off ? std::max(0, fit - 1) : r.main && fit >= Inside ? std::min(int(Whole), fit + 1) : fit);
+        s.score = s.score * 16 + (r.off ? std::max(0, fit - 1) : r.chief && fit >= Inside ? std::min(int(Whole), fit + 1) : fit);
         s.score = s.score * 2 + (r.off ? 0 : 1);
-        s.score = s.score * 512 + std::min(511, sum * 8 / int(words.size()) + (r.main && fit < Whole ? 8 : 0));
+        s.score = s.score * 512 + std::min(511, sum * 8 / int(words.size()) + (r.chief && fit < Whole ? 8 : 0));
         s.score = s.score * 100 + r.likely;
         s.score = s.score * 512 + (511 - std::min<int>(511, r.titleSize));   // the shorter name is the likelier one
         found[g].push_back(s);

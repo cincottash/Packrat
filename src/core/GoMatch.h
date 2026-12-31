@@ -30,7 +30,7 @@ struct Name {
     QString detail;           // shown beside it: a further word may be from here ("refresh docker")
     int likely = 0;           // 0 to 99: used lately, or on the page shown; decides between two that fit alike
     bool off = false;         // can't be used now: after those that can
-    bool main = false;        // one that is meant more often than the others of its group: counts as if it fitted one step better
+    bool chief = false;        // one that is meant more often than the others of its group: counts as if it fitted one step better
 };
 
 struct Hit {
@@ -62,7 +62,7 @@ private:
         quint64 letters = 0;                       // which ones the title and `also` have: most names are passed over by this alone
         quint64 more = 0;                          // ... and the detail
         int group = 0, likely = 0;
-        bool off = false, main = false;
+        bool off = false, chief = false;
     };
     struct Word;
     struct Scored;

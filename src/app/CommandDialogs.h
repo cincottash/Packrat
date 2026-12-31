@@ -9,6 +9,7 @@
 #include <QHash>
 #include <QMap>
 #include <QWidget>
+#include <QTimer>
 
 #include <functional>
 
