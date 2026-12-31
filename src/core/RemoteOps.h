@@ -53,8 +53,12 @@ bool parseFolderSize(const QString& output, qint64* bytes);
 // Each item to its full new path (from, to), only where nothing is there at that moment: a file that came since the
 // folder was listed is never written over. `over`: the new paths the user chose Replace for; a folder onto a folder of
 // that name is merged into it. Prints "FAIL\t<from>" for each that didn't work; exit code 1 then.
-QString copyPairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over = {});
-QString movePairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over = {});
+// What Replace takes away is in the Trash afterwards (parseTrashed): the item itself, or for a merge one item "<folder>
+// (Replaced Files)" with all of them. A drive without a Trash: nothing is replaced, except with forGood (that was agreed to).
+QString copyPairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over = {}, bool forGood = false);
+QString movePairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over = {}, bool forGood = false);
+// Only looks: prints "TRASH\t1" when what is in this folder can go to a Trash.
+QString hasTrashCommand(const QString& folder);
 // What a copy or a move comes to, looked up before it starts: whether it stays on the same drive (a move is only a new
 // name then), how much the items hold, and the room where they go. -1: not known.
 struct Room {
@@ -130,6 +134,10 @@ struct Rights {
 // With everything inside (recursive), "run" is given to folders and programs only, never to a plain file.
 QString chmodCommand(const QStringList& paths, const Rights& r, bool recursive);
 QString chownCommand(const QStringList& paths, const QString& owner, const QString& group, bool recursive);
+// The rights and owners as they are, and the command that gives them back (empty: more items than kRightsKept).
+inline constexpr int kRightsKept = 3000;
+QString rightsNowCommand(const QStringList& paths, bool recursive);
+QString rightsBackCommand(const QByteArray& now);
 QString modeText(int mode, bool isDir);                            // 0755 -> "rwxr-xr-x" (with d first for a folder)
 
 // ---- Search below a folder ----

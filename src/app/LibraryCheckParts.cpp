@@ -1151,15 +1151,15 @@ void CompareView::show()
         m_grid->addWidget(l, row, 0);
         return l;
     };
-    // One row of facts; best: which of them is the better one there (-1: neither).
+    // One row of facts; best: which of them are the better ones there (none: all are alike).
     using Sign = QPair<QString, QString>;                        // an icon and its color
-    const auto facts = [&](const QString& name, const std::function<QString(const Version&)>& text, int best = -1, const std::function<Sign(const Version&)>& signs = {}) {
+    const auto facts = [&](const QString& name, const std::function<QString(const Version&)>& text, const QSet<int>& best = {}, const std::function<Sign(const Version&)>& signs = {}) {
         QStringList l;
         for (const Version& v : all) l << text(v);
         if (std::all_of(l.cbegin(), l.cend(), [](const QString& t) { return t.isEmpty(); })) return;
         label(name);
         for (int i = 0; i < all.size(); ++i) {
-            const Sign sign = l.at(i).isEmpty() ? Sign() : signs ? signs(all.at(i)) : i == best ? Sign(q("check"), q("ok")) : Sign();
+            const Sign sign = l.at(i).isEmpty() ? Sign() : signs ? signs(all.at(i)) : best.contains(i) ? Sign(q("check"), q("ok")) : Sign();
             auto* t = new pathcells::SignLabel;
             t->setText(l.at(i).isEmpty() ? QStringLiteral("–") : l.at(i));
             t->setTextFormat(Qt::PlainText);
@@ -1172,14 +1172,13 @@ void CompareView::show()
         }
         ++row;
     };
-    const auto most = [&](const std::function<double(const Version&)>& of) {      // the one that has more of it; -1: alike
-        int best = 0;
-        bool alike = true;
-        for (int i = 1; i < all.size(); ++i) {
-            alike = alike && of(all.at(i)) == of(all.at(0));
-            if (of(all.at(i)) > of(all.at(best))) best = i;
-        }
-        return alike ? -1 : best;
+    const auto most = [&](const std::function<double(const Version&)>& of) {      // those that have the most of it; none: alike
+        double top = 0;
+        for (const Version& v : all) top = qMax(top, of(v));
+        QSet<int> best;
+        for (int i = 0; i < all.size(); ++i)
+            if (of(all.at(i)) == top) best << i;
+        return best.size() == all.size() ? QSet<int>() : best;
     };
     label(q("Keep"))->setContentsMargins(0, 16, 0, 0);
     for (int i = 0; i < all.size(); ++i) {
@@ -1199,13 +1198,13 @@ void CompareView::show()
     facts(q("Sound"), sound, most([](const Version& v) { return double(channels(v)); }));
     facts(q("Subtitles"), subtitles, most([](const Version& v) { const QString t = subtitles(v); return t.isEmpty() || t == QLatin1String("None") ? 0.0 : 1.0 + double(t.count(QLatin1Char(','))); }));
     const auto cutOff = [&](const Version& v) { return core::check::muchShorter(v, all); };
-    facts(q("Length"), [&](const Version& v) { return v.ticks <= 0 ? QString() : core::jelly::clock(v.ticks) + (cutOff(v) ? q(", much shorter: not the whole film?") : QString()); }, -1,
+    facts(q("Length"), [&](const Version& v) { return v.ticks <= 0 ? QString() : core::jelly::clock(v.ticks) + (cutOff(v) ? q(", much shorter: not the whole film?") : QString()); }, {},
           [&](const Version& v) { return cutOff(v) ? Sign(q("alert"), q("warn")) : Sign(); });
     facts(q("Added"), [](const Version& v) { return v.added.isValid() ? QLocale(QLocale::English).toString(v.added.toLocalTime().date(), q("MMMM d, yyyy")) : QString(); });
     facts(q("Plays on Most Devices"), [](const Version& v) {
         const QString h = heavyText(v);
         return v.streams.isEmpty() ? QString() : h.isEmpty() ? q("Yes, as it is") : QStringLiteral("Has to be converted: %1").arg(h);
-    }, -1, [](const Version& v) { return v.streams.isEmpty() ? Sign() : heavyText(v).isEmpty() ? Sign(q("check"), q("ok")) : Sign(q("refresh"), q("warn")); });
+    }, {}, [](const Version& v) { return v.streams.isEmpty() ? Sign() : heavyText(v).isEmpty() ? Sign(q("check"), q("ok")) : Sign(q("refresh"), q("warn")); });
     m_grid->setRowMinimumHeight(row, 2);                         // the panels go on a little below the last fact
     for (int i = 0; i < all.size(); ++i) {
         m_grid->addWidget(m_panels.at(i), 0, i + 1, row + 1, 1);

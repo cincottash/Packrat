@@ -296,12 +296,12 @@ void LibraryCheckPage::keepOne()
     }
     const QString kept = f.versions.at(keep).path();
     auto* d = new ListDialog(ListDialog::Trash, n == 1 ? q("Move 1 File to the Trash?") : QStringLiteral("Move %1 Files to the Trash?").arg(n), QStringLiteral("Move %1 to Trash").arg(n),
-                             QStringLiteral("“%1” stays where it is. This is everything that will be moved to the Trash of %2.").arg(nameOf(kept), m_checker->server()), lines,
+                             QStringLiteral("“%1” in %2 stays where it is. This is everything that will be moved to the Trash of %3.").arg(nameOf(kept), shown(kept), m_checker->server()), lines,
                              QStringLiteral("%1 to the Trash, %2  ·  nothing is deleted for good").arg(files(n), core::fmt::size(size)), m_s, this);
     connect(d, &QDialog::accepted, this, [this, f, keep, kept] {
         whenConnected([this, f, keep, kept] {
             m_checker->versionsToTrash(f, keep, [this, kept](const LibraryChecker::Outcome& o) {
-                told(o, o.done == 0 ? q("Nothing was moved.") : QStringLiteral("“%1” is kept, the other one is in the Trash.").arg(nameOf(kept)), q("Move to Trash"), [this, o] { undoTrash(o); });
+                told(o, o.done == 0 ? q("Nothing was moved.") : QStringLiteral("“%1” is kept, the other %2 in the Trash.").arg(nameOf(kept), o.done == 1 ? q("one is") : q("ones are")), q("Move to Trash"), [this, o] { undoTrash(o); });
                 showStayed(o, q("Some Stayed Where They Are"), q("Nothing happened to these."));
             });
         });

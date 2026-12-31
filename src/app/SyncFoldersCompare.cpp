@@ -438,7 +438,10 @@ QString CompareModel::about(int at) const
     case Do::KeepBoth: s = QStringLiteral("Both are kept: the older one is called %1 then.").arg(r.dated.section(QLatin1Char('/'), -1)); break;
     case Do::TrashServer: s = QStringLiteral("It was deleted on this PC, so it goes to %1.").arg(trash); break;
     case Do::TrashPc: s = QStringLiteral("It was deleted on %1, so it goes to %2.").arg(server, bin); break;
-    case Do::Ask: s = QStringLiteral("Both were changed. Nothing is copied until an arrow is chosen."); break;
+    case Do::Ask:
+        s = r.pc && r.server && qAbs(r.pc->time - r.server->time) <= 2 ? QStringLiteral("Both were changed at the same time, so neither is the newer one. Nothing is copied until an arrow is chosen.")
+                                                                               : QStringLiteral("Both were changed. Nothing is copied until an arrow is chosen.");
+        break;
     case Do::Skip: s = QStringLiteral("Nothing happens to it."); break;
     }
     if (d != Do::Skip && d != Do::Ask && !m_c->tick.at(ref.index)) s = QStringLiteral("Not ticked. If it is: ") + s;

@@ -588,14 +588,20 @@ void PlayerBox::mouseReleaseEvent(QMouseEvent* e)
         return;
     }
     if (std::exchange(m_toggled, false)) return;              // the second click of a double-click
-    if (rect().contains(e->position().toPoint()) && (m_p.step() == Player::Playing)) m_p.toggle();
+    m_paused.reset();
+    if (rect().contains(e->position().toPoint()) && m_p.step() == Player::Playing) {
+        m_paused = m_p.paused();
+        m_p.toggle();
+    }
 }
 
 void PlayerBox::mouseDoubleClickEvent(QMouseEvent* e)
 {
     if (e->button() != Qt::LeftButton || m_shape == Corner) return;
     m_toggled = true;
-    if (m_p.step() == Player::Playing) m_p.toggle();          // the first click paused it (or let it go on)
+    // The first click paused it (or let it go on): as it was before. (Not another toggle: the player hears of the first one
+    // only a moment later.)
+    if (m_p.step() == Player::Playing && m_paused) m_p.setPaused(*m_paused);
     m_p.setFull(!m_p.isFull());
 }
 

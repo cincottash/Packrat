@@ -1055,7 +1055,7 @@ void LibraryCheckPage::showBottom()
                 break;
             }
             case Kind::Twice:
-                button(m_main, q("Compare…"), all == 0 ? none : QString(), q("Shows the two files of a film beside each other."));
+                button(m_main, q("Compare…"), all == 0 ? none : QString(), q("Shows the files of a film beside each other."));
                 break;
             case Kind::LeftOver:
                 button(m_main, n > 0 ? QStringLiteral("Move %1 to Trash…").arg(count) : q("Move to Trash…"), change, q("Shows every one of them first. They can be put back from the Trash."));
@@ -1083,7 +1083,7 @@ void LibraryCheckPage::showBottom()
         const Finding* f = m_compare->film();
         const QString name = f ? versionNames(f->versions).value(m_compare->keep()) : QString();
         const QString none = f ? QString() : q("No film is here twice.");
-        button(m_second, q("Keep Both"), !none.isEmpty() ? none : busy ? locked : QString(), q("Nothing is moved, and this film isn't listed here any more. Ignored has it."));
+        button(m_second, f && f->versions.size() > 2 ? q("Keep All") : q("Keep Both"), !none.isEmpty() ? none : busy ? locked : QString(), q("Nothing is moved, and this film isn't listed here any more. Ignored has it."));
         const QString one = f && !f->why.isEmpty() && f->size == 0 ? f->why : QString();
         button(m_main, name.isEmpty() ? q("Keep the Chosen One…") : QStringLiteral("Keep %1…").arg(name), !none.isEmpty() ? none : !locked.isEmpty() ? locked : one, q("Shows first what goes to the Trash."));
         text = f && f->versions.size() > 2 ? q("The other ones can be put back from the Trash.") : q("The other one can be put back from the Trash.");
@@ -1120,7 +1120,7 @@ QString LibraryCheckPage::statusText() const
     case LibraryChecker::Fetching: return QStringLiteral("● Getting Subtitles");
     case LibraryChecker::Idle: break;
     }
-    if (m_converts->active() > 0) return QStringLiteral("● Converting");
+    if (const core::convert::State* s = m_converts->active() > 0 ? m_converts->current() : nullptr; s && !s->paused) return QStringLiteral("● Converting");   // (paused: Jobs beside it says so)
     if (!m_checker->isChecked()) return QStringLiteral("● Not Checked Yet");
     const int n = m_checker->attention();
     return n == 0 ? QStringLiteral("● All Fine") : n == 1 ? QStringLiteral("● 1 Needs Attention") : QStringLiteral("● %1 Need Attention").arg(core::fmt::count(n));

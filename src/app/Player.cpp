@@ -304,6 +304,11 @@ void Player::toggle()
     if (m_engine && m_step == Playing) m_engine->setPaused(!m_engine->paused());
 }
 
+void Player::setPaused(bool on)
+{
+    if (m_engine && m_step == Playing) m_engine->setPaused(on);
+}
+
 void Player::skip(double seconds)
 {
     if (m_step == Playing || (m_step == Over && seconds < 0)) seek(at() + seconds);

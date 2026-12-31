@@ -312,12 +312,14 @@ private:
     QString pathOf(const core::RemoteEntry& e) const;         // the entry's full path (search results hold a relative one)
     struct Before {                                           // looked up before a copy or an upload
         bool ok = false, sameDrive = false, small = false;
+        bool trash = true;                                    // what is replaced there can go to a Trash
         QString why;
         QHash<QString, core::RemoteEntry> there;              // what is in the folder, by name
         QHash<QString, core::RemoteEntry> coming;             // the items, by path
         qint64 bytes = 0;
     };
-    void lookBefore(const QStringList& sources, const QString& destFolder, std::function<void(const Before&)> done);
+    // names: what the items are called; when one is taken there, the drive's Trash is looked for too.
+    void lookBefore(const QStringList& sources, const QStringList& names, const QString& destFolder, std::function<void(const Before&)> done);
     // begun: called when it starts (not when it was cancelled, or there was nothing to do).
     void transferItems(const QStringList& sources, const QString& destFolder, bool move, std::function<void()> begun = {});
     void uploadLocal(const QStringList& localPaths, const QString& destFolder);
@@ -326,7 +328,7 @@ private:
                     std::function<void(const QStringList& localPaths, const QStringList& errors)> done, bool quiet = false, bool quick = false);
     QStringList downloadForDrag(const QStringList& paths, const QSet<QString>& folders);   // blocking: the drop on Windows waits for it
     void dropOnFolder(const QMimeData* data, Qt::DropAction action, const QString& folder);
-    QList<Conflict> askConflicts(const QList<Clash>& clashes, const QString& folder, const QString& from);   // empty: Cancel
+    QList<Conflict> askConflicts(const QList<Clash>& clashes, const QString& folder, const QString& from, bool trash);   // empty: Cancel
     // What's wrong with a new name in that folder, for the window that asks for it.
     std::function<QString(const QString&)> takenHere(const QString& folder) const;
     bool renameTo(const QList<QPair<QString, QString>>& pairs, const Picked& was, std::function<void(bool ok)> done = {});
@@ -448,12 +450,13 @@ private:
     } m_clip;
     QSet<QString> m_clipDirs;                                 // paths known to be folders (cut, copied or dragged)
     struct UndoStep {
-        enum Kind { Rename, Move, Copy, Trash, Created } kind;
+        enum Kind { Rename, Move, Copy, Trash, Created, Restored, Rights } kind;
         QList<QPair<QString, QString>> pairs;                 // Rename, Move, Copy: (from, to)
-        QStringList paths;                                    // Trash, Created
+        QStringList paths;                                    // Trash, Created, Restored, Rights
         QString text;                                         // "Move of 3 items"
-        int replaced = 0;                                     // what was there before is gone: those can't be undone
-        QList<core::remote::TrashItem> trashed = {};          // Trash: where they are in it
+        int replaced = 0;                                     // went into what was there already: those can't be undone
+        QList<core::remote::TrashItem> trashed = {};          // where they are in the Trash (Move, Copy, Created: what was replaced)
+        QString command = {};                                 // Rights: gives back the old ones; empty: too many, can't be undone
     };
     QList<UndoStep> m_undo;
     QString m_undoFor;                                        // the server the steps belong to

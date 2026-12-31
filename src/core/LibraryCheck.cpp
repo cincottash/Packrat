@@ -768,6 +768,8 @@ private:
         }
         for (Group& g : groups) {
             if (g.versions.size() < 2) continue;
+            for (Version& v : g.versions)                     // (a file that was replaced since Jellyfin's last scan: as large as it is now)
+                if (const int i = v.paths.size() == 1 ? fileAt(v.path()) : -1; i >= 0 && file(i).type == 'f' && file(i).size > 0) v.size = file(i).size;
             Finding f;
             f.kind = Kind::Twice;
             f.id = idOf(Kind::Twice, g.id);

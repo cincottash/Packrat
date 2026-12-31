@@ -1267,6 +1267,7 @@ bool SshSession::download(const QString& remote, const QString& local, const std
     }, error);
     const bool written = out.flush();
     const QString why = out.errorString();
+    if (info.modified.isValid()) out.setFileTime(info.modified, QFileDevice::FileModificationTime);   // (its date comes with it, as with any copy)
     out.close();
     if (!ok) return false;
     if (!written || done < info.size) {   // never the real name for a part of it

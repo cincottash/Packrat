@@ -752,7 +752,7 @@ void LibraryChecker::versionsToTrash(const Finding& film, int keepOne, Then then
             all += s.size;
             go << f;
         }
-        if (size > 0 && all != size) return refuse(q("A file has changed since the check, so nothing was moved. Check again."));
+        if (size > 0 && all != size) return refuse(q("A file has changed since the check, so nothing was moved. Check again: then its new size is shown."));
         toTrash(go, std::move(then));
     });
 }
