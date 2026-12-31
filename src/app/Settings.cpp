@@ -59,6 +59,10 @@ void fields(Settings& s, F&& f)
     f("transfer_target", s.transferTarget);
     f("transfer_server", s.transferServer);
     f("transfer_tab", s.transferTab);
+    f("staging_tab", s.stagingTab);
+    f("way_show", s.wayShow);
+    f("way_before_hidden", s.wayBeforeHidden);
+    f("way_table_state", s.wayTableState);
     f("transfer_to", s.transferTo);
     f("transfer_folder", s.transferFolder);
     f("transfer_method", s.transferMethod);
@@ -282,6 +286,8 @@ bool Settings::load(const QString& path)
     pick(afterDownload, {QStringLiteral("nothing"), QStringLiteral("quit"), QStringLiteral("sleep"), QStringLiteral("shutdown")}, d.afterDownload);
     pick(stagingShow, {QStringLiteral("all"), QStringLiteral("needs"), QStringLiteral("ready"), QStringLiteral("done"), QStringLiteral("clash"),
                        QStringLiteral("sent"), QStringLiteral("out"), QStringLiteral("half")}, d.stagingShow);
+    pick(wayShow, {QStringLiteral("today"), QStringLiteral("look"), QStringLiteral("way"), QStringLiteral("arrived"), QStringLiteral("out"), QStringLiteral("before")}, d.wayShow);
+    stagingTab = qBound(0, stagingTab, 1);
     consoleTextSize = qBound(7, consoleTextSize, 28);
     pick(torrentsShow, {QStringLiteral("all"), QStringLiteral("downloading"), QStringLiteral("done"), QStringLiteral("paused")}, d.torrentsShow);
     return true;
@@ -335,6 +341,7 @@ void Settings::resetView()
     speedAverageSeconds = d.speedAverageSeconds;
     uploadedRange = d.uploadedRange;
     stagingShow = d.stagingShow;
+    wayShow = d.wayShow;
     torrentsShow = d.torrentsShow;
     consoleTextSize = d.consoleTextSize;
 }
@@ -354,7 +361,7 @@ bool Settings::resetLayout()
         one.second.clear();
     }
     // The lists' own states (also kept when nothing was dragged, so they don't count as a change).
-    for (QByteArray* state : {&tableState, &stagingTableState, &serverTableState, &filesSplit, &filesInnerSplit, &torrentsTableState,
+    for (QByteArray* state : {&tableState, &stagingTableState, &wayTableState, &serverTableState, &filesSplit, &filesInnerSplit, &torrentsTableState,
                               &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState, &ownVpnsTableState,
                               &tailscaleMachinesTableState, &tailscaleServicesTableState, &tailscaleUsersTableState, &tailscaleLogTableState,
                               &tailscaleKeysTableState, &dockerContainersTableState, &dockerStacksTableState, &dockerImagesTableState,

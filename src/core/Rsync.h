@@ -21,6 +21,8 @@ struct Options {
     // Written once more, also what is there with the same size and date. The file there is only replaced once the new one is
     // complete: what is half-sent waits in a folder of its own beside it.
     bool again = false;
+    // What is there under a file's name stays as it is, whatever it is, and what is half-sent waits in a folder of its own too.
+    bool keepThere = false;
     QStringList only;          // these files and no others; their names go to rsync's input (onlyList)
 };
 QByteArray onlyList(const Options& o);

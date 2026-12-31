@@ -30,6 +30,8 @@
 #include "LibraryCheckPage.h"
 #include "VpnPage.h"
 #include "VpnView.h"
+#include "WayRunner.h"
+#include "WayView.h"
 #include "YouTubePage.h"
 #include "core/SampleEngine.h"
 #include "core/Ssh.h"
@@ -205,6 +207,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         return j;
     });
     QObject::connect(overview, &OverviewPage::watchingWanted, jellyfin, &JellyfinPage::lookForOverview);
+    staging->way()->setPages(transfer, torrents, &jellyfin->client());
     auto* checks = new LibraryCheckPage(s);
     checks->setJellyfin(&jellyfin->client());
     checks->setInUse([server, docker, &s](const QString& name) { return (server->isConnected() && s.currentServer == name) || (docker->isConnected() && s.dockerServer == name); });
@@ -407,6 +410,10 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
         }
     }
     w.resize(width, height);
+    if (cli.isSet(QStringLiteral("way"))) {
+        stagingPage->showTab(StagingPage::WayTab);
+        stagingPage->wayView()->showSample(cli.value(QStringLiteral("way")) == QLatin1String("start"));
+    }
     // The Tailscale and the Docker page never show the real network or server in a picture, and ask nobody for one.
     for (Page* p : more) {
         if (auto* tp = qobject_cast<TailscalePage*>(p)) tp->showSampleForScreenshot(cli.value(QStringLiteral("tailscale-tab")).toInt());
@@ -581,6 +588,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("vpn-state"), QStringLiteral("With --screenshot --page vpn: on, off, signin or missing."), QStringLiteral("state"), QStringLiteral("on")});
     cli.addOption({QStringLiteral("jellyfin"), QStringLiteral("With --screenshot --page jellyfin: home, library/movies, search/keaton, item/The General, users ... or sign-in."), QStringLiteral("place"), QStringLiteral("home")});
     cli.addOption({QStringLiteral("check"), QStringLiteral("With --screenshot --page librarycheck: names, facts, episodes, twice, leftover, subtitles, heavy, ignored, compare, rename, trash, convert, convertall, converting, findsubtitles or findall."), QStringLiteral("place")});
+    cli.addOption({QStringLiteral("way"), QStringLiteral("With --screenshot --page staging: On the Way to Jellyfin with made-up files, or as it is the first time (files, start)."), QStringLiteral("what")});
     cli.addOption({QStringLiteral("sync"), QStringLiteral("With --screenshot --page transfer: Sync Folders with made-up pairs, or its Compare window (pairs, compare)."), QStringLiteral("what")});
     cli.addOption({QStringLiteral("docker-tab"), QStringLiteral("With --screenshot: the Docker page's tab (0: Containers ... 4: Networks)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("space-tab"), QStringLiteral("With --screenshot: What Takes Up Space's tab (0: Tree View, 1: File View)."), QStringLiteral("number")});

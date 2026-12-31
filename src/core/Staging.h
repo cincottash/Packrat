@@ -9,6 +9,7 @@
 
 #include "ReleaseName.h"
 
+#include <QDateTime>
 #include <QHash>
 #include <QJsonObject>
 #include <QList>
@@ -28,6 +29,16 @@ struct StagedFile {
     QStringList subtitles;  // subtitle files that belong to it (absolute)
     bool half = false;      // the file itself says that it isn't complete (Unfinished.h)
 };
+
+// The same files by their names, sizes and times alone: quick enough to be asked every few seconds.
+struct StagedName {
+    QString path;           // absolute
+    QString name;           // inside the staging folder, with "/", without a half download's ending
+    qint64 bytes = 0;
+    QDateTime modified;
+    bool half = false;      // its name says so
+};
+QList<StagedName> listStaging(const QString& folder, const QString& without = {}, const std::atomic_bool* stop = nullptr);   // without: a folder in it
 
 // Every video file under folder, without samples and trailers, with its subtitles.
 QList<StagedFile> scanStaging(const QString& folder, const std::atomic_bool* stop = nullptr);

@@ -309,7 +309,8 @@ void MatchDialog::check()
     } else {
         bool same = first.match.isValid() && first.match.sameTitle(a.match) && !(a.wholeShow && m_ask.spread);
         if (same && a.match.season >= 0) same = a.match.season == first.match.season && a.match.episode == first.match.episode;
-        for (const StagingRow& r : m_ask.rows) same = same && r.match.sameTitle(a.match);
+        // (one that isn't sure can be said to be right)
+        for (const StagingRow& r : m_ask.rows) same = same && r.match.sameTitle(a.match) && (r.source == StagingRow::ByHand || r.sure.sure);
         if (same) why = QStringLiteral("It has this match already.");
     }
     const QString ext = QFileInfo(first.file.path).suffix().toLower();

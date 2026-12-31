@@ -74,6 +74,8 @@ in Windows Credential Manager, or on Linux in a file that only your user can rea
   [reference](docs/reference.md#on-your-server) says where.
 - **Jobs** keeps the last 200 finished downloads, uploads, scans and other jobs on your computer: their names, when they
   ended and how, with the server or folder.
+- **On the Way to Jellyfin** keeps a list of the files in your staging folder on your computer: their names, sizes, how far
+  each one is, where on your server it went and its number in Jellyfin. Files go to your own server only.
 - **Media Info** reads what is inside a film on your server or your computer. It isn't kept and goes nowhere else.
 - **Library Check** converts a film on your server only. The film's name and how far it is are kept there for a week, under
   your own user.

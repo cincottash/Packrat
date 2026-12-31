@@ -18,6 +18,8 @@ keep seeding.
 
 The original files are never renamed or moved.
 
+The page's second tab, [On the Way to Jellyfin](on-the-way.md), does all of this by itself if you want it to.
+
 ## Transfer
 
 ![The Transfer page: five named files ready to send to the media server with rsync](../.github/readme/transfer.png)

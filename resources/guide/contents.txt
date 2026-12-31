@@ -15,6 +15,7 @@ vpn-only
 group: Staging and Transfer | staging | Jellyfin names, sending, syncing
 staging
 transfer
+way
 sync
 group: Files | folder | Views, copying, Trash, search
 files

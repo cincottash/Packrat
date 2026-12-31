@@ -7,12 +7,15 @@
 #include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
+#include "core/Rsync.h"
+#include "core/Ssh.h"
 
 #include <QElapsedTimer>
 #include <QProcess>
 #include <QSet>
 #include <QTimer>
 #include <atomic>
+#include <functional>
 #include <memory>
 
 class QCheckBox;
@@ -79,8 +82,24 @@ public:
     SyncFolders* sync() const { return m_sync; }
     static bool wslAvailable();
 
+    // The same server and folder, method and options for whoever sends some files of the Ready folder by itself (WaySender).
+    struct Goal {
+        QString problem;                    // why nothing can be sent there, as this page says it
+        bool folder = false;                // of this computer, or a mounted one
+        QString root;                       // where the files go
+        QString name;                       // "Media Server", or the folder
+        core::SshProfile server;
+        bool rsync = false, takeOut = false;
+        QString placeOf(const QString& relative) const;   // as SentFiles keeps it
+    };
+    Goal goal() const;
+    static core::rsync::Options toServer(const core::SshProfile& p, const QString& host, const QString& folder);   // the start of an rsync run
+    // Files are sent from somewhere else in the app: why this page has to wait; empty: it doesn't.
+    void setOther(std::function<QString()> why) { m_other = std::move(why); }
+
 signals:
     void finished(bool ok);                 // a run (or a preview) ended (tests)
+    void goalChanged();                     // another server, folder or method was chosen
     void serversWanted();                   // to add one
 
 protected:
@@ -95,6 +114,9 @@ private:
     void updateButtons();
     enum class At { Page, From, Server, Folder };   // where the reason belongs: at the button, or right under a field
     QString problem(bool complete, At* at = nullptr) const;   // why nothing can be sent now; complete: also what takes a look at the disks
+    QString goalProblem(bool complete, const QString& from, const QString& to, const QStringList& files, At* at = nullptr) const;   // the server's and the folders' part of it
+    static QString methodProblem(bool rsync);
+    std::function<QString()> m_other;
     void read(bool quiet);
     QString methodNote() const;             // under Method
     void startRsync(bool dryRun, const QString& host);
@@ -115,6 +137,7 @@ private:
     bool withRsync() const;
     QString readyFolder() const;            // the Staging page's
     QString usualOnServer() const;          // the folder on the server while none is typed
+    static QString usualFor(QString folder, const QStringList& tops);
     QString placeOf(const QString& relative) const;   // where a file goes, as SentFiles keeps it
     QString placeName() const;              // "/srv/media on Media Server"
     QString landsText(bool going = false) const;              // "Films land in /srv/media/Movies, shows in /srv/media/TV."

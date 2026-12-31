@@ -16,6 +16,9 @@ bool saysSo(const QString& path);
 // ones) don't count. False too when that can't be told. least: how much of the file has to be missing: some drives keep no
 // room for long rows of zeros in a file that is complete.
 bool hasGaps(const QString& path, double least = 0.01);
+// Another program has it open to write in it. (Only for a file that seems to be complete: while it is asked, for the blink of
+// an eye, nobody else can open it for writing.) False too when that can't be told.
+bool isHeld(const QString& path);
 // One file, whatever name it is asked by (hard links have the same id). Empty: it isn't there.
 QString fileId(const QString& path);
 

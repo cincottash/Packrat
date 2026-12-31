@@ -7,6 +7,7 @@
 #ifdef Q_OS_WIN
 #include <windows.h>
 #else
+#include <cerrno>
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -68,6 +69,28 @@ bool hasGaps(const QString& path, double least)
     }
     ::close(f);
     return gaps;
+#else
+    Q_UNUSED(path);
+    return false;
+#endif
+}
+
+bool isHeld(const QString& path)
+{
+#ifdef Q_OS_WIN
+    const HANDLE h = CreateFileW(reinterpret_cast<LPCWSTR>(QDir::toNativeSeparators(path).utf16()), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE,
+                                 nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) return GetLastError() == ERROR_SHARING_VIOLATION || GetLastError() == ERROR_LOCK_VIOLATION;
+    CloseHandle(h);
+    return false;
+#elif defined(F_SETLEASE)
+    // A lease to read is only given while nobody writes.
+    const int f = ::open(QFile::encodeName(path).constData(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+    if (f < 0) return false;
+    const bool held = ::fcntl(f, F_SETLEASE, F_RDLCK) != 0 && errno == EAGAIN;
+    ::fcntl(f, F_SETLEASE, F_UNLCK);
+    ::close(f);
+    return held;
 #else
     Q_UNUSED(path);
     return false;

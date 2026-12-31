@@ -34,7 +34,8 @@ protected:
             return;
         }
         const QVariant set = model()->headerData(i, Qt::Horizontal, Qt::TextAlignmentRole);
-        const bool right = (set.isValid() ? Qt::Alignment(set.toInt()) : defaultAlignment()) & Qt::AlignRight;
+        const Qt::Alignment way = set.isValid() ? Qt::Alignment(set.toInt()) : defaultAlignment();
+        const bool right = way & Qt::AlignRight, middle = way & Qt::AlignHCenter;
         int words = ListTable::headingWidth(this, i);
         QRect in = r;                                     // too narrow for both: the words are shortened, not the arrow
         if (words + 16 + kArrow > r.width()) right ? in.setLeft(r.left() + kArrow) : in.setRight(r.right() - kArrow);
@@ -42,7 +43,7 @@ protected:
         p->save();
         QHeaderView::paintSection(p, in, i);
         p->restore();
-        const qreal x = right ? in.right() - 10 - words - 6 - 8 : in.left() + 10 + words + 6;
+        const qreal x = right ? in.right() - 10 - words - 6 - 8 : middle ? in.center().x() + words / 2 + 6 : in.left() + 10 + words + 6;
         const bool up = sortIndicatorOrder() == Qt::AscendingOrder;
         const qreal y = r.center().y() + 2;
         p->save();

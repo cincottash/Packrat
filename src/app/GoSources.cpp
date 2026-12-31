@@ -217,6 +217,7 @@ void YouTubePage::goEntries(QList<GoEntry>& to) const
 void StagingPage::goEntries(QList<GoEntry>& to) const
 {
     auto* self = const_cast<StagingPage*>(this);
+    to << E{.group = E::Pages, .id = q("tab/staging/way"), .title = q("On the Way to Jellyfin"), .detail = title(), .also = title(), .icon = q("jellyfin"), .run = [self] { self->showTab(WayTab); }};
     for (int i = 0; i < m_model->rowCount(); ++i) {
         const StagingRow& r = *m_model->at(i);
         const QString file = QFileInfo(r.file.path).fileName();

@@ -10,6 +10,8 @@
 #include <QString>
 #include <QStringList>
 
+namespace core { class SshSession; }
+
 namespace core::remote {
 
 // A command that ends when the SSH channel closes (Stop): it runs in the background while a reader waits on the
@@ -153,5 +155,7 @@ QString plainWhy(const QString& raw);
 // ---- Free space where the folder is ----
 QString freeSpaceCommand(const QString& folder);
 bool parseFreeSpace(const QString& output, qint64* freeBytes, qint64* totalBytes);
+// Asked over this connection, for a folder that needn't be there yet. -1: not known.
+qint64 freeSpace(SshSession& s, QString folder);
 
 }  // namespace core::remote

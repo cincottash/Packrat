@@ -1,0 +1,50 @@
+# On the Way to Jellyfin
+
+[← Guide](README.md)
+
+The second tab of [Staging](staging-and-transfer.md) follows every new download through four steps until Jellyfin shows
+it. Each step is a switch of its own, **By Hand** or **By Itself**. All of them are by hand at first, and before a step is
+set to **By Itself** for the first time, Packrat says what it will then do without asking.
+
+| Step | By itself |
+|---|---|
+| **Downloaded** | Watches the staging folder and puts new files on the list once they are complete |
+| **Named** | Makes the Jellyfin name in the ready folder, for sure matches only |
+| **Sent** | Copies one file after another to where the Transfer page sends, with its server, folder and method |
+| **Seen by Jellyfin** | Lets Jellyfin look through the libraries that got new files, then waits until each title is there |
+
+## When a file counts as downloaded
+
+A torrent of the running engine (qBittorrent or the built-in one) counts by its own state. Any other file counts when its
+size and date have stood still for a minute, it has no name of an unfinished download, and no other program is writing it.
+The folder is also looked at now and then, because network drives don't report new files.
+
+What lay in the folder before the first time stays where it is. A line says how many files there are, with **Show Them** and
+**Put Them on Their Way…**.
+
+## What needs a look
+
+A file that can't go on stops with its reason, and the others go on: two films of the same name, no match, another file of
+that name on the server. The button at the bottom changes with the chosen file: **Choose Match…**, **Add to Ready Folder**,
+**Send Now**, **Sign In…**, **Try Again**, **Open in Jellyfin**.
+
+When the server doesn't answer or the connection breaks, the file is tried three times, with a pause of 1 minute and then
+of 5. After that it needs a look, and is still tried again every 15 minutes. If the server is full, it is tried again every
+10 minutes. While the server is Read Only the files wait, and go on when it isn't any more.
+
+**Leave Out** takes a file off the way and is remembered; nothing is deleted. **Pause All** holds everything.
+
+## So that no file is lost
+
+- The downloads are never renamed, moved or deleted.
+- Nothing on the server is replaced or deleted. A file of the same name and size counts as sent; a different one stops yours.
+- A file is sent under another name and gets its real one when all of it is there. A copy that was cut off is carried on with.
+- **Take Sent Files Out of the Folder** on the Transfer page counts here too, and the step **Sent** says so.
+
+What you do by hand counts as well: names made on the tab Files, files sent on the Transfer page, a scan in Jellyfin.
+
+## What is kept
+
+`way.json` in the app data folder has the files with their names, sizes, how far each is, where it was sent and its number in
+Jellyfin, and the switches of the four steps. A restart goes on from there and sends nothing twice. Nothing of it leaves
+this PC; only your own server and your own Jellyfin are asked.

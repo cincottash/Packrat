@@ -124,6 +124,10 @@ struct Settings {
     bool transferRemoveAfter = false;    // take the sent files out of the Ready folder
     QStringList transferLeftCards, transferRightCards;
     int transferTab = 0;                 // Send Files, Sync Folders
+    int stagingTab = 0;                  // Files, On the Way to Jellyfin
+    QString wayShow = QStringLiteral("today");   // its list: today, look, way, arrived, out, before
+    QString wayBeforeHidden;             // the staging folder whose "14 files were here already" was put away
+    QByteArray wayTableState;
     QList<SyncPair> syncPairs;           // the pairs of Sync Folders (their cards' order is in boardCards)
 
     core::commands::Store savedCommands = core::commands::Store::fromJson({});   // beside the Console: at first the ones it comes with

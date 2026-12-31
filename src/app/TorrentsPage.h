@@ -112,6 +112,7 @@ public:
     void setEngine(const QString& key);     // "qbittorrent" or "builtin"
     QString engineKey() const;
     bool isConnected() const { return m_connected; }
+    const QList<core::QbtTorrent>& torrents() const { return m_last; }   // as they were at the last look
     TorrentModel* model() const { return m_model; }
     BuiltinTorrents* builtin() const { return m_lt; }
     void setBuiltinStateFolder(const QString& folder) { m_stateFolder = folder; }   // tests

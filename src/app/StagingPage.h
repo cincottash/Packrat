@@ -10,6 +10,7 @@
 #include "Player.h"
 #include "Settings.h"
 #include "core/Staging.h"
+#include "core/Way.h"
 
 #include <QAbstractTableModel>
 #include <QColor>
@@ -37,7 +38,11 @@ class QTableView;
 class QVBoxLayout;
 class Cards;
 class ListTable;
+class QStackedWidget;
+class QTabBar;
 class Tools;
+class WayRunner;
+class WayView;
 namespace pagetable { class EmptyText; }
 
 struct StagingRow {
@@ -55,6 +60,7 @@ struct StagingRow {
     QString before;           // the file made from it earlier under another name (absolute)
     QString why;              // Failed: the reason; Sent: when
     bool cutOff = false;      // Half: nothing downloads the rest of it now
+    core::way::Sureness sure; // is it certain what this is? (On the Way to Jellyfin goes on by itself only then)
     bool toAdd() const { return state == Ready || state == Rename || state == Subtitles || state == Failed; }
 };
 
@@ -147,6 +153,24 @@ public:
     void setImdbFolderForTests(const QString& dir) { m_imdbDir = dir; }
     StagingModel* model() const { return m_model; }
 
+    // ---- The second tab, On the Way to Jellyfin, and what it needs of this page
+    enum Tab { FilesTab, WayTab };
+    void showTab(int tab);
+    void showMediaInfo();                                    // of the video that is chosen
+    bool onWay() const;
+    WayRunner* way() const { return m_way; }
+    WayView* wayView() const { return m_wayView; }
+    void readAgain() { if (!busy()) read(true); }
+    QStringList readyNames(const StagingRow& r) const;    // of the video and its subtitles, in the Ready folder, with "/"
+    bool isAside(const QString& path) const { return m_aside.contains(path); }
+    void setLeftOut(const QStringList& paths, bool out);
+    // Adds these like Add to Ready Folder, without a question, a bubble or a job of its own; readyDone() when it is over. Why
+    // nothing began; empty and not busy(): there was nothing to do.
+    QString addForWay(const QStringList& paths);
+    void chooseMatchFor(const QStringList& paths) { chooseMatch(rowsOf(paths)); }
+    static void showFile(const QString& path);            // its folder, with the file chosen in it
+    QString folderTrouble() const;                        // why the Ready folder can't be used; empty: it can
+
     // qBittorrent's download folders on this computer, read from its settings file (never written): the default
     // one first, then the others it remembers. Empty if qBittorrent isn't set up here.
     static QStringList qbittorrentFolders();
@@ -188,6 +212,10 @@ private:
     bool m_readAgain = false;                             // ... while files were made: read once that is done
     bool m_copying = false;                               // m_working: files are copied into the staging folder
     void computeTargets();
+    QString addRows(bool ask, const QList<int>& only, bool forWay);   // why nothing was added; empty: it began, or there was nothing to do
+    void nameTabs();                                      // "On the Way to Jellyfin 6"
+    bool wayTakesIn() const;                              // it watches the folder: what it finds is said there
+    bool m_forWay = false;                                // the run going on was started by it
     QList<core::ReadyItem> itemsOf(const StagingRow& r) const;   // the video and its subtitles, with their names
     QString madeFrom(const QString& key) const;
     void learnMade();
@@ -199,7 +227,6 @@ private:
     QList<int> rowsOf(const QStringList& paths) const;
     int applyMatch(const QList<int>& sourceRows, const core::MediaMatch& m, bool wholeShow);   // how many files changed
     void setIncluded(const QList<int>& sourceRows, bool on);
-    QString folderTrouble() const;                        // why the Ready folder can't be used; empty: it can
     void showFolderTrouble();
     void setReadyFolder(const QString& folder);
     static void sayAt(QLabel* line, const QString& text); // the red line under a field
@@ -209,7 +236,6 @@ private:
     void updateImdbCard();
     void chooseMatch(const QList<int>& sourceRows);
     void rowMenu(const QPoint& pos);
-    void showMediaInfo();                                    // of the video that is chosen
     QList<int> selectedSourceRows() const;
     void downloadImdb();
     void buildImdb();
@@ -258,6 +284,10 @@ private:
 
     Cards* m_cards = nullptr;
     QTimer m_saveTimer;
+    QTabBar* m_tabs = nullptr;
+    QStackedWidget* m_stack = nullptr;
+    WayRunner* m_way = nullptr;
+    WayView* m_wayView = nullptr;
 
     // What's remembered between runs (staging.json in the app data folder)
     QHash<QString, core::MediaMatch> m_fileMatches;       // file path -> match chosen by hand
