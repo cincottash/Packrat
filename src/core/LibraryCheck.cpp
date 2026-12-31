@@ -1480,7 +1480,7 @@ QString Plays::why() const
     if (picture.how == Fit::No && !large) what << picture.what;
     if (sound.how == Fit::No) what << sound.what;
     if (subtitles.how == Fit::No) what << subtitles.what;
-    if (!large) return listed(what, q(" and "));
+    if (!large) return what.isEmpty() ? QString() : q("no ") + listed(what, q(" or "));
     return what.isEmpty() ? picture.text : picture.text + q(", no ") + listed(what, q(" or "));
 }
 

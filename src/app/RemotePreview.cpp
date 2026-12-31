@@ -171,7 +171,7 @@ private:
         if (const QList<check::Plays> all = i.plays(); !all.isEmpty()) {
             Section s{QStringLiteral("PLAYS DIRECTLY ON"), {}};
             for (const check::Plays& p : all)
-                s.lines << Line{{}, p.whole() ? check::deviceName(p.device) : QStringLiteral("%1: %2").arg(check::deviceName(p.device), p.why()), p.whole() ? QStringLiteral("check") : QStringLiteral("minus"), {}};
+                s.lines << Line{{}, p.whole() ? check::deviceName(p.device) : QStringLiteral("%1: %2").arg(check::deviceName(p.device), p.why()), p.whole() ? QStringLiteral("check") : QStringLiteral("alert"), {}};
             sections << s;
         }
     }
@@ -179,7 +179,7 @@ private:
     int lay(QPainter* p, int w) const
     {
         const QPalette pal = window()->palette();
-        const QColor muted = dash::tone(pal, QStringLiteral("muted")), ink = pal.color(QPalette::Text), good = dash::tone(pal, QStringLiteral("ok"));
+        const QColor muted = dash::tone(pal, QStringLiteral("muted")), ink = pal.color(QPalette::Text), good = dash::tone(pal, QStringLiteral("ok")), warn = dash::tone(pal, QStringLiteral("warn"));
         const QFontMetrics fm(font());
         QFont small = font();                          // (as QLabel#cardTitle, Themes.cpp)
         small.setPointSizeF(font().pointSizeF() * 0.86);
@@ -210,7 +210,7 @@ private:
                 int h = fm.height();
                 if (!l.sign.isEmpty()) {
                     const bool yes = l.sign == QLatin1String("check");
-                    if (p) icons::paint(p, l.sign, QRectF(0, y + (fm.height() - 16) / 2.0, 16, 16), yes ? good : muted);
+                    if (p) icons::paint(p, l.sign, QRectF(0, y + (fm.height() - 16) / 2.0, 16, 16), yes ? good : warn);
                     h = words(QRect(25, y, w - 25, 0), l.value, yes ? good : muted);
                 } else if (l.label.isEmpty()) {
                     h = words(QRect(0, y, w, 0), l.value, muted);

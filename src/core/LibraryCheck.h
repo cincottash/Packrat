@@ -155,7 +155,7 @@ struct Plays {
     Device device = Device::Tv;
     Fit picture, sound, subtitles;
     bool whole() const { return picture.how != Fit::No && sound.how != Fit::No && subtitles.how != Fit::No; }
-    QString why() const;                      // "4K is too large", "HEVC and TrueHD"; empty: it plays as it is
+    QString why() const;                      // "4K is too large", "no HEVC or TrueHD"; empty: it plays as it is
 };
 QString deviceName(Device d);                 // "TV"
 QString deviceTip(Device d);                  // which ones that stands for, in a sentence

@@ -508,7 +508,7 @@ QString codecsText(const Probe& p)
     for (const char* type : {"video", "audio"})
         for (const Stream& s : p.streams) {
             if (s.type != QLatin1String(type) || s.cover) continue;
-            l << (l.isEmpty() && s.type == QLatin1String("video") ? videoWords(s, p.container) : jelly::codecName(s.codec));
+            l << (l.isEmpty() && s.type == QLatin1String("video") ? videoWords(s, p.container) : s.type == QLatin1String("audio") ? check::soundCodec(s.codec) : jelly::codecName(s.codec));
             break;
         }
     return l.join(q(", "));
@@ -602,7 +602,7 @@ Plan plan(const Probe& p, const QString& path, const Host& h, const QString& id)
         static const QSet<QString> mp4{q("aac"), q("ac3"), q("eac3")};
         const bool stays = mkv ? check::playsSound(s.codec) || stoodIn(s) : mp4.contains(s.codec);
         r.streams << q("-map") << QStringLiteral("0:%1").arg(s.index);
-        soundNow << soundWords(jelly::codecName(s.codec), s.channels);
+        soundNow << soundWords(check::soundCodec(s.codec), s.channels);
         if (stays) {
             r.streams << QStringLiteral("-c:a:%1").arg(i) << q("copy");
             about += double(s.rate);
@@ -661,7 +661,9 @@ Plan plan(const Probe& p, const QString& path, const Host& h, const QString& id)
     if (!sounds.isEmpty()) r.facts << Fact{q("Sound"), few(soundNow), soundMade ? few(soundAfter) : q("As it is"), true, !isHdr(main) ? lost : QString()};
     if (!texts.isEmpty()) r.facts << Fact{q("Subtitles"), few(textNow), textAfter.size() == textNow.size() ? q("As they are") : textAfter.isEmpty() ? q("None") : few(textAfter), textAfter.size() == textNow.size(),
                                           textAfter.size() == textNow.size() ? QString() : q("Teletext can't be taken along.")};
-    r.facts << Fact{q("Plays on Most Devices"), q("No"), q("Yes"), true};
+    // (a browser plays neither AC-3 nor E-AC-3)
+    const bool notInBrowsers = std::any_of(sounds.cbegin(), sounds.cend(), [](const Stream& s) { return s.codec == QLatin1String("ac3") || s.codec == QLatin1String("eac3"); });
+    r.facts << Fact{q("Plays on Most Devices"), q("No"), q("Yes"), true, notInBrowsers ? q("In a browser the server still converts the sound, which is little work.") : QString()};
     r.facts << Fact{q("Size"), fmt::size(p.size), QStringLiteral("About %1").arg(fmt::size(r.about))};
 
     // ---- what stands in the way of it

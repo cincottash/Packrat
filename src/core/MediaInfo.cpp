@@ -419,7 +419,7 @@ QString asText(const Info& i, const QString& name)
     }
     if (const QList<check::Plays> all = i.plays(); !all.isEmpty()) {
         out += QStringLiteral("\nPlays Directly On\n");
-        for (const check::Plays& p : all) out += padded(check::deviceName(p.device), 14) + (p.whole() ? q("Yes") : QStringLiteral("No: %1").arg(p.why())) + QLatin1Char('\n');
+        for (const check::Plays& p : all) out += padded(check::deviceName(p.device), 14) + (p.whole() ? q("Yes") : p.why().at(0).toUpper() + p.why().mid(1)) + QLatin1Char('\n');
     }
     if (!i.chapters.isEmpty()) {
         out += QStringLiteral("\nChapters\n");
