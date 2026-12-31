@@ -2,6 +2,8 @@
 
 [← Guide](README.md)
 
+![The list of jobs over the YouTube page: three running with their bars, two waiting, one that failed with Try Again, and those that finished today](../.github/readme/jobs.png)
+
 Packrat does many things at once: a channel downloads, a season goes to the server, a sync starts at night. **Jobs**, at the
 top of the window, has all of it in one list, whichever page it belongs to.
 

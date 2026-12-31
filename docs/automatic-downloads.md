@@ -2,6 +2,8 @@
 
 [← Guide](README.md)
 
+![Automatic Downloads: the feeds and the rules at the left, a rule with its fields, and below it every entry of the feeds with whether it would be downloaded, and why not](../.github/readme/automatic.png)
+
 New episodes and films from torrent feeds, picked by your rules, and the times at which YouTube channels are checked.
 **Nothing is downloaded before you turn a rule on**, and turning one on says first exactly what would come.
 

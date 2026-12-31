@@ -2,6 +2,8 @@
 
 [← Guide](README.md)
 
+![Set-Up Backup: what goes in, where and when, the backups made so far, and what changed on the server since the chosen one, line by line](../.github/readme/backup.png)
+
 The films can be found again. The set-up of a server, its compose files, proxy hosts, shares and settings, is a few megabytes
 and weeks of work. **Set-Up Backup** (in the sidebar under Tools) copies those files to a folder on your PC, shows what
 changed on the server since, and puts single files back.

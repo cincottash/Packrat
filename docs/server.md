@@ -82,6 +82,8 @@ the window offers to download it.
 
 ### Saved Commands
 
+![The Console with a session open, and beside it the saved commands in folders: a shield marks those that ask first, a clock those with a schedule](../.github/readme/commands.png)
+
 The list beside the session keeps commands to run again, in folders. Some come with it; they can be changed, removed and
 brought back (**Tools ▸ Console ▸ Bring Back Packrat's Commands**).
 

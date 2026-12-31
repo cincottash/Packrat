@@ -2,6 +2,8 @@
 
 [← Guide](README.md)
 
+![On the Way to Jellyfin: the four steps with their switches, and a list of downloads, each with a line of four signs that says how far it is](../.github/readme/way.png)
+
 The second tab of [Staging](staging-and-transfer.md) follows every new download through four steps until Jellyfin shows
 it. Each step is a switch of its own, **By Hand** or **By Itself**. All of them are by hand at first, and before a step is
 set to **By Itself** for the first time, Packrat says what it will then do without asking.

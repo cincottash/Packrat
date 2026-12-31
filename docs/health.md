@@ -2,6 +2,8 @@
 
 [← Guide](README.md)
 
+![Health and Alerts: what needs attention now, the drives with their age, temperature and state, the history, and the rules with when and how each one tells](../.github/readme/health.png)
+
 While Packrat runs, it looks at your servers every 2 minutes and tells you when something needs you: a drive that fills up, a
 container that stopped, a server that is gone. It is the second tab of the [Overview](overview.md) page. Nothing is installed
 on a server or left there, and the looking only reads.
