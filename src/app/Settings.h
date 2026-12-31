@@ -3,6 +3,7 @@
 #pragma once
 
 #include "SyncPair.h"
+#include "core/Commands.h"
 #include "core/Library.h"
 #include "core/Ssh.h"
 
@@ -123,6 +124,8 @@ struct Settings {
     QStringList transferLeftCards, transferRightCards;
     int transferTab = 0;                 // Send Files, Sync Folders
     QList<SyncPair> syncPairs;           // the pairs of Sync Folders (their cards' order is in boardCards)
+
+    core::commands::Store savedCommands = core::commands::Store::fromJson({});   // beside the Console: at first the ones it comes with
 
     std::map<QString, QStringList> boardCards;   // the cards of tabs (CardBoard): "docker_containers/left"...
 

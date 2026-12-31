@@ -374,6 +374,18 @@ void Cards::addToHead(const QString& title, QWidget* button)
     l->insertWidget(l->indexOf(c.toggle), button);
 }
 
+QFrame* Cards::makePlain(const QString& title, QVBoxLayout** body)
+{
+    QFrame* f = make(title, body);
+    f->setObjectName(QStringLiteral("plainCard"));
+    f->setContextMenuPolicy(Qt::DefaultContextMenu);
+    f->layout()->setContentsMargins(0, 0, 0, 0);
+    m_cards[title].plain = true;
+    m_cards[title].head->hide();
+    CardGrip::of(f)->hide();
+    return f;
+}
+
 QMenu* Cards::menuFor(const QString& title, QWidget* parent)
 {
     auto* m = new QMenu(parent);
@@ -443,6 +455,8 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     // card in neither list (new, or never moved) has its usual column and place.
     m_mover->applyOrders({{QStringLiteral("left"), *leftOrder}, {QStringLiteral("right"), *rightOrder}});
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) m_mover->setCardLocked(it.key(), isCardLocked(it.key()));
+    for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it)
+        if (it->plain) m_mover->setStill(it.key());
     m_mover->setLocked(m_s.lockCards);
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) updateLock(it.key());
     connect(m_mover, &CardMover::moved, this, [this] {

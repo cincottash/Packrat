@@ -80,6 +80,7 @@ void SlidingList::beginDrag(const QPoint& at)
 {
     QListWidgetItem* it = item(m_pressRow);
     if (!it) return;
+    dragStarts(it);
     const QRect r = visualItemRect(it);
     // The ghost: the item as it looks now (taken before it turns into its landing outline), a little faded,
     // following the pointer.
@@ -240,4 +241,5 @@ void SlidingList::finishDrag(bool keep)
     }
     viewport()->update();
     if (keep && to != from) emit moved(from, to);
+    dragEnds();
 }

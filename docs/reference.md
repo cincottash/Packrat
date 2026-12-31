@@ -21,7 +21,7 @@ Chosen at the first start; **File ▸ Change App Data Folder** moves it.
 
 | What | Where |
 |---|---|
-| Settings | `settings.json` |
+| Settings, with the saved commands | `settings.json` |
 | Channels and their videos | `channels.json` |
 | The last Library Check, and what is ignored | `library_check.json` |
 | yt-dlp, ffmpeg, Deno | `tools\` |
@@ -29,6 +29,19 @@ Chosen at the first start; **File ▸ Change App Data Folder** moves it.
 | The IMDb title list | `imdb\` |
 | The last scans of What Takes Up Space (names and sizes of the files, at most 12) | `space\` |
 | Sync Folders: how both sides of each pair looked after its last sync (names, sizes and dates), to tell a new file from a deleted one | `sync\` |
+
+## On your server
+
+Only for a command put [on a schedule](server.md#commands-on-a-schedule), under your own user:
+
+| What | Where |
+|---|---|
+| Two lines for each command: a comment that starts with `# Packrat`, and the line itself | your crontab |
+| The command, and the small script that runs it | `~/.local/share/packrat/commands`, `~/.local/share/packrat/run` |
+| The last ten runs of each command: when, how it ended, the last 16 kB it said | `~/.local/share/packrat/results` |
+| The last five crontabs as they were before a change | `~/.local/share/packrat/crontab-before` |
+
+Without any command on a schedule the folder can be deleted.
 
 ## Passwords and keys
 

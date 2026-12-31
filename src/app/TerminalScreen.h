@@ -13,6 +13,7 @@
 #include <QString>
 #include <QVector>
 #include <functional>
+#include <optional>
 
 extern "C" {
 #include <vterm.h>
@@ -79,6 +80,8 @@ public:
     Found find(const QString& text, int step);
     // The shell waits for a command, as far as the line with the cursor tells ("sam@media:~$ "). False: something runs.
     bool atPrompt() const;
+    // What is typed after the prompt and not entered yet; none: there is no prompt to be seen, something runs.
+    std::optional<QString> typed() const;
 
 private:
     static int onDamage(VTermRect rect, void* user);

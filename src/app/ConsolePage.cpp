@@ -4,6 +4,11 @@
 #include "FileIcons.h"
 #include "ReadOnly.h"
 #include "Asks.h"
+#include "CardBoard.h"
+#include "CommandDialogs.h"
+#include "CommandHost.h"
+#include "CommandSample.h"
+#include "CommandsCard.h"
 #include "FilesChrome.h"
 #include "MenuHelp.h"
 #include "PathCombo.h"
@@ -16,7 +21,9 @@
 #include "Themes.h"
 #include "core/Format.h"
 
+#include <QApplication>
 #include <QComboBox>
+#include <QDateTime>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QKeyEvent>
@@ -29,6 +36,8 @@
 #include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
 {
@@ -93,6 +102,8 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     connect(&ReadOnly::all(), &ReadOnly::renamed, this, [this](const QString& from, const QString& to) {
         for (int i = 0; i < m_tabs->count(); ++i)
             if (m_tabs->widget(i)->property("server").toString() == from) m_tabs->widget(i)->setProperty("server", to);
+        for (core::commands::Command& c : m_s.savedCommands.commands)
+            if (c.plan && c.plan->server == from) c.plan->server = to;
         showLock();
     });
     m_tabs = new QStackedWidget;
@@ -102,12 +113,57 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_empty = new Notice;
     fl->addWidget(sessions);
     fl->addWidget(m_empty);
-    v->addWidget(frame, 1);
+    m_board = new CardBoard(m_s, QStringLiteral("console"));
+    QVBoxLayout* body = nullptr;
+    m_board->addPlain(CardBoard::Left, QStringLiteral("SESSIONS"), &body);
+    body->addWidget(frame, 1);
     auto* hint = new QLabel(QStringLiteral("Ctrl+Shift+C copies what's selected, Ctrl+Shift+V pastes, Shift+Page Up scrolls back, Ctrl and the wheel changes the text's size. "
                                            "Every other key goes to the server."));
     hint->setObjectName(QStringLiteral("muted"));
     hint->setWordWrap(true);
-    v->addWidget(hint);
+    hint->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    m_typed = new QLabel;
+    m_typed->setObjectName(QStringLiteral("muted"));
+    m_typed->setWordWrap(true);
+    m_typed->setTextFormat(Qt::PlainText);
+    m_typed->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    auto* foot = new QWidget;                                // one in place of the other: the terminal keeps its height
+    m_foot = new QStackedLayout(foot);
+    m_foot->addWidget(hint);
+    m_foot->addWidget(m_typed);
+    foot->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    body->addWidget(foot);
+    QFrame* card = m_board->add(CardBoard::Right, QStringLiteral("SAVED COMMANDS"), &body);
+    m_commands = new CommandsCard(m_s);
+    body->addWidget(m_commands, 1);
+    // Its list is wider than what stands around it, by as much as its chosen row reaches out.
+    card->layout()->setContentsMargins(4, 10, 4, 12);
+    card->layout()->itemAt(0)->widget()->layout()->setContentsMargins(10, 0, 10, 0);
+    m_board->finish({QStringLiteral("SESSIONS"), QStringLiteral("SAVED COMMANDS")});
+    connect(m_board, &CardBoard::changed, this, [this] { m_saveTimer.start(); });
+    v->addWidget(m_board, 1);
+    m_host = new CommandHost(m_s, this);
+    connect(m_commands, &CommandsCard::changed, this, &ConsolePage::commandsChanged);
+    connect(m_commands, &CommandsCard::said, this, [this](const QString& text, const QString& tone, const QString& action, const std::function<void()>& run) { tell(text, tone, action, run); });
+    connect(m_commands, &CommandsCard::runWanted, this, [this](const QString& id) { runSaved(id); });
+    connect(m_commands, &CommandsCard::typeWanted, this, [this](const QString& id) { runSaved(id, true); });
+    connect(m_commands, &CommandsCard::scheduleWanted, this, &ConsolePage::schedule);
+    connect(m_commands, &CommandsCard::switchWanted, this, [this](const QString& id, bool on) {
+        if (on) schedule(id);
+        else takeOff(id, false);
+    });
+    connect(m_commands, &CommandsCard::outputWanted, this, &ConsolePage::showOutput);
+    connect(m_commands, &CommandsCard::removeWanted, this, [this](const QString& id) { takeOff(id, true); });
+    connect(m_commands, &CommandsCard::edited, this, &ConsolePage::showSigns);
+    connect(m_host, &CommandHost::changed, this, [this](const QString& server) {
+        showSigns();
+        tellRuns(server);
+    });
+    m_lookTimer.setInterval(5 * 60 * 1000);
+    connect(&m_lookTimer, &QTimer::timeout, this, [this] {
+        if (isVisible() && !m_host->sample()) m_host->lookAll();
+    });
+    m_lookTimer.start();
 
     connect(m_openBtn, &QPushButton::clicked, this, [this] {
         const QString name = m_servers->currentData().toString();
@@ -149,7 +205,12 @@ ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
         menus::setAvailable(a.at(5), m_s.consoleTextSize < 28, QStringLiteral("The text can't be larger."));
         menus::setAvailable(a.at(6), m_s.consoleTextSize > 7, QStringLiteral("The text can't be smaller."));
         menus::setAvailable(a.at(7), m_s.consoleTextSize != Settings().consoleTextSize, QStringLiteral("The text has its usual size."));
+        menus::setAvailable(a.last(), core::commands::missingStarters(m_s.savedCommands) > 0, QStringLiteral("All of them are here."));
     });
+    m_menu->addSeparator();
+    m_menu->addAction(QStringLiteral("&New Saved Command…"), this, [this] { m_commands->newCommand(); });
+    m_menu->addAction(QStringLiteral("New Command F&older…"), this, [this] { m_commands->newFolder(); });
+    m_menu->addAction(QStringLiteral("&Bring Back Packrat's Commands"), this, [this] { m_commands->bringBack(); });
     serversChanged();
     applyLook();
 }
@@ -174,6 +235,8 @@ void ConsolePage::serversChanged()
     emit statusChanged();
     const int i = m_servers->findData(m_s.currentServer);
     if (i >= 0) m_servers->setCurrentIndex(i);
+    showLock();
+    showSigns();
 }
 
 // No session: what to do instead of an empty frame.
@@ -220,6 +283,7 @@ void ConsolePage::applyLook()
     for (TerminalWidget* term : findChildren<TerminalWidget*>())
         term->setColors(QColor(t.c(QStringLiteral("text"))), QColor(t.c(QStringLiteral("log_bg"))), sel);
     showLock();                                              // (the padlock's color)
+    m_commands->applyLook();
     for (int i = 0; i < m_tabs->count(); ++i)
         if (m_tabs->widget(i)->property("ended").toBool()) {   // its grey is the theme's
             m_bar->setFaint(i, false);
@@ -243,6 +307,8 @@ void ConsolePage::showLock()
     const QWidget* w = m_tabs->currentWidget();
     m_lock->setVisible(w && !w->property("ended").toBool() && !ReadOnly::why(w->property("server").toString()).isEmpty());
     m_padlock->setPixmap(icons::pixmap(QStringLiteral("lock"), ReadOnly::color(), 14, devicePixelRatioF()));
+    if (m_commands) m_commands->setHeld(ReadOnly::why(serverNow()));
+    typedShown();
 }
 
 void ConsolePage::takeKeyboard()
@@ -344,6 +410,7 @@ void ConsolePage::openTab(const core::SshProfile& p, const QString& title, const
     term->setProperty("title", name);
     term->setProperty("server", p.name);
     term->setTextSize(m_s.consoleTextSize);
+    watchTyped(term);
     connect(term, &TerminalWidget::textSizeWanted, this, [this](int steps) { setTextSize(m_s.consoleTextSize + steps); });
     m_tabs->addWidget(term);
     const int i = m_bar->add(name, name);
@@ -378,7 +445,14 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
         quiet->setSingleShot(true);
         quiet->setInterval(500);
         connect(session, &ShellSession::output, quiet, qOverload<>(&QTimer::start));
-        connect(quiet, &QTimer::timeout, this, [this, session, quiet, text = first.typed] {
+        connect(quiet, &QTimer::timeout, this, [this, session, quiet, t, first, p, tries = 0, text = first.typed]() mutable {
+            if (!first.saved.isEmpty() && t) {               // a saved command: at an empty prompt, and with nobody else's words before it
+                const std::optional<QString> there = t->screen().typed();
+                if (!there && ++tries < 16) return quiet->start();
+                quiet->deleteLater();
+                if (there) return put(p.name, first.saved, text, first.run);
+                return type(t, first.saved, text, false);    // a prompt that isn't known as one: typed in, and Enter is the person's
+            }
             quiet->deleteLater();
             session->write(text.toUtf8());
             log(QStringLiteral("The command is typed in. Press Enter to run it."));
@@ -390,6 +464,8 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
             t->setProperty("open", true);
             t->setFocus();
         }
+        const auto& all = m_s.savedCommands.commands;
+        if (std::any_of(all.cbegin(), all.cend(), [&p](const core::commands::Command& c) { return c.plan && c.plan->server == p.name; }) && !m_host->looking(p.name)) m_host->look(p.name, false);
         log(QString());
     });
     connect(session, &ShellSession::closed, this, [this, session, t, p, secret, first] {
@@ -424,6 +500,7 @@ void ConsolePage::ended(TerminalWidget* term, const QString& why, const core::Ss
     const auto show = [this, term](bool over) {
         term->setProperty("ended", over);
         term->setProperty("open", false);
+        term->setProperty("typed", QString());
         m_bar->setFaint(m_tabs->indexOf(term), over);
         showLock();
         emit badgeChanged();
@@ -432,6 +509,7 @@ void ConsolePage::ended(TerminalWidget* term, const QString& why, const core::Ss
     show(true);
     term->feed(QStringLiteral("\r\n[%1 Press Enter to connect again.]\r\n").arg(why).toUtf8());
     first.typed.clear();
+    first.saved.clear();
     auto* once = new QObject(term);
     connect(term, &TerminalWidget::send, once, [this, term, once, show, p, secret, accept, first](const QByteArray& typed) {
         if (!typed.contains('\r')) return;
@@ -463,4 +541,304 @@ void ConsolePage::closeTab(int index, bool ask)
     showEmpty();
     emit badgeChanged();
     emit statusChanged();
+}
+
+// Two sessions that go on nowhere, and the schedule's last results.
+void ConsolePage::showSampleForScreenshot()
+{
+    if (m_s.servers.isEmpty()) {
+        for (const QString& name : {QStringLiteral("Media Server"), QStringLiteral("Backup Server")}) {
+            core::SshProfile p;
+            p.name = name;
+            p.host = name == QLatin1String("Media Server") ? QStringLiteral("media.local") : QStringLiteral("backup.local");
+            p.user = QStringLiteral("sam");
+            p.mediaFolder = QStringLiteral("/srv/media");
+            m_s.servers << p;
+        }
+        serversChanged();
+    }
+    sampleCommands(m_s, *m_host);
+    m_commands->refresh();
+    for (int i = 0; i < qMin<qsizetype>(2, m_s.servers.size()); ++i) {
+        const QString& name = m_s.servers.at(i).name;
+        auto* term = new TerminalWidget;
+        term->setProperty("title", name);
+        term->setProperty("server", name);
+        term->setProperty("open", true);
+        term->setTextSize(m_s.consoleTextSize);
+        connect(term, &TerminalWidget::send, term, [term](const QByteArray& keys) { term->feed(keys); });
+        watchTyped(term);
+        m_tabs->addWidget(term);
+        m_bar->setText(m_bar->add(name, name), name, name, QStringLiteral("console"));
+        term->feed(sampleSession());
+    }
+    m_bar->setCurrent(0);
+    showTab(0);
+    showEmpty();
+    applyLook();
+    m_commands->choose(QStringLiteral("00000001"));
+    runSaved(QStringLiteral("00000001"));
+    emit badgeChanged();
+    emit statusChanged();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The saved commands
+
+QString ConsolePage::serverNow() const
+{
+    const QWidget* w = m_tabs->currentWidget();
+    if (w && !w->property("ended").toBool()) return w->property("server").toString();
+    return m_servers->currentData().toString();
+}
+
+TerminalWidget* ConsolePage::sessionNow(const QString& server) const
+{
+    QWidget* w = m_tabs->currentWidget();
+    return w && !w->property("ended").toBool() && w->property("server").toString() == server ? qobject_cast<TerminalWidget*>(w) : nullptr;
+}
+
+void ConsolePage::runSaved(const QString& id, bool onlyType)
+{
+    const core::commands::Command* c = m_s.savedCommands.find(id);
+    if (!c) return;
+    const QString server = serverNow();
+    if (server.isEmpty()) return tell(QStringLiteral("Add a server first: a saved command runs there."), QStringLiteral("warn"), QStringLiteral("Add a Server"), [this] { emit serversWanted(); });
+    if (const QString why = c->asks ? ReadOnly::why(server) : QString(); !why.isEmpty()) return tell(why, QStringLiteral("warn"));
+    if (const QString why = core::commands::lineProblem(c->line); !why.isEmpty()) return fail(why);   // (the settings' file can have anything)
+    if (core::commands::blanks(c->line).isEmpty()) return put(server, c->name, c->line, !onlyType && !c->asks);
+    auto* d = new FillDialog(*c, server, *m_host, this);
+    connect(d, &FillDialog::ready, this, [this, server, name = c->name, onlyType](const QString& line, bool run) { put(server, name, line, run && !onlyType); });
+    d->open();
+}
+
+void ConsolePage::put(const QString& server, const QString& name, const QString& line, bool run)
+{
+    if (const QString why = core::commands::lineProblem(line); !why.isEmpty()) return fail(why);
+    if (const QString why = run || core::commands::onlyReads(line) ? QString() : ReadOnly::why(server); !why.isEmpty()) return tell(why, QStringLiteral("warn"));
+    const auto another = [this, server, name, line, run] {
+        for (const core::SshProfile& p : std::as_const(m_s.servers))
+            if (p.name == server) return openTab(p, p.name, {QString(), QString(), line, name, run});
+        fail(QStringLiteral("%1 isn't in the list of servers any more.").arg(server));
+    };
+    TerminalWidget* term = sessionNow(server);
+    if (!term) return another();
+    if (!term->property("open").toBool()) return tell(QStringLiteral("The session is still connecting. Try again in a moment."), QStringLiteral("warn"));
+    const std::optional<QString> there = term->screen().typed();
+    const QString own = term->property("typedLine").toString();
+    if (!there)
+        return tell(QStringLiteral("“%1” isn't waiting for a command now.").arg(term->property("title").toString()), QStringLiteral("warn"), QStringLiteral("Open Another Session"), another);
+    if (there->isEmpty()) return type(term, name, line, run);
+    // A line that was put there from here and is still as it was gives way to the next one; the person's own only when they say so.
+    const auto instead = [this, t = QPointer<TerminalWidget>(term), name, line, run] {
+        if (!t || !t->property("open").toBool() || !t->screen().typed()) return;
+        emit t->send(QByteArrayLiteral("\x05\x15"));        // to its end, and out with it
+        type(t, name, line, run);
+    };
+    if (*there == own.simplified() || *there == own) return instead();
+    tell(QStringLiteral("Something is typed there already: %1").arg(there->size() > 60 ? there->left(60) + QStringLiteral("…") : *there), QStringLiteral("warn"), QStringLiteral("Replace It"), instead);
+}
+
+void ConsolePage::type(TerminalWidget* term, const QString& name, const QString& line, bool run)
+{
+    untell();
+    emit term->send(line.toUtf8() + (run ? QByteArrayLiteral("\r") : QByteArray()));
+    term->setProperty("typed", run ? QString() : name);
+    term->setProperty("typedLine", run ? QString() : line);
+    term->setFocus();
+    typedShown();
+}
+
+// Enter, Ctrl+C, Ctrl+D and Ctrl+U: what was typed in isn't there any more.
+void ConsolePage::watchTyped(TerminalWidget* term)
+{
+    connect(term, &TerminalWidget::send, this, [this, term](const QByteArray& keys) {
+        const bool gone = std::any_of(keys.cbegin(), keys.cend(), [](char c) { return c == '\r' || c == '\x03' || c == '\x04' || c == '\x15'; });
+        if (!gone || term->property("typed").toString().isEmpty()) return;
+        term->setProperty("typed", QString());
+        term->setProperty("typedLine", QString());
+        typedShown();
+    });
+}
+
+void ConsolePage::typedShown()
+{
+    if (!m_foot) return;
+    const QWidget* w = m_tabs->currentWidget();
+    const QString name = w ? w->property("typed").toString() : QString();
+    if (!name.isEmpty()) m_typed->setText(QStringLiteral("“%1” is typed in. It runs when Enter is pressed.").arg(name));
+    m_foot->setCurrentIndex(name.isEmpty() ? 0 : 1);
+}
+
+void ConsolePage::commandsChanged()
+{
+    m_saveTimer.start();
+    showSigns();
+}
+
+void ConsolePage::showEvent(QShowEvent* e)
+{
+    Page::showEvent(e);
+    const qint64 now = QDateTime::currentSecsSinceEpoch();
+    if (now - m_looked < 60 || m_host->sample()) return;
+    m_looked = now;
+    m_host->lookAll();
+}
+
+void ConsolePage::schedule(const QString& id)
+{
+    if (!m_s.savedCommands.find(id)) return;
+    if (m_s.servers.isEmpty()) return tell(QStringLiteral("Add a server first: it runs the command at its times."), QStringLiteral("warn"), QStringLiteral("Add a Server"), [this] { emit serversWanted(); });
+    auto* d = new PlanDialog(m_s, *m_host, id, serverNow(), this);
+    connect(d, &PlanDialog::saved, this, &ConsolePage::commandsChanged);
+    connect(d, &PlanDialog::outputWanted, this, &ConsolePage::showOutput);
+    connect(d, &QDialog::accepted, this, [this, id] {
+        const core::commands::Command* c = m_s.savedCommands.find(id);
+        if (c && c->plan) tell(QStringLiteral("“%1” is on the schedule of %2.").arg(c->name, c->plan->server), QStringLiteral("ok"));
+    });
+    // Its runs were seen in there; the others' are told now.
+    connect(d, &QDialog::finished, this, [this, id] {
+        core::commands::Command* c = m_s.savedCommands.find(id);
+        if (!c || !c->plan) return;
+        const CommandHost::State* st = m_host->state(c->plan->server);
+        const QList<core::cron::Run> runs = st ? st->runs.value(id) : QList<core::cron::Run>();
+        for (const core::cron::Run& r : runs)
+            if (!r.now) c->plan->told = qMax(c->plan->told, r.start);
+        m_saveTimer.start();
+        QTimer::singleShot(0, this, [this, server = c->plan->server] { tellRuns(server); });
+    });
+    d->open();
+}
+
+void ConsolePage::showOutput(const QString& id)
+{
+    const core::commands::Command* c = m_s.savedCommands.find(id);
+    if (!c || !c->plan) return;
+    const CommandHost::State* st = m_host->state(c->plan->server);
+    const QList<core::cron::Run> runs = st ? st->runs.value(id) : QList<core::cron::Run>();
+    if (runs.isEmpty()) return tell(st && st->looked ? QStringLiteral("“%1” hasn't run on its schedule yet.").arg(c->name) : QStringLiteral("%1 hasn't been asked yet: open a session, or On a Schedule….").arg(c->plan->server));
+    QWidget* over = QApplication::activeModalWidget();
+    auto* d = new OutputDialog(c->name, c->plan->server, runs, core::cron::zoneOf(st->look), over ? over : this);
+    d->open();
+}
+
+// Turn Off (it stays here), or Remove (it goes from the list as well): its lines go from the server's schedule first.
+void ConsolePage::takeOff(const QString& id, bool remove)
+{
+    const core::commands::Command* c = m_s.savedCommands.find(id);
+    if (!c || !c->plan) return;
+    const QString server = c->plan->server, name = c->name;
+    const bool on = c->plan->on;
+    const auto gone = [this, id] {
+        auto& all = m_s.savedCommands.commands;
+        all.removeIf([&id](const core::commands::Command& one) { return one.id == id; });
+        m_commands->refresh();
+        commandsChanged();
+    };
+    const auto here = [this, id, name, server, gone, remove](const QString& problem) {
+        if (!remove) return fail(QStringLiteral("“%1” is still on the schedule of %2: %3").arg(name, server, problem));
+        if (asks::sure(this, {QStringLiteral("Remove “%1” only here?").arg(name),
+                              QStringLiteral("It couldn't be taken off the schedule of %1: %2\n\nIts lines stay there, and the server goes on running it.").arg(server, problem),
+                              QStringLiteral("Remove Only Here"), true, QStringLiteral("Remove Command")}))
+            gone();
+    };
+    if (const QString why = ReadOnly::why(server); !why.isEmpty() && (on || remove)) return tell(why, QStringLiteral("warn"));
+    if (remove) {
+        const core::SshProfile* p = m_host->profile(server);
+        if (!p) return here(QStringLiteral("It isn't in the list of servers any more."));
+        // As they are there, when that is known: somebody may have changed them, or taken them out.
+        const CommandHost::State* s = m_host->state(server);
+        const bool known = s && s->looked && s->look.ok;
+        QByteArrayList lines;
+        if (!known) lines << core::cron::commentFor(id, name, c->plan->line) << core::cron::callFor(id, c->plan->when);
+        else
+            for (const core::cron::Entry& e : core::cron::entries(s->look.table))
+                if (e.id == id) lines << e.comment << e.call;
+        lines.removeAll(QByteArray());
+        const auto go = [this, id, name, server, gone, here](bool yes) {
+            if (!yes) return;
+            m_host->takeOut(server, id, true, [this, name, server, gone, here](const QString& problem) {
+                if (!problem.isEmpty()) return here(problem);
+                gone();
+                tell(QStringLiteral("Removed “%1”, and its lines on %2.").arg(name, server), QStringLiteral("ok"));
+            });
+        };
+        if (!lines.isEmpty() && (on || known)) return commanddialogs::askLines(this, QStringLiteral("Remove Command"), QStringLiteral("“%1” goes from this list, and these lines go out of the schedule (crontab) of %2 on %3:").arg(name, p->user, server), lines.join('\n'),
+                                                QStringLiteral("Its last results there go too. Every other line in the schedule stays as it is."), QStringLiteral("Remove"), go);
+        return go(asks::sure(this, {QStringLiteral("Remove “%1”?").arg(name), QStringLiteral("It goes from this list, and its last results go from %1.").arg(server), QStringLiteral("Remove"), false, QStringLiteral("Remove Command")}));
+    }
+    m_host->takeOut(server, id, false, [this, id, name, server, here](const QString& problem) {
+        if (!problem.isEmpty()) return here(problem);
+        if (core::commands::Command* c = m_s.savedCommands.find(id); c && c->plan) c->plan->on = false;
+        commandsChanged();
+        tell(QStringLiteral("“%1” is off: %2 doesn't run it any more. It stays here.").arg(name, server), QStringLiteral("ok"));
+    });
+}
+
+void ConsolePage::showSigns()
+{
+    if (!m_host) return;
+    QHash<QString, CommandsCard::Sign> all;
+    for (const core::commands::Command& c : std::as_const(m_s.savedCommands.commands)) {
+        if (!c.plan) continue;
+        CommandsCard::Sign s;
+        const QString& server = c.plan->server;
+        const CommandHost::State* st = m_host->state(server);
+        const auto there = m_host->there(c);
+        const QString when = core::cron::words(core::cron::parse(c.plan->when));
+        const core::commands::Filled now = core::commands::fill(c.line, c.plan->values);
+        const QList<core::cron::Run> runs = st ? st->runs.value(c.id) : QList<core::cron::Run>();
+        const auto warn = [&s](const QString& text) { s = {QStringLiteral("warn"), text}; };
+        if (!m_host->profile(server)) warn(QStringLiteral("On the schedule of %1, which isn't in the list of servers any more.").arg(server));
+        else if (there == CommandHost::There::Gone) warn(QStringLiteral("Its line isn't in the schedule of %1 any more: somebody took it out there, and it doesn't run.").arg(server));
+        else if (there == CommandHost::There::Changed) warn(QStringLiteral("Its line in the schedule of %1 was changed there.").arg(server));
+        else if (there == CommandHost::There::StillThere) warn(QStringLiteral("It is turned off here, but its line is still in the schedule of %1.").arg(server));
+        else if (!c.plan->on) s = {QStringLiteral("off"), QStringLiteral("Its schedule is turned off.")};
+        else if (now.line != c.plan->line) warn(QStringLiteral("%1 still runs it as it was before it was edited. On a Schedule… gives it the new line.").arg(server));
+        else {
+            s.tip = QStringLiteral("On a schedule: %1, on %2.").arg(when.left(1).toLower() + when.mid(1), server);
+            if (!runs.isEmpty()) {
+                const core::cron::Result r = core::cron::resultOf(runs.first());
+                s.tip += QStringLiteral("\nLast run: %1. %2.").arg(core::cron::dayAndTime(QDateTime::fromSecsSinceEpoch(runs.first().start, core::cron::zoneOf(st->look))), r.text);
+                if (r.tone == QLatin1String("warn")) s.tone = r.tone;
+            }
+        }
+        all.insert(c.id, s);
+    }
+    m_commands->setSigns(all);
+}
+
+// What ran since the last look, as the schedule's window says it is to be told.
+void ConsolePage::tellRuns(const QString& server)
+{
+    const CommandHost::State* st = m_host->state(server);
+    if (!st || !st->looked || m_host->sample() || QApplication::activeModalWidget()) return;   // (under a window nobody reads it)
+    QString text, tone, id;
+    int more = 0;
+    bool kept = false;
+    for (core::commands::Command& c : m_s.savedCommands.commands) {
+        if (!c.plan || c.plan->server != server) continue;
+        for (const core::cron::Run& r : st->runs.value(c.id)) {
+            if (r.now || r.start <= c.plan->told) continue;
+            const core::cron::Result res = core::cron::resultOf(r);
+            const bool bad = res.tone == QLatin1String("warn"), say = c.plan->tell == QLatin1String("always") || (bad && c.plan->tell == QLatin1String("fail"));
+            if (!say) continue;
+            if (!isVisible()) return;                         // it is told once somebody can see it
+            if (text.isEmpty() || (bad && tone == QLatin1String("ok"))) {
+                text = QStringLiteral("“%1” ran on %2, %3: %4.").arg(c.name, server, core::cron::dayAndTime(QDateTime::fromSecsSinceEpoch(r.start, core::cron::zoneOf(st->look))), res.text);
+                tone = res.tone;
+                id = c.id;
+            }
+            ++more;
+        }
+        for (const core::cron::Run& r : st->runs.value(c.id))
+            if (!r.now && r.start > c.plan->told) {
+                c.plan->told = r.start;
+                kept = true;
+            }
+    }
+    if (kept) m_saveTimer.start();
+    if (text.isEmpty()) return;
+    if (more > 1) text += QStringLiteral(" And %1.").arg(more == 2 ? QStringLiteral("one more run") : QStringLiteral("%1 more runs").arg(more - 1));
+    tell(text, tone, QStringLiteral("Show Output…"), [this, id] { showOutput(id); });
 }

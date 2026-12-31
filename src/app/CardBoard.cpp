@@ -33,7 +33,13 @@ CardBoard::CardBoard(Settings& s, const QString& key, QWidget* parent) : QWidget
 
 QFrame* CardBoard::add(Side side, const QString& title, QVBoxLayout** body, QLabel** label)
 {
-    QFrame* f = m_cards->make(title, body, label);
+    return put(side, title, m_cards->make(title, body, label));
+}
+
+QFrame* CardBoard::addPlain(Side side, const QString& title, QVBoxLayout** body) { return put(side, title, m_cards->makePlain(title, body)); }
+
+QFrame* CardBoard::put(Side side, const QString& title, QFrame* f)
+{
     (side == Left ? m_leftStack : m_rightStack)->addWidget(f);
     m_titles[side] << title;
     m_frames.insert(title, f);

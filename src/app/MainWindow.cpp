@@ -531,7 +531,7 @@ void MainWindow::pageChanged()
         m_showLogAct->setChecked(hasLog(page) && page->activityShown());
     }
     if (m_goActions.contains(page->key())) m_goActions.value(page->key())->setChecked(true);
-    m_lockBox->setVisible(page->hasCards());   // not on Console
+    m_lockBox->setVisible(page->hasCards());
     updateHeader();
     saveSettingsSoon();
 }

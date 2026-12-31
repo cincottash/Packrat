@@ -252,6 +252,10 @@ bool Settings::load(const QString& path)
         const SyncPair p = SyncPair::fromJson(v.toObject());
         if (!p.id.isEmpty() && std::none_of(syncPairs.cbegin(), syncPairs.cend(), [&p](const SyncPair& q) { return q.id == p.id; })) syncPairs << p;
     }
+    QString media;                       // the ones the app comes with are about the server's own folder
+    for (const core::SshProfile& p : std::as_const(servers))
+        if (media.isEmpty() || p.name == currentServer) media = p.mediaFolder;
+    savedCommands = core::commands::Store::fromJson(o.value(QLatin1String("saved_commands")).toObject(), media);
     pick(transferTarget, {QStringLiteral("server"), QStringLiteral("folder")}, QStringLiteral("server"));
     pick(transferMethod, {QStringLiteral("rsync"), QStringLiteral("sftp")}, QStringLiteral("rsync"));
     // Keep values sane even if the file was edited by hand.
@@ -289,6 +293,7 @@ bool Settings::save(const QString& path) const
     QJsonArray pairs;
     for (const SyncPair& p : syncPairs) pairs.append(p.toJson());
     o[QLatin1String("sync_pairs")] = pairs;
+    o[QLatin1String("saved_commands")] = savedCommands.toJson();
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));

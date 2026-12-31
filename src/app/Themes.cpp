@@ -320,7 +320,7 @@ QFrame#guideBar { background: transparent; border: none; border-bottom: 1px soli
 QFrame#guideBar[line="true"] { border-bottom: 1px solid @border; }
 QFrame#vpnFrame { background: transparent; border: 1px solid @border; border-radius: 8px; }
 QFrame#vpnRail { background: transparent; border: none; border-right: 1px solid @border; }
-QListView#posters { background: transparent; border: none; border-radius: 0; }
+QListView#posters, QListView#savedCommands { background: transparent; border: none; border-radius: 0; }
 QToolButton#posterArrow { background: @card; border: 1px solid @border; border-radius: 17px; padding: 0; }
 QToolButton#posterArrow:hover { border-color: @accent; }
 QLabel#mediaTitle { font-size: 17pt; font-weight: 600; background: transparent; }
@@ -337,7 +337,8 @@ QLabel#guideHeading { font-size: 14pt; font-weight: 600; background: transparent
 QLabel#guideStep { font-size: 11.5pt; font-weight: 600; background: transparent; }
 QLabel#guideText { font-size: 10.5pt; background: transparent; }
 QFrame#guideCode { background: @log_bg; border: 1px solid @border; border-radius: 9px; }
-QLabel#guideCommand { font-family: "Cascadia Mono", Consolas, monospace; font-size: 10pt; background: transparent; }
+QLabel#guideCommand, QLineEdit[code="true"] { font-family: "Cascadia Mono", Consolas, monospace; font-size: 10pt; }
+QLabel#guideCommand { background: transparent; }
 QLineEdit#guideSearch { background: @input; border: 1px solid @border; border-radius: 16px; padding: 7px 10px 7px 7px; font-size: 10.5pt; }
 QLineEdit#guideSearch:focus { border-color: @accent; }
 QListWidget#guideContents { background: transparent; border: none; }

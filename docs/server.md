@@ -21,7 +21,7 @@ A server can have two addresses, at home and in Tailscale: [Network](network.md#
 **Read Only** (in the server's settings, or in the menu of the server's name on the Files page) lets the app look at a
 server and copy from it, but not change or delete anything on it. It takes effect at once, on every page: files, transfers
 to it and Docker; what changes something is greyed out, and a padlock marks the server in every list. What you type into
-the Console isn't covered, and neither are changes made in Jellyfin.
+the Console isn't covered (saved commands that ask first are), and neither are changes made in Jellyfin.
 
 ## Views
 
@@ -57,6 +57,37 @@ or a quiet one with just your files. In the quiet one a bar comes up when someth
 ## Console
 
 **Console** opens terminal tabs on your servers. A session that has ended connects again with Enter.
+
+### Saved Commands
+
+The list beside the session keeps commands to run again, in folders. Some come with it; they can be changed, removed and
+brought back (**Tools ▸ Console ▸ Bring Back Packrat's Commands**).
+
+- **Running one:** a click on its arrow, a double-click or Enter runs it in the session shown, or opens one first.
+- **Asks First:** a command with a shield changes something, so it is only typed into the session, and runs when you press
+  Enter there. Packrat ticks this by itself for every line it doesn't know as one that only reads; the tick in **Edit…** is
+  yours. A line break in a value or a pasted command never runs anything.
+- **Values:** `{Container}`, `{Drive}`, `{Service}`, `{Folder}`, `{Lines}` or any other name in braces is asked for first,
+  with the server's own containers, drives, services and folders to choose from. What you enter is quoted for the shell, and
+  the exact line is shown before it runs.
+- **Folders and order:** drag commands to sort them and into folders, and folders as a whole. The field at the top searches
+  names and commands; Enter runs the one chosen.
+
+### Commands on a schedule
+
+**On a Schedule…** in a command's menu lets the server run it by itself, also while this PC is off: every hour, every day, on
+week days, every month, or any time written as a cron line, which is explained in words. The times are the server's; when
+its time zone isn't this PC's, the window says so.
+
+- It uses your own crontab on the server. Packrat adds two lines for each command, a comment with its name and the line
+  itself, shows them before it writes, and never touches a line that isn't its own. When the table was changed in the
+  meantime, nothing is written. The last five tables as they were before are in `~/.local/share/packrat/crontab-before`.
+- The command runs with the same surroundings as when you sign in, and never twice at once. How the last ten runs ended and
+  the end of what they said stay on the server: **Show Output…**. While the Console is open, a run that failed is told.
+- A line that somebody took out or changed on the server is shown as such, not put back.
+- **Turn Schedule Off** takes the lines out and keeps the times here. **Remove…** takes out the lines with the command.
+- A command with `sudo` that needs a password can't run on a schedule; the window says so. A server without `crontab` needs
+  the package `cron` (on Fedora and Arch `cronie`); nothing is installed by itself.
 
 ## On your phone
 

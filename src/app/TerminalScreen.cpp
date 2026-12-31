@@ -645,6 +645,22 @@ bool TerminalScreen::atPrompt() const
     return prompt.match(lineText(m_cursor.row)).hasMatch();
 }
 
+std::optional<QString> TerminalScreen::typed() const
+{
+    if (m_altScreen) return std::nullopt;
+    // Its last sign is the prompt's: "$", "#"... (Not those of programs that wait for something else than a command.)
+    static const QRegularExpression prompt(QStringLiteral(R"(^(?:\S[^$#>❯»]{0,80}[$#>❯»]|[$#>%❯»]|\S[^$#>❯»%]{0,80}%)(?:\s+(.*))?$)"));
+    static const QRegularExpression program(QStringLiteral(R"(^(?:mysql|mariadb|sqlite|psql|ftp|sftp|redis|mongo|irb|node)\b[^$#]*>|^>>)"), QRegularExpression::CaseInsensitiveOption);
+    QString line;
+    for (int row = m_cursor.row, n = 0; row >= -int(m_scrollback.size()) && n < 12; --row, ++n) {
+        const QString one = lineText(row);
+        if (n && one.size() < m_cols) break;                 // not one long line over several rows
+        line.prepend(one);
+        if (const auto m = prompt.match(line); m.hasMatch()) return program.match(line).hasMatch() ? std::nullopt : std::optional<QString>(m.captured(1).trimmed());
+    }
+    return std::nullopt;
+}
+
 QString TerminalScreen::allText() const
 {
     QStringList lines;

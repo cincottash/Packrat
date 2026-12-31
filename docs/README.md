@@ -17,7 +17,7 @@ first screen.
 | **[Staging and Transfer](staging-and-transfer.md)** | Jellyfin names for downloaded films and shows, sending them to the server, and folders kept the same on both sides |
 | **[Library Check](library-check.md)** | Finding wrong names, missing posters and episodes, doubles and left-over files |
 | **[Overview](overview.md)** | How your server is doing: a dashboard you put together yourself |
-| **[Files and your server](server.md)** | Saved SSH servers, signing in with a key, the file manager, the console |
+| **[Files and your server](server.md)** | Saved SSH servers, signing in with a key, the file manager, the console, saved commands and their schedules |
 | **[What Takes Up Space](space.md)** | The biggest folders and files of a server, by type and as a map |
 | **[Torrents](torrents.md)** | qBittorrent or the built-in engine, VPN only, searching torrent sites |
 | **[The phone app](phone.md)** | Installing it, adding a server, files, config files, services, console |

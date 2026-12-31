@@ -18,7 +18,7 @@ QString iconOf(const QString& text)
         add("plug", {"Connect", "Start Engine"});
         add("unlink", {"Disconnect"});
         add("refresh", {"Refresh", "Check for New Videos", "Refresh From Disk", "Check Now", "Check for Updates", "Update DuckDNS Now", "Try Failed Videos Again"});
-        add("plus", {"Add a Server", "Add Channel", "Add a VPN", "New Tab", "Open Session", "New Stack", "Add to Ready Folder", "Add Pair"});
+        add("plus", {"Add a Server", "Add Channel", "Add a VPN", "New Tab", "Open Session", "New Stack", "Add to Ready Folder", "Add Pair", "New Saved Command"});
         add("transfer", {"Compare All"});
         add("close", {"Close Tab", "Close Session", "Clear Status"});
         add("phone", {"Add to Phone"});
@@ -32,8 +32,8 @@ QString iconOf(const QString& text)
         add("trash", {"Move to Trash", "Move to the Trash", "Delete Permanently", "Trash", "Remove Channel", "Remove", "Clean Up"});
         add("info", {"Properties"});
         add("link", {"Copy Path", "Copy Video Links"});
-        add("restore", {"Undo", "Undo Last Run", "Reset Layout", "Stop Ignoring"});
-        add("folder", {"Show in Files", "Choose Folder", "New Folder", "Open Library Folder", "Open Channel Folder", "Open Staging Folder", "Open Ready Folder"});
+        add("restore", {"Undo", "Undo Last Run", "Reset Layout", "Stop Ignoring", "Bring Back Packrat's Commands"});
+        add("folder", {"Show in Files", "Choose Folder", "New Folder", "New Command Folder", "Open Library Folder", "Open Channel Folder", "Open Staging Folder", "Open Ready Folder"});
         add("file", {"Add .torrent File"});
         add("text", {"New Text File"});
         add("upload", {"Upload Files", "Upload Folder"});
