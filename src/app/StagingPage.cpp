@@ -1,5 +1,6 @@
 #include "StagingPage.h"
 
+#include "ShowInFolder.h"
 #include "ActivityLog.h"
 #include "AppData.h"
 #include "Asks.h"
@@ -8,10 +9,12 @@
 #include "FileDrop.h"
 #include "HalfFiles.h"
 #include "JellyfinPlaces.h"
+#include "Jobs.h"
 #include "ListTable.h"
 #include "Player.h"
 #include "SettingsDialog.h"
 #include "MatchDialog.h"
+#include "MediaInfoDialog.h"
 #include "MenuHelp.h"
 #include "PageTable.h"
 #include "PathCells.h"
@@ -19,6 +22,8 @@
 #include "PathField.h"
 #include "SentFiles.h"
 #include "Themes.h"
+#include "WayRunner.h"
+#include "WayView.h"
 #include "WrapRow.h"
 #include "core/FileKinds.h"
 #include "core/Folders.h"
@@ -55,8 +60,10 @@
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
+#include <QStackedWidget>
 #include <QStandardPaths>
 #include <QStorageInfo>
+#include <QTabBar>
 #include <QTableView>
 #include <QThread>
 #include <QUrl>
@@ -95,13 +102,21 @@ QString matchText(const MediaMatch& m)
     return t;
 }
 
+struct ShowFound {
+    MediaMatch match;
+    QList<core::ImdbTitle> fits;                      // all that have this name, the best first
+};
+constexpr int kMostFits = 12;
+
 // What a file is: chosen by hand, else found in IMDb's list, else (without the list) as its own name says.
 void matchRow(StagingRow& r, const core::ImdbIndex& idx, const QHash<QString, MediaMatch>& byFile, const QHash<QString, MediaMatch>& byShow,
-              QHash<QString, MediaMatch>& shows)      // shows: one look-up per show
+              QHash<QString, ShowFound>& shows)       // shows: one look-up per show
 {
     const Release& rel = r.file.release;
     r.match = {};
     r.source = StagingRow::NoMatch;
+    r.sure = {};
+    const auto rate = [&r, &idx](const QList<core::ImdbTitle>& fits) { r.sure = core::way::sureness(r.file.release, QFileInfo(r.file.path).fileName(), fits, idx.isOpen()); };
     if (byFile.contains(r.file.path)) {
         r.match = byFile.value(r.file.path);
         r.source = StagingRow::ByHand;
@@ -112,20 +127,24 @@ void matchRow(StagingRow& r, const core::ImdbIndex& idx, const QHash<QString, Me
             r.source = StagingRow::ByHand;
         } else {
             if (!shows.contains(k)) {
-                MediaMatch m;
-                const QList<core::ImdbTitle> found = idx.find(rel.title, rel.year, Release::Episode, 1);
+                ShowFound s;
+                MediaMatch& m = s.match;
+                const QList<core::ImdbTitle> found = s.fits = idx.find(rel.title, rel.year, Release::Episode, kMostFits);
                 if (!found.isEmpty()) {
                     m = {Release::Episode, found.first().id, found.first().title, found.first().year};
                 } else if (!idx.isOpen()) {
                     m = {Release::Episode, QString(), rel.title, rel.year};
                 }
-                shows.insert(k, m);
+                shows.insert(k, s);
             }
-            r.match = shows.value(k);
+            const ShowFound s = shows.value(k);
+            r.match = s.match;
+            rate(s.fits);
             r.source = r.match.isValid() ? (r.match.imdbId.isEmpty() ? StagingRow::FromName : StagingRow::FromImdb) : StagingRow::NoMatch;
         }
     } else if (!rel.title.isEmpty()) {
-        const QList<core::ImdbTitle> found = idx.find(rel.title, rel.year, Release::Movie, 1);
+        const QList<core::ImdbTitle> found = idx.find(rel.title, rel.year, Release::Movie, kMostFits);
+        rate(found);
         if (!found.isEmpty()) {
             r.match = {Release::Movie, found.first().id, found.first().title, found.first().year};
             r.source = StagingRow::FromImdb;
@@ -133,7 +152,10 @@ void matchRow(StagingRow& r, const core::ImdbIndex& idx, const QHash<QString, Me
             r.match = {Release::Movie, QString(), rel.title, rel.year};
             r.source = StagingRow::FromName;
         }
+    } else {
+        rate({});
     }
+    if (r.source == StagingRow::ByHand) r.sure = {true, core::way::Trouble::None, {}};
 }
 
 // The worker's part: read the folder (without the Ready folder, if that is inside of it), then match each file.
@@ -143,7 +165,7 @@ QList<StagingRow> scanAndMatch(const QString& folder, const QString& ready, cons
     QList<StagingRow> rows;
     const QList<core::StagedFile> files = core::scanStaging(folder, stop);
     core::ImdbIndex idx(db);
-    QHash<QString, MediaMatch> shows;
+    QHash<QString, ShowFound> shows;
     const QString made = QDir::cleanPath(ready) + QLatin1Char('/');
     for (const core::StagedFile& f : files) {
         if (stop && *stop) return {};
@@ -155,18 +177,6 @@ QList<StagingRow> scanAndMatch(const QString& folder, const QString& ready, cons
         rows << r;
     }
     return rows;
-}
-
-// A file's folder, with the file chosen in it.
-void showInFolder(const QString& path)
-{
-#ifdef Q_OS_WIN
-    QProcess p;
-    p.setProgram(QStringLiteral("explorer.exe"));
-    p.setNativeArguments(QStringLiteral("/select,\"%1\"").arg(QDir::toNativeSeparators(path)));
-    if (QFileInfo::exists(path) && p.startDetached()) return;
-#endif
-    QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
 }
 
 QString videosAnd(int videos, int subtitles)    // "13 videos and 1 subtitle"
@@ -436,12 +446,48 @@ StagingPage::StagingPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     h->setSpacing(12);
     h->addWidget(buildLeft(), 0);
     h->addWidget(buildRight(), 1);
-    v->addWidget(columns, 1);
-    v->addWidget(buildBottom());
+    auto* files = new QWidget;
+    auto* fv = new QVBoxLayout(files);
+    fv->setContentsMargins(0, 0, 0, 0);
+    fv->setSpacing(0);
+    fv->addWidget(columns, 1);
+    fv->addWidget(buildBottom());
+    m_way = new WayRunner(s, this);
+    m_wayView = new WayView(s, this, m_way);
+    m_tabs = new QTabBar;
+    m_tabs->setDrawBase(false);
+    m_tabs->setExpanding(false);
+    m_tabs->setUsesScrollButtons(true);
+    m_tabs->setElideMode(Qt::ElideNone);
+    m_tabs->addTab(QStringLiteral("Files"));
+    m_tabs->addTab(QString());
+    nameTabs();
+    auto* top = new QHBoxLayout;
+    top->setContentsMargins(12, 10, 12, 0);
+    top->addWidget(m_tabs);
+    v->addLayout(top);
+    m_stack = new QStackedWidget;
+    m_stack->addWidget(files);
+    m_stack->addWidget(m_wayView);
+    v->addWidget(m_stack, 1);
+    m_tabs->setCurrentIndex(qBound(0, s.stagingTab, 1));
+    m_stack->setCurrentIndex(m_tabs->currentIndex());
+    m_stack->currentWidget()->stackUnder(m_stack->widget(m_stack->currentIndex() == FilesTab ? WayTab : FilesTab));   // (the hidden one: the parts of the tab shown are found first)
+    connect(m_tabs, &QTabBar::currentChanged, this, [this](int i) {
+        m_stack->setCurrentIndex(i);
+        m_s.stagingTab = i;
+        saveSettingsSoon();
+    });
+    connect(m_wayView, &WayView::settingsChanged, this, &StagingPage::saveSettingsSoon);
+    connect(m_way, &WayRunner::changed, this, [this] {
+        nameTabs();
+        emit statusChanged();
+        emit badgeChanged();
+    });
     buildMenu();
     new FileDrop(this, [this](const QPoint& at, const QStringList& paths) {
         const bool folder = paths.size() == 1 && QFileInfo(paths.first()).isDir();
-        if (m_working) return QRect();
+        if (m_working || m_tabs->currentIndex() != FilesTab) return QRect();
         switch (takerAt(at)) {
         case Taker::Staging: return folder ? fieldAt(m_folderCombo, m_folderBrowse) : QRect();
         case Taker::Ready: return folder ? fieldAt(m_readyEdit, m_readyBrowse) : QRect();
@@ -753,14 +799,17 @@ QWidget* StagingPage::buildBottom()
 void StagingPage::buildMenu()
 {
     m_menu = new QMenu(QStringLiteral("&Staging"), this);
-    QAction* refresh = m_menu->addAction(QStringLiteral("&Refresh"), this, &StagingPage::refresh);
+    QAction* refresh = m_menu->addAction(QStringLiteral("&Refresh"), this, [this] { onWay() ? m_wayView->refresh() : this->refresh(); });
     refresh->setShortcut(QKeySequence(Qt::Key_F5));
-    QAction* add = m_menu->addAction(QStringLiteral("&Add to Ready Folder"), this, [this] { addToReady(true); });
+    QAction* add = m_menu->addAction(QStringLiteral("&Add to Ready Folder"), this, [this] { onWay() ? m_wayView->run(WayView::Add) : addToReady(true); });
     add->setShortcut(QKeySequence(QStringLiteral("Ctrl+Return")));
-    m_menu->addAction(QStringLiteral("&Undo Last Run"), this, [this] { undoLast(true); });
+    QAction* undo = m_menu->addAction(QStringLiteral("&Undo Last Run"), this, [this] { onWay() ? m_wayView->undo() : undoLast(true); });
+    undo->setShortcut(QKeySequence::Undo);
     m_menu->addSeparator();
-    QAction* choose = m_menu->addAction(QStringLiteral("&Choose Match…"), this, [this] { chooseMatch(selectedSourceRows()); });
+    QAction* choose = m_menu->addAction(QStringLiteral("&Choose Match…"), this, [this] { onWay() ? m_wayView->run(WayView::Choose) : chooseMatch(selectedSourceRows()); });
     choose->setShortcut(QKeySequence(QStringLiteral("Ctrl+M")));
+    QAction* info = m_menu->addAction(QStringLiteral("Media &Info…"), this, &StagingPage::showMediaInfo);
+    info->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_I));
     m_menu->addSeparator();
     QAction* openStaging = m_menu->addAction(QStringLiteral("Open &Staging Folder"), this, [this] {
         if (QFileInfo(stagingFolder()).isDir()) QDesktopServices::openUrl(QUrl::fromLocalFile(stagingFolder()));
@@ -771,12 +820,21 @@ void StagingPage::buildMenu()
     m_menu->addSeparator();
     QAction* imdb = m_menu->addAction(QStringLiteral("Download IMDb &Titles…"), this, &StagingPage::downloadImdb);
     // Greyed-out commands say why (hovered); they work again when the menu closes.
-    connect(m_menu, &QMenu::aboutToShow, this, [this, refresh, add, choose, openStaging, openReady, imdb] {
+    connect(m_menu, &QMenu::aboutToShow, this, [this, refresh, add, undo, choose, info, openStaging, openReady, imdb] {
         const QString busy = QStringLiteral("Wait for the files being made, or stop them.");
         menus::setAvailable(refresh, m_refreshBtn->isEnabled(), busy);
-        menus::setAvailable(add, m_addBtn->isEnabled(), m_working ? busy : m_addBtn->toolTip());
-        menus::setAvailable(choose, m_matchBtn->isEnabled(), m_matchBtn->toolTip());
-        menus::setAvailable(m_menu->actions().at(2), m_undoBtn->isEnabled(), m_working ? busy : QStringLiteral("Nothing to undo yet."));
+        if (onWay()) {                                 // for what is chosen in its list
+            const QString noAdd = m_wayView->whyNot(WayView::Add), noChoice = m_wayView->whyNot(WayView::Choose);
+            menus::setAvailable(add, noAdd.isEmpty() && !m_working, m_working ? busy : noAdd);
+            menus::setAvailable(choose, noChoice.isEmpty(), noChoice);
+        } else {
+            menus::setAvailable(add, m_addBtn->isEnabled(), m_working ? busy : m_addBtn->toolTip());
+            menus::setAvailable(choose, m_matchBtn->isEnabled(), m_matchBtn->toolTip());
+        }
+        menus::setAvailable(info, onWay() ? !m_wayView->onePath().isEmpty() : selectedSourceRows().size() == 1, QStringLiteral("Choose one video in the list first."));
+        undo->setText(onWay() ? QStringLiteral("&Undo Leave Out") : QStringLiteral("&Undo Last Run"));
+        const QString noUndo = onWay() ? m_wayView->whyNoUndo() : m_undoBtn->isEnabled() ? QString() : m_working ? busy : QStringLiteral("Nothing to undo yet.");
+        menus::setAvailable(undo, noUndo.isEmpty(), noUndo);
         const QString staging = stagingFolder();
         menus::setAvailable(openStaging, QFileInfo(staging).isDir(),
                             staging.isEmpty() ? QStringLiteral("No staging folder chosen yet.")
@@ -794,6 +852,7 @@ void StagingPage::unitsChanged()
 {
     Page::unitsChanged();
     updateSummary();
+    if (m_wayView->isVisible()) m_wayView->unitsChanged();
 }
 
 QString StagingPage::stagingFolder() const
@@ -806,6 +865,7 @@ void StagingPage::showFolder(const QString& folder, const QString& mark)
 {
     const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(folder));
     if (clean.isEmpty()) return;
+    showTab(FilesTab);
     m_mark = mark.isEmpty() ? QString() : QDir::cleanPath(QDir::fromNativeSeparators(mark));
     useFolder(clean);
 }
@@ -909,6 +969,7 @@ void StagingPage::takeIn(const QStringList& files, bool ask)
     m_note->clear();
     updateButtons();
     log(QStringLiteral("Copying %1 to %2…").arg(count, QDir::toNativeSeparators(folder)));
+    reportJob(0, QFileInfo(items.first().source).fileName());
     const auto stop = m_stop;
     QPointer<StagingPage> self(this);
     QThread* t = QThread::create([self, items, stop] {
@@ -918,6 +979,7 @@ void StagingPage::takeIn(const QStringList& files, bool ask)
                 if (!self) return;
                 self->m_progress->setValue(permille);
                 self->m_note->setText(core::fmt::breakable(file));
+                self->reportJob(permille / 1000.0, file);
             }, Qt::QueuedConnection);
             return !*stop;
         });
@@ -927,8 +989,38 @@ void StagingPage::takeIn(const QStringList& files, bool ask)
     t->start();
 }
 
+// Which of the two it is, is known by m_copying. Without a Pause: the copy has none.
+void StagingPage::reportJob(double share, const QString& file)
+{
+    if (!m_working || m_forWay) return;                // (each file on its way has a job of its own)
+    Jobs::Job j;
+    j.id = m_copying ? QStringLiteral("staging/copy") : QStringLiteral("staging/ready");
+    j.page = key();
+    j.icon = m_copying ? QStringLiteral("copy") : QStringLiteral("save");
+    j.title = m_copying ? QStringLiteral("Copying into the Staging Folder") : QStringLiteral("Adding to the Ready Folder");
+    j.detail = file;
+    j.share = share;
+    j.stop = [this] { m_stopBtn->click(); };
+    j.stopTip = QStringLiteral("Stop after the file being copied. What is made so far stays.");
+    Jobs::it()->set(this, j);
+}
+
+void StagingPage::reportImdb(double share, const QString& detail)
+{
+    Jobs::Job j;
+    j.id = QStringLiteral("tools/imdb");
+    j.page = key();
+    j.icon = QStringLiteral("download");
+    j.title = QStringLiteral("IMDb Titles");
+    j.detail = detail;
+    j.share = share;
+    j.again = [this] { downloadImdb(); };
+    Jobs::it()->set(this, j);
+}
+
 void StagingPage::takenIn(const core::ReadyResult& res, int files)
 {
+    const QString job = QStringLiteral("staging/copy");
     m_working = m_copying = false;
     m_progress->hide();
     m_note->clear();
@@ -940,12 +1032,15 @@ void StagingPage::takenIn(const core::ReadyResult& res, int files)
             for (const QString& e : res.errors.mid(0, 10)) log(e);
             why = QStringLiteral("Activity says why.");
         }
+        Jobs::it()->failed(job, QStringLiteral("%1 of %2 couldn't be copied. %3").arg(core::fmt::count(res.failed), count(files), res.failed > 1 ? QStringLiteral("Activity on the Staging page says why.") : why));
         fail(QStringLiteral("%1 of %2 couldn't be copied. %3").arg(core::fmt::count(res.failed), count(files), why));
     } else if (res.stopped) {
+        Jobs::it()->drop(job);
         const QString text = QStringLiteral("Stopped: %1 of %2 copied into the staging folder.").arg(core::fmt::count(came), count(files));
         log(text);
         tell(text, QStringLiteral("warn"));
     } else {
+        Jobs::it()->done(job, count(came));
         const QString text = QStringLiteral("%1 copied into the staging folder.").arg(count(came));
         log(text);
         tell(text, QStringLiteral("ok"));
@@ -1089,10 +1184,16 @@ void StagingPage::onScanned(int generation, const QList<StagingRow>& rows)
     }
     m_table->verticalScrollBar()->setValue(scroll);
     int needs = 0, fresh = 0;
+    QStringList unknown;                                       // came since the last look, and no title was found for them
     for (const StagingRow& r : std::as_const(m_model->rows())) {
         needs += r.state == StagingRow::NeedsMatch;
-        fresh += !before.contains(r.file.path);
+        if (before.contains(r.file.path)) continue;
+        ++fresh;
+        if (r.state == StagingRow::NeedsMatch) unknown << QFileInfo(r.file.path).fileName();
     }
+    if (m_quiet && !unknown.isEmpty() && !wayTakesIn())
+        Jobs::it()->look(key(), unknown.size() == 1 ? QStringLiteral("1 new video needs a match") : QStringLiteral("%1 new videos need a match").arg(core::fmt::count(unknown.size())),
+                         (unknown.size() > 3 ? unknown.mid(0, 2) << QStringLiteral("and %1 more").arg(core::fmt::count(unknown.size() - 2)) : unknown).join(QLatin1Char('\n')));
     if (!m_quiet)
         log(QStringLiteral("%1 in %2%3.")
                 .arg(core::fmt::countOf(rows.size(), QStringLiteral("video"), QStringLiteral("videos")), QDir::toNativeSeparators(stagingFolder()))
@@ -1104,7 +1205,7 @@ void StagingPage::onScanned(int generation, const QList<StagingRow>& rows)
     for (const StagingRow& r : std::as_const(m_model->rows()))
         if (r.state != StagingRow::Half && r.state != StagingRow::LeftOut && half.contains(wholeName(r.file.path))) finished << QFileInfo(r.file.path).fileName();
     for (const QString& f : std::as_const(finished)) log(QStringLiteral("Downloaded completely: %1.").arg(f));
-    if (!finished.isEmpty() && isVisible())
+    if (!finished.isEmpty() && isVisible() && !wayTakesIn())
         tell(finished.size() == 1 ? QStringLiteral("%1 is finished and can be added now.").arg(core::fmt::breakable(finished.first()))
                                   : QStringLiteral("%1 videos are finished and can be added now.").arg(core::fmt::count(finished.size())));
     m_quiet = false;
@@ -1157,6 +1258,25 @@ void StagingPage::selectMarked()
     m_table->selectionModel()->setCurrentIndex(m_filter->index(first, 0), QItemSelectionModel::NoUpdate);
     m_table->scrollTo(m_filter->index(first, 0), QAbstractItemView::PositionAtCenter);
     m_table->setFocus();
+}
+
+void StagingPage::goToRow(const QString& path)
+{
+    showTab(FilesTab);
+    for (const bool all : {false, true}) {
+        if (all) {                                         // the search or the Show box leaves it out
+            m_search->clear();
+            m_showCombo->setCurrentIndex(0);
+        }
+        for (int r = 0; r < m_filter->rowCount(); ++r) {
+            if (m_model->at(m_filter->mapToSource(m_filter->index(r, 0)).row())->file.path != path) continue;
+            m_table->selectionModel()->setCurrentIndex(m_filter->index(r, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            m_table->scrollTo(m_filter->index(r, 0), QAbstractItemView::PositionAtCenter);
+            m_table->setFocus();
+            return;
+        }
+    }
+    tell(QStringLiteral("It isn't in the list any more."), QStringLiteral("warn"));
 }
 
 void StagingPage::tickAside()
@@ -1304,6 +1424,8 @@ void StagingPage::updateImdbCard()
     }
 }
 
+void StagingPage::showFile(const QString& path) { showInFolder(path); }
+
 QHash<int, int> StagingPage::counts() const
 {
     QHash<int, int> n;
@@ -1400,12 +1522,39 @@ void StagingPage::updateMatchButton()
 
 QList<Page::Doing> StagingPage::doing() const
 {
-    if (!m_working) return {};
+    if (!m_working || m_forWay) return m_wayView->doing();
     return {{QStringLiteral("Staging"), m_copying ? QStringLiteral("Copying into the staging folder") : QStringLiteral("Adding to the Ready folder"), m_progress->value() / 1000.0, 0}};
 }
 
+bool StagingPage::onWay() const { return m_tabs->currentIndex() == WayTab; }
+void StagingPage::showTab(int tab) { m_tabs->setCurrentIndex(qBound(0, tab, m_tabs->count() - 1)); }
+
+void StagingPage::nameTabs()
+{
+    const core::way::Counts c = m_way->book().counts(m_way->now());
+    const int n = c.look + c.onWay;
+    const QString text = n > 0 ? QStringLiteral("On the Way to Jellyfin %1").arg(core::fmt::count(n)) : QStringLiteral("On the Way to Jellyfin");
+    if (m_tabs->tabText(WayTab) != text) m_tabs->setTabText(WayTab, text);
+}
+
+bool StagingPage::wayTakesIn() const { return m_way && m_way->takesIn(); }
+
+QStringList StagingPage::readyNames(const StagingRow& r) const
+{
+    const QDir ready(QDir::cleanPath(readyFolder()));
+    QStringList l;
+    for (const core::ReadyItem& i : itemsOf(r)) l << ready.relativeFilePath(QDir::cleanPath(i.target));
+    return l;
+}
+
+void StagingPage::setLeftOut(const QStringList& paths, bool out) { setIncluded(rowsOf(paths), !out); }
+
 QString StagingPage::badge() const
 {
+    if (m_way->book().anyByItself()) {                     // then it is what is on its way, and what needs a look
+        const core::way::Counts c = m_way->book().counts(m_way->now());
+        return c.look + c.onWay > 0 ? core::fmt::count(c.look + c.onWay) : QString();
+    }
     int n = 0;
     for (const StagingRow& r : std::as_const(m_model->rows())) n += r.toAdd();
     return n > 0 ? core::fmt::count(n) : QString();
@@ -1416,10 +1565,15 @@ QString StagingPage::statusText() const
     if (m_working) return m_copying ? QStringLiteral("● Copying") : QStringLiteral("● Adding to Ready Folder");
     if (m_scanning && !m_quiet) return QStringLiteral("● Reading the Folder");
     if (m_imdbBusy) return QStringLiteral("● Getting IMDb Titles");
+    if (const QString way = m_wayView->statusText(); !way.isEmpty()) return QStringLiteral("● ") + way;
     return QStringLiteral("● Ready");
 }
 
-QString StagingPage::statusTone() const { return m_working || (m_scanning && !m_quiet) || m_imdbBusy ? QStringLiteral("busy") : QStringLiteral("ok"); }
+QString StagingPage::statusTone() const
+{
+    if (m_working || (m_scanning && !m_quiet) || m_imdbBusy) return QStringLiteral("busy");
+    return m_wayView->statusText().isEmpty() ? QStringLiteral("ok") : m_wayView->statusTone();
+}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Choosing a match
@@ -1478,6 +1632,7 @@ int StagingPage::applyMatch(const QList<int>& sourceRows, const MediaMatch& m, b
         changed += !(r.match.sameTitle(now) && r.match.season == now.season && r.match.episode == now.episode);
         r.match = now;
         r.source = StagingRow::ByHand;
+        r.sure = {true, core::way::Trouble::None, {}};
         m_failed.remove(r.file.path);
     }
     saveMemory();
@@ -1499,7 +1654,7 @@ void StagingPage::useAutomaticMatch(const QList<int>& sourceRows)
         if (rel.kind == Release::Episode && m_showMatches.remove(showKey(rel.title, rel.year))) shows.insert(showKey(rel.title, rel.year));
     }
     const core::ImdbIndex idx(imdbDb());
-    QHash<QString, MediaMatch> known;
+    QHash<QString, ShowFound> known;
     int n = 0;
     for (int i = 0; i < rows.size(); ++i) {
         const Release& rel = rows.at(i).file.release;
@@ -1587,6 +1742,16 @@ void StagingPage::play(const QString& path)
     m_player->goBack();
 }
 
+void StagingPage::showMediaInfo()
+{
+    if (onWay()) {
+        if (const QString path = m_wayView->onePath(); !path.isEmpty()) MediaInfoDialog::openLocal(path, m_tools, this);
+        return;
+    }
+    const QList<int> rows = selectedSourceRows();
+    if (rows.size() == 1) MediaInfoDialog::openLocal(m_model->at(rows.first())->file.path, m_tools, this);
+}
+
 void StagingPage::rowMenu(const QPoint& pos)
 {
     const QModelIndex at = m_table->indexAt(pos);
@@ -1610,6 +1775,7 @@ void StagingPage::rowMenu(const QPoint& pos)
     QMenu m(this);
     m.setToolTipsVisible(true);
     menus::setAvailable(m.addAction(QStringLiteral("Play"), this, [this, path = first->file.path] { play(path); }), one, QStringLiteral("Choose one video to play it."));
+    menus::setAvailable(m.addAction(QStringLiteral("Media Info…"), this, [this] { showMediaInfo(); }), one, QStringLiteral("Choose one video to see what is in it."));
     m.addSeparator();
     QAction* choose = m.addAction(QStringLiteral("Choose Match…"), this, [this, rows] { chooseMatch(rows); });
     m.setDefaultAction(choose);
@@ -1640,6 +1806,7 @@ void StagingPage::rowMenu(const QPoint& pos)
     const QString id = first->match.imdbId;
     menus::setAvailable(m.addAction(QStringLiteral("Open on IMDb"), this, [id] { QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.imdb.com/title/%1/").arg(id))); }),
                         !id.isEmpty(), QStringLiteral("Its IMDb ID isn't known."));
+    menus::giveIcons(&m);
     m.exec(m_table->viewport()->mapToGlobal(pos));
 }
 
@@ -1648,11 +1815,22 @@ void StagingPage::rowMenu(const QPoint& pos)
 
 void StagingPage::addToReady(bool ask, const QList<int>& only)
 {
-    if (m_working || (m_scanning && !m_quiet)) return;
+    if (const QString bad = addRows(ask, only, false); !bad.isEmpty()) fail(bad);
+}
+
+QString StagingPage::addForWay(const QStringList& paths)
+{
+    const QList<int> rows = rowsOf(paths);
+    return rows.isEmpty() ? QString() : addRows(false, rows, true);
+}
+
+QString StagingPage::addRows(bool ask, const QList<int>& only, bool forWay)
+{
+    if (m_working || (m_scanning && !m_quiet)) return {};
     if (const QString bad = folderTrouble(); !bad.isEmpty()) {
         showFolderTrouble();
         updateButtons();
-        return fail(QStringLiteral("Nothing was added. %1").arg(bad));
+        return QStringLiteral("Nothing was added. %1").arg(bad);
     }
     if (m_scanning) {                                  // (it was read again by itself: that can wait)
         *m_stop = true;
@@ -1688,15 +1866,15 @@ void StagingPage::addToReady(bool ask, const QList<int>& only)
             bytes += it.bytes;
         }
     }
-    if (items.isEmpty()) return;
+    if (items.isEmpty()) return {};
     // The drive it goes to: the names of the downloads' own drive take no room, on another one the files are copied.
     QString there = ready;
     while (!QFileInfo::exists(there) && QFileInfo(there).absolutePath() != there) there = QFileInfo(there).absolutePath();
     const QStorageInfo drive(there);
     const bool copies = drive.isValid() && drive.rootPath() != QStorageInfo(stagingFolder()).rootPath();
     if (copies && bytes > 0 && drive.bytesAvailable() < bytes)
-        return fail(QStringLiteral("Nothing was added: it needs %1, and only %2 are free on %3.")
-                        .arg(core::fmt::size(bytes), core::fmt::size(drive.bytesAvailable()), QDir::toNativeSeparators(drive.rootPath())));
+        return QStringLiteral("Nothing was added: it needs %1, and only %2 are free on %3.")
+            .arg(core::fmt::size(bytes), core::fmt::size(drive.bytesAvailable()), QDir::toNativeSeparators(drive.rootPath()));
     if (ask) {
         const QString to = quoted(ready);
         QString text;
@@ -1723,15 +1901,17 @@ void StagingPage::addToReady(bool ask, const QList<int>& only)
         }
         if (!asks::sure(this, {text, more.join(QLatin1Char('\n')), videos + subtitles == 0 ? QStringLiteral("Rename") : QStringLiteral("Add to Ready Folder"), false,
                                videos + subtitles == 0 ? QStringLiteral("Rename in Ready Folder") : QStringLiteral("Add to Ready Folder")}))
-            return;
-        if (m_working || m_scanning) return;
+            return {};
+        if (m_working || m_scanning) return {};
     }
     m_working = true;
+    m_forWay = forWay;
     m_stop = std::make_shared<std::atomic_bool>(false);
     m_progress->setValue(0);
     m_progress->show();
     m_note->clear();
     updateButtons();
+    reportJob(0, QFileInfo(items.first().source).fileName());
     log(videos + subtitles > 0 ? QStringLiteral("Adding %1 to %2…").arg(videosAnd(videos, subtitles), QDir::toNativeSeparators(ready))
                                : QStringLiteral("Giving new names in %1…").arg(QDir::toNativeSeparators(ready)));
     const auto stop = m_stop;
@@ -1743,6 +1923,7 @@ void StagingPage::addToReady(bool ask, const QList<int>& only)
                 if (!self) return;
                 self->m_progress->setValue(permille);
                 self->m_note->setText(core::fmt::breakable(file));
+                self->reportJob(permille / 1000.0, file);
             }, Qt::QueuedConnection);
             return !*stop;
         });
@@ -1750,11 +1931,13 @@ void StagingPage::addToReady(bool ask, const QList<int>& only)
     });
     connect(t, &QThread::finished, t, &QObject::deleteLater);
     t->start();
+    return {};
 }
 
 void StagingPage::runDone(const core::ReadyResult& res, const QList<core::ReadyItem>& items, const QStringList& keys)
 {
     m_working = false;
+    const bool forWay = std::exchange(m_forWay, false);   // then its own tab says what came of it
     m_progress->hide();
     m_note->clear();
     const QSet<QString> made(res.created.cbegin(), res.created.cend());
@@ -1797,25 +1980,30 @@ void StagingPage::runDone(const core::ReadyResult& res, const QList<core::ReadyI
     if (videos + subtitles > 0) parts << QStringLiteral("%1 added").arg(videosAnd(videos, subtitles));
     if (names > 0) parts << QStringLiteral("%1 renamed").arg(videos + subtitles > 0 ? core::fmt::count(names) : core::fmt::countOf(names, QStringLiteral("video"), QStringLiteral("videos")));
     if (parts.isEmpty() && res.failed == 0) parts << (res.stopped ? QStringLiteral("nothing was added") : QStringLiteral("everything was there already"));
-    const QString how = res.copied == 0 && res.linked > 0 ? QStringLiteral(" They are links and take no extra space.") : QString();
+    const QString how = res.copied == 0 && res.linked > 0 ? videos + subtitles == 1 ? QStringLiteral(" It is a link and takes no extra space.") : QStringLiteral(" They are links and take no extra space.") : QString();
     if (res.failed > 0) {
         // The reasons first, the sum last: that is what Activity shows at its end.
         if (reasons.size() > 1)
             for (const QString& e : res.errors.mid(0, 10)) log(e);
         if (res.errors.size() > 10 && reasons.size() > 1) log(QStringLiteral("… and %1 more: the Status column has every reason.").arg(res.errors.size() - 10));
         const QString why = reasons.size() == 1 ? QStringLiteral(" %1").arg(reasons.first()) : QStringLiteral(" The Status column says why.");
+        if (!forWay) Jobs::it()->failed(QStringLiteral("staging/ready"), QStringLiteral("%1 of %2 couldn't be added.").arg(core::fmt::count(res.failed), core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files")))
+                                                                + (reasons.size() == 1 ? why : QStringLiteral(" The list on the Staging page says why.")));
         if (!parts.isEmpty()) log(QStringLiteral("Done: %1.").arg(parts.join(QStringLiteral(", "))));
-        fail(parts.isEmpty() ? (wanted == 1 && failed == 1 ? QStringLiteral("The video couldn't be added.") : QStringLiteral("None of the %1 could be added.").arg(core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files")))) + why
+        if (forWay) log(why.trimmed());
+        else fail(parts.isEmpty() ? (wanted == 1 && failed == 1 ? QStringLiteral("The video couldn't be added.") : QStringLiteral("None of the %1 could be added.").arg(core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files")))) + why
                              : res.failed == 1 ? QStringLiteral("%1 couldn't be added.").arg(core::fmt::breakable(res.errors.value(0).section(QStringLiteral(": "), 0, 0)))
                              : QStringLiteral("%1 of %2 couldn't be added.").arg(core::fmt::count(res.failed), core::fmt::countOf(items.size(), QStringLiteral("file"), QStringLiteral("files"))) + why);
     } else if (res.stopped) {
+        Jobs::it()->drop(QStringLiteral("staging/ready"));
         const QString text = QStringLiteral("Stopped: %1. The rest can be added later.").arg(parts.join(QStringLiteral(", ")));
         log(text);
-        tell(text, QStringLiteral("warn"));
+        if (!forWay) tell(text, QStringLiteral("warn"));
     } else {
         const QString text = parts.join(QStringLiteral(", ")) + QLatin1Char('.');
+        if (!forWay) Jobs::it()->done(QStringLiteral("staging/ready"), text.left(1).toUpper() + text.mid(1, text.size() - 2));
         log(QStringLiteral("Done: %1%2").arg(text, how));
-        tell(text.left(1).toUpper() + text.mid(1), QStringLiteral("ok"), QStringLiteral("Open Transfer"), [this] { emit pageWanted(QStringLiteral("transfer")); });
+        if (!forWay) tell(text.left(1).toUpper() + text.mid(1), QStringLiteral("ok"), QStringLiteral("Open Transfer"), [this] { emit pageWanted(QStringLiteral("transfer")); });
     }
     showFolderTrouble();
     if (res.failed == 0 && !res.stopped && !m_aside.isEmpty()) tickAside();   // (that torrent is done: the others are ticked again)
@@ -1999,6 +2187,8 @@ void StagingPage::downloadImdb()
         QNetworkReply* reply = m_net->get(req);
         connect(reply, &QNetworkReply::readyRead, this, [reply, out] { out->write(reply->readAll()); });
         connect(reply, &QNetworkReply::downloadProgress, this, [this, i, files](qint64 got, qint64 total) {
+            reportImdb(total > 0 ? (i * 0.15 + (i ? 0.85 : 0.15) * double(got) / double(total)) * 0.8 : -1,   // (the second one is much bigger)
+                       total > 0 ? QStringLiteral("Title list, %1 of %2").arg(core::fmt::size(got), core::fmt::size(total)) : QStringLiteral("Title list, %1").arg(core::fmt::size(got)));
             m_imdbStatus->setText(total > 0 ? QStringLiteral("Downloading %1 (%2 of 2): %3 of %4").arg(QUrl(files.at(i).first).fileName()).arg(i + 1).arg(core::fmt::size(got), core::fmt::size(total))
                                             : QStringLiteral("Downloading %1 (%2 of 2): %3").arg(QUrl(files.at(i).first).fileName()).arg(i + 1).arg(core::fmt::size(got)));
         });
@@ -2022,11 +2212,13 @@ void StagingPage::downloadImdb()
         });
     };
     log(QStringLiteral("Downloading IMDb's title list…"));
+    reportImdb(-1, QStringLiteral("Title list"));
     (*next)(0);
 }
 
 void StagingPage::imdbFailed(const QString& why)
 {
+    Jobs::it()->failed(QStringLiteral("tools/imdb"), why, QStringLiteral("IMDb's title list isn't there"));
     m_imdbBusy = false;
     m_imdbBtn->setEnabled(true);
     m_imdbError = why;
@@ -2042,6 +2234,7 @@ void StagingPage::buildImdb()
     const QString db = imdbDb();
     QPointer<StagingPage> self(this);
     m_imdbStatus->setText(QStringLiteral("Preparing the title list…"));
+    reportImdb(-1, QStringLiteral("Preparing the title list"));
     QThread* t = QThread::create([self, basics, ratings, db] {
         QString error;
         const bool ok = core::ImdbIndex::build(basics, ratings, db, [self](const QString& text) {
@@ -2056,6 +2249,7 @@ void StagingPage::buildImdb()
             self->m_imdbBusy = false;
             self->m_imdbBtn->setEnabled(true);
             self->updateImdbCard();
+            Jobs::it()->done(QStringLiteral("tools/imdb"), QStringLiteral("Title list, ready to use"));
             self->log(QStringLiteral("IMDb's title list is ready: matching again."));
             self->tell(QStringLiteral("IMDb's title list is ready."), QStringLiteral("ok"));
             emit self->statusChanged();
@@ -2112,6 +2306,7 @@ void StagingPage::applyLook()
     const themes::Theme& t = themes::now() ? *themes::now() : themes::forChoice(m_s.theme);   // (the one pointed at, in a preview)
     m_model->setColors(QColor(t.c(QStringLiteral("ok"))), QColor(t.c(QStringLiteral("err"))), QColor(t.c(QStringLiteral("muted"))),
                        QColor(t.c(QStringLiteral("warn"))));
+    m_wayView->applyLook();
 }
 
 void StagingPage::setActivityShown(bool shown) { setCardOpen(kActivity, shown); }
@@ -2122,6 +2317,7 @@ void StagingPage::resetView()
     m_cards->resetView();   // folds, locks, columns, the left column's width
     m_showCombo->setCurrentIndex(qMax(0, m_showCombo->findData(m_s.stagingShow)));
     m_table->resetColumns();   // widths, order and sort as at the start; New Name fills the list again
+    m_wayView->resetView();
     applyLook();
 }
 
@@ -2156,15 +2352,20 @@ bool StagingPage::eventFilter(QObject* watched, QEvent* e)
 
 void StagingPage::focusSearch()
 {
+    showTab(FilesTab);
     m_search->setFocus();
     m_search->selectAll();
 }
 
-void StagingPage::selectAll() { m_table->selectAll(); }
+void StagingPage::selectAll()
+{
+    if (m_tabs->currentIndex() == WayTab) m_wayView->selectAll();
+    else m_table->selectAll();
+}
 
 std::optional<Page::Unfinished> StagingPage::unfinished()
 {
-    if (!m_working) return std::nullopt;
+    if (!m_working) return m_way->unfinished();
     if (m_copying) return Unfinished{QStringLiteral("Stop copying and quit?"), QStringLiteral("What is in the staging folder so far stays.")};
     return Unfinished{QStringLiteral("Stop adding files and quit?"), QStringLiteral("What is in the Ready folder so far stays. Undo Last Run can take it out the next time.")};
 }
@@ -2172,11 +2373,14 @@ std::optional<Page::Unfinished> StagingPage::unfinished()
 void StagingPage::stopForQuit()
 {
     if (m_stop) *m_stop = true;
+    m_way->stopForQuit();
 }
 
 void StagingPage::saveState()
 {
     m_table->keepState();
+    m_wayView->keepState();
+    m_way->save();
     if (m_stop) *m_stop = true;
 }
 

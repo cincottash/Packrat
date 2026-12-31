@@ -1040,7 +1040,7 @@ bool SshSession::removeFile(const QString& path, QString* error)
     return true;
 }
 
-bool SshSession::removeTree(const QString& path, QString* error)
+bool SshSession::removeTree(const QString& path, QString* error, qint64* gone)
 {
     if (!mayChange(error)) return false;
     LIBSSH2_SFTP* s = sftp(error);
@@ -1050,9 +1050,11 @@ bool SshSession::removeTree(const QString& path, QString* error)
     for (const RemoteEntry& e : std::as_const(entries)) {
         const QString child = joinRemote(path, e.name);
         if (e.isDir && !e.isLink) {
-            if (!removeTree(child, error)) return false;
+            if (!removeTree(child, error, gone)) return false;
         } else if (!removeFile(child, error)) {
             return false;
+        } else if (gone) {
+            ++*gone;
         }
     }
     const QByteArray p = path.toUtf8();
@@ -1060,6 +1062,7 @@ bool SshSession::removeTree(const QString& path, QString* error)
         if (error) *error = sftpError(s, m_session);
         return false;
     }
+    if (gone) ++*gone;
     return true;
 }
 
@@ -1186,8 +1189,9 @@ bool SshSession::readStart(const QString& remote, qint64 maxBytes, QByteArray* d
     return true;
 }
 
-bool SshSession::writeNew(const QString& remote, const QByteArray& data, QString* error)
+bool SshSession::writeNew(const QString& remote, const QByteArray& data, QString* error, bool* made)
 {
+    if (made) *made = false;
     if (!mayChange(error)) return false;
     LIBSSH2_SFTP* s = sftp(error);
     if (!s) return false;
@@ -1197,6 +1201,7 @@ bool SshSession::writeNew(const QString& remote, const QByteArray& data, QString
         if (error) *error = sftpError(s, m_session);
         return false;
     }
+    if (made) *made = true;
     const char* p = data.constData();
     qsizetype left = data.size();
     bool ok = true;
@@ -1265,6 +1270,7 @@ bool SshSession::download(const QString& remote, const QString& local, const std
     }, error);
     const bool written = out.flush();
     const QString why = out.errorString();
+    if (info.modified.isValid()) out.setFileTime(info.modified, QFileDevice::FileModificationTime);   // (its date comes with it, as with any copy)
     out.close();
     if (!ok) return false;
     if (!written || done < info.size) {   // never the real name for a part of it

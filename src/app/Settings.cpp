@@ -44,6 +44,7 @@ void fields(Settings& s, F&& f)
     f("files_icon_view", s.filesIconView);
     f("files_list_view", s.filesListView);
     f("files_folder_views", s.filesFolderViews);
+    f("files_columns_off", s.filesColumnsOff);
     f("files_tabs", s.filesTabs);
     f("files_tab", s.filesTab);
     f("files_tabs_server", s.filesTabsServer);
@@ -58,6 +59,13 @@ void fields(Settings& s, F&& f)
     f("transfer_target", s.transferTarget);
     f("transfer_server", s.transferServer);
     f("transfer_tab", s.transferTab);
+    f("staging_tab", s.stagingTab);
+    f("way_show", s.wayShow);
+    f("way_before_hidden", s.wayBeforeHidden);
+    f("way_table_state", s.wayTableState);
+    f("torrents_tab", s.torrentsTab);
+    f("auto_rule", s.autoRule);
+    f("auto_show", s.autoShow);
     f("transfer_to", s.transferTo);
     f("transfer_folder", s.transferFolder);
     f("transfer_method", s.transferMethod);
@@ -96,6 +104,7 @@ void fields(Settings& s, F&& f)
     f("speed_unit", s.speedUnit);
     f("speed_average_seconds", s.speedAverageSeconds);
     f("shortcuts", s.shortcuts);
+    f("go_recent", s.goRecent);
     // The kinds shown are each channel's Include now (ChannelOptions); "show_kinds" is no longer read.
     f("uploaded_range", s.uploadedRange);
     f("geometry", s.geometry);
@@ -117,6 +126,10 @@ void fields(Settings& s, F&& f)
     f("docker_volumes_table_state", s.dockerVolumesTableState);
     f("docker_networks_table_state", s.dockerNetworksTableState);
     f("overview_server", s.overviewServer);
+    f("overview_tab", s.overviewTab);
+    f("health_on", s.healthOn);
+    f("health_rules", s.healthRules);
+    f("health_servers", s.healthServers);
     f("overview_connects", s.overviewConnects);
     f("jellyfin_server", s.jellyfinServer);
     f("jellyfin_user", s.jellyfinUser);
@@ -141,12 +154,23 @@ void fields(Settings& s, F&& f)
     f("check_foreign_only", s.checkForeignOnly);
     f("check_when", s.checkWhen);
     f("check_keep", s.checkKeep);
+    f("check_load", s.checkLoad);
     f("docker_connects", s.dockerConnects);
     f("docker_stacks", s.dockerStacks);
     f("space_server", s.spaceServer);
     f("space_places", s.spacePlaces);
     f("space_connects", s.spaceConnects);
     f("space_tab", s.spaceTab);
+    f("backup_server", s.backupServer);
+    f("backup_connects", s.backupConnects);
+    f("backup_folder", s.backupFolder);
+    f("backup_when", s.backupWhen);
+    f("backup_since", s.backupSince);
+    f("backup_ran", s.backupRan);
+    f("backup_keep", s.backupKeep);
+    f("backup_tell", s.backupTell);
+    f("backup_parts", s.backupParts);
+    f("backup_extra", s.backupExtra);
     f("tables_keep_widths", s.tablesKeepWidths);
     f("staging_show", s.stagingShow);
     f("torrents_show", s.torrentsShow);
@@ -167,6 +191,12 @@ void fields(Settings& s, F&& f)
     f("jellyfin_url", s.jellyfinUrl);
     f("cookies_browser", s.cookiesBrowser);
     f("auto_update_tools", s.autoUpdateTools);
+    f("tell_failed", s.tellFailed);
+    f("tell_done", s.tellDone);
+    f("tell_look", s.tellLook);
+    f("quiet_hours", s.quietHours);
+    f("keep_running", s.keepRunning);
+    f("tray_told", s.trayTold);
 }
 
 void get(const QJsonObject& o, const char* k, QString& v) { if (o.value(QLatin1String(k)).isString()) v = o.value(QLatin1String(k)).toString(); }
@@ -251,6 +281,10 @@ bool Settings::load(const QString& path)
         const SyncPair p = SyncPair::fromJson(v.toObject());
         if (!p.id.isEmpty() && std::none_of(syncPairs.cbegin(), syncPairs.cend(), [&p](const SyncPair& q) { return q.id == p.id; })) syncPairs << p;
     }
+    QString media;                       // the ones the app comes with are about the server's own folder
+    for (const core::SshProfile& p : std::as_const(servers))
+        if (media.isEmpty() || p.name == currentServer) media = p.mediaFolder;
+    savedCommands = core::commands::Store::fromJson(o.value(QLatin1String("saved_commands")).toObject(), media);
     pick(transferTarget, {QStringLiteral("server"), QStringLiteral("folder")}, QStringLiteral("server"));
     pick(transferMethod, {QStringLiteral("rsync"), QStringLiteral("sftp")}, QStringLiteral("rsync"));
     // Keep values sane even if the file was edited by hand.
@@ -269,6 +303,8 @@ bool Settings::load(const QString& path)
     pick(afterDownload, {QStringLiteral("nothing"), QStringLiteral("quit"), QStringLiteral("sleep"), QStringLiteral("shutdown")}, d.afterDownload);
     pick(stagingShow, {QStringLiteral("all"), QStringLiteral("needs"), QStringLiteral("ready"), QStringLiteral("done"), QStringLiteral("clash"),
                        QStringLiteral("sent"), QStringLiteral("out"), QStringLiteral("half")}, d.stagingShow);
+    pick(wayShow, {QStringLiteral("today"), QStringLiteral("look"), QStringLiteral("way"), QStringLiteral("arrived"), QStringLiteral("out"), QStringLiteral("before")}, d.wayShow);
+    stagingTab = qBound(0, stagingTab, 1);
     consoleTextSize = qBound(7, consoleTextSize, 28);
     pick(torrentsShow, {QStringLiteral("all"), QStringLiteral("downloading"), QStringLiteral("done"), QStringLiteral("paused")}, d.torrentsShow);
     return true;
@@ -288,6 +324,7 @@ bool Settings::save(const QString& path) const
     QJsonArray pairs;
     for (const SyncPair& p : syncPairs) pairs.append(p.toJson());
     o[QLatin1String("sync_pairs")] = pairs;
+    o[QLatin1String("saved_commands")] = savedCommands.toJson();
     QSaveFile f(path);
     if (!f.open(QIODevice::WriteOnly)) return false;
     f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
@@ -307,6 +344,7 @@ void Settings::resetView()
     filesListView = d.filesListView;
     filesFolderViews.clear();
     filesParentRow = d.filesParentRow;
+    filesColumnsOff.clear();
     filesActivity = d.filesActivity;
     lockCards = d.lockCards;
     lockedCards = d.lockedCards;
@@ -320,6 +358,7 @@ void Settings::resetView()
     speedAverageSeconds = d.speedAverageSeconds;
     uploadedRange = d.uploadedRange;
     stagingShow = d.stagingShow;
+    wayShow = d.wayShow;
     torrentsShow = d.torrentsShow;
     consoleTextSize = d.consoleTextSize;
 }
@@ -339,7 +378,7 @@ bool Settings::resetLayout()
         one.second.clear();
     }
     // The lists' own states (also kept when nothing was dragged, so they don't count as a change).
-    for (QByteArray* state : {&tableState, &stagingTableState, &serverTableState, &filesSplit, &filesInnerSplit, &torrentsTableState,
+    for (QByteArray* state : {&tableState, &stagingTableState, &wayTableState, &serverTableState, &filesSplit, &filesInnerSplit, &torrentsTableState,
                               &torrentSearchTableState, &transferTableState, &networkDevicesTableState, &networkHostsTableState, &ownVpnsTableState,
                               &tailscaleMachinesTableState, &tailscaleServicesTableState, &tailscaleUsersTableState, &tailscaleLogTableState,
                               &tailscaleKeysTableState, &dockerContainersTableState, &dockerStacksTableState, &dockerImagesTableState,
@@ -400,6 +439,12 @@ void Settings::resetOptions()
     jellyfinUrl = d.jellyfinUrl;
     cookiesBrowser = d.cookiesBrowser;
     autoUpdateTools = d.autoUpdateTools;
+    tellFailed = d.tellFailed;
+    tellDone = d.tellDone;
+    tellLook = d.tellLook;
+    quietHours = d.quietHours;
+    keepRunning = d.keepRunning;
+    healthOn = d.healthOn;
     shortcuts = d.shortcuts;
 }
 
@@ -430,5 +475,11 @@ void Settings::restoreOptions(const Settings& b)
     jellyfinUrl = b.jellyfinUrl;
     cookiesBrowser = b.cookiesBrowser;
     autoUpdateTools = b.autoUpdateTools;
+    tellFailed = b.tellFailed;
+    tellDone = b.tellDone;
+    tellLook = b.tellLook;
+    quietHours = b.quietHours;
+    keepRunning = b.keepRunning;
+    healthOn = b.healthOn;
     shortcuts = b.shortcuts;
 }

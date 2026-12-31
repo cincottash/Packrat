@@ -105,6 +105,9 @@ public:
     Cards(Settings& s, const QString& pageKey, QObject* parent);
     // titleLabel: the title's label, for a page that changes the text (the title stays the card's name).
     QFrame* make(const QString& title, QVBoxLayout** body, QLabel** titleLabel = nullptr);
+    // The page's main part as a card that is none to look at (the terminals of the Console): no title, no frame, not dragged,
+    // not folded; the other cards go to its left or right, above it or under it.
+    QFrame* makePlain(const QString& title, QVBoxLayout** body);
     void setOpen(const QString& title, bool open, bool save = true);
     bool isOpen(const QString& title) const;
 
@@ -132,6 +135,7 @@ public:
     PanelEdge* leftEdge() const { return m_edge; }                 // between the columns
     QAbstractButton* lockButton(const QString& title) const { return m_cards.value(title).lock; }
     QMenu* menuFor(const QString& title, QWidget* parent);         // a right click on the card
+    void addToHead(const QString& title, QWidget* button);        // left of Hide / Show, so it is there while the card is folded too
     int leftWidth() const;
     void setLeftWidth(int px, bool save);                          // kept (save) or only shown while dragging
     bool mainLeft() const;                                         // the main card is in the left column
@@ -157,6 +161,7 @@ private:
         QToolButton* toggle = nullptr;
         QWidget* head = nullptr;
         QAbstractButton* lock = nullptr;
+        bool plain = false;
     };
     QString key(const QString& title) const { return m_page + QLatin1Char('/') + title; }
     void updateStretch();

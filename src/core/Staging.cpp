@@ -99,6 +99,26 @@ bool copyFile(const QString& source, const QString& target, qint64 doneBefore, q
 
 }  // namespace
 
+QList<StagedName> listStaging(const QString& folder, const QString& without, const std::atomic_bool* stop)
+{
+    QList<StagedName> out;
+    const QDir root(folder);
+    const QString skip = without.isEmpty() ? QString() : QDir::cleanPath(without) + QLatin1Char('/');
+    QDirIterator it(folder, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        if (stop && *stop) return {};
+        const QFileInfo fi(it.next());
+        const QString whole = half::finishedName(fi.fileName());
+        if (!videoExts().contains(whole.isEmpty() ? fi.suffix().toLower() : QFileInfo(whole).suffix().toLower()) || isExtra(fi)) continue;
+        const QString path = fi.absoluteFilePath();
+        if (!skip.isEmpty() && path.startsWith(skip, Qt::CaseInsensitive)) continue;
+        if (!whole.isEmpty() && QFileInfo::exists(fi.absolutePath() + QLatin1Char('/') + whole)) continue;
+        const QString rel = root.relativeFilePath(path);
+        out << StagedName{path, whole.isEmpty() ? rel : rel.left(rel.size() - fi.fileName().size()) + whole, fi.size(), fi.lastModified(), !whole.isEmpty()};
+    }
+    return out;
+}
+
 QList<StagedFile> scanStaging(const QString& folder, const std::atomic_bool* stop)
 {
     QList<StagedFile> out;
@@ -118,6 +138,8 @@ QList<StagedFile> scanStaging(const QString& folder, const std::atomic_bool* sto
         }
     }
     const QDir root(folder);
+    QHash<QString, int> videosIn;             // folder -> how many
+    for (const QFileInfo& v : std::as_const(videos)) ++videosIn[v.absolutePath()];
     for (const QFileInfo& v : std::as_const(videos)) {
         StagedFile f;
         f.path = v.absoluteFilePath();
@@ -132,8 +154,7 @@ QList<StagedFile> scanStaging(const QString& folder, const std::atomic_bool* sto
         // Subtitles: beside it with the same start of the name, or in a "Subs" folder next to it (for a single video
         // in that folder, every subtitle there is its; for several, the ones whose name holds its name).
         const QString base = v.completeBaseName();
-        int videosHere = 0;
-        for (const QFileInfo& o : std::as_const(videos)) videosHere += o.absolutePath() == v.absolutePath();
+        const int videosHere = videosIn.value(v.absolutePath());
         for (const QString& s : subsByDir.value(v.absolutePath()))
             if (QFileInfo(s).completeBaseName().startsWith(base, Qt::CaseInsensitive) || videosHere == 1) f.subtitles << s;
         for (const QString& subsDir : {QStringLiteral("Subs"), QStringLiteral("Subtitles"), QStringLiteral("subs")}) {

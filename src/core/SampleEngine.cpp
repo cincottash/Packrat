@@ -57,6 +57,31 @@ QString wordsFromHandle(QString h)
 
 }  // namespace
 
+void sampleTimes(QList<Channel>& channels, const QDateTime& now)
+{
+    const auto last = [&](QTime at, int weekday) {
+        QDateTime t(now.date(), at);
+        while (t > now || (weekday && t.date().dayOfWeek() != weekday)) t = QDateTime(t.date().addDays(-1), at);
+        return t;
+    };
+    for (int i = 0; i < channels.size(); ++i) {
+        Channel& c = channels[i];
+        if (i == 0) {
+            c.checkPlan = QStringLiteral("day 03:00");
+            c.newVideos = NewVideos::Download;
+            c.lastChecked = last(QTime(3, 0), 0);
+            c.lastFound = 2;
+        } else if (i == 1) {
+            c.checkPlan = QStringLiteral("week 64 08:00");
+            c.lastChecked = last(QTime(8, 0), 7);
+            c.lastFound = 0;
+        } else if (i == 2) {
+            c.lastFound = 4;
+        }
+        c.checkSince = now.addDays(-30);
+    }
+}
+
 QList<Channel> sampleChannels(const ChannelOptions& defaults)
 {
     const QDate today = QDate::currentDate();

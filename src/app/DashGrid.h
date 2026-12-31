@@ -210,7 +210,7 @@ private:
     QPointF m_pressAt, m_last;
     QRect m_startRect, m_startCells;
     bool m_tooSmall = false;                             // the corner is held where the card can't get smaller
-    core::grid::Layout m_before;                         // the layout when it was picked up
+    core::grid::Layout m_before, m_asked;                // the layout when it was picked up; the one the pointer asked for last
     QRect m_spot;                                        // where it lands
     QTimer m_scrollTimer;
     QList<Step> m_steps;                                 // before each change, the last one at the end

@@ -158,7 +158,7 @@ PlayerBox::PlayerBox(Player& p) : m_p(p)
     add("volume", "volume", "Mute (M)", "", [this] { m_p.setMuted(!m_p.settings().playerMuted); });
     add("captions", "captions", "Subtitles", "", [this] { popup(button(q("captions")), [this](QMenu* m) { fillCaptions(m); }); });
     add("sound", "music", "Sound", "", [this] { popup(button(q("sound")), [this](QMenu* m) { fillSounds(m); }); });
-    add("settings", "settings", "Quality and speed", "", [this] { popup(button(q("settings")), [this](QMenu* m) { fillSettings(m); }); });
+    add("settings", "settings", "Speed and more", "", [this] { popup(button(q("settings")), [this](QMenu* m) { fillSettings(m); }); });
     add("corner", "corner", "Small player in the corner", "", [this] { m_p.toCorner(); });
     add("full", "fullscreen", "Full screen (F)", "", [this] { m_p.setFull(!m_p.isFull()); });
     add("close", "close", "Close the player", "", [this] { m_p.close(); });
@@ -441,8 +441,8 @@ void PlayerBox::showState()
         small = QStringLiteral("It starts %1.").arg(when);
         first = q("Play Now");
         second = q("Stay Here");
-    } else if (over && !next.isEmpty()) {
-        second = q("Play the Next One");
+    } else if (over) {
+        if (!next.isEmpty()) second = q("Play the Next One");
         first = q("Play Again");
     } else if (step == Player::Opening || (playing && m_p.engine() && m_p.engine()->waiting() && !m_p.paused())) {
         words = step != Player::Opening ? q("Waiting for the server…") : m_p.words().isEmpty() ? q("Opening…") : m_p.words();
@@ -588,14 +588,20 @@ void PlayerBox::mouseReleaseEvent(QMouseEvent* e)
         return;
     }
     if (std::exchange(m_toggled, false)) return;              // the second click of a double-click
-    if (rect().contains(e->position().toPoint()) && (m_p.step() == Player::Playing)) m_p.toggle();
+    m_paused.reset();
+    if (rect().contains(e->position().toPoint()) && m_p.step() == Player::Playing) {
+        m_paused = m_p.paused();
+        m_p.toggle();
+    }
 }
 
 void PlayerBox::mouseDoubleClickEvent(QMouseEvent* e)
 {
     if (e->button() != Qt::LeftButton || m_shape == Corner) return;
     m_toggled = true;
-    if (m_p.step() == Player::Playing) m_p.toggle();          // the first click paused it (or let it go on)
+    // The first click paused it (or let it go on): as it was before. (Not another toggle: the player hears of the first one
+    // only a moment later.)
+    if (m_p.step() == Player::Playing && m_paused) m_p.setPaused(*m_paused);
     m_p.setFull(!m_p.isFull());
 }
 

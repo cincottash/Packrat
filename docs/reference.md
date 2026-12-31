@@ -21,21 +21,45 @@ Chosen at the first start; **File ▸ Change App Data Folder** moves it.
 
 | What | Where |
 |---|---|
-| Settings | `settings.json` |
+| Settings, with the saved commands, and what was opened last with Go to Anything (at most 30) | `settings.json` |
 | Channels and their videos | `channels.json` |
+| Finished and failed [jobs](jobs.md#what-is-kept) (at most 200) | `jobs.json` |
+| [On the Way to Jellyfin](on-the-way.md#what-is-kept): the files, how far each is, and the switches of the four steps | `way.json` |
+| [Health and Alerts](health.md#what-is-kept): the history (at most 500 lines), the open alerts, what the drives said last | `alerts.json` |
 | The last Library Check, and what is ignored | `library_check.json` |
+| [Automatic Downloads](automatic-downloads.md): the feeds and their entries, the rules, what came | `auto_downloads.json` |
 | yt-dlp, ffmpeg, Deno | `tools\` |
 | The built-in torrent engine's torrents | `torrents\` |
 | The IMDb title list | `imdb\` |
 | The last scans of What Takes Up Space (names and sizes of the files, at most 12) | `space\` |
 | Sync Folders: how both sides of each pair looked after its last sync (names, sizes and dates), to tell a new file from a deleted one | `sync\` |
 
+[Set-Up Backup](backup.md) writes into the folder you choose for it, and nowhere else: one folder per backup, with its files and
+a `manifest.json`.
+
+## On your server
+
+For a command put [on a schedule](server.md#commands-on-a-schedule), under your own user:
+
+| What | Where |
+|---|---|
+| Two lines for each command: a comment that starts with `# Packrat`, and the line itself | your crontab |
+| The command, and the small script that runs it | `~/.local/share/packrat/commands`, `~/.local/share/packrat/run` |
+| The last ten runs of each command: when, how it ended, the last 16 kB it said | `~/.local/share/packrat/results` |
+| The last five crontabs as they were before a change | `~/.local/share/packrat/crontab-before` |
+
+Without any command on a schedule the folder can be deleted.
+
+While and after [Convert…](library-check.md#converting-a-film) in Library Check is used,
+`~/.cache/packrat/convert` (`$XDG_CACHE_HOME` if it's set) has what is being converted, how far it is and how it ended. What
+is done is taken out after a week, the next time Packrat connects.
+
 ## Passwords and keys
 
-Passwords, keys and tokens (servers, qBittorrent, Jellyfin, DuckDNS, Nginx Proxy Manager) are kept in Windows
-Credential Manager under `Packrat/…`, never in a file. On Linux they're files in the app data folder that only your
-user can read. The phone app keeps its key and saved passwords encrypted by Android's Keystore, and none of it goes into
-Android's backups.
+Passwords, keys and tokens (servers, qBittorrent, Jellyfin, DuckDNS, Nginx Proxy Manager, torrent feeds whose address
+has a key in it, the backup password) are kept in Windows Credential Manager under `Packrat/…`, never in a file. On Linux they're files in
+the app data folder that only your user can read. The phone app keeps its key and saved passwords encrypted by Android's
+Keystore, and none of it goes into Android's backups.
 
 ## Credits
 

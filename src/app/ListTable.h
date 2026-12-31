@@ -71,6 +71,13 @@ public:
     QMenu* headerMenu();                      // the headings' right-click menu (built anew; the caller shows it)
     bool fitsWidth() const { return m_fit; }  // the wide column takes the spare width
     static int headingWidth(const QHeaderView* header, int column);   // of the heading's words
+    // Columns that aren't there: turned off, or with nothing to say in what is shown now. (Not the wide one.)
+    // early: columns of goFirst that already go when the wide one would get narrower than the width given here.
+    void setAbsent(const QSet<int>& columns, const QHash<int, int>& early = {});
+    const QSet<int>& absent() const { return m_absent; }
+    bool isAway(int column) const { return m_away.contains(column); }   // no room for it now
+    void refit() { valuesChanged(); }         // values changed without the model saying so
+    std::function<void(QMenu*)> onHeaderMenu; // more in the headings' menu
     void fitColumns();
     int othersWidth() const;                  // the columns beside the wide one: their own widths together ...
     int othersLeast() const;                  // ... and as narrow as they get by themselves
@@ -103,10 +110,15 @@ protected:
     void scrollContentsBy(int dx, int dy) override;
     void paintEvent(QPaintEvent* e) override;
     void updateGeometries() override;
+    void resizeEvent(QResizeEvent* e) override;
     void selectionChanged(const QItemSelection& now, const QItemSelection& before) override;
     bool eventFilter(QObject* watched, QEvent* e) override;   // the headings: an edge held down
 
 private:
+    static constexpr int kHeadRound = 5;      // px, as QHeaderView in Themes.cpp
+    void placeHeadEnd();
+    QWidget* m_headEnd = nullptr;
+    int m_barFrom = 0;                        // where the scroll bar begins, under the band of the headings
     QPoint contentPos(QPoint viewportPos) const;
     int columnsRight() const;                 // the viewport x where the last column ends
     QPoint intoColumns(QPoint viewportPos) const;
@@ -147,6 +159,8 @@ private:
     mutable QHash<int, int> m_grown;     // the width a column has grown to: a little less need doesn't move it back
     QSet<int> m_dragged;                 // given a width by hand: neither widened nor narrowed by the list
     QSet<int> m_away;                    // hidden by the list itself: no room
+    QHash<int, int> m_early;
+    QSet<int> m_absent;
     QTimer m_refit;
     bool m_fit = false;
     bool m_fitting = false;              // the list sizes its wide column itself
@@ -165,6 +179,9 @@ private:
     int m_resortDelay = 500;
     bool m_resortPending = false;
 };
+
+// A color of the theme as it is on a chosen row: moved until it can be read there (a gray on a gray-green in some themes).
+QColor onChosen(const QColor& c, bool chosen = true);
 
 // Paints the hover tint under a cell of the hovered row: the theme's accent, faint, so it reads as "here" and never
 // as "selected". A delegate of its own for a column derives from it and draws the cell in paintCell().

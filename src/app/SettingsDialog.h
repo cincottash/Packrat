@@ -21,12 +21,19 @@ class Tools;
 class SettingsDialog : public QDialog {
     Q_OBJECT
 public:
-    enum Page { LibraryPage, NewChannelsPage, DownloadsPage, PlayingPage, JellyfinPage, SignInPage, ToolsPage, ShortcutsPage };
+    enum Page { LibraryPage, NewChannelsPage, DownloadsPage, PlayingPage, JellyfinPage, SignInPage, ToolsPage, NotificationsPage, ShortcutsPage };
     // tools and net may be nullptr (the sample engine, pictures): their buttons are then disabled. shortcuts: the
     // menu commands' keys (nullptr: the Keyboard Shortcuts page says they're changed in the main window).
     SettingsDialog(Settings& s, bool sample, std::function<void()> changed, Tools* tools, Net* net, QWidget* parent = nullptr,
                    Shortcuts* shortcuts = nullptr);
     void showPage(Page p);
+    void showOption(const QString& name);    // with the keyboard on it: "Check for New Videos"
+    // Every page of this window (no name) and every option on it, as it is now (Go to Anything).
+    struct Option {
+        int page = 0;
+        QString pageName, name, value;       // "Downloads", "Check for New Videos", "Every Day"
+    };
+    static QList<Option> options(const Settings& s);
     QString jellyfinKey() const { return m_key; }
     bool keyChanged() const { return m_key != m_keyAtStart; }
     // Every option of this window back to its default (keyboard shortcuts too); asks first when ask is true.
@@ -44,6 +51,7 @@ private:
     QWidget* jellyfinPage();
     QWidget* signInPage();
     QWidget* toolsPage();
+    QWidget* notificationsPage();
     QWidget* shortcutsPage();
     void fillShortcuts();
     void filterShortcuts();

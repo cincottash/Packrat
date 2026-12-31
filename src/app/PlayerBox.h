@@ -6,6 +6,8 @@
 #include <QVariantAnimation>
 #include <QWidget>
 
+#include <optional>
+
 class Player;
 class QAbstractButton;
 class QLabel;
@@ -74,6 +76,7 @@ private:
     double m_fade = 1;
     QVariantAnimation m_fading;
     QTimer m_rest;
+    std::optional<bool> m_paused;                             // whether it was, before the last click on the picture
     bool m_menu = false, m_moved = false, m_toggled = false, m_there = true;   // m_there: the controls are, or come
     QPoint m_pressed;
     int m_edge = 0;                                           // the corner player's edge that is dragged: 1 left, 2 top, 3 both

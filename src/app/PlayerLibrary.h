@@ -36,6 +36,7 @@ signals:
 private:
     void unpack(const QString& archive);
     void end(bool ok, const QString& error);
+    void report(qint64 got, qint64 of);                       // in the window's list of jobs
 
     QString m_folder, m_missing;
     From m_from;

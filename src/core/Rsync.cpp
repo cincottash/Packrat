@@ -30,7 +30,7 @@ QStringList rsyncArgs(const Options& o)
 {
     // Folders 755 and files 644 on the server: a Windows drive seen from WSL says 777 for everything.
     // (--partial alone puts what is half-sent under the file's own name, over the complete one that is there.)
-    QStringList a = {QStringLiteral("-rltp"), QStringLiteral("--chmod=D755,F644"), o.again ? QStringLiteral("--partial-dir=.rsync-partial") : QStringLiteral("--partial"),
+    QStringList a = {QStringLiteral("-rltp"), QStringLiteral("--chmod=D755,F644"), o.again || o.keepThere ? QStringLiteral("--partial-dir=.rsync-partial") : QStringLiteral("--partial"),
                      QStringLiteral("--protect-args"), QStringLiteral("--no-inc-recursive"), QStringLiteral("--info=progress2,name1")};
     const bool remote = o.destination.contains(QLatin1Char('@')) && o.destination.contains(QLatin1Char(':')) &&
                         !QRegularExpression(QStringLiteral("^[A-Za-z]:[\\\\/]")).match(o.destination).hasMatch();
@@ -43,6 +43,7 @@ QStringList rsyncArgs(const Options& o)
     if (o.dryRun) a << QStringLiteral("--dry-run");
     if (o.removeSent) a << QStringLiteral("--remove-source-files");
     if (o.again) a << QStringLiteral("--ignore-times");
+    if (o.keepThere) a << QStringLiteral("--ignore-existing");
     if (!o.only.isEmpty()) a << QStringLiteral("--from0") << QStringLiteral("--files-from=-");
     for (QString rel : o.only.isEmpty() ? o.leaveOut : QStringList()) {
         // Anchored at the folder sent; rsync's wildcard characters in a name are taken as they are.

@@ -10,6 +10,8 @@
 #include <QString>
 #include <QStringList>
 
+namespace core { class SshSession; }
+
 namespace core::remote {
 
 // A command that ends when the SSH channel closes (Stop): it runs in the background while a reader waits on the
@@ -51,8 +53,12 @@ bool parseFolderSize(const QString& output, qint64* bytes);
 // Each item to its full new path (from, to), only where nothing is there at that moment: a file that came since the
 // folder was listed is never written over. `over`: the new paths the user chose Replace for; a folder onto a folder of
 // that name is merged into it. Prints "FAIL\t<from>" for each that didn't work; exit code 1 then.
-QString copyPairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over = {});
-QString movePairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over = {});
+// What Replace takes away is in the Trash afterwards (parseTrashed): the item itself, or for a merge one item "<folder>
+// (Replaced Files)" with all of them. A drive without a Trash: nothing is replaced, except with forGood (that was agreed to).
+QString copyPairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over = {}, bool forGood = false);
+QString movePairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over = {}, bool forGood = false);
+// Only looks: prints "TRASH\t1" when what is in this folder can go to a Trash.
+QString hasTrashCommand(const QString& folder);
 // What a copy or a move comes to, looked up before it starts: whether it stays on the same drive (a move is only a new
 // name then), how much the items hold, and the room where they go. -1: not known.
 struct Room {
@@ -104,6 +110,13 @@ QString trashListCommand();
 // Which drives are mounted at or below a folder: one line "MOUNT<tab><where>" each. (Links in its path are followed.)
 QString mountedInCommand(const QString& folder);
 QStringList parseMountedIn(const QString& output);
+// The first folder that this user may not empty, looked at before a folder is deleted for good: one line "NO<tab><where>".
+// (Else half of it would be gone before the server says no.)
+QString mayNotEmptyCommand(const QString& folder);
+QString parseMayNotEmpty(const QString& output);
+// Why an item is never moved, renamed or deleted: the home folder of who is signed in (the key is in it), what holds it,
+// and the folders of the system itself. Empty: it may.
+QString staysPut(const QString& path, const QString& home);
 QString trashCountCommand();                                      // prints how many there are (quick: no sizes)
 QList<TrashItem> parseTrashList(const QString& output);
 // Back where it was (not over a file that's there now: the restore then fails and says so).
@@ -128,6 +141,10 @@ struct Rights {
 // With everything inside (recursive), "run" is given to folders and programs only, never to a plain file.
 QString chmodCommand(const QStringList& paths, const Rights& r, bool recursive);
 QString chownCommand(const QStringList& paths, const QString& owner, const QString& group, bool recursive);
+// The rights and owners as they are, and the command that gives them back (empty: more items than kRightsKept).
+inline constexpr int kRightsKept = 3000;
+QString rightsNowCommand(const QStringList& paths, bool recursive);
+QString rightsBackCommand(const QByteArray& now);
 QString modeText(int mode, bool isDir);                            // 0755 -> "rwxr-xr-x" (with d first for a folder)
 
 // ---- Search below a folder ----
@@ -153,5 +170,7 @@ QString plainWhy(const QString& raw);
 // ---- Free space where the folder is ----
 QString freeSpaceCommand(const QString& folder);
 bool parseFreeSpace(const QString& output, qint64* freeBytes, qint64* totalBytes);
+// Asked over this connection, for a folder that needn't be there yet. -1: not known.
+qint64 freeSpace(SshSession& s, QString folder);
 
 }  // namespace core::remote

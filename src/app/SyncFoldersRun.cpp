@@ -156,7 +156,7 @@ Compared compare(SshSession& s, const Job& j, Control& c)
     const qint64 after = QDateTime::currentSecsSinceEpoch();
     ServerListing l = parseList(out);
     out.clear();
-    if (l.missing) return no(QStringLiteral("There's no folder %1 on %2 now. Check that its drive is mounted there.").arg(serverFolder, j.of.server));
+    if (l.missing) return no(QStringLiteral("There's no folder %1 on %2 now. Check that its drive is mounted there, or make the folder on the Files page.").arg(serverFolder, j.of.server));
     if (!l.ok) return no(QStringLiteral("The files in %1 on %2 couldn't all be read, so nothing was compared.").arg(serverFolder, j.of.server));
     if (lower(r.last.serverMount, l.mount)) return no(QStringLiteral("The drive at %1 isn't mounted on %2 now, so nothing was compared.").arg(r.last.serverMount, j.of.server) + goneFor);
     r.server = l.list;

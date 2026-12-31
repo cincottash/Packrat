@@ -93,6 +93,24 @@ Layout tidy(Layout l, int columns)
     return inOrderOf(like, placed);
 }
 
+int inLine(const Layout& l, const QString& id, int x, int columns)
+{
+    const int at = indexOf(l, id);
+    if (at < 0) return x;
+    const int w = l.at(at).w;
+    int best = w / 4 + 1, to = x;
+    const auto edge = [&](int at) {
+        if (at >= 0 && at + w <= columns && qAbs(at - x) < best) best = qAbs(at - x), to = at;
+    };
+    edge(0);
+    edge(columns - w);
+    for (const Cell& c : l) {
+        if (c.id == id) continue;
+        for (const int e : {c.x, c.x + c.w - w, c.x + c.w, c.x - w}) edge(e);
+    }
+    return to;
+}
+
 Layout moved(const Layout& from, const QString& id, int x, int y, int columns)
 {
     const int at = indexOf(from, id);

@@ -88,6 +88,8 @@ public:
     // In a card made higher there is room for more: the names one below the other instead of the rows, or under them.
     // "all" is how many there are, "names" may be only the first ones.
     void setNames(const QStringList& names, qsizetype all, bool underRows);
+    // Instead of rows: shown only in a card that has the room for all of it.
+    void setNote(const QString& text);
     void setSentence(const QString& text);
     QSize sizeHint() const override { return {QLabel::sizeHint().width(), minimumSizeHint().height()}; }
     QSize minimumSizeHint() const override;
@@ -101,6 +103,7 @@ private:
     QStringList m_names;
     qsizetype m_all = 0;
     bool m_under = false;
+    QString m_note;
 };
 
 // What is known about the last check, in one line: as many of the parts as there is room for; the tip has all of them.

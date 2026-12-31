@@ -3,6 +3,7 @@
 // The texts: core/Guide.h. Everything is part of the app: nothing here needs the internet.
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 #include "core/Guide.h"
@@ -21,7 +22,7 @@ class QVBoxLayout;
 class SearchBox;
 class ToolIcon;
 
-class GuidePage : public Page {
+class GuidePage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit GuidePage(Settings& s, QWidget* parent = nullptr);
@@ -29,6 +30,7 @@ public:
     QString key() const override { return QStringLiteral("guide"); }
     QString title() const override { return QStringLiteral("Guide"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     bool activityShown() const override { return false; }
     void applyLook() override;
     void focusSearch() override;

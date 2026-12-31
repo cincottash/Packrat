@@ -26,6 +26,8 @@ public:
         QList<StagingRow> rows;                  // the files chosen in the list
         QString db;                              // IMDb's title list
         bool imdbInFolders = true;
+        bool onServer = false;                   // the files are on the server: its paths have "/"
+        std::function<QString(const core::MediaMatch&)> newPath = {};   // what the first one is called then; empty: Jellyfin's usual folders
         int ofShow = 0;                          // how many files of the list are episodes of the same shows
         bool spread = false;                     // some of those have another match than the chosen ones
     };

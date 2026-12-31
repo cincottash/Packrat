@@ -157,7 +157,7 @@ AskDialog::AskDialog(const QString& title, const QString& okText, QWidget* paren
     m_error->hide();
     v->addWidget(m_error);
     // What goes on is said beside the buttons: there is always room, and the window keeps its size.
-    auto* foot = new QHBoxLayout;
+    auto* foot = m_foot = new QHBoxLayout;
     foot->setSpacing(12);
     m_doing = new QLabel;
     m_doing->setObjectName(QStringLiteral("muted"));
@@ -185,6 +185,7 @@ QLabel* AskDialog::say(const QString& text, bool muted)
 {
     QLabel* l = words(text, muted);
     m_body->addWidget(l);
+    if (isVisible()) l->show();   // in an open window the layout would do that a moment later, and its size be worked out without it
     return l;
 }
 
@@ -218,7 +219,11 @@ QLabel* AskDialog::row(QFormLayout* f, const QString& label, QWidget* field, con
     auto* v = new QVBoxLayout;
     v->setContentsMargins(0, 0, 0, 0);
     QLabel* l = under(v, field, hint, lines);
-    f->addRow(label, v);
+    auto* name = new QLabel(label);
+    name->setBuddy(field);
+    field->ensurePolished();
+    if (const int h = field->sizeHint().height(); h < 48) name->setFixedHeight(h);     // in line with the field, not with the field and its hint
+    f->addRow(name, v);
     return l;
 }
 
@@ -307,11 +312,17 @@ void AskDialog::showBusy(bool on)
     if (on) m_focus = focusWidget();       // the button is greyed out meanwhile and loses the focus
     m_ok->setEnabled(m_ready && !on);
     if (!on && m_focus) m_focus->setFocus();
-    m_doing->setText(on ? m_busyText : QString());
+    m_doing->setText(on ? m_busyText : m_footText);
     if (on && m_error->isVisible()) {      // its room stays, so nothing moves when there is another one
         m_error->setMinimumHeight(m_error->height());
         m_error->clear();
     }
+}
+
+void AskDialog::setFoot(const QString& text)
+{
+    m_footText = text;
+    if (!m_busy) m_doing->setText(text);
 }
 
 void AskDialog::hint(const QString& text)
@@ -329,6 +340,14 @@ void AskDialog::showProblem(const QString& text)
     m_error->show();                       // (the window grows by it: BaseStyle)
 }
 
+void AskDialog::onlyClose()
+{
+    m_ok->hide();
+    m_ok->setDefault(false);
+    m_cancel->setText(QStringLiteral("Close"));
+    m_cancel->setDefault(true);
+}
+
 void AskDialog::accept()
 {
     if (m_busy || !m_ready) return;
@@ -344,6 +363,7 @@ void AskDialog::accept()
             return;
         }
         self->showBusy(false);
+        if (text == notWanted()) return;
         self->showProblem(text.isEmpty() ? QStringLiteral("That didn't work.") : text);
     });
 }

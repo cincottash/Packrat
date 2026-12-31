@@ -1,6 +1,7 @@
 #include "BaseStyle.h"
 
 #include "FileIcons.h"
+#include "MenuHelp.h"
 #include "Themes.h"
 
 #include <QAbstractItemView>
@@ -20,6 +21,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLayout>
+#include <QMenuBar>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
@@ -41,6 +43,7 @@
 #include <QTimer>
 #include <QToolTip>
 #include <QTranslator>
+#include <QTreeView>
 #include <QWheelEvent>
 
 #include <cmath>
@@ -356,6 +359,51 @@ void placeIcons(QMenu* m)
     QApplication::sendEvent(m, &changed);
 }
 
+// The band of a list's headings goes on over its scroll bar, as in ListTable (which does it by itself).
+class HeadEnd : public QObject {
+public:
+    HeadEnd(QAbstractItemView* view, QHeaderView* head) : QObject(view), m_view(view), m_head(head)
+    {
+        for (QObject* o : QList<QObject*>{view, view->verticalScrollBar(), head}) o->installEventFilter(this);
+        place();
+    }
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override
+    {
+        if (e->type() == QEvent::Resize || e->type() == QEvent::Show || e->type() == QEvent::Hide || e->type() == QEvent::LayoutRequest) QTimer::singleShot(0, this, [this] { place(); });
+        return QObject::eventFilter(o, e);
+    }
+
+private:
+    void place()
+    {
+        QScrollBar* bar = m_view->verticalScrollBar();
+        const int high = m_head->isHidden() ? 0 : m_head->height();
+        const bool on = high > 0 && bar->isVisibleTo(m_view);
+        if (on && !m_end) {
+            m_end = new QWidget(m_view);
+            m_end->setObjectName(QStringLiteral("headEnd"));
+            m_end->setAttribute(Qt::WA_StyledBackground);
+            m_end->setAttribute(Qt::WA_TransparentForMouseEvents);
+        }
+        if (const int above = on ? high : 0; above != m_from) {
+            m_from = above;
+            bar->setStyleSheet(above > 0 ? QStringLiteral("QScrollBar:vertical { margin-top: %1px; }").arg(above) : QString());
+        }
+        if (!m_end) return;
+        const QRect in = m_view->contentsRect(), h = m_head->geometry();
+        const int left = h.right() + 1 - 6;              // over the round corner of the headings
+        m_end->setGeometry(left, h.y(), in.right() + 1 - left, high);
+        m_end->setVisible(on);
+        if (on) m_end->raise();
+    }
+    QAbstractItemView* m_view;
+    QHeaderView* m_head;
+    QWidget* m_end = nullptr;
+    int m_from = 0;
+};
+
 QColor themeColor(const char* key, const QColor& other)
 {
     const themes::Theme* t = themes::now();
@@ -373,6 +421,9 @@ public:
             if (auto* field = widget->findChild<QLineEdit*>()) field->setTextMargins(6, 0, 0, 0);
         } else if (auto* table = qobject_cast<QTableView*>(widget)) {
             table->setTabKeyNavigation(false);           // Tab leaves the list; the arrow keys move in it
+            if (!table->inherits("ListTable")) once(table, [table] { new HeadEnd(table, table->horizontalHeader()); });
+        } else if (auto* tree = qobject_cast<QTreeView*>(widget)) {
+            once(tree, [tree] { new HeadEnd(tree, tree->header()); });
         } else if (auto* area = qobject_cast<QScrollArea*>(widget)) {
             // Tab goes to what is in it, not to the area itself, where nothing shows that it was reached.
             if (area->focusPolicy() == Qt::StrongFocus && area->objectName() != QLatin1String("guideScroll")) area->setFocusPolicy(Qt::ClickFocus);
@@ -382,7 +433,11 @@ public:
                     menu->setWindowFlags(menu->windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
                     menu->setAttribute(Qt::WA_TranslucentBackground);
                 }
-                QObject::connect(menu, &QMenu::aboutToShow, menu, [menu] { placeIcons(menu); });
+                QObject::connect(menu, &QMenu::aboutToShow, menu, [menu] {
+                    // (not the menu bar's own: there an icon would stand at a few commands only)
+                    if (!qobject_cast<QMenuBar*>(menu->parentWidget())) menus::fillIcons(menu);
+                    placeIcons(menu);
+                });
             });
         } else if (auto* box = qobject_cast<QMessageBox*>(widget)) {
             dress(box);

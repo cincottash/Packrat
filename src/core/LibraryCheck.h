@@ -10,6 +10,8 @@
 #include "Staging.h"
 
 #include <QByteArray>
+#include <QDateTime>
+#include <QHash>
 #include <QJsonObject>
 #include <QList>
 #include <QSet>
@@ -100,6 +102,7 @@ struct Finding {
     MediaMatch match;
     // missing episodes, the same film twice
     QString missing;                          // "2 and 7"
+    int last = 0;                             // the last episode of that season that is there; 0: not known
     QList<Version> versions;
 
     QJsonObject toJson() const;
@@ -123,10 +126,47 @@ QString guessText(Guess g);                   // "Sure", "Likely", "Needs a Matc
 QString versionText(const Version& v);
 QStringList versionNames(const QList<Version>& all);   // one for each, no two alike: "1080p, 8.4 GB" where both are 1080p, else "File 2"
 QString numbersText(QList<int> numbers);      // "2 and 7", "1 to 4 and 9"
+QList<int> numbersIn(const QString& text);    // and back
+
+// ---- a gap in a season ----
+QString gapText(const Finding& f);            // "Dragnet, Season 3, Episode 2"
+QString aroundText(const Finding& f);         // "Episodes 1 and 3 are there, this one isn't"
+// What to look for on the sites with torrents: "dragnet s03e02"; episode 0: the whole season, "dragnet s03".
+QString searchWords(const Finding& f, int episode);
 // Why most devices can't play it as it is: "Video, HEVC 10-bit". Empty: they can.
 QString heavyText(const Version& v);
+bool playsVideo(const jelly::Stream& s);      // most devices can
+bool playsSound(const QString& codec);
+
+// ---- subtitles that are missing ----
+QStringList languagesOf(const Finding& f);    // "No English or German": both
+Finding without(const Finding& f, const QString& language);   // there are some in it now; its text is empty when none is missing any more
+
+// ---- which devices play a file as it is ----
+// Three kinds of devices stand for all of them. What this check calls "most devices can play it" is the least of them, a
+// browser; a television and a phone take more. So one that all three play is never among the findings above.
+enum class Device { Tv, Phone, Browser };
+struct Fit {
+    enum How { None, Yes, Note, No } how = None;   // None: the file has no such part; Note: it plays, but for something
+    QString text;                             // "Yes", "AC-3 track", "No HEVC", "4K is too large", "German has to be converted"
+    QString what;                             // of a No: "HEVC", "TrueHD"
+};
+struct Plays {
+    Device device = Device::Tv;
+    Fit picture, sound, subtitles;
+    bool whole() const { return picture.how != Fit::No && sound.how != Fit::No && subtitles.how != Fit::No; }
+    QString why() const;                      // "4K is too large", "no HEVC or TrueHD"; empty: it plays as it is
+};
+QString deviceName(Device d);                 // "TV"
+QString deviceTip(Device d);                  // which ones that stands for, in a sentence
+QList<Plays> playsOn(const Version& v);       // one for each of them; empty: nothing is known of what is in it
+int playing(const QList<Plays>& all);         // how many of them play it as it is
+QString soundCodec(const QString& codec);     // "AC-3", "TrueHD", "LPCM": as short as they are known by
+QString pictureCodec(const jelly::Stream& s, const QString& container);   // "HEVC", "Xvid"
 
 enum class Keep { Better, Smaller, Newer, Plays };
+// One of them runs less than three quarters of the longest: a download that broke off, a sample or a trailer.
+bool muchShorter(const Version& v, const QList<Version>& all);
 int keepFirst(const QList<Version>& v, Keep rule);   // which one is kept unless another is chosen
 qint64 couldGo(const QList<Version>& v, Keep rule);  // the size of the others
 

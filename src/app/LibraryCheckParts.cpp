@@ -5,6 +5,7 @@
 #include "FileIcons.h"
 #include "FilesChrome.h"
 #include "JellyfinClient.h"
+#include "PathCells.h"
 #include "PathCombo.h"
 #include "RowList.h"
 #include "WrapRow.h"
@@ -25,6 +26,8 @@
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
+#include <utility>
+
 using namespace core::check;
 
 namespace librarycheck {
@@ -38,14 +41,15 @@ QColor tone(const QString& name) { return dash::tone(QApplication::palette(), na
 QString withYear(const Finding& f) { return f.year > 0 && !f.path.endsWith(QLatin1Char('/') + f.name) && !f.name.contains(QStringLiteral("(%1)").arg(f.year)) && f.itemType != QLatin1String("Episode") ? QStringLiteral("%1 (%2)").arg(f.name).arg(f.year) : f.name; }
 
 // A box that can't be ticked is pale.
-class RowDelegate : public HoverDelegate {
+class RowDelegate : public pathcells::StateCell {
 public:
-    RowDelegate(ListTable* t, std::function<bool(const QModelIndex&)> can) : HoverDelegate(t), m_can(std::move(can)) {}
+    RowDelegate(ListTable* t, std::function<bool(const QModelIndex&)> can) : StateCell(t), m_can(std::move(can)) {}
 
 protected:
     void paintCell(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
-        HoverDelegate::paintCell(p, o, i);
+        if (i.data(pathcells::kIconRole).toString().isEmpty()) HoverDelegate::paintCell(p, o, i);
+        else StateCell::paintCell(p, o, i);
         if (i.column() != 0 || m_can(i)) return;
         QStyleOptionViewItem opt(o);
         initStyleOption(&opt, i);
@@ -219,7 +223,7 @@ QString FindingsModel::text(const Finding& f, Field field) const
     switch (field) {
     case Name: return withYear(f);
     case NewName: return newName(f).isEmpty() ? QStringLiteral("–") : newName(f).section(QLatin1Char('/'), -1);
-    case Match: return f.guess == Guess::Sure ? QStringLiteral("✓ Sure") : f.guess == Guess::Likely ? QStringLiteral("● Likely") : QStringLiteral("⚠ Needs a Match");
+    case Match: return f.guess == Guess::Sure ? QStringLiteral("✓ Sure") : f.guess == Guess::Likely ? QStringLiteral("● Likely") : QStringLiteral("! Needs a Match");
     case What:
     case List: return f.what;
     case Folder: return f.folder;
@@ -258,6 +262,7 @@ QVariant FindingsModel::data(const QModelIndex& i, int role) const
         if (!f.cannot.isEmpty()) l << f.cannot;
         return l.join(QLatin1Char('\n'));
     }
+    case pathcells::kIconRole: return field == Match ? pathcells::signOf(text(f, field)) : QString();
     case pagetable::kSortRole:
         if (field == Changed || field == Since) return f.modified;
         if (field == Size || field == CouldGo) return f.size;
@@ -324,9 +329,10 @@ CardText::CardText()
 
 void CardText::setRows(const QList<Row>& rows)
 {
-    if (rows == m_rows && m_names.isEmpty() && !wordWrap()) return;
+    if (rows == m_rows && m_names.isEmpty() && m_note.isEmpty() && !wordWrap()) return;
     m_rows = rows;
     m_names.clear();
+    m_note.clear();
     setWordWrap(false);
     fit();
 }
@@ -339,8 +345,19 @@ void CardText::setNames(const QStringList& names, qsizetype all, bool underRows)
     if (!wordWrap()) fit();
 }
 
+void CardText::setNote(const QString& text)
+{
+    m_rows.clear();
+    m_names.clear();
+    m_note = text;
+    setWordWrap(false);
+    fit();
+    updateGeometry();
+}
+
 QSize CardText::minimumSizeHint() const
 {
+    if (!m_note.isEmpty()) return {40, 0};
     return {40, wordWrap() ? QLabel::minimumSizeHint().height() : int(qMax(qsizetype(1), m_rows.size())) * fontMetrics().lineSpacing()};
 }
 
@@ -348,6 +365,7 @@ void CardText::setSentence(const QString& text)
 {
     m_rows.clear();
     m_names.clear();
+    m_note.clear();
     setWordWrap(true);
     setToolTip({});
     if (this->text() != text) setText(text);
@@ -365,6 +383,16 @@ void CardText::fit()
     const QFontMetrics fm = fontMetrics();
     QList<Row> rows = m_rows;
     const qsizetype room = height() / fm.lineSpacing();
+    if (!m_note.isEmpty()) {
+        QString line;
+        for (const QString& word : m_note.split(QLatin1Char(' '))) {
+            const QString longer = line.isEmpty() ? word : line + QLatin1Char(' ') + word;
+            if (!line.isEmpty() && fm.horizontalAdvance(longer) > width() - 2) rows << Row{std::exchange(line, word), {}};
+            else line = longer;
+        }
+        rows << Row{line, {}};
+        if (rows.size() > room) rows.clear();
+    }
     if (room >= 9 && m_names.size() > 2) {                               // (at its usual size a card says it in two lines)
         if (m_under) rows << Row{};
         else rows.clear();
@@ -477,7 +505,7 @@ FindingsList::FindingsList(int list, Settings& s, QWidget* parent) : QWidget(par
         case FindingsModel::What:
         case FindingsModel::List:
         case FindingsModel::Missing: c.widths << 180; c.least << 110; break;
-        case FindingsModel::Match: c.widths << 150; c.least << 0; c.longest.insert(at, QStringLiteral("⚠ Needs a Match")); break;
+        case FindingsModel::Match: c.widths << 150; c.least << 0; c.longest.insert(at, QStringLiteral("! Needs a Match")); break;
         case FindingsModel::Changed:
         case FindingsModel::Since: c.widths << 130; c.least << 0; c.longest.insert(at, QStringLiteral("December 30, 2024")); break;
         case FindingsModel::Size:
@@ -895,7 +923,7 @@ QString sound(const Version& v)
         if (s.type != QLatin1String("Audio")) continue;
         const QString channels = s.channels == 8 ? q("7.1") : s.channels == 6 ? q("5.1") : s.channels == 2 ? q("Stereo") : s.channels == 1 ? q("Mono") : QString();
         const QString lang = core::jelly::language(s.language);
-        QStringList words{core::jelly::codecName(s.codec), channels, lang == QLatin1String("Unknown") ? QString() : lang};
+        QStringList words{core::check::soundCodec(s.codec), channels, lang == QLatin1String("Unknown") ? QString() : lang};
         words.removeAll(QString());
         const QString one = words.join(q(", "));
         if (!l.contains(one)) l << one;
@@ -908,6 +936,7 @@ QString subtitles(const Version& v)
     for (const core::jelly::Stream& s : v.streams)
         if (s.type == QLatin1String("Subtitle"))
             if (const QString lang = core::jelly::language(s.language); !l.contains(lang)) l << lang;
+    if (l == QStringList{q("Unknown")}) return q("Language Unknown");
     return l.isEmpty() ? (v.streams.isEmpty() ? QString() : q("None")) : l.join(q(", "));
 }
 int channels(const Version& v)
@@ -1122,34 +1151,34 @@ void CompareView::show()
         m_grid->addWidget(l, row, 0);
         return l;
     };
-    // One row of facts; best: which of them is the better one there (-1: neither).
-    const auto facts = [&](const QString& name, const std::function<QString(const Version&)>& text, int best = -1, const std::function<QString(const Version&)>& color = {}) {
+    // One row of facts; best: which of them are the better ones there (none: all are alike).
+    using Sign = QPair<QString, QString>;                        // an icon and its color
+    const auto facts = [&](const QString& name, const std::function<QString(const Version&)>& text, const QSet<int>& best = {}, const std::function<Sign(const Version&)>& signs = {}) {
         QStringList l;
         for (const Version& v : all) l << text(v);
         if (std::all_of(l.cbegin(), l.cend(), [](const QString& t) { return t.isEmpty(); })) return;
         label(name);
         for (int i = 0; i < all.size(); ++i) {
-            const QString sign = l.at(i).isEmpty() ? QString() : color ? color(all.at(i)) : i == best ? q("ok") : QString();
-            const QString mark = sign.isEmpty() ? QString() : QStringLiteral("<span style='color:%1'>%2</span>").arg(tone(sign).name(), sign == QLatin1String("ok") ? QStringLiteral("✓") : QStringLiteral("⟳"));
-            const QString text = l.at(i).isEmpty() ? QStringLiteral("–") : l.at(i).toHtmlEscaped();
-            auto* t = new QLabel(mark.isEmpty() ? text : color ? mark + QStringLiteral("&nbsp;&nbsp;") + text : text + QStringLiteral(" &nbsp;") + mark);
-            t->setTextFormat(Qt::RichText);
+            const Sign sign = l.at(i).isEmpty() ? Sign() : signs ? signs(all.at(i)) : best.contains(i) ? Sign(q("check"), q("ok")) : Sign();
+            auto* t = new pathcells::SignLabel;
+            t->setText(l.at(i).isEmpty() ? QStringLiteral("–") : l.at(i));
+            t->setTextFormat(Qt::PlainText);
             t->setWordWrap(true);
             t->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-            t->setContentsMargins(17, 0, 12, 0);
+            t->setContentsMargins(0, 0, 12, 0);
+            t->setSign(sign.first, sign.second.isEmpty() ? QColor() : tone(sign.second), 17);
             t->setAttribute(Qt::WA_TransparentForMouseEvents);           // a click chooses the panel it lies on
             m_grid->addWidget(t, row, i + 1);
         }
         ++row;
     };
-    const auto most = [&](const std::function<double(const Version&)>& of) {      // the one that has more of it; -1: alike
-        int best = 0;
-        bool alike = true;
-        for (int i = 1; i < all.size(); ++i) {
-            alike = alike && of(all.at(i)) == of(all.at(0));
-            if (of(all.at(i)) > of(all.at(best))) best = i;
-        }
-        return alike ? -1 : best;
+    const auto most = [&](const std::function<double(const Version&)>& of) {      // those that have the most of it; none: alike
+        double top = 0;
+        for (const Version& v : all) top = qMax(top, of(v));
+        QSet<int> best;
+        for (int i = 0; i < all.size(); ++i)
+            if (of(all.at(i)) == top) best << i;
+        return best.size() == all.size() ? QSet<int>() : best;
     };
     label(q("Keep"))->setContentsMargins(0, 16, 0, 0);
     for (int i = 0; i < all.size(); ++i) {
@@ -1168,12 +1197,14 @@ void CompareView::show()
     facts(q("Video"), video);
     facts(q("Sound"), sound, most([](const Version& v) { return double(channels(v)); }));
     facts(q("Subtitles"), subtitles, most([](const Version& v) { const QString t = subtitles(v); return t.isEmpty() || t == QLatin1String("None") ? 0.0 : 1.0 + double(t.count(QLatin1Char(','))); }));
-    facts(q("Length"), [](const Version& v) { return v.ticks > 0 ? core::jelly::clock(v.ticks) : QString(); });
+    const auto cutOff = [&](const Version& v) { return core::check::muchShorter(v, all); };
+    facts(q("Length"), [&](const Version& v) { return v.ticks <= 0 ? QString() : core::jelly::clock(v.ticks) + (cutOff(v) ? q(", much shorter: not the whole film?") : QString()); }, {},
+          [&](const Version& v) { return cutOff(v) ? Sign(q("alert"), q("warn")) : Sign(); });
     facts(q("Added"), [](const Version& v) { return v.added.isValid() ? QLocale(QLocale::English).toString(v.added.toLocalTime().date(), q("MMMM d, yyyy")) : QString(); });
     facts(q("Plays on Most Devices"), [](const Version& v) {
         const QString h = heavyText(v);
         return v.streams.isEmpty() ? QString() : h.isEmpty() ? q("Yes, as it is") : QStringLiteral("Has to be converted: %1").arg(h);
-    }, -1, [](const Version& v) { return v.streams.isEmpty() ? QString() : heavyText(v).isEmpty() ? q("ok") : q("warn"); });
+    }, {}, [](const Version& v) { return v.streams.isEmpty() ? Sign() : heavyText(v).isEmpty() ? Sign(q("check"), q("ok")) : Sign(q("refresh"), q("warn")); });
     m_grid->setRowMinimumHeight(row, 2);                         // the panels go on a little below the last fact
     for (int i = 0; i < all.size(); ++i) {
         m_grid->addWidget(m_panels.at(i), 0, i + 1, row + 1, 1);

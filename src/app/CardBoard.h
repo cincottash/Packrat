@@ -18,6 +18,7 @@ public:
     // A card at the end of its usual column. title: its name (upper case), also in the settings. label: for a title
     // that changes ("JELLYFIN" on the card DETAILS).
     QFrame* add(Side side, const QString& title, QVBoxLayout** body, QLabel** label = nullptr);
+    QFrame* addPlain(Side side, const QString& title, QVBoxLayout** body);   // Cards::makePlain
     // After the last card. tall: the cards that share the spare height, the board's main one first.
     void finish(const QStringList& tall);
     void setCardShown(const QString& title, bool shown);   // a card with nothing to show; an empty side column goes too
@@ -27,6 +28,7 @@ signals:
     void changed();                                        // something to save
 
 private:
+    QFrame* put(Side side, const QString& title, QFrame* f);
     Settings& m_s;
     QString m_key;
     Cards* m_cards;

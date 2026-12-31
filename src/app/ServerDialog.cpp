@@ -584,6 +584,7 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
             conn->open(p, secret, knownHostsFile(), accept, [conn, p, w, done, updated, whileShown, secret, accept, round, typed, keep](SshConnection::Opened o) {
                 if (o.ok) {
                     if (typed) serverSecretWorked(p, secret, keep);
+                    else if (round > 0) emit SignIns::all().worked(p.name);      // trusted now, or its key was set up
                     done(true, QString());
                     return;
                 }

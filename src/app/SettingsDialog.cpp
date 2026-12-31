@@ -5,13 +5,16 @@
 #include "Choices.h"
 #include "FileDialogs.h"
 #include "FilesChrome.h"
+#include "Jobs.h"
 #include "LimitCombo.h"
 #include "Net.h"
 #include "PathField.h"
 #include "Notice.h"
 #include "Shortcuts.h"
 #include "Tools.h"
+#include "Tray.h"
 #include "core/Folders.h"
+#include "core/JobBook.h"
 #include "core/Library.h"
 #include "core/Naming.h"
 
@@ -71,6 +74,7 @@ public:
     void add(const QString& label, QWidget* field, int width = kShort)   // width 0: to the end of the page
     {
         addWidget(new QLabel(label), m_row, 0);
+        field->setProperty("option", label);
         if (width > 0) {
             field->setFixedWidth(width);
             addWidget(field, m_row++, 1, Qt::AlignLeft);
@@ -188,6 +192,7 @@ SettingsDialog::SettingsDialog(Settings& s, bool sample, std::function<void()> o
     m_tabs->addTab(jellyfinPage(), QStringLiteral("Jellyfin Server"));
     m_tabs->addTab(signInPage(), QStringLiteral("YouTube Sign-In"));
     m_tabs->addTab(toolsPage(), QStringLiteral("Download Tools"));
+    m_tabs->addTab(notificationsPage(), QStringLiteral("Notifications"));
     m_tabs->addTab(shortcutsPage(), QStringLiteral("Keyboard Shortcuts"));
     lay->addWidget(m_tabs, 1);
     connect(m_tabs, &QTabWidget::currentChanged, this, [this] { m_message->hide(); });
@@ -216,10 +221,52 @@ SettingsDialog::SettingsDialog(Settings& s, bool sample, std::function<void()> o
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     bottom->addWidget(buttons);
     lay->addLayout(bottom);
-    resize(940, 560);   // the eight pages' names in one row
+    resize(1050, 560);   // the nine pages' names in one row
 }
 
 void SettingsDialog::showPage(Page p) { m_tabs->setCurrentIndex(int(p)); }
+
+// The controls that hold an option: those with a label beside them (Rows) and the boxes to tick.
+static QList<QPair<QString, QWidget*>> optionsOn(const QWidget* page)
+{
+    QList<QPair<QString, QWidget*>> l;
+    for (QWidget* w : page->findChildren<QWidget*>()) {
+        const QString name = w->property("option").toString();
+        if (!name.isEmpty()) l << QPair<QString, QWidget*>{name, w};
+        else if (const auto* box = qobject_cast<QCheckBox*>(w)) l << QPair<QString, QWidget*>{box->text(), w};
+    }
+    return l;
+}
+
+void SettingsDialog::showOption(const QString& name)
+{
+    for (const auto& [n, w] : optionsOn(m_tabs->currentWidget())) {
+        if (n != name) continue;
+        QWidget* field = w->focusPolicy() != Qt::NoFocus ? w : w->findChild<QLineEdit*>();
+        if (field) field->setFocus(Qt::TabFocusReason);
+        return;
+    }
+}
+
+// Read off the window itself, which is never shown: so a new option is found without being written down a second time.
+QList<SettingsDialog::Option> SettingsDialog::options(const Settings& s)
+{
+    Settings copy = s;
+    const SettingsDialog d(copy, true, {}, nullptr, nullptr);
+    QList<Option> l;
+    for (int i = 0; i < d.m_tabs->count(); ++i) {
+        const QString page = d.m_tabs->tabText(i);
+        l << Option{i, page, {}, {}};
+        for (const auto& [name, w] : optionsOn(d.m_tabs->widget(i))) {
+            QString value;
+            if (const auto* c = qobject_cast<QComboBox*>(w)) value = c->currentText();
+            else if (const auto* b = qobject_cast<QCheckBox*>(w)) value = b->isChecked() ? QStringLiteral("On") : QStringLiteral("Off");
+            else if (const auto* e = qobject_cast<QLineEdit*>(w); e && e->echoMode() == QLineEdit::Normal) value = e->text();
+            l << Option{i, page, name, value};
+        }
+    }
+    return l;
+}
 
 // Nothing that can't be right is kept: the page with it opens, its field is marked, and the window says why.
 void SettingsDialog::accept()
@@ -251,6 +298,7 @@ void SettingsDialog::reject()
     m_s.restoreOptions(m_snapshot);
     if (m_shortcuts && keysChanged) m_shortcuts->reload();
     if (m_changed) m_changed();
+    emit Jobs::it()->optionsChanged();
     QDialog::reject();
 }
 
@@ -280,14 +328,16 @@ void SettingsDialog::rebuildPages()
     const int at = m_tabs->currentIndex();
     const QSignalBlocker block(m_tabs);
     using Builder = QWidget* (SettingsDialog::*)();
-    const QList<Builder> builders = {&SettingsDialog::libraryPage, &SettingsDialog::newChannelsPage, &SettingsDialog::downloadsPage,
-                                     &SettingsDialog::playingPage, &SettingsDialog::jellyfinPage, &SettingsDialog::signInPage};
-    for (int i = 0; i < builders.size(); ++i) {
+    const QList<QPair<int, Builder>> builders = {{LibraryPage, &SettingsDialog::libraryPage}, {NewChannelsPage, &SettingsDialog::newChannelsPage},
+                                                 {DownloadsPage, &SettingsDialog::downloadsPage}, {PlayingPage, &SettingsDialog::playingPage},
+                                                 {JellyfinPage, &SettingsDialog::jellyfinPage}, {SignInPage, &SettingsDialog::signInPage},
+                                                 {NotificationsPage, &SettingsDialog::notificationsPage}};
+    for (const auto& [i, builder] : builders) {
         QWidget* old = m_tabs->widget(i);
         const QString title = m_tabs->tabText(i);
         m_tabs->removeTab(i);
         delete old;
-        m_tabs->insertTab(i, (this->*builders.at(i))(), title);
+        m_tabs->insertTab(i, (this->*builder)(), title);
     }
     if (m_autoUpdate) {
         const QSignalBlocker b(m_autoUpdate);
@@ -324,6 +374,7 @@ QWidget* SettingsDialog::libraryPage()
                                      "each channel's own folder can be changed in its Channel Settings.")));
     auto* folder = new PathField(QDir::toNativeSeparators(m_s.defaults.folder));
     m_folder = folder;
+    folder->setProperty("option", QStringLiteral("Library Folder"));
     folder->setPlaceholderText(QStringLiteral("Choose the Library Folder"));
     auto* browse = new QPushButton(QStringLiteral("Choose…"));
     auto* fr = new QHBoxLayout;
@@ -751,6 +802,86 @@ QWidget* SettingsDialog::toolsPage()
     connect(autoUpdate, &QCheckBox::toggled, this, [this](bool on) { m_s.autoUpdateTools = on; changed(); });
     v->addWidget(autoUpdate);
     v->addWidget(note(QStringLiteral("Kept in: ") + QDir::toNativeSeparators(QDir(appdata::folder()).filePath(QStringLiteral("tools")))));
+    v->addStretch();
+    return page;
+}
+
+// What is told while another program is in front, and what closing the window does.
+QWidget* SettingsDialog::notificationsPage()
+{
+    auto* page = new QWidget;
+    auto* v = new QVBoxLayout(page);
+    v->setSpacing(10);
+    v->addWidget(heading(QStringLiteral("NOTIFY ABOUT")));
+    auto* form = new Rows;
+    const auto say = [this] {
+        changed();
+        emit Jobs::it()->optionsChanged();
+    };
+    const auto bind = [&](const QString& label, const char* name, const QList<QPair<QString, QString>>& items, QString& value, const QString& tip) {
+        auto* c = choice(items, value);
+        c->setObjectName(QString::fromLatin1(name));
+        c->setToolTip(tip);
+        connect(c, &QComboBox::currentIndexChanged, this, [c, &value, say] {
+            value = c->currentData().toString();
+            say();
+        });
+        form->add(label, c);
+        return c;
+    };
+    const QPair<QString, QString> always{QStringLiteral("always"), QStringLiteral("Always")}, never{QStringLiteral("never"), QStringLiteral("Never")};
+    bind(QStringLiteral("Job Failed"), "tellFailed", {always, never}, m_s.tellFailed, QStringLiteral("A download, a transfer, a sync or anything else in the list of jobs that didn't work. Told only while Packrat isn't the window in front."));
+    bind(QStringLiteral("Job Finished"), "tellDone",
+         {always, {QStringLiteral("1"), QStringLiteral("Only After 1 Minute or More")}, {QStringLiteral("5"), QStringLiteral("Only After 5 Minutes or More")},
+          {QStringLiteral("30"), QStringLiteral("Only After 30 Minutes or More")}, never},
+         m_s.tellDone, QStringLiteral("How long a job has to take before its end is told. Told only while Packrat isn't the window in front."));
+    bind(QStringLiteral("Files That Need a Look"), "tellLook", {always, never}, m_s.tellLook, QStringLiteral("Files that came into Staging and that Packrat can't name by itself. Told only while Packrat isn't the window in front."));
+    QList<QPair<QString, QString>> hours{{QString(), QStringLiteral("None")}};
+    QStringList usual{QStringLiteral("20-8"), QStringLiteral("21-8"), QStringLiteral("22-7"), QStringLiteral("23-7"), QStringLiteral("0-8")};
+    if (!m_s.quietHours.isEmpty() && !usual.contains(m_s.quietHours)) usual << m_s.quietHours;
+    for (const QString& h : std::as_const(usual)) hours << QPair<QString, QString>{h, core::jobs::quietText(h)};
+    bind(QStringLiteral("Quiet Hours"), "quietHours", hours, m_s.quietHours, QStringLiteral("Nothing is told in these hours. The list of jobs has it all the same."));
+    v->addLayout(form);
+
+    v->addSpacing(6);
+    v->addWidget(heading(QStringLiteral("HEALTH AND ALERTS")));
+    auto* watch = new QCheckBox(QStringLiteral("Watch the Servers While Packrat Runs"));
+    watch->setObjectName(QStringLiteral("healthOn"));
+    watch->setChecked(m_s.healthOn);
+    v->addWidget(watch);
+    auto* watched = note(QStringLiteral("Every 2 minutes Packrat asks your servers how they are, and only reads. Which servers, which rules and what is told: Overview > Health and Alerts. Off: it doesn't connect to a server by itself for this."));
+    watched->setContentsMargins(24, 0, 0, 0);
+    watched->setMaximumWidth(640);
+    v->addWidget(watched);
+    connect(watch, &QCheckBox::toggled, this, [this, say](bool on) {
+        m_s.healthOn = on;
+        say();
+    });
+
+    v->addSpacing(6);
+    v->addWidget(heading(QStringLiteral("WHEN THE WINDOW IS CLOSED")));
+    auto* keep = new QCheckBox(QStringLiteral("Keep Running Beside the Clock"));
+    keep->setObjectName(QStringLiteral("keepRunning"));
+    const bool can = Tray::it()->available();
+    keep->setChecked(m_s.keepRunning && can);
+    keep->setEnabled(can);
+    if (!can) keep->setToolTip(QStringLiteral("This desktop has no place for icons beside the clock."));
+    v->addWidget(keep);
+    auto* what = note(QString());
+    what->setContentsMargins(24, 0, 0, 0);                        // under the words of the box
+    what->setMaximumWidth(640);
+    const auto tellWhat = [what, can](bool on) {
+        what->setText(!can ? QStringLiteral("This desktop has no place for icons beside the clock, so closing the window quits Packrat. It asks first when a job isn't finished.")
+                      : on ? QStringLiteral("On: closing the window leaves its icon beside the clock, and everything that runs goes on. Quit is in the icon's menu and in the File menu.")
+                           : QStringLiteral("Off: closing the window quits Packrat. It still asks first when a job isn't finished."));
+    };
+    tellWhat(m_s.keepRunning);
+    connect(keep, &QCheckBox::toggled, this, [this, say, tellWhat](bool on) {
+        m_s.keepRunning = on;
+        tellWhat(on);
+        say();
+    });
+    v->addWidget(what);
     v->addStretch();
     return page;
 }

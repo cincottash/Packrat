@@ -14,6 +14,7 @@
 #include <QtMath>
 #include <QTextDocument>
 #include <QTime>
+#include <QTimer>
 
 namespace {
 constexpr int kKept = 3000;       // entries
@@ -63,6 +64,11 @@ void ActivityLog::resizeEvent(QResizeEvent* e)
 {
     QTextEdit::resizeEvent(e);
     wholeLines();
+    QTimer::singleShot(0, this, [this] {                       // the text is laid out for the new width by then
+        wholeLines();
+        QScrollBar* bar = verticalScrollBar();
+        if (m_follow) bar->setValue(bar->maximum());
+    });
 }
 
 void ActivityLog::add(const QString& text, const QString& tone)

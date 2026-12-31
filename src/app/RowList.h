@@ -92,7 +92,7 @@ protected:
         const themes::Theme& t = themes::now() ? *themes::now() : themes::forChoice(m_s.theme);   // (the one pointed at, in a preview)
         const bool chosen = o.state & QStyle::State_Selected;
         const QColor ink = o.palette.color(chosen ? QPalette::HighlightedText : QPalette::Text);
-        const QColor faint = QColor(t.c(QStringLiteral("muted")));
+        const QColor faint = onChosen(QColor(t.c(QStringLiteral("muted"))), chosen);
         const QRect r = o.rect.adjusted(10, 0, -8, 0);
         p->save();
         p->setRenderHint(QPainter::Antialiasing);
@@ -199,7 +199,12 @@ private:
         int x = room.left();
         for (const QString& one : all) {
             const QString tone = one.section(QLatin1Char('|'), 0, 0), label = one.section(QLatin1Char('|'), 1);
-            const int w = sm.horizontalAdvance(label) + 16;
+            int w = sm.horizontalAdvance(label) + 16;
+            QString shown = label;
+            if (x + w > room.right() && room.right() - x >= 56) {             // a part of it, rather than nothing but dots
+                w = room.right() - x;
+                shown = sm.elidedText(label, Qt::ElideRight, w - 14);
+            }
             if (x + w > room.right()) {                                       // no room for it: the tooltip has them all
                 p->setPen(faint);
                 if (x + 12 < room.right()) p->drawText(QRect(x, room.top(), room.right() - x, room.height()), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("…"));
@@ -211,7 +216,7 @@ private:
             p->setBrush(info && row.isValid() ? faint : QColor(info ? t.c(QStringLiteral("accent")) : idle ? t.c(QStringLiteral("track")) : t.c(tone + QStringLiteral("_bg"))));
             p->drawRoundedRect(box, box.height() / 2.0, box.height() / 2.0);
             p->setPen(info && row.isValid() ? row : QColor(info ? t.c(QStringLiteral("accent_text")) : idle ? t.c(QStringLiteral("muted")) : t.c(tone)));
-            p->drawText(box, Qt::AlignCenter, label);
+            p->drawText(box, Qt::AlignCenter, shown);
             x += w + 6;
         }
     }

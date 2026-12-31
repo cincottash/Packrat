@@ -3,6 +3,7 @@
 #pragma once
 
 #include "SyncPair.h"
+#include "core/Commands.h"
 #include "core/Library.h"
 #include "core/Ssh.h"
 
@@ -106,6 +107,7 @@ struct Settings {
     int filesTab = 0;
     QString filesTabsServer;
     QStringList filesServerTabs;         // "server<tab>number of the tab shown<tab>folder<tab>folder...": of every server
+    QStringList filesColumnsOff;         // the list's columns that are turned off: "modified", "type", "picture"...
     bool filesParentRow = false;         // a ".." row for the folder above in the lists
     QString filesDownloadTo, filesUploadFrom;   // the folders of this PC used last; empty: Downloads
     bool filesActivity = false;          // the page's log (View > Activity)
@@ -122,12 +124,27 @@ struct Settings {
     bool transferRemoveAfter = false;    // take the sent files out of the Ready folder
     QStringList transferLeftCards, transferRightCards;
     int transferTab = 0;                 // Send Files, Sync Folders
+    int stagingTab = 0;                  // Files, On the Way to Jellyfin
+    QString wayShow = QStringLiteral("today");   // its list: today, look, way, arrived, out, before
+    QString wayBeforeHidden;             // the staging folder whose "14 files were here already" was put away
+    QByteArray wayTableState;
+    int torrentsTab = 0;                 // Torrents, Automatic Downloads
+    QString autoRule;                    // Automatic Downloads: the chosen rule's id
+    QString autoShow = QStringLiteral("near");   // ... which entries are shown: near, fits, all, came
     QList<SyncPair> syncPairs;           // the pairs of Sync Folders (their cards' order is in boardCards)
+
+    core::commands::Store savedCommands = core::commands::Store::fromJson({});   // beside the Console: at first the ones it comes with
 
     std::map<QString, QStringList> boardCards;   // the cards of tabs (CardBoard): "docker_containers/left"...
 
     // Overview (its own page)
     QString overviewServer;              // by name; empty: the Files page's
+    QString overviewTab = QStringLiteral("dashboard");   // dashboard, health
+
+    // Health and Alerts (Alerts.h)
+    bool healthOn = true;                // the servers are watched while the app runs
+    QStringList healthRules;             // the rules that were changed: "full=on,90,notify" (core/Health.h)
+    QStringList healthServers;           // chosen by hand: "+name" watched, "-name" not; the others by themselves
     bool overviewConnects = true;        // it connects by itself when it's opened (until it was disconnected by hand)
 
     // Jellyfin (its own page; the sign-in itself is in the system's credential store)
@@ -164,12 +181,22 @@ struct Settings {
     bool checkForeignOnly = false;       // ... only where the sound is in another language
     QString checkWhen = QStringLiteral("hand");              // hand, day, week
     int checkKeep = 0;                   // which of a film's two files is chosen first (core::check::Keep)
+    int checkLoad = 1;                   // how hard the server may work to convert a film (core::convert::Load)
 
     // What Takes Up Space (its own page)
     QString spaceServer;                 // by name; empty: the Files page's
     QStringList spacePlaces;             // what is scanned on each server: "server<tab>folder, or * for all drives<tab>its name"
     bool spaceConnects = false;          // the page connects by itself when it's opened (after the first time); it never scans by itself
     int spaceTab = 0;                    // Tree View, File View
+    QString backupServer;                // Set-Up Backup: by name; empty: the Files page's
+    bool backupConnects = false;         // the page connects by itself when it's opened (after the first time)
+    QString backupFolder;                // on this PC; empty: none chosen yet
+    QString backupWhen = QStringLiteral("hand");      // "hand", "0@04:00": every day, "7@04:00": every Sunday
+    QString backupSince, backupRan;      // when that was chosen, and when the last one was made by itself (ISO)
+    int backupKeep = 8;                  // of those made by itself; 0: all
+    QString backupTell = QStringLiteral("failed");    // "failed", "always", "never"
+    QStringList backupParts{QStringLiteral("docker"), QStringLiteral("npm"), QStringLiteral("more"), QStringLiteral("packrat")};   // Jellyfin writes on the server for it: only when ticked
+    QStringList backupExtra;             // files that were added: "server<tab>path"
 
     // Torrents: qBittorrent's Web UI (its password in the credential store) or the built-in engine (libtorrent)
     QString torrentEngine = QStringLiteral("qbittorrent");   // qbittorrent, builtin
@@ -199,6 +226,14 @@ struct Settings {
     QStringList ownVpns;                 // the user's own files: "kind<tab>name<tab>file"
     QByteArray ownVpnsTableState;
 
+    // Notifications (Settings window), and the icon beside the clock
+    QString tellFailed = QStringLiteral("always");       // a job that failed: always, never
+    QString tellDone = QStringLiteral("5");              // one that is done: always, never, or after so many minutes of work
+    QString tellLook = QStringLiteral("always");         // files that need a look: always, never
+    QString quietHours = QStringLiteral("22-7");         // nothing is told in these; empty: no such hours
+    bool keepRunning = false;            // closing the window leaves the app beside the clock
+    bool trayTold = false;               // it was said once where the window went
+
     // YouTube sign-in and tools (Settings window)
     QString cookiesBrowser = QStringLiteral("none");   // none, firefox, chrome, edge, brave, vivaldi, opera
     bool autoUpdateTools = true;
@@ -211,6 +246,7 @@ struct Settings {
     // Keyboard shortcuts changed from their defaults (Settings window, or a right-click on a menu command):
     // "id=Ctrl+Shift+X" (Qt's portable text), "id=" for none.
     QStringList shortcuts;
+    QStringList goRecent;                // Go to Anything: what was used last, the latest first (GoEntry::id, 30 at most)
 
     bool load(const QString& path);
     bool save(const QString& path) const;

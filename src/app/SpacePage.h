@@ -3,6 +3,7 @@
 // the last one is shown, with its age (kept in the app's data folder). Nothing on the server is changed but by Move to Trash.
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 #include "SpaceMap.h"
@@ -43,7 +44,7 @@ class TypesModel;
 class FilesModel;
 }  // namespace spacelist
 
-class SpacePage : public Page {
+class SpacePage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit SpacePage(Settings& s, QWidget* parent = nullptr);
@@ -52,6 +53,7 @@ public:
     QString key() const override { return QStringLiteral("space"); }
     QString title() const override { return QStringLiteral("What Takes Up Space"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString statusText() const override;
     QString statusTone() const override;
     bool activityShown() const override { return false; }
@@ -64,6 +66,7 @@ public:
     void takeKeyboard() override;
     void selectAll() override;
     QList<Doing> doing() const override;
+    void reportJob();                       // the scan, in the window's list of jobs
     std::optional<Unfinished> unfinished() override;
     void stopForQuit() override;
     void log(const QString& text, bool detailed = false) override;
@@ -96,6 +99,7 @@ public:
     Dashboard* board(int tab) const { return tab ? m_fileBoard : m_treeBoard; }
     QMenu* menuFor(const std::vector<quint32>& nodes);            // the right-click menu
     void choosePlace(const QString& place, const QString& title);
+    void showDrive(const QString& server, const QString& folder, const QString& title);     // chosen, not scanned (Health and Alerts)
     static QString keptFolder();
 
 signals:

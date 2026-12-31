@@ -3,19 +3,40 @@
 #include "LibraryCheckPage.h"
 
 #include "AppData.h"
+#include "Asks.h"
+#include "ConvertJobs.h"
 #include "FilesChrome.h"
+#include "Jobs.h"
+#include "LibraryCheckConvert.h"
 #include "LibraryCheckParts.h"
+#include "LibraryCheckSubtitles.h"
 #include "MatchDialog.h"
+#include "PathCombo.h"
+#include "Player.h"
 #include "ReadOnly.h"
+#include "RemoteFilm.h"
+#include "SshConnection.h"
 #include "core/Format.h"
 
+#include <QAction>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QCursor>
+#include <QDialog>
 #include <QDir>
 #include <QGuiApplication>
+#include <QKeySequence>
 #include <QMenu>
+#include <QPoint>
+#include <QPointer>
 #include <QPushButton>
+#include <QSet>
+#include <QStringList>
+
+#include <algorithm>
+#include <functional>
+#include <utility>
 
 using namespace core::check;
 using namespace librarycheck;
@@ -50,11 +71,17 @@ void LibraryCheckPage::doMain()
     if (!m_main->isEnabled() || m_main->isHidden()) return;
     const Findings l = chosen();
     switch (Kind(m_list)) {
-    case Kind::Names: return rename(l);
+    case Kind::Names: return l.size() == 1 && newName(l.first()).isEmpty() ? chooseMatch(l.first()) : rename(l);
     case Kind::Facts: return lookUp(l);
     case Kind::Twice: return openCompare(l.isEmpty() ? QString() : l.first().id);
     case Kind::LeftOver: return trash(l);
-    default: return;
+    case Kind::Episodes:
+        if (l.size() == 1) searchTorrents(l.first(), m_main);
+        return;
+    case Kind::Subtitles: return findSubtitles(l);
+    case Kind::Heavy:
+        if (std::all_of(l.cbegin(), l.cend(), [](const Finding& f) { return f.what.startsWith(q("Subtitles")); })) return findSubtitles(l);
+        return convert(l);
     }
 }
 
@@ -88,7 +115,7 @@ void LibraryCheckPage::listMenu(const QPoint& at)
         break;
     }
     case Kind::Facts:
-        off(m->add(q("search"), QStringLiteral("Look Up Again…"), [this, l] { lookUp(l); }), !locked.isEmpty() ? locked : !m_jelly || m_jelly->state() != JellyfinClient::Ready ? q("Sign in on the Jellyfin page first.") : !m_jelly->isAdmin() ? q("Only an administrator of Jellyfin can do that.") : QString());
+        off(m->add(q("search"), QStringLiteral("Look Up Again…"), [this, l] { lookUp(l); }), !locked.isEmpty() ? locked : !noJellyfin().isEmpty() ? noJellyfin() : !m_jelly->isAdmin() ? q("Only an administrator of Jellyfin can do that.") : QString());
         m->addSeparator();
         break;
     case Kind::Twice:
@@ -101,10 +128,28 @@ void LibraryCheckPage::listMenu(const QPoint& at)
         m->addSeparator();
         break;
     }
-    default: break;
+    case Kind::Episodes:
+        off(m->add(q("search"), QStringLiteral("Search Torrents…"), [this, f] { searchTorrents(f, nullptr); }), alone);
+        m->addSeparator();
+        break;
+    case Kind::Subtitles:
+        off(m->add(q("subtitles"), QStringLiteral("Find Subtitles…"), [this, l] { findSubtitles(l); }), !locked.isEmpty() ? locked : noSearch());
+        m->addSeparator();
+        break;
+    case Kind::Heavy: {
+        if (std::all_of(l.cbegin(), l.cend(), [](const Finding& x) { return x.what.startsWith(q("Subtitles")); })) {
+            off(m->add(q("subtitles"), QStringLiteral("Find Subtitles…"), [this, l] { findSubtitles(l); }), !locked.isEmpty() ? locked : noSearch());
+            m->addSeparator();
+            break;
+        }
+        const bool can = std::any_of(l.cbegin(), l.cend(), [](const Finding& x) { return x.cannot.isEmpty() && !x.path.isEmpty(); });
+        off(m->add(q("video"), QStringLiteral("Convert…"), [this, l] { convert(l); }), !locked.isEmpty() ? locked : can ? QString() : f.path.isEmpty() ? q("Only Jellyfin knows where it is.") : f.cannot);
+        m->addSeparator();
+        break;
+    }
     }
     off(m->add(q("folder"), q("Show in Files"), [this, f] { emit fileWanted(m_checker->server(), f.path); }), !alone.isEmpty() ? alone : f.path.isEmpty() ? q("Only Jellyfin knows where it is.") : QString());
-    off(m->add(q("jellyfin"), q("Open in Jellyfin"), [this, f] { openItem(f); }), !alone.isEmpty() ? alone : f.item.isEmpty() ? q("Jellyfin doesn't show it.") : !m_jelly || m_jelly->state() != JellyfinClient::Ready ? q("Sign in on the Jellyfin page first.") : QString());
+    off(m->add(q("jellyfin"), q("Open in Jellyfin"), [this, f] { openItem(f); }), !alone.isEmpty() ? alone : f.item.isEmpty() ? q("Jellyfin doesn't show it.") : noJellyfin());
     QStringList paths;
     for (const Finding& x : l)
         if (!x.path.isEmpty()) paths << x.path;
@@ -251,12 +296,12 @@ void LibraryCheckPage::keepOne()
     }
     const QString kept = f.versions.at(keep).path();
     auto* d = new ListDialog(ListDialog::Trash, n == 1 ? q("Move 1 File to the Trash?") : QStringLiteral("Move %1 Files to the Trash?").arg(n), QStringLiteral("Move %1 to Trash").arg(n),
-                             QStringLiteral("“%1” stays where it is. This is everything that will be moved to the Trash of %2.").arg(nameOf(kept), m_checker->server()), lines,
+                             QStringLiteral("“%1” in %2 stays where it is. This is everything that will be moved to the Trash of %3.").arg(nameOf(kept), shown(kept), m_checker->server()), lines,
                              QStringLiteral("%1 to the Trash, %2  ·  nothing is deleted for good").arg(files(n), core::fmt::size(size)), m_s, this);
     connect(d, &QDialog::accepted, this, [this, f, keep, kept] {
         whenConnected([this, f, keep, kept] {
             m_checker->versionsToTrash(f, keep, [this, kept](const LibraryChecker::Outcome& o) {
-                told(o, o.done == 0 ? q("Nothing was moved.") : QStringLiteral("“%1” is kept, the other one is in the Trash.").arg(nameOf(kept)), q("Move to Trash"), [this, o] { undoTrash(o); });
+                told(o, o.done == 0 ? q("Nothing was moved.") : QStringLiteral("“%1” is kept, the other %2 in the Trash.").arg(nameOf(kept), o.done == 1 ? q("one is") : q("ones are")), q("Move to Trash"), [this, o] { undoTrash(o); });
                 showStayed(o, q("Some Stayed Where They Are"), q("Nothing happened to these."));
             });
         });
@@ -342,6 +387,12 @@ void LibraryCheckPage::chooseMatch(Finding f)
     a.rows << row;
     a.db = appdata::folder().isEmpty() ? QString() : QDir(appdata::folder()).filePath(q("imdb/titles.sqlite"));
     a.imdbInFolders = false;
+    a.onServer = true;
+    a.newPath = [f](const core::MediaMatch& m) {                          // the name alone: which folder it gets, the window of Rename says
+        Finding x = f;
+        x.match = m;
+        return newName(x).section(QLatin1Char('/'), -1);
+    };
     const auto got = MatchDialog::ask(this, a);
     if (!got || got->automatic) return;
     m_checker->setMatch(f.id, got->match, got->match.numbered(f.release));
@@ -376,10 +427,11 @@ void LibraryCheckPage::lookUp(const Findings& all)
             lines << line;
         }
         const qsizetype n = can.size();
-        auto* d = new ListDialog(ListDialog::Matches, n == 1 ? q("Look Up 1 Title Again?") : QStringLiteral("Look Up %1 Titles Again?").arg(core::fmt::count(n)), n == 1 ? q("Look Up 1 Title") : QStringLiteral("Look Up %1 Titles").arg(core::fmt::count(n)),
-                                 q("This is what Jellyfin found. It fetches the pictures and texts for these titles; the films themselves stay as they are."), lines,
-                                 n == found.size() ? q("only Jellyfin's pictures and texts change") : QStringLiteral("%1 of %2 can be looked up  ·  only Jellyfin's pictures and texts change").arg(core::fmt::count(n), core::fmt::count(found.size())), m_s, this);
+        auto* d = new ListDialog(ListDialog::Matches, n == 0 ? q("Nothing Found") : n == 1 ? q("Look Up 1 Title Again?") : QStringLiteral("Look Up %1 Titles Again?").arg(core::fmt::count(n)), n == 0 ? q("Look Up") : n == 1 ? q("Look Up 1 Title") : QStringLiteral("Look Up %1 Titles").arg(core::fmt::count(n)),
+                                 n == 0 ? q("Jellyfin found none of them. A better name for the file helps most: Rename in the file's menu, or Choose Match.") : q("This is what Jellyfin found. It fetches the pictures and texts for these titles; the films themselves stay as they are."), lines,
+                                 n == 0 ? QString() : n == found.size() ? q("only Jellyfin's pictures and texts change") : QStringLiteral("%1 of %2 can be looked up  ·  only Jellyfin's pictures and texts change").arg(core::fmt::count(n), core::fmt::count(found.size())), m_s, this);
         d->setReady(n > 0, q("Jellyfin found none of them."));
+        if (n == 0) d->onlyClose();
         connect(d, &QDialog::accepted, this, [this, can] {
             m_checker->lookUp(can, [this](const LibraryChecker::Outcome& o) {
                 told(o, o.done == 0 ? q("Nothing was looked up.") : o.done == 1 ? q("1 title was looked up. Jellyfin needs a moment for its picture.") : QStringLiteral("%1 titles were looked up. Jellyfin needs a moment for the pictures.").arg(core::fmt::count(o.done)));
@@ -387,6 +439,242 @@ void LibraryCheckPage::lookUp(const Findings& all)
             });
         });
         d->open();
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Has to be converted
+
+void LibraryCheckPage::convert(Findings l)
+{
+    l.removeIf([](const Finding& f) { return !f.cannot.isEmpty() || f.path.isEmpty(); });
+    if (l.isEmpty() || !whyNot().isEmpty()) return;
+    whenConnected([this, l] {
+        m_converts->open(m_checker->server());
+        auto* d = new ConvertDialog(*m_converts, m_jelly, m_s, l, this);
+        connect(d, &QDialog::finished, this, &LibraryCheckPage::saveSettingsSoon);       // (the load that was chosen)
+        connect(d, &QDialog::accepted, this, [this, d] {
+            const QList<ConvertJobs::Order> all = d->orders();
+            m_converts->add(d->host(), all, d->load(), [this, all](int added, const QString& problem) {
+                if (added == 0) return fail(problem);
+                const QString name = all.first().job.title;
+                if (FindingsList* list = this->list()) list->model()->tick([list] {
+                    QList<int> rows;
+                    for (int i = 0; i < list->model()->rows().size(); ++i) rows << i;
+                    return rows;
+                }(), false);
+                tell(!problem.isEmpty() ? QStringLiteral("%1 of %2 are converted one after the other. The others: %3").arg(added).arg(all.size()).arg(problem)
+                     : added == 1       ? QStringLiteral("%1 is being converted. It goes on when Packrat is closed.").arg(name)
+                                        : QStringLiteral("%1 files are converted, one after the other. It goes on when Packrat is closed.").arg(core::fmt::count(added)),
+                     problem.isEmpty() ? q("ok") : q("warn"));
+            });
+        });
+        d->open();
+    });
+}
+
+// (A copy: while the question is open, the list it came from is made anew every few seconds.)
+void LibraryCheckPage::askStop(core::convert::State s)
+{
+    using core::convert::Step;
+    if (s.step != Step::Waiting && !asks::sure(this, {.text = QStringLiteral("Stop converting %1?").arg(s.job.title), .more = q("The film stays as it is. The half new file is taken away, so another time it starts from the beginning."), .yes = q("Stop Converting"), .title = q("Convert")})) return;
+    if (const core::convert::State* now = m_converts->job(s.job.id); !now || now->over()) return;      // (it ended meanwhile)
+    m_converts->stop(s.job.id, [this](const QString& problem) {
+        if (!problem.isEmpty()) fail(problem);
+    });
+}
+
+// A film whose Media Info is open on the Files page: the same window as from the list.
+void LibraryCheckPage::convertFile(const QString& name, const QString& path)
+{
+    if (m_sample) return;
+    const int i = m_servers->findData(name);
+    if (i < 0) return;
+    if (!server() || server()->name != name) {
+        if (const QString why = whyNot(); !why.isEmpty() && m_checker->isBusy()) return fail(why);
+        m_servers->setCurrentIndex(i);
+        emit m_servers->activated(i);
+    }
+    if (m_connecting) {                                               // it goes on by itself once the server has answered
+        m_then = [this, name, path, before = std::move(m_then)](bool ok) {
+            if (before) before(ok);
+            if (ok) QTimer::singleShot(0, this, [this, name, path] { convertFile(name, path); });
+        };
+        return;
+    }
+    if (const QString why = whyNot(); !why.isEmpty()) return fail(why);
+    if (const QString held = m_converts->whyHeld({path}); !held.isEmpty()) return tell(held);
+    // One that was found by a check is known already, with its film in Jellyfin.
+    for (const Finding& f : m_checker->report().findings)
+        if (f.kind == Kind::Heavy && f.path == path && f.cannot.isEmpty()) return convert({f});
+    Finding f;
+    f.kind = Kind::Heavy;
+    f.path = path;
+    f.name = filmTitle(path);
+    convert({f});
+}
+
+namespace {
+QString jobOf(const core::convert::State& s) { return q("convert/") + s.job.id; }
+Jobs::Job asJob(const LibraryCheckPage* page, const core::convert::State& s, const QString& server)
+{
+    Jobs::Job j;
+    j.id = jobOf(s);
+    j.page = page->key();
+    j.icon = q("video");
+    j.title = QStringLiteral("Convert %1").arg(s.job.title);
+    j.server = server;
+    j.place = s.step == core::convert::Step::Done && !s.job.next.isEmpty() ? s.job.next : s.job.path;
+    return j;
+}
+}  // namespace
+
+void LibraryCheckPage::tellConverts()
+{
+    using core::convert::State;
+    using core::convert::Step;
+    if (m_sample) return;
+    QList<Jobs::Job> all;
+    for (const State& s : m_converts->jobs()) {
+        if (s.over()) continue;
+        Jobs::Job j = asJob(this, s, m_converts->server());
+        const QString id = s.job.id;
+        const auto said = [this](const QString& problem) { if (!problem.isEmpty()) fail(problem); };
+        j.state = s.step == Step::Waiting ? Jobs::State::Waiting : s.paused ? Jobs::State::Paused : Jobs::State::Running;
+        j.share = s.share();
+        j.left = s.left();
+        j.detail = m_converts->isLost() ? QStringLiteral("No word from %1 at the moment, it goes on there").arg(m_converts->server())
+                   : s.step == Step::Waiting ? q("Waiting for the one before it") : s.step == Step::Converting ? QStringLiteral("On %1").arg(m_converts->server()) : stepText(s);
+        if (s.step == Step::Converting && !m_converts->isLost()) {
+            j.pause = [this, id, said] { m_converts->pause(id, true, said); };
+            j.resume = [this, id, said] { m_converts->pause(id, false, said); };
+        }
+        if (s.step != Step::Exchanging && !m_converts->isLost()) {
+            j.stop = [this, id] {
+                if (const State* now = m_converts->job(id)) askStop(*now);
+            };
+            j.stopTip = q("Stop. The film stays as it is.");
+        }
+        j.show = [this] { emit Jobs::it()->wanted(key(), QString(), QString()); };
+        all << j;
+    }
+    Jobs::it()->all(this, q("convert/"), all);
+}
+
+void LibraryCheckPage::convertsEnded(const QList<core::convert::State>& all, bool away)
+{
+    using core::convert::State;
+    using core::convert::Step;
+    for (const State& s : m_sample ? QList<State>() : all) {
+        if (s.step == Step::Stopped) {
+            Jobs::it()->drop(jobOf(s));
+            continue;
+        }
+        Jobs::it()->set(this, asJob(this, s, m_converts->server()));          // (one that ended while Packrat wasn't there is told, too)
+        if (s.step == Step::Done) Jobs::it()->done(jobOf(s), q("The old file is in the Trash"), QStringLiteral("%1 was converted").arg(s.job.title));
+        else Jobs::it()->failed(jobOf(s), failText(s), QStringLiteral("%1 wasn't converted").arg(s.job.title));
+    }
+    QList<State> done;
+    QStringList stopped;
+    for (const State& s : all) {
+        if (s.step == Step::Done) done << s;
+        if (s.step == Step::Stopped) stopped << s.job.id;
+    }
+    for (const State& s : std::as_const(done)) m_checker->converted(s.job.path, s.job.next, s.newSize);
+    if (!stopped.isEmpty()) {
+        m_converts->forget(stopped);
+        if (done.isEmpty() && !away) tell(q("Stopped. The film is as it was."));
+    }
+    if (done.isEmpty()) return;                                           // (what failed stands in the strip until it is closed)
+    m_asChecked = false;
+    const QString when = away ? q(" in the meantime") : QString();
+    const QString text = done.size() == 1 ? QStringLiteral("%1 was converted%2. The old file is in the Trash.").arg(done.first().job.title, when) : QStringLiteral("%1 files were converted%2. The old ones are in the Trash.").arg(core::fmt::count(done.size()), when);
+    // It comes by itself, at any time: what the menu's Undo is kept for stays there.
+    if (!m_undo) offerUndo(q("Convert"), [this, done] { undoConvert(done); });
+    tell(text, q("ok"), q("Undo"), [this, done] {
+        untell();
+        undoConvert(done);
+    });
+}
+
+void LibraryCheckPage::undoConvert(const QList<core::convert::State>& l)
+{
+    if (m_checker->isBusy()) return fail(q("Something is still being done. Undo it afterwards: the old file is in the Trash."));
+    whenConnected([this, l] {
+        m_converts->open(m_checker->server());
+        m_converts->undo(l, [this, l](const QList<core::convert::State>& back, const QString& problem) {
+            if (m_undoWhat == q("Convert")) m_undo = {};
+            for (const core::convert::State& s : back) m_checker->unconverted(Finding::fromJson(s.job.finding), s.job.next);
+            if (!problem.isEmpty()) return fail(problem);
+            tell(back.size() == 1 ? QStringLiteral("%1 is as it was. The new file is in the Trash.").arg(back.first().job.title) : QStringLiteral("%1 files are as they were. The new ones are in the Trash.").arg(core::fmt::count(back.size())), q("ok"));
+        });
+    });
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Missing episodes
+
+// One is missing: its search is filled in at once. Several: which one, or the whole season.
+void LibraryCheckPage::searchTorrents(const Finding& f, QWidget* from)
+{
+    const QList<int> gone = numbersIn(f.missing);
+    if (gone.size() == 1) return emit torrentsWanted(searchWords(f, gone.first()));
+    auto* m = new PopMenu(this);
+    m->setAttribute(Qt::WA_DeleteOnClose);
+    constexpr qsizetype kMost = 12;
+    for (const int e : gone.first(qMin(gone.size(), kMost)))
+        m->add(q("search"), QStringLiteral("Episode %1").arg(e), [this, words = searchWords(f, e)] { emit torrentsWanted(words); });
+    if (gone.size() > kMost) m->addAction(QStringLiteral("and %1 more").arg(gone.size() - kMost))->setEnabled(false);
+    m->addSeparator();
+    m->add(q("search"), QStringLiteral("All of %1").arg(f.what), [this, words = searchWords(f, 0)] { emit torrentsWanted(words); });
+    if (!from) return m->popup(QCursor::pos());
+    const bool up = from->mapTo(window(), QPoint(0, 0)).y() > window()->height() / 2;       // (the bar at the bottom)
+    m->popup(from->mapToGlobal(QPoint(0, up ? -m->sizeHint().height() - 2 : from->height() + 2)));
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Missing subtitles
+
+QString LibraryCheckPage::noJellyfin() const
+{
+    if (m_jelly && m_jelly->state() == JellyfinClient::Ready) return {};
+    return m_jelly && m_jelly->state() == JellyfinClient::Away ? q("Jellyfin doesn't answer right now.") : q("Sign in on the Jellyfin page first.");
+}
+QString LibraryCheckPage::noSearch() const { return m_sample ? QString() : noJellyfin(); }
+
+void LibraryCheckPage::setPlayer(Player* p) { m_player = p; }
+
+void LibraryCheckPage::findSubtitles(Findings l)
+{
+    l.removeIf([](const Finding& f) { return f.item.isEmpty(); });
+    if (l.isEmpty() || !whyNot().isEmpty() || !noSearch().isEmpty()) return;
+    whenConnected([this, l] {
+        auto* d = new SubtitlesDialog(*m_checker, m_s, l, this);
+        if (m_player) d->setPlayer(m_player, RemoteFilm::Login{m_conn->profile(), m_conn->secret(), knownHostsFile()});
+        connect(d, &QDialog::finished, this, &LibraryCheckPage::saveSettingsSoon);       // (the widths of its columns)
+        connect(d, &SubtitlesDialog::pluginsWanted, this, &LibraryCheckPage::pluginsWanted);
+        connect(d, &QDialog::accepted, this, [this, d] {
+            const QList<LibraryChecker::Subtitles> all = d->chosen();
+            whenConnected([this, all] {
+                m_checker->fetchSubtitles(all, [this](const LibraryChecker::Outcome& o) {
+                    const QString text = o.done == 0 ? q("Nothing was saved.") : o.done == 1 ? QStringLiteral("“%1” is beside the film.").arg(nameOf(o.written.first().first)) : QStringLiteral("%1 files with subtitles are beside their films.").arg(core::fmt::count(o.done));
+                    told(o, text, q("Find Subtitles"), [this, o] { undoSubtitles(o); });
+                    showStayed(o, o.stayed.size() == 1 ? q("These Subtitles Weren't Saved") : q("Some Subtitles Weren't Saved"), q("Nothing else happened to these films."));
+                });
+            });
+        });
+        d->open();
+    });
+}
+
+void LibraryCheckPage::undoSubtitles(const LibraryChecker::Outcome& o)
+{
+    whenConnected([this, o] {
+        m_checker->dropSubtitles(o, [this](const LibraryChecker::Outcome& r) {
+            if (r.done > 0) m_undo = {};
+            told(r, r.done == 0 ? q("Nothing was moved.") : howMany(r.done, r.trashed, q("is in the Trash."), q("are in the Trash.")));
+            showStayed(r, q("Some Stayed Where They Are"), q("Nothing happened to these."));
+        });
     });
 }
 

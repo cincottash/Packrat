@@ -1,5 +1,8 @@
 #include "ListTable.h"
 
+#include "FileViews.h"
+#include "TerminalScreen.h"
+
 #include <QApplication>
 #include <QCursor>
 #include <QHeaderView>
@@ -13,6 +16,7 @@
 #include <QSortFilterProxyModel>
 #include <QToolTip>
 
+#include <algorithm>
 #include <numeric>
 #include <utility>
 
@@ -33,7 +37,8 @@ protected:
             return;
         }
         const QVariant set = model()->headerData(i, Qt::Horizontal, Qt::TextAlignmentRole);
-        const bool right = (set.isValid() ? Qt::Alignment(set.toInt()) : defaultAlignment()) & Qt::AlignRight;
+        const Qt::Alignment way = set.isValid() ? Qt::Alignment(set.toInt()) : defaultAlignment();
+        const bool right = way & Qt::AlignRight, middle = way & Qt::AlignHCenter;
         int words = ListTable::headingWidth(this, i);
         QRect in = r;                                     // too narrow for both: the words are shortened, not the arrow
         if (words + 16 + kArrow > r.width()) right ? in.setLeft(r.left() + kArrow) : in.setRight(r.right() - kArrow);
@@ -41,7 +46,7 @@ protected:
         p->save();
         QHeaderView::paintSection(p, in, i);
         p->restore();
-        const qreal x = right ? in.right() - 10 - words - 6 - 8 : in.left() + 10 + words + 6;
+        const qreal x = right ? in.right() - 10 - words - 6 - 8 : middle ? in.center().x() + words / 2 + 6 : in.left() + 10 + words + 6;
         const bool up = sortIndicatorOrder() == Qt::AscendingOrder;
         const qreal y = r.center().y() + 2;
         p->save();
@@ -56,6 +61,8 @@ protected:
 constexpr int kFillLeast = 140;   // the wide column in a narrow list: at least; below it the list scrolls sideways
 constexpr int kGrowMost = 420;    // a column widened for its values: at most (a double-click on its edge: any width)
 constexpr int kSteady = 24;       // values that need this much less than before leave the column as it is
+
+QColor onChosen(const QColor& c, bool chosen) { return chosen ? TerminalScreen::readable(c, fileviews::chosenColor(QApplication::palette())) : c; }
 
 void HoverDelegate::paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& i) const
 {
@@ -364,9 +371,40 @@ bool ListTable::eventFilter(QObject* watched, QEvent* e)
 }
 
 // Scrolled sideways, and a column made narrower: the list would scroll back, and the edge leave the pointer.
+// The band of the headings goes on over the scroll bar: it ended before it, with a notch in the list's corner.
+void ListTable::placeHeadEnd()
+{
+    QScrollBar* bar = verticalScrollBar();
+    const int high = horizontalHeader()->isHidden() ? 0 : horizontalHeader()->height();
+    const bool on = high > 0 && bar->isVisibleTo(this) && objectName() != QLatin1String("files");     // (the Files page's list has no such band)
+    if (on && !m_headEnd) {
+        m_headEnd = new QWidget(this);
+        m_headEnd->setObjectName(QStringLiteral("headEnd"));
+        m_headEnd->setAttribute(Qt::WA_StyledBackground);
+        m_headEnd->setAttribute(Qt::WA_TransparentForMouseEvents);
+    }
+    if (const int above = on ? high : 0; above != m_barFrom) {
+        m_barFrom = above;
+        bar->setStyleSheet(above > 0 ? QStringLiteral("QScrollBar:vertical { margin-top: %1px; }").arg(above) : QString());
+    }
+    if (!m_headEnd) return;
+    const QRect in = contentsRect();
+    const int left = horizontalHeader()->geometry().right() + 1 - kHeadRound;     // over the round corner of the headings
+    m_headEnd->setGeometry(left, horizontalHeader()->y(), in.right() + 1 - left, high);
+    m_headEnd->setVisible(on);
+    if (on) m_headEnd->raise();
+}
+
+void ListTable::resizeEvent(QResizeEvent* e)
+{
+    QTableView::resizeEvent(e);
+    placeHeadEnd();
+}
+
 void ListTable::updateGeometries()
 {
     QTableView::updateGeometries();
+    placeHeadEnd();
     QScrollBar* bar = horizontalScrollBar();
     if (!m_edgeDown || !m_edgeMoved || bar->maximum() >= m_scrolled) return;
     bar->setMaximum(m_scrolled);
@@ -390,6 +428,7 @@ QMenu* ListTable::headerMenu()
     fit->setObjectName(QStringLiteral("fitColumns"));
     QAction* reset = m->addAction(QStringLiteral("Reset Column Widths"), this, [this] { resetColumns(false); });
     reset->setObjectName(QStringLiteral("resetColumns"));
+    if (onHeaderMenu) onHeaderMenu(m);
     return m;
 }
 
@@ -423,8 +462,27 @@ void ListTable::takeWidths()
 void ListTable::allBack()
 {
     for (int c : std::as_const(m_cols.goFirst))
-        if (c < horizontalHeader()->count()) horizontalHeader()->setSectionHidden(c, false);
+        if (c < horizontalHeader()->count()) horizontalHeader()->setSectionHidden(c, m_absent.contains(c));
     m_away.clear();
+}
+
+void ListTable::setAbsent(const QSet<int>& columns, const QHash<int, int>& early)
+{
+    QHeaderView* hh = horizontalHeader();
+    bool same = columns == m_absent && early == m_early;
+    for (int c = 0; same && c < hh->count(); ++c) same = hh->isSectionHidden(c) == (columns.contains(c) || m_away.contains(c));
+    if (same) return;
+    m_absent = columns;
+    m_early = early;
+    m_away.clear();
+    const bool fitting = std::exchange(m_fitting, true);   // not widths given by hand
+    for (int c = 0; c < hh->count(); ++c)
+        if (c != m_cols.fill) hh->setSectionHidden(c, columns.contains(c));
+    m_fitting = fitting;
+    m_hold = false;
+    m_slack = 0;
+    m_need.clear();
+    fitColumns();
 }
 
 void ListTable::giveWay(int room)
@@ -432,20 +490,21 @@ void ListTable::giveWay(int room)
     if (m_cols.goFirst.isEmpty()) return;
     QHeaderView* hh = horizontalHeader();
     QSet<int> away;
-    const auto need = [&] {
-        int sum = m_fit ? m_cols.fillMin : qMin(m_cols.fillMin, m_want.value(m_cols.fill));
+    const auto need = [&](int column) {
+        const int name = qMax(m_cols.fillMin, m_early.value(column));
+        int sum = m_fit ? name : qMin(name, m_want.value(m_cols.fill));
         for (int i = 0; i < m_want.size(); ++i)
             if (i != m_cols.fill && !away.contains(i) && (!hh->isSectionHidden(i) || m_away.contains(i))) sum += leastOf(i);   // (hidden, but not by the list: by its page)
         return sum;
     };
     for (int c : std::as_const(m_cols.goFirst)) {
-        if (need() <= room) break;
-        away.insert(c);
+        if (need(c) <= room) break;
+        if (!m_absent.contains(c)) away.insert(c);
     }
     if (away == m_away) return;
     const bool fitting = std::exchange(m_fitting, true);   // not a width given by hand
     for (int c : std::as_const(m_cols.goFirst))
-        if (c < hh->count()) hh->setSectionHidden(c, away.contains(c));
+        if (c < hh->count()) hh->setSectionHidden(c, away.contains(c) || m_absent.contains(c));
     m_fitting = fitting;
     m_away = away;
 }
@@ -589,7 +648,8 @@ void ListTable::fitColumns()
         }
     };
     int wide = m_fit ? m_cols.fillMin : w.at(fill);
-    if (sum() + wide > room) narrow(sum() + wide - room, [this](int i) { return valuesNeed(i); });
+    const int good = !m_fit || m_early.isEmpty() ? wide : qMax(wide, *std::max_element(m_early.cbegin(), m_early.cend()));
+    if (sum() + good > room) narrow(sum() + good - room, [this](int i) { return valuesNeed(i); });
     // A wide column with a width given by hand gives way next, before the others' values are cut. (With more room it has it back.)
     if (!m_fit && sum() + wide > room) wide = qMax(qMin(wide, m_cols.fillMin), room - sum());
     const QList<int> whole = w;   // every value beside the wide column still whole

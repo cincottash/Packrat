@@ -4,18 +4,27 @@
 #pragma once
 
 #include "LibraryChecker.h"
+#include "GoSource.h"
 #include "Page.h"
+#include "core/Convert.h"
 
+#include <QAction>
 #include <QHash>
+#include <QMenu>
 #include <QPointer>
+#include <QShowEvent>
 #include <QTimer>
 
 #include <functional>
+#include <optional>
+#include <utility>
 
 class Dashboard;
+class ConvertJobs;
 class ElideLabel;
 class Notice;
 class PathCombo;
+class Player;
 class QComboBox;
 class QFrame;
 class QHBoxLayout;
@@ -31,12 +40,13 @@ class Number;
 namespace librarycheck {
 class CardText;
 class CompareView;
+class ConvertStrip;
 class FindingsList;
 class PartsLine;
 class TicksCombo;
 }
 
-class LibraryCheckPage : public Page {
+class LibraryCheckPage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit LibraryCheckPage(Settings& s, QWidget* parent = nullptr);
@@ -45,6 +55,7 @@ public:
     QString key() const override { return QStringLiteral("librarycheck"); }
     QString title() const override { return QStringLiteral("Library Check"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString badge() const override;
     QString statusText() const override;
     QString statusTone() const override;
@@ -52,8 +63,11 @@ public:
     void setCardsLocked(bool locked) override;
     void resetView() override;
     void unitsChanged() override;
+    void setPlayer(Player* p) override;
+    void convertFile(const QString& server, const QString& path);          // a film of the Files page
     void focusSearch() override;
     void takeKeyboard() override;
+    void openedAgain() override;
     void selectAll() override;
     std::optional<Unfinished> unfinished() override;
     void stopForQuit() override;
@@ -76,6 +90,8 @@ public:
     void doMain();                             // the blue button: what it does depends on the place
 
     LibraryChecker* checker() const { return m_checker; }
+    ConvertJobs* conversions() const { return m_converts; }     // what is converted on the server
+    librarycheck::ConvertStrip* strip() const { return m_strip; }
     SshConnection* connection() const { return m_conn; }
     Dashboard* board() const { return m_cards; }
     Dashboard* listBoard() const { return m_listBoard; }
@@ -93,6 +109,8 @@ signals:
     void itemWanted(const core::jelly::Item& item);                     // Open in Jellyfin
     void playWanted(const core::jelly::Item& item);
     void pageWanted(const QString& key);
+    void torrentsWanted(const QString& words);                          // the Torrents page, with these written into its search
+    void pluginsWanted();                                               // the Jellyfin page's list of plugins
 
 protected:
     void showEvent(QShowEvent* e) override;
@@ -103,6 +121,9 @@ private:
         dash::Number* number = nullptr;
         librarycheck::CardText* text = nullptr;
         QPushButton *main = nullptr, *show = nullptr;
+        QWidget* one = nullptr;                                         // Missing Episodes: the first of them, with its picture
+        QLabel* icon = nullptr;
+        ElideLabel *name = nullptr, *about = nullptr;
     };
     void addCard(int list, const QRect& usual);
     void addChoices(const QRect& usual);
@@ -133,6 +154,16 @@ private:
     void showRenames(const Findings& l, const QList<core::check::File>& files);
     void lookUp(const Findings& l);
     void keepOne();
+    void convert(Findings l);
+    void askStop(core::convert::State s);
+    void tellConverts();                                                 // the list of jobs
+    void convertsEnded(const QList<core::convert::State>& l, bool away);
+    void undoConvert(const QList<core::convert::State>& l);
+    void searchTorrents(const core::check::Finding& f, QWidget* from);
+    QString noJellyfin() const;                                         // why it can't be asked now
+    QString noSearch() const;                                           // why Jellyfin can't look for subtitles
+    void findSubtitles(Findings l);
+    void undoSubtitles(const LibraryChecker::Outcome& o);
     void ignore(const Findings& l);
     void stopIgnoring(const Findings& l);
     void chooseMatch(core::check::Finding f);                           // (a copy: the list is filled again meanwhile)
@@ -150,7 +181,9 @@ private:
     Settings& m_s;
     SshConnection* m_conn;
     LibraryChecker* m_checker;
+    ConvertJobs* m_converts;
     QPointer<JellyfinClient> m_jelly;
+    QPointer<Player> m_player;                                          // the window's
     std::function<bool(const QString&)> m_inUse;
     QMenu* m_menu;
     QTimer m_saveTimer, m_dueTimer;
@@ -174,12 +207,14 @@ private:
     librarycheck::PartsLine* m_facts;
     QPushButton* m_done;                                                // ends Customize
     PathCombo* m_servers;
+    librarycheck::ConvertStrip* m_strip;
+    QStringList m_taken;                                                // the files that are being converted, as the list shows them
     QFrame* m_banner;
     QLabel* m_bannerText;
     QPushButton* m_bannerButton;
     QString m_bannerDoes;
     QWidget* m_way;
-    QPushButton* m_back;
+    QToolButton* m_back;
     QToolButton* m_wayHome;
     QLabel *m_wayArrow, *m_wayText;
     Notice* m_notice;

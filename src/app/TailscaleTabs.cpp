@@ -1050,6 +1050,7 @@ public:
             m.setToolTipsVisible(true);
             const QString why = whyNotRemove();
             menus::setAvailable(m.addAction(QStringLiteral("Remove…"), this, [this] { removeKey(); }), why.isEmpty(), why);
+            menus::giveIcons(&m);
             m.exec(m_keys->viewport()->mapToGlobal(pos));
         });
         connect(m_addHook, &QPushButton::clicked, this, [this] {

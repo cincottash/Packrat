@@ -4,11 +4,14 @@ intro: Colors, keys, and where your settings are kept.
 minutes: 2
 for: pc
 
+## Go to Anything
+Ctrl+K, or the magnifier at the top left, opens one box for everything. A few letters are enough: they find pages, commands, films, folders, channels, settings and the articles of this guide. The arrow keys choose, Enter opens. Type **>** first for commands only.
+Letters may be left out (**ltc** finds Lock The Cards), and one typing mistake doesn't matter.
 ## Colors
 Open **View** and point at a theme to see it on the whole window. Click to keep it. **Window Opacity** lets what's behind shine through.
 ## Keys
 Right-click any command in a menu to give it another shortcut. **Settings**, **Keyboard Shortcuts** lists them all.
-Useful from the start: Ctrl+1 to Ctrl+9 open the pages, Ctrl+B folds the sidebar away, and F1 opens the guide for the page you're on.
+Useful from the start: Ctrl+K goes to anything, Ctrl+1 to Ctrl+9 open the pages, Ctrl+B folds the sidebar away, and F1 opens the guide for the page you're on.
 ## Cards and Lists
 Drag a card by its top, where the pointer turns into a hand, to another place, or fold it with **Hide**. The padlock keeps it where it is. Drag a list's headings to move or resize its columns.
 tip: **View**, **Reset View Options…** puts everything back. Only the theme stays.

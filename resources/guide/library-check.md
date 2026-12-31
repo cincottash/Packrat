@@ -2,7 +2,7 @@ title: Find What's Wrong in Your Library
 name: Library Check
 info: Names, posters, gaps, left-over files
 intro: One click lists the films without a poster, the missing episodes, the doubles and what downloads left behind.
-minutes: 4
+minutes: 5
 for: pc
 
 ## Before You Begin
@@ -23,6 +23,12 @@ Each kind has a card with its number. **Show** opens the list. Right-click a lin
 **Look Up Again…** lets Jellyfin search once more, and shows what it found first. You need to be an administrator of Jellyfin.
 ### Keep one of two
 **Compare…** puts the files of one film side by side. Choose the one to keep. The other one goes to the Trash.
+### Convert what most devices can't play
+**Convert…** makes a new file on the server, one film after the other, and keeps going when Packrat is closed. Only what doesn't play is made anew. The old file goes to the Trash after the new one was checked, and not while somebody watches the film.
+### Get missing subtitles
+**Find Subtitles…** lets Jellyfin search, and shows how well each one fits, the best first. **Play With These** shows the film with them before you keep them.
+### Look for missing episodes
+**Search Torrents…** opens the Torrents page with the name of the episode filled in. Nothing is searched or downloaded by itself.
 ### Clear away what's left over
 Tick what may go in **Left-Over Files** and click **Move to Trash…**. Nothing is ticked before, and the list of what goes comes first.
 tip: Was it the wrong one? **Undo** puts it back. Until the next check it's in the **Tools** menu too, under **Library Check**. Later you find it in the Trash on the **Files** page.
@@ -37,6 +43,10 @@ tip: Was it the wrong one? **Undo** puts it back. Until the next check it's in t
 Choose **Ignore**. It isn't counted any more.
 ### Missing episodes aren't found
 Packrat finds gaps between the episodes you have. Whether a season goes on after your last one, only Jellyfin knows: switch on its missing episodes in the library's settings.
+### Jellyfin can't search for subtitles
+It needs a plugin for that, for example Open Subtitles, and an account at its site. **Find Subtitles…** says so and shows where to install one.
+### Nothing can be converted
+The server needs ffmpeg. Jellyfin brings its own, and Packrat uses that. If there is none, **Convert…** shows the command that installs it.
 ### Too many subtitles are missing
 In **What to Check**, open **Subtitles** and tick only the languages you need. **Only Where the Sound Is in Another Language** leaves out the films you understand anyway.
 ### The buttons are grey

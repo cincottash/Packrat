@@ -21,8 +21,9 @@ class ConflictDialog : public QDialog {
     Q_OBJECT
 public:
     enum class Answer { Replace, KeepBoth, Skip };
-    // in: the folder's name; from: where the new ones come from ("Documents", "this computer").
-    ConflictDialog(const QList<Clash>& clashes, const QString& in, const QString& from, QWidget* parent = nullptr);
+    // in: the folder's name; from: where the new ones come from ("Documents", "this computer"); trash: what is replaced goes
+    // to the Trash (else it is gone for good, and the window says so).
+    ConflictDialog(const QList<Clash>& clashes, const QString& in, const QString& from, bool trash, QWidget* parent = nullptr);
     QList<Answer> answers() const { return m_answers; }   // one for each clash, once accepted
 
 private:
@@ -36,7 +37,8 @@ private:
     QString m_in;
     QList<Answer> m_answers;
     int m_at = 0;
-    QLabel *m_head, *m_note;
+    bool m_trash;
+    QLabel *m_head, *m_note, *m_gone;
     Side m_there, m_coming;
     QCheckBox* m_all;
     QPushButton *m_replace, *m_both, *m_skip;

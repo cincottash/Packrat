@@ -39,6 +39,8 @@ protected:
     void mouseReleaseEvent(QMouseEvent* e) override;
     void keyPressEvent(QKeyEvent* e) override;
     void leaveEvent(QEvent* e) override;
+    virtual void dragStarts(QListWidgetItem*) {}   // before its picture is taken
+    virtual void dragEnds() {}
 
 private:
     struct Slide {

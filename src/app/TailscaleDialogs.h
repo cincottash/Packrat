@@ -10,6 +10,7 @@
 #include <QPointer>
 
 class QFormLayout;
+class QHBoxLayout;
 class QLabel;
 class QPushButton;
 class QVBoxLayout;
@@ -31,9 +32,13 @@ public:
     void command(const QString& text);                                // one to type elsewhere: on a line of its own, with Copy
     void setWork(std::function<void(Tailnet::Done)> work) { m_work = std::move(work); }
     void setBusyText(const QString& text) { m_busyText = text; }     // while the work goes on, beside the buttons
+    void setFoot(const QString& text);                                // ... and else: what the button will do, in a few words
+    void onlyClose();                                                 // there is nothing to agree to: Close is the only button
+    static QString notWanted() { return QStringLiteral("\u0001"); }  // the work's answer when somebody thought better of it: nothing is said
     void setReady(bool ready, const QString& why = QString());        // may OK be pressed; why not, as its tooltip
     void hint(const QString& text);                                   // what is wrong with what was typed, in red under it; empty: nothing
     QPushButton* okButton() const { return m_ok; }
+    QHBoxLayout* foot() const { return m_foot; }                      // the row of the buttons, for something at its left
 
 public slots:
     void accept() override;
@@ -49,6 +54,7 @@ private:
     void showBusy(bool on);
     void showProblem(const QString& text);
     QVBoxLayout* m_body;
+    QHBoxLayout* m_foot;
     QLabel *m_doing, *m_error;
     QLabel* under(QVBoxLayout* v, QWidget* field, const QString& hint, int lines);
     QLabel* m_under = nullptr;                                        // the line of the first field
@@ -56,7 +62,7 @@ private:
     QPushButton *m_ok, *m_cancel;
     QPointer<QWidget> m_focus;
     std::function<void(Tailnet::Done)> m_work;
-    QString m_busyText = QStringLiteral("Asking Tailscale…");
+    QString m_busyText = QStringLiteral("Asking Tailscale…"), m_footText;
     bool m_ready = true, m_busy = false;
 };
 

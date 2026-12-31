@@ -252,6 +252,15 @@ QString DockerHost::doingNow() const
     return all.value(0);
 }
 
+QList<DockerHost::Line> DockerHost::line() const
+{
+    QList<Line> l;
+    for (const QList<JobPtr>* some : {&m_over, &m_jobs})
+        for (const JobPtr& j : *some)
+            if (j->server == serverKey()) l << Line{j->key, j->doing, m_far.value(j->key), some == &m_over};
+    return l;
+}
+
 void DockerHost::ask(const QString& command, Reply reply)
 {
     Answer no;
@@ -386,18 +395,23 @@ void DockerHost::ended(const JobPtr& j, const Answer& a)
         else ask(forget, [](const Answer&) {});
     }
     m_jobs.removeOne(j);
+    m_over << j;
     const bool ok = a.good();
     const QByteArray all = out + '\n' + a.err;
     whenSeen([this, j, ok, gone, ran = a.ran, code = a.code, error = a.error, out, all] {
+        m_over.removeOne(j);
         m_doing.remove(j->key);
         m_far.remove(j->key);
+        const QString why = ok     ? QString()
+                            : !ran ? error
+                            : gone ? QStringLiteral("The connection was lost, and how it ended isn't known. The list shows what's there now.")
+                            : code == core::job::kStopped ? QStringLiteral("It was cancelled.")
+                                                          : errorText(QString::fromUtf8(all), m_profile.user, &m_host);
+        emit ending(j->key, ok, ran && code == core::job::kStopped, why);
         emit working();
         if (!j->done) return;
         if (ok) return j->done(true, QString::fromUtf8(out).trimmed());
-        j->done(false, !ran ? error
-                       : gone ? QStringLiteral("The connection was lost, and how it ended isn't known. The list shows what's there now.")
-                       : code == core::job::kStopped ? QStringLiteral("It was cancelled.")
-                                                     : errorText(QString::fromUtf8(all), m_profile.user, &m_host));
+        j->done(false, why);
     });
 }
 
@@ -418,6 +432,7 @@ void DockerHost::container(const Container& c, Do what, Done done)
     QStringList ids{c.id};
     if (what == Do::Restart || what == Do::Start)
         for (const Container* with : m_host.sharingNetworkOf(c)) ids << with->id;       // without it they'd have no network
+    if (what == Do::Stop) emit stopping({c.name});
     change(c.id, QStringLiteral("%1 %2").arg(QLatin1String(words[int(what)]), c.name), containerCommand(m_host.cli, what, ids), std::move(done));
 }
 
@@ -440,6 +455,12 @@ void DockerHost::setRestart(const Container& c, const QString& policy, Done done
 void DockerHost::stack(const Stack& s, StackDo what, Done done)
 {
     static const char* const words[] = {"Starting", "Stopping", "Restarting", "Updating", "Taking down"};
+    if (what == StackDo::Stop || what == StackDo::TakeDown) {
+        QStringList names;
+        for (const Container& c : m_host.containers)
+            if (c.stack == s.name) names << c.name;
+        emit stopping(names);
+    }
     change(QStringLiteral("stack:") + s.name, QStringLiteral("%1 %2").arg(QLatin1String(words[int(what)]), s.name), stackCommand(m_host.cli, s, what, QString(), m_host.followersOf(s, true)), std::move(done));
 }
 

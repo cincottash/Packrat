@@ -239,7 +239,7 @@ private:
     }
 };
 
-DockerLog::DockerLog(DockerHost& d, const QString& title, Command command, QWidget* parent) : QDialog(parent), m_d(d), m_command(std::move(command)), m_name(title)
+DockerLog::DockerLog(DockerHost& d, const QString& title, Command command, QWidget* parent, bool times) : QDialog(parent), m_d(d), m_command(std::move(command)), m_name(title)
 {
     setAttribute(Qt::WA_DeleteOnClose);
     setWindowTitle(QStringLiteral("Log of %1").arg(title));
@@ -255,6 +255,7 @@ DockerLog::DockerLog(DockerHost& d, const QString& title, Command command, QWidg
     m_only->setClearButtonEnabled(true);
     m_times = new QCheckBox(QStringLiteral("Times"));
     m_times->setToolTip(QStringLiteral("When each line was written."));
+    m_times->setVisible(times);
     m_follow = new QCheckBox(QStringLiteral("Follow"));
     m_follow->setToolTip(QStringLiteral("New lines appear by themselves."));
     m_follow->setChecked(true);

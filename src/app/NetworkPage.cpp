@@ -338,7 +338,7 @@ QWidget* NetworkPage::buildRight()
             }
             for (const core::SshProfile& p : std::as_const(m_s.servers)) {
                 const bool now = p.tailscaleHost == d.ip;
-                QAction* a = in->addAction(one ? QStringLiteral("Use for %1").arg(p.name) : p.name, this, [this, now, server = p.name, d] {
+                QAction* a = in->addAction(one ? QStringLiteral("Use for Server") : p.name, this, [this, now, server = p.name, d] {
                     if (now) useForServer(server, {}, {});
                     else useForServer(server, d.name, d.ip);
                 });
@@ -348,6 +348,7 @@ QWidget* NetworkPage::buildRight()
             }
             break;
         }
+        menus::giveIcons(&m);
         m.exec(m_devices->viewport()->mapToGlobal(pos));
     });
     b->addWidget(m_devices, 1);
@@ -406,6 +407,7 @@ QWidget* NetworkPage::buildRight()
         });
         menus::setAvailable(open, !first.isEmpty(), QStringLiteral("No domain listed."),
                             first.isEmpty() ? QString() : (ssl ? QStringLiteral("https://") : QStringLiteral("http://")) + first);
+        menus::giveIcons(&m);
         m.exec(m_hosts->viewport()->mapToGlobal(pos));
     });
     b->addWidget(m_hosts, 1);

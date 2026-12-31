@@ -104,34 +104,6 @@ bool isMedia(const QString& name)
     return k == Kind::Video || k == Kind::Music;
 }
 
-MediaFacts parseMedia(const QString& output)
-{
-    MediaFacts m;
-    QString codec, w;
-    int wide = 0;
-    for (const QString& line : output.split(QLatin1Char('\n'))) {
-        const QString k = line.section(QLatin1Char('='), 0, 0).trimmed(), v = line.section(QLatin1Char('='), 1).trimmed();
-        if (k == QLatin1String("codec_name")) codec = v;
-        else if (k == QLatin1String("codec_type")) {
-            if (v == QLatin1String("audio") && m.sound.isEmpty()) m.sound = codec.toUpper();
-        } else if (k == QLatin1String("width")) w = v;
-        else if (k == QLatin1String("height")) {
-            const int high = v.toInt();
-            if (!m.video.isEmpty() || high <= 0) continue;   // the first picture stream: a cover in the file comes later
-            wide = w.toInt();
-            m.video = QStringLiteral("%1, %2 \u00d7 %3").arg(codec.toUpper(), w, v);
-            // By the width as well: a wide-screen film has fewer lines than its name says.
-            m.resolution = wide >= 3200 || high >= 2000 ? QStringLiteral("4K")
-                           : wide >= 1800 || high >= 1000 ? QStringLiteral("1080p")
-                           : wide >= 1200 || high >= 700 ? QStringLiteral("720p")
-                                                         : QStringLiteral("%1p").arg(high);
-        } else if (k == QLatin1String("duration")) {
-            m.seconds = int(v.toDouble() + 0.5);
-        }
-    }
-    return m;
-}
-
 bool splitYear(const QString& name, QString* title, QString* year)
 {
     static const QRegularExpression re(QStringLiteral("^(.*\\S)\\s*[\\(\\[]((?:18|19|20)\\d\\d)(?:\\s*[-\u2013]\\s*(?:\\d{4})?)?[\\)\\]]\\s*$"));

@@ -1,11 +1,18 @@
+#include "Alerts.h"
 #include "AppData.h"
+#include "BackupPage.h"
 #include "BuiltinTorrents.h"
 #include "ConsolePage.h"
 #include "GuidePage.h"
+#include "Jobs.h"
+#include "JobsSample.h"
+#include "JobsView.h"
 #include "MainWindow.h"
 #include "Net.h"
 #include "NetworkPage.h"
+#include "OneCopy.h"
 #include "Dashboard.h"
+#include "HealthView.h"
 #include "OverviewPage.h"
 #include "TorrentsPage.h"
 #include "ServerPage.h"
@@ -20,11 +27,14 @@
 #include "TailscalePage.h"
 #include "Themes.h"
 #include "Tools.h"
+#include "Tray.h"
 #include "JellyfinPage.h"
 #include "JellyfinPlaces.h"
 #include "LibraryCheckPage.h"
 #include "VpnPage.h"
 #include "VpnView.h"
+#include "WayRunner.h"
+#include "WayView.h"
 #include "YouTubePage.h"
 #include "core/SampleEngine.h"
 #include "core/Ssh.h"
@@ -36,8 +46,10 @@
 
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QFont>
 #include <QIcon>
 #include <QImageReader>
@@ -46,6 +58,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 #include <cstdio>
@@ -99,7 +112,7 @@ QString guideState(const QString& name, bool open, const Settings& s, ServerPage
 
 // The pages that work with servers, made and connected to each other: the Files page's servers feed Transfer and
 // Console, and its Open Console Here opens a Console tab.
-QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube, StagingPage* staging)
+QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube, StagingPage* staging, Tools* tools = nullptr)
 {
     auto* torrents = new TorrentsPage(s);
     auto* network = new NetworkPage(s);
@@ -109,6 +122,8 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     });
     auto* server = new ServerPage(s);
     auto* transfer = new TransferPage(s);
+    transfer->setTools(tools);
+    staging->setTools(tools);
     auto* console = new ConsolePage(s);
     QObject::connect(server, &ServerPage::serversChanged, transfer, &TransferPage::serversChanged);
     QObject::connect(server, &ServerPage::serversChanged, console, &ConsolePage::serversChanged);
@@ -153,8 +168,9 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(console, &ConsolePage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(transfer, &TransferPage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(staging, &StagingPage::readyChanged, transfer, &TransferPage::look);
-    QObject::connect(staging, &StagingPage::pageWanted, staging, [window](const QString& key) {
-        if (*window) (*window)->showPage(key);
+    QObject::connect(staging, &StagingPage::pageWanted, staging, [window, transfer](const QString& key) {
+        if (key.startsWith(QLatin1String("transfer"))) transfer->showTab(TransferPage::SendFiles);   // (where the method and Start are)
+        if (*window) (*window)->showPage(key.section(QLatin1Char('/'), 0, 0));
     });
     QObject::connect(overview, &OverviewPage::serverEditWanted, server, &ServerPage::editServer);
     QObject::connect(docker, &DockerPage::serverEditWanted, server, &ServerPage::editServer);
@@ -195,6 +211,8 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         return j;
     });
     QObject::connect(overview, &OverviewPage::watchingWanted, jellyfin, &JellyfinPage::lookForOverview);
+    staging->way()->setPages(transfer, torrents, &jellyfin->client());
+    Alerts::it()->setJellyfin([jellyfin](const QString& address, std::function<void(bool)> then) { jellyfin->client().answers(address, std::move(then)); });
     auto* checks = new LibraryCheckPage(s);
     checks->setJellyfin(&jellyfin->client());
     checks->setInUse([server, docker, &s](const QString& name) { return (server->isConnected() && s.currentServer == name) || (docker->isConnected() && s.dockerServer == name); });
@@ -213,6 +231,18 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(checks, &LibraryCheckPage::fileWanted, server, [server, window](const QString& name, const QString& path) {
         if (*window) (*window)->showPage(QStringLiteral("server"));
         server->showFileOf(name, path);
+    });
+    QObject::connect(server, &ServerPage::convertWanted, checks, [checks, window](const QString& name, const QString& path) {
+        if (*window) (*window)->showPage(checks->key());
+        checks->convertFile(name, path);
+    });
+    QObject::connect(checks, &LibraryCheckPage::torrentsWanted, torrents, [torrents, window](const QString& words) {
+        if (*window) (*window)->showPage(QStringLiteral("torrents"));
+        torrents->fillSearch(words);
+    });
+    QObject::connect(checks, &LibraryCheckPage::pluginsWanted, jellyfin, [jellyfin, window] {
+        if (*window) (*window)->showPage(QStringLiteral("jellyfin"));
+        jellyfin->go(QStringLiteral("plugins"));
     });
     QObject::connect(checks, &LibraryCheckPage::itemWanted, jellyfin, [jellyfin, window](const core::jelly::Item& item) {
         if (*window) (*window)->showPage(QStringLiteral("jellyfin"));
@@ -235,6 +265,10 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(tailscale, &TailscalePage::serverEdited, space, &SpacePage::serversChanged);
     QObject::connect(docker, &DockerPage::serverEdited, space, &SpacePage::serversChanged);
     QObject::connect(overview, &OverviewPage::serverEdited, space, &SpacePage::serversChanged);
+    QObject::connect(overview, &OverviewPage::spaceWanted, space, [space, window](const QString& name, const QString& folder, const QString& title) {
+        space->showDrive(name, folder, title);
+        if (*window) (*window)->showPage(QStringLiteral("space"));
+    });
     QObject::connect(space, &SpacePage::serverEdited, server, &ServerPage::serversEdited);
     QObject::connect(space, &SpacePage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(space, &SpacePage::serverEditWanted, server, &ServerPage::editServer);
@@ -244,6 +278,17 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         if (*window) (*window)->showPage(QStringLiteral("server"));
         server->showPath(name, path);
     });
+    auto* backup = new BackupPage(s);
+    QObject::connect(server, &ServerPage::serversChanged, backup, &BackupPage::serversChanged);
+    QObject::connect(network, &NetworkPage::serverEdited, backup, &BackupPage::serversChanged);
+    QObject::connect(tailscale, &TailscalePage::serverEdited, backup, &BackupPage::serversChanged);
+    QObject::connect(docker, &DockerPage::serverEdited, backup, &BackupPage::serversChanged);
+    QObject::connect(overview, &OverviewPage::serverEdited, backup, &BackupPage::serversChanged);
+    QObject::connect(backup, &BackupPage::serverEdited, server, &ServerPage::serversEdited);
+    QObject::connect(backup, &BackupPage::serversWanted, server, &ServerPage::addServer);
+    QObject::connect(backup, &BackupPage::serverEditWanted, server, &ServerPage::editServer);
+    backup->setInUse([server, &s](const QString& name) { return server->isConnected() && s.currentServer == name; });
+    backup->setJellyfin(&jellyfin->client());
     auto* guide = new GuidePage(s);
     guide->setState([&s, guide, server, torrents, tailscale, docker](const QString& name) { return guideState(name, guide->isVisible(), s, server, torrents, tailscale, docker); });
     QObject::connect(guide, &GuidePage::pageWanted, guide, [window](const QString& key) {
@@ -260,6 +305,11 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(overview, &OverviewPage::consoleWanted, console, [&s, typed](const QString& command) {
         typed(s.overviewServer.isEmpty() ? s.currentServer : s.overviewServer, command);
     });
+    QObject::connect(overview, &OverviewPage::consoleOnWanted, console, typed);
+    QObject::connect(Alerts::it(), &Alerts::shown, overview, [overview, window] {       // a notification was clicked
+        overview->showTab(OverviewPage::HealthTab);
+        if (*window) (*window)->showPage(QStringLiteral("overview"));
+    });
     const auto showGuide = [guide, window](const QString& topic) {
         guide->showArticle(topic);
         if (*window) (*window)->showPage(QStringLiteral("guide"));
@@ -269,9 +319,20 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(docker, &DockerPage::guideWanted, guide, showGuide);
     QObject::connect(checks, &LibraryCheckPage::guideWanted, guide, showGuide);
     QObject::connect(space, &SpacePage::guideWanted, guide, showGuide);
+    QObject::connect(backup, &BackupPage::guideWanted, guide, showGuide);
     QObject::connect(console, &ConsolePage::guideWanted, guide, showGuide);
     overview->setPages({youtube, torrents, server, transfer, staging, docker, checks});
-    return {torrents, transfer, server, checks, space, overview, console, network, vpn, tailscale, docker, jellyfin, guide};
+    // A job in the list: its page, a folder on a server (the Files page) or one of this PC.
+    QObject::connect(Jobs::it(), &Jobs::wanted, server, [server, window](const QString& page, const QString& name, const QString& place) {
+        if (!*window) return;
+        if (name.isEmpty() && !place.isEmpty() && QFileInfo::exists(place)) {
+            QDesktopServices::openUrl(QUrl::fromLocalFile(place));
+            return;
+        }
+        (*window)->showPage(name.isEmpty() ? page : QStringLiteral("server"));
+        if (!name.isEmpty()) server->showPath(name, place);
+    });
+    return {torrents, transfer, server, checks, space, backup, overview, console, network, vpn, tailscale, docker, jellyfin, guide};
 }
 
 // The made-up channels are saved to the library folder of the settings, or to the system's Videos folder.
@@ -281,6 +342,13 @@ core::ChannelOptions sampleDefaults(const Settings& s)
     if (d.folder.isEmpty())
         d.folder = QDir(QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)).filePath(QStringLiteral("YouTube"));
     return d;
+}
+
+QList<core::Channel> sampleChannels(const Settings& s)
+{
+    QList<core::Channel> l = core::sampleChannels(sampleDefaults(s));
+    core::sampleTimes(l, QDateTime::currentDateTime());
+    return l;
 }
 
 // A made-up download folder for pictures: release-style names, tiny files.
@@ -359,12 +427,13 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
     s.servers << example;
     s.currentServer = example.name;
     s.transferServer = example.name;
+    if (cli.isSet(QStringLiteral("alerts"))) Alerts::it()->showSample(QDateTime::currentDateTime());
     MainWindow* wp = nullptr;
     const QList<Page*> more = serverPages(s, &wp, youtube, stagingPage);
     MainWindow w(s, youtube, stagingPage, more);
     wp = &w;
     w.setAttribute(Qt::WA_DontShowOnScreen);
-    youtube->setChannels(core::sampleChannels(sampleDefaults(s)));
+    youtube->setChannels(sampleChannels(s));
     if (cli.isSet(QStringLiteral("channel"))) youtube->selectChannel(cli.value(QStringLiteral("channel")).toInt());
     int width = 1500, height = 880;
     if (cli.isSet(QStringLiteral("size"))) {
@@ -375,6 +444,10 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
         }
     }
     w.resize(width, height);
+    if (cli.isSet(QStringLiteral("way"))) {
+        stagingPage->showTab(StagingPage::WayTab);
+        stagingPage->wayView()->showSample(cli.value(QStringLiteral("way")) == QLatin1String("start"));
+    }
     // The Tailscale and the Docker page never show the real network or server in a picture, and ask nobody for one.
     for (Page* p : more) {
         if (auto* tp = qobject_cast<TailscalePage*>(p)) tp->showSampleForScreenshot(cli.value(QStringLiteral("tailscale-tab")).toInt());
@@ -383,14 +456,27 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
             xp->sync()->showSample(cli.value(QStringLiteral("sync")) == QLatin1String("compare") ? 1 : 0);
         }
         if (auto* dp = qobject_cast<DockerPage*>(p)) dp->showSampleForScreenshot(cli.value(QStringLiteral("docker-tab")).toInt());
-        if (auto* op = qobject_cast<OverviewPage*>(p)) op->showSampleForScreenshot();
+        if (auto* op = qobject_cast<OverviewPage*>(p)) {
+            op->showSampleForScreenshot();
+            if (cli.isSet(QStringLiteral("alerts"))) op->showTab(OverviewPage::HealthTab);
+        }
+        if (auto* cp = qobject_cast<ConsolePage*>(p); cp && s.page == cp->key()) cp->showSampleForScreenshot();
         if (auto* sp = qobject_cast<SpacePage*>(p)) sp->showSampleForScreenshot(cli.value(QStringLiteral("space-tab")).toInt());
+        if (auto* bp = qobject_cast<BackupPage*>(p)) bp->showSampleForScreenshot();
         if (auto* vp = qobject_cast<VpnPage*>(p)) vp->showSampleForScreenshot(cli.value(QStringLiteral("vpn")), cli.value(QStringLiteral("vpn-tab")), cli.value(QStringLiteral("vpn-state")));
         if (auto* jp = qobject_cast<JellyfinPage*>(p)) jp->showSampleForScreenshot(cli.value(QStringLiteral("jellyfin")));
+        if (auto* tp = qobject_cast<TorrentsPage*>(p); tp && cli.isSet(QStringLiteral("automatic"))) {
+            tp->showAutomaticSample();
+            tp->showTab(TorrentsPage::AutomaticTab);
+        }
         if (auto* lp = qobject_cast<LibraryCheckPage*>(p)) lp->showSampleForScreenshot(cli.value(QStringLiteral("check")));
         if (auto* gp = qobject_cast<GuidePage*>(p); gp && cli.isSet(QStringLiteral("guide-article"))) gp->showArticle(cli.value(QStringLiteral("guide-article")));
     }
     w.show();
+    if (cli.isSet(QStringLiteral("jobs"))) {
+        sampleJobs(&w);
+        w.jobsView()->open(false);
+    }
     if (cli.isSet(QStringLiteral("download"))) youtube->startDownload();
     int rc = 1;
     int delay = cli.isSet(QStringLiteral("download")) ? 3500 : 900;
@@ -537,19 +623,23 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("files-view"), QStringLiteral("With --server-sample: details, list, small, medium, large, extralarge, columns or gallery."), QStringLiteral("view")});
     cli.addOption({QStringLiteral("files-quiet"), QStringLiteral("With --server-sample: the look without tabs and commands.")});
     cli.addOption({QStringLiteral("server-sample"), QStringLiteral("With --screenshot: the Files page with made-up folders.")});
+    cli.addOption({QStringLiteral("automatic"), QStringLiteral("With --screenshot --page torrents: its second tab, with made-up feeds and rules.")});
     cli.addOption({QStringLiteral("search-sample"), QStringLiteral("With --screenshot: the Torrents page's search with made-up results.")});
+    cli.addOption({QStringLiteral("alerts"), QStringLiteral("With --screenshot --page overview, or --sample: Health and Alerts with a made-up server.")});
     cli.addOption({QStringLiteral("customize"), QStringLiteral("With --screenshot: the Overview, the VPN or the Jellyfin page while its cards are customized.")});
     cli.addOption({QStringLiteral("vpn"), QStringLiteral("With --screenshot --page vpn: express, windscribe or own."), QStringLiteral("key"), QStringLiteral("express")});
     cli.addOption({QStringLiteral("vpn-tab"), QStringLiteral("With --screenshot --page vpn: vpn, locations, speed, protection, account or settings."), QStringLiteral("id"), QStringLiteral("vpn")});
     cli.addOption({QStringLiteral("vpn-state"), QStringLiteral("With --screenshot --page vpn: on, off, signin or missing."), QStringLiteral("state"), QStringLiteral("on")});
     cli.addOption({QStringLiteral("jellyfin"), QStringLiteral("With --screenshot --page jellyfin: home, library/movies, search/keaton, item/The General, users ... or sign-in."), QStringLiteral("place"), QStringLiteral("home")});
-    cli.addOption({QStringLiteral("check"), QStringLiteral("With --screenshot --page librarycheck: names, facts, episodes, twice, leftover, subtitles, heavy, ignored, compare, rename or trash."), QStringLiteral("place")});
+    cli.addOption({QStringLiteral("check"), QStringLiteral("With --screenshot --page librarycheck: names, facts, episodes, twice, leftover, subtitles, heavy, ignored, compare, rename, trash, convert, convertall, converting, findsubtitles or findall."), QStringLiteral("place")});
+    cli.addOption({QStringLiteral("way"), QStringLiteral("With --screenshot --page staging: On the Way to Jellyfin with made-up files, or as it is the first time (files, start)."), QStringLiteral("what")});
     cli.addOption({QStringLiteral("sync"), QStringLiteral("With --screenshot --page transfer: Sync Folders with made-up pairs, or its Compare window (pairs, compare)."), QStringLiteral("what")});
     cli.addOption({QStringLiteral("docker-tab"), QStringLiteral("With --screenshot: the Docker page's tab (0: Containers ... 4: Networks)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("space-tab"), QStringLiteral("With --screenshot: What Takes Up Space's tab (0: Tree View, 1: File View)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("tailscale-tab"), QStringLiteral("With --screenshot: the Tailscale page's tab (0: Machines ... 6: Settings)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("guide-article"), QStringLiteral("With --screenshot --page guide: the article shown (server, anywhere ...)."), QStringLiteral("id")});
     cli.addOption({QStringLiteral("settings-page"), QStringLiteral("With --screenshot: the Settings window at this page."), QStringLiteral("n")});
+    cli.addOption({QStringLiteral("jobs"), QStringLiteral("With --screenshot or --sample: made-up jobs in the list of jobs.")});
     cli.addOption({QStringLiteral("sample"), QStringLiteral("Open made-up sample channels whose downloads are only simulated (nothing is saved).")});
     cli.addOption({QStringLiteral("update-all"), QStringLiteral("Check every channel and download what's chosen, with no window, then quit "
                                                                 "(for Windows Task Scheduler). The log goes to update-all.log in the app data folder.")});
@@ -585,6 +675,9 @@ int main(int argc, char* argv[])
     } else if (appdata::resolve(cli.value(QStringLiteral("data-folder")), nullptr).isEmpty()) {
         return 0;   // first run cancelled
     }
+    // Beside the clock it can't be seen that it runs already: started again, that one comes back.
+    OneCopy one(appdata::isTemporary() ? QString() : appdata::folder());
+    if (!unattended && !cli.isSet(QStringLiteral("sample")) && one.another()) return 0;
     Settings settings;
     settings.load(appdata::settingsFile());
     // A server already trusted with OpenSSH on this PC (`ssh user@host`) isn't asked about again; the file is only read.
@@ -606,22 +699,49 @@ int main(int argc, char* argv[])
         return app.exec();
     }
 
+    if (!sample) {
+        Tray::use(Tray::real());               // everything else has a stand-in that shows nothing
+        Jobs::it()->setFile(QDir(appdata::folder()).filePath(QStringLiteral("jobs.json")));
+    }
+    // The watching of the servers (Alerts.h). Its options are the settings', so it comes before the pages.
+    if (sample && cli.isSet(QStringLiteral("alerts"))) {
+        Alerts::it()->showSample(QDateTime::currentDateTime());
+    } else {
+        Alerts::it()->setSaver([&settings] { settings.save(appdata::settingsFile()); });
+        Alerts::it()->setSettings(&settings);
+        if (!sample || cli.isSet(QStringLiteral("data-folder"))) Alerts::it()->setFile(QDir(appdata::folder()).filePath(QStringLiteral("alerts.json")));
+        QObject::connect(Jobs::it(), &Jobs::optionsChanged, Alerts::it(), &Alerts::optionsChanged);
+    }
     auto* youtube = new YouTubePage(settings, engine, sample ? nullptr : &tools);
     auto* staging = new StagingPage(settings);
     MainWindow* wp = nullptr;
-    const QList<Page*> more = serverPages(settings, &wp, youtube, staging);
+    const QList<Page*> more = serverPages(settings, &wp, youtube, staging, sample ? nullptr : &tools);
     MainWindow w(settings, youtube, staging, more);
     wp = &w;
-    if (sample) youtube->setChannels(core::sampleChannels(sampleDefaults(settings)));
+    QObject::connect(&one, &OneCopy::startedAgain, &w, &MainWindow::comeBack);
+    if (sample) youtube->setChannels(sampleChannels(settings));
     else youtube->setChannels(core::loadChannels(QDir(appdata::folder()).filePath(QStringLiteral("channels.json")), settings.defaults));
     w.show();
+    if (sample && cli.isSet(QStringLiteral("jobs"))) sampleJobs(&w);
     if (const QString line = appdata::describe(takenOver); !line.isEmpty()) w.log(line);
     if (settings.layoutTidied)
         w.log(QStringLiteral("The cards and the columns are back in their usual places, this once, so that everything fits the "
                              "window. Arrange them as you like: they stay that way from now on."));
     // The chosen torrent engine connects by itself (the built-in one picks up its torrents where they stopped).
-    if (!sample)
-        for (Page* p : more)
-            if (auto* t = qobject_cast<TorrentsPage*>(p)) QTimer::singleShot(0, t, &TorrentsPage::startIfChosen);
-    return app.exec();
+    for (Page* p : more) {
+        auto* t = qobject_cast<TorrentsPage*>(p);
+        if (!t) continue;
+        if (sample) {
+            t->showAutomaticSample();
+            continue;
+        }
+        QTimer::singleShot(0, t, &TorrentsPage::startIfChosen);
+        const auto jp = std::find_if(more.cbegin(), more.cend(), [](Page* x) { return qobject_cast<JellyfinPage*>(x); });
+        t->startAutomatic(appdata::folder().isEmpty() ? QString() : QDir(appdata::folder()).filePath(QStringLiteral("auto_downloads.json")), jp == more.cend() ? nullptr : &static_cast<JellyfinPage*>(*jp)->client());
+    }
+    Alerts::it()->start();
+    const int code = app.exec();
+    Alerts::it()->stop();
+    Tray::use({});                             // the icon goes while there still is an application
+    return code;
 }

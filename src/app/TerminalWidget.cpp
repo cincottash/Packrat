@@ -1,5 +1,7 @@
 #include "TerminalWidget.h"
 
+#include "MenuHelp.h"
+
 #include <QApplication>
 #include <QClipboard>
 #include <QContextMenuEvent>
@@ -181,5 +183,6 @@ void TerminalWidget::contextMenuEvent(QContextMenuEvent* e)
     QAction* pasteAct = m.addAction(QStringLiteral("Paste"), this, [this] { paste(QApplication::clipboard()->text()); });
     pasteAct->setShortcut(QKeySequence(QStringLiteral("Ctrl+Shift+V")));
     pasteAct->setEnabled(!QApplication::clipboard()->text().isEmpty());
+    menus::giveIcons(&m);
     m.exec(e->globalPos());
 }

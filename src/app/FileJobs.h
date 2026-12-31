@@ -39,6 +39,8 @@ public:
         QString icon;                             // FileIcons.h
         QStringList reads, changes;               // what it works on: paths that must stay as they are until it is done
         bool quick = false;                       // short: it doesn't wait for the long ones
+        QString place;                            // where what comes of it is to be seen: a folder on the server ...
+        bool onPc = false;                        // ... or on this PC
         // Set here:
         int id = 0;
         bool running = false, stopping = false;
@@ -69,6 +71,8 @@ public:
     const Job* inTheWay(const QStringList& paths, bool changes) const;
     void stop(int id);                            // running: it ends as soon as it can; waiting: it is taken out
     void stopAll();
+    // Said by the page while it is told how a job ended (done): it didn't work, and this is why. Else it did.
+    void wentWrong(const QString& why) { m_wrong = why; }
     void start();                                 // the page is connected: a line for the first job is opened ahead
     void close();                                 // it isn't any more: everything stops, the lines go
     // No line of its own could be had (the server takes no more): the jobs run on the page's, which has to wait then.
@@ -77,8 +81,10 @@ public:
 signals:
     void changed();                               // a job came, began or went
     void moved();                                 // how far they are
+    void ended(const FileJobs::Job& job, bool stopped, const QString& wrong);   // after the page was told; before changed()
 
 private:
+    QString m_wrong;
     using Work = std::function<std::function<void()>(core::SshSession&, const Control&)>;
     struct Line {
         SshConnection* c = nullptr;

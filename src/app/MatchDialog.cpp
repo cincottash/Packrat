@@ -309,14 +309,16 @@ void MatchDialog::check()
     } else {
         bool same = first.match.isValid() && first.match.sameTitle(a.match) && !(a.wholeShow && m_ask.spread);
         if (same && a.match.season >= 0) same = a.match.season == first.match.season && a.match.episode == first.match.episode;
-        for (const StagingRow& r : m_ask.rows) same = same && r.match.sameTitle(a.match);
+        // (one that isn't sure can be said to be right)
+        for (const StagingRow& r : m_ask.rows) same = same && r.match.sameTitle(a.match) && (r.source == StagingRow::ByHand || r.sure.sure);
         if (same) why = QStringLiteral("It has this match already.");
     }
     const QString ext = QFileInfo(first.file.path).suffix().toLower();
     MediaMatch m = a.match;
     if (m.season < 0) { m.season = first.match.season; m.episode = first.match.episode; }
     if (show && one) { m.season = valueOf(m_season); m.episode = valueOf(m_episode); }
-    const QString path = bad.isEmpty() ? QDir::toNativeSeparators(core::jellyfinPath(m, first.file.release, ext, m_ask.imdbInFolders)) : QString();
+    const QString path = !bad.isEmpty() ? QString() : m_ask.newPath ? m_ask.newPath(m) : m_ask.onServer ? core::jellyfinPath(m, first.file.release, ext, m_ask.imdbInFolders)
+                                                             : QDir::toNativeSeparators(core::jellyfinPath(m, first.file.release, ext, m_ask.imdbInFolders));
     m_nameLabel->setText(one ? QStringLiteral("New Name") : QStringLiteral("New Name of the First One"));
     m_name->setText(path.isEmpty() ? QStringLiteral("–") : core::fmt::breakable(path));
     m_wrong->setText(bad);

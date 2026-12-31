@@ -7,6 +7,7 @@
 #include "FileIcons.h"
 #include "FilesChrome.h"
 #include "HalfFiles.h"
+#include "Jobs.h"
 #include "MenuHelp.h"
 #include "Notice.h"
 #include "ReadOnly.h"
@@ -26,6 +27,8 @@
 #include <QPushButton>
 #include <QStackedWidget>
 #include <QVBoxLayout>
+
+#include <algorithm>
 
 using namespace core::sync;
 using core::fmt::count;
@@ -124,8 +127,12 @@ SyncFolders::SyncFolders(Settings& s, Page* page) : m_s(s), m_page(page), m_conn
     connect(&m_clock, &QTimer::timeout, this, [this] { if (!m_sample) runDue(QDateTime::currentDateTime()); });
     m_clock.start();
     for (const SyncPair& p : std::as_const(m_s.syncPairs)) plan(p.id);
+    connect(this, &SyncFolders::stateChanged, this, &SyncFolders::reportJobs);
+    connect(this, &SyncFolders::changed, this, &SyncFolders::reportJobs);
+    connect(&ReadOnly::all(), &ReadOnly::changed, this, &SyncFolders::reportJobs);
     rebuild();
     applyLook();
+    QTimer::singleShot(0, this, &SyncFolders::reportJobs);
 }
 
 SyncFolders::~SyncFolders()
@@ -275,27 +282,20 @@ void SyncFolders::rebuild()
             auto* card = new PairCard(this, id, title);
             body->addWidget(card);
             m_cards.insert(id, card);
-            // Its right click: what every card has, and the pair's own.
+            // The pair's own commands and what every card has: with a right click, and with the button beside Hide.
+            auto* more = new ToolIcon(QStringLiteral("more"), QStringLiteral("More Commands"));
+            more->setAccessibleName(QStringLiteral("More Commands"));
+            more->setObjectName(QStringLiteral("cardMore"));   // (flat, and without the room that a tool bar's button has around it)
+            more->setSize(20);
+            more->setFixedSize(30, 22);                        // (no higher than the title row was)
+            m_board->cards()->addToHead(id, more);
+            connect(more, &QToolButton::clicked, this, [this, id, f, more] {
+                QMenu* m = pairMenu(id, f);
+                if (m) m->popup(more->mapToGlobal(QPoint(more->width() - m->sizeHint().width(), more->height() + 4)));
+            });
             f->disconnect(SIGNAL(customContextMenuRequested(QPoint)));
             connect(f, &QWidget::customContextMenuRequested, this, [this, id, f](const QPoint& at) {
-                if (!m_board || !pair(id)) return;
-                QMenu* m = m_board->cards()->menuFor(id, f);
-                m->setAttribute(Qt::WA_DeleteOnClose);
-                QAction* first = m->actions().value(0);
-                const auto entry = [&](const QString& text, const std::function<void()>& run) {
-                    auto* a = new QAction(text, m);
-                    connect(a, &QAction::triggered, this, run);
-                    m->insertAction(first, a);
-                    return a;
-                };
-                const bool works = now(id).phase != Now::Idle;
-                const QString wait = QStringLiteral("Wait until it's done, or stop it."), why = problem(*pair(id));
-                menus::setAvailable(entry(QStringLiteral("Compare…"), [this, id] { compare({id}); }), !works && why.isEmpty(), works ? wait : why);
-                menus::setAvailable(entry(QStringLiteral("Last Report…"), [this, id] { showReport(id); }), now(id).report.has_value(), QStringLiteral("It hasn't synced since " APP_NAME " was started."), QStringLiteral("What became of every file in the last sync."));
-                menus::setAvailable(entry(QStringLiteral("Edit Pair…"), [this, id] { editPair(id); }), !works, wait, QStringLiteral("Its name, its folders and its server."));
-                menus::setAvailable(entry(QStringLiteral("Remove Pair…"), [this, id] { removePair(id); }), !works, wait, QStringLiteral("The files stay on both sides."));
-                m->insertSeparator(first);
-                m->popup(f->mapToGlobal(at));
+                if (QMenu* m = pairMenu(id, f)) m->popup(f->mapToGlobal(at));
             });
         }
         m_board->cards()->setMain(m_s.syncPairs.first().id);
@@ -306,6 +306,28 @@ void SyncFolders::rebuild()
     }
     m_pages->setCurrentIndex(m_board ? 1 : 0);
     showBottom();
+}
+
+QMenu* SyncFolders::pairMenu(const QString& id, QWidget* card)
+{
+    if (!m_board || !pair(id)) return nullptr;
+    QMenu* m = m_board->cards()->menuFor(id, card);
+    m->setAttribute(Qt::WA_DeleteOnClose);
+    QAction* first = m->actions().value(0);
+    const auto entry = [&](const QString& text, const std::function<void()>& run) {
+        auto* a = new QAction(text, m);
+        connect(a, &QAction::triggered, this, run);
+        m->insertAction(first, a);
+        return a;
+    };
+    const bool works = now(id).phase != Now::Idle;
+    const QString wait = QStringLiteral("Wait until it's done, or stop it."), why = problem(*pair(id));
+    menus::setAvailable(entry(QStringLiteral("Compare…"), [this, id] { compare({id}); }), !works && why.isEmpty(), works ? wait : why);
+    menus::setAvailable(entry(QStringLiteral("Last Report…"), [this, id] { showReport(id); }), now(id).report.has_value(), QStringLiteral("It hasn't synced since " APP_NAME " was started."), QStringLiteral("What became of every file in the last sync."));
+    menus::setAvailable(entry(QStringLiteral("Edit Pair…"), [this, id] { editPair(id); }), !works, wait, QStringLiteral("Its name, its folders and its server."));
+    menus::setAvailable(entry(QStringLiteral("Remove Pair…"), [this, id] { removePair(id); }), !works, wait, QStringLiteral("The files stay on both sides."));
+    m->insertSeparator(first);
+    return m;
 }
 
 void SyncFolders::show(const QString& id)
@@ -599,11 +621,18 @@ void SyncFolders::setProblem(const QString& id, const QString& text, bool bad)
 void SyncFolders::looked(const Task& t, const syncrun::Compared& c)
 {
     m_now[t.id].phase = Now::Idle;
+    m_now[t.id].ran = false;
     const SyncPair* p = pair(t.id);
     const QString before = m_told.value(t.id);
     // By itself: what has to be looked at stands on its card, and once in Activity.
     const auto wait = [&](const QString& text, bool bad) {
         setProblem(t.id, text, bad);
+        const QString job = QStringLiteral("sync/") + t.id;
+        if (bad) Jobs::it()->failed(job, text, QStringLiteral("%1 wasn't synced").arg(p->name));
+        else {
+            Jobs::it()->drop(job);
+            if (text != before) Jobs::it()->look(m_page->key(), QStringLiteral("Sync Folders: %1 needs a look").arg(p->name), text);
+        }
         if (text != before) m_page->log(QStringLiteral("Sync Folders, %1: %2").arg(p->name, text));
         m_told[t.id] = text;
     };
@@ -647,6 +676,7 @@ void SyncFolders::ran(const Task& t, const syncrun::Report& r)
     Now& n = m_now[t.id];
     n.phase = Now::Idle;
     n.paused = false;
+    n.ran = true;
     if (SyncPair* p = own(t.id)) {
         n.report = r;
         QSet<QString> done;
@@ -663,6 +693,12 @@ void SyncFolders::ran(const Task& t, const syncrun::Report& r)
             text = (r.done() > 0 ? text + QLatin1Char(' ') : QString()) + r.halted;
         } else if (failed > 0) setProblem(t.id, failed == 1 ? QStringLiteral("1 file didn't work.") : QStringLiteral("%1 files didn't work.").arg(core::fmt::count(failed)), false);
         const QString said = QStringLiteral("%1: %2").arg(p->name, text);
+        const QString job = QStringLiteral("sync/") + t.id;
+        if (r.stopped) Jobs::it()->drop(job);
+        else if (!r.halted.isEmpty()) Jobs::it()->failed(job, text, QStringLiteral("%1 wasn't synced completely").arg(p->name));
+        else if (failed > 0) Jobs::it()->failed(job, QStringLiteral("%1 The report on its card says why.").arg(failed == 1 ? QStringLiteral("1 file didn't work.") : QStringLiteral("%1 files didn't work.").arg(core::fmt::count(failed))),
+                                                QStringLiteral("%1 wasn't synced completely").arg(p->name));
+        else Jobs::it()->done(job, text.endsWith(QLatin1Char('.')) ? text.chopped(1) : text, QStringLiteral("%1 is synced").arg(p->name));
         const auto report = [this, id = t.id] { showReport(id); };
         if (!r.halted.isEmpty() && !t.byItself) m_page->fail(said);
         else {
@@ -752,6 +788,68 @@ void SyncFolders::plan(const QString& id)
     const QDateTime at = syncpair::nextRun(p->when, p->ran, QDateTime::currentDateTime());
     if (at.isValid()) m_next[id] = at;
     else m_next.remove(id);
+}
+
+void SyncFolders::runNow(const QString& id)
+{
+    SyncPair* p = own(id);
+    if (!p || m_compare || now(id).phase != Now::Idle || !problem(*p).isEmpty()) return;
+    p->ran = QDateTime::currentDateTime();
+    plan(id);
+    saveSoon();
+    Task t;
+    t.id = id;
+    t.byItself = true;
+    add(t);
+}
+
+void SyncFolders::reportJobs()
+{
+    if (m_sample) return;
+    QList<Jobs::Job> l;
+    for (const SyncPair& p : std::as_const(m_s.syncPairs)) {
+        const Now n = now(p.id);
+        const bool works = m_task && m_task->id == p.id;
+        const auto waits = std::find_if(m_waiting.cbegin(), m_waiting.cend(), [&p](const Task& t) { return t.id == p.id; });
+        Jobs::Job j;
+        j.id = QStringLiteral("sync/") + p.id;
+        j.page = m_page->key();
+        j.icon = QStringLiteral("transfer");
+        j.title = QStringLiteral("Sync: %1").arg(p.name);
+        j.show = [this, page = m_page->key()] {
+            emit Jobs::it()->wanted(page, QString(), QString());
+            emit wanted();
+        };
+        if (works && (m_task->runs || m_task->byItself)) {
+            const auto& g = n.progress;
+            const bool looks = n.phase != Now::Running;
+            QStringList d;
+            if (n.phase == Now::Connecting || g.away) d << QStringLiteral("Connecting to %1").arg(p.server);
+            else if (looks) d << QStringLiteral("Comparing with %1").arg(p.server);
+            else d << (g.allFiles > 0 ? QStringLiteral("%1 of %2 with %3").arg(core::fmt::count(g.files), files(g.allFiles), p.server) : QStringLiteral("With %1").arg(p.server));
+            if (!looks && !n.paused && n.speed > 0) d << core::fmt::speed(n.speed);
+            j.detail = d.join(QStringLiteral(", "));
+            j.state = n.paused ? Jobs::State::Paused : Jobs::State::Running;
+            if (!looks && g.allBytes > 0) j.share = double(g.bytes) / double(g.allBytes);
+            if (!looks && !n.paused && n.pace > 0) j.left = qint64(double(g.allBytes - g.bytes) / n.pace);
+            if (!looks) {
+                j.pause = [this, id = p.id] { pause(id, true); };
+                j.resume = [this, id = p.id] { pause(id, false); };
+            }
+            j.stop = [this, id = p.id] { stop(id); };
+            j.stopTip = QStringLiteral("Stop. What is copied so far stays, and the next run goes on from there.");
+        } else if (waits != m_waiting.cend() && (waits->runs || waits->byItself)) {
+            j.state = Jobs::State::Waiting;
+            j.detail = QStringLiteral("Starts when the pair before it is done");
+            j.stop = [this, id = p.id] { stop(id); };
+        } else if (n.phase == Now::Idle && m_next.value(p.id).isValid() && problem(p).isEmpty()) {
+            j.state = Jobs::State::Waiting;
+            j.at = m_next.value(p.id);
+            j.start = [this, id = p.id] { runNow(id); };
+        } else continue;
+        l << j;
+    }
+    Jobs::it()->all(this, QStringLiteral("sync/"), l);
 }
 
 void SyncFolders::runDue(const QDateTime& now)

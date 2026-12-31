@@ -54,6 +54,7 @@ const QHash<QString, QString>& all()
         {QStringLiteral("up"), QStringLiteral("M12 19V5M6 11l6-6 6 6")},
         {QStringLiteral("into"), QStringLiteral("M13 4.5h6.5v15H13M4 12h10.5M10.5 8l4 4-4 4")},
         {QStringLiteral("space"), QStringLiteral("M10.5 4.2a8.2 8.2 0 1 0 9.3 9.3h-9.3zM14.5 3.6a8.2 8.2 0 0 1 5.9 5.9h-5.9z")},
+        {QStringLiteral("backup"), QStringLiteral("M4 4h16v5H4zM5.5 9v10a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9M10 13h4")},
         {QStringLiteral("refresh"), QStringLiteral("M20 11a8 8 0 1 0-1.5 5.5M20 5v6h-6")},
         {QStringLiteral("search"), QStringLiteral("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20.5 20.5L16 16")},
         {QStringLiteral("right"), QStringLiteral("M9 6l6 6-6 6")},
@@ -61,6 +62,7 @@ const QHash<QString, QString>& all()
         {QStringLiteral("fold"), QStringLiteral("M6 15l6-6 6 6")},
         // Commands
         {QStringLiteral("plus"), QStringLiteral("M12 5v14M5 12h14")},
+        {QStringLiteral("feed"), QStringLiteral("M5 19h.01M5 12a7 7 0 0 1 7 7M5 5a14 14 0 0 1 14 14")},
         {QStringLiteral("minus"), QStringLiteral("M6 12h12")},
         {QStringLiteral("close"), QStringLiteral("M6 6l12 12M18 6L6 18")},
         {QStringLiteral("more"), QStringLiteral("M4.200 12a.8.8 0 1 0 1.600 0a.8.8 0 1 0-1.600 0M11.200 12a.8.8 0 1 0 1.600 0a.8.8 0 1 0-1.600 0M18.200 12a.8.8 0 1 0 1.600 0a.8.8 0 1 0-1.600 0")},
@@ -114,7 +116,9 @@ const QHash<QString, QString>& all()
         {QStringLiteral("message"), QStringLiteral("M3 5h18v12h-9.500L7 21v-4H3z")},
         // The guide
         {QStringLiteral("phone"), QStringLiteral("M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 18h2")},
+        {QStringLiteral("sliders"), QStringLiteral("M4 8h8M18 8h2M4 16h2M12 16h8M15 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM9 13.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z")},
         {QStringLiteral("settings"), QStringLiteral("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1")},
+        {QStringLiteral("sliders"), QStringLiteral("M3 8h9M18 8h3M15 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 16h3M12 16h9M9 19a3 3 0 1 0 0-6 3 3 0 0 0 0 6z")},
         {QStringLiteral("tip"), QStringLiteral("M9 18h6M10 21h4M8.5 15a6 6 0 1 1 7 0c-.5.5-.5 1-.5 1.5v1.5H9v-1.5c0-.5 0-1-.5-1.5z")},
     };
     return h;

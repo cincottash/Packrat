@@ -30,6 +30,8 @@ public:
     void addSearchResult(const core::search::Result& result, const QString& savePath, std::function<void(bool, QString)> done) override;
     void defaultSavePath(std::function<void(QString)> done) override;
 
+    void freeSpace(std::function<void(qint64 bytes)> done);   // of the drive with its default folder; -1: it didn't say
+
     // qBittorrent's own search (its search plugins, Tools > Search in qBittorrent).
     void searchPlugins(std::function<void(bool ok, QList<core::search::Plugin> plugins, QString error)> done);
     void searchStart(const QString& pattern, const QString& category, const QString& plugins,

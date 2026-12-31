@@ -98,7 +98,7 @@ QString serverSecret(const core::SshProfile& p);
 void serverSecretWorked(const core::SshProfile& p, const QString& secret, bool keep);
 void forgetTypedSecret(const core::SshProfile& p);
 
-// Tells every page that a server can be signed in to now, so those that wait for its password connect by themselves.
+// Tells every page that a server can be signed in to now, so those that wait for its password (or its key) connect by themselves.
 class SignIns : public QObject {
     Q_OBJECT
 public:

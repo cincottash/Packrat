@@ -90,6 +90,12 @@ QInputDialog QLineEdit { min-width: 380px; }
 QFrame#header, QFrame#bottomBar { background: @card; border: none; }
 QFrame#header { border-bottom: 1px solid @border; }
 QFrame#bottomBar { border-top: 1px solid @border; }
+/* The list of jobs (JobsView.cpp paints its box and its shadow). */
+QFrame#jobsView, QFrame#jobsBox, QWidget#jobsSheet, QWidget#jobRow, QFrame#bottomBar[round="true"] { background: transparent; border: none; }
+QFrame#bottomBar[round="true"] { border-top: 1px solid @border; }
+QLabel#jobsTitle { font-size: 11pt; font-weight: 600; background: transparent; }
+QFrame#jobsBox QLabel { background: transparent; }
+QPushButton#jobDo, QPushButton#jobsPauseAll { padding-top: 4px; padding-bottom: 4px; }
 QFrame#card { background: @card; border: 1px solid @border; border-radius: 8px; }
 QFrame#card[held="true"] { border: 1px solid @accent; }
 QFrame#card[over="true"] { border-color: @muted; }   /* the list of cards, lying over them */
@@ -144,6 +150,8 @@ QToolButton#link { border: none; color: @accent; padding: 2px 0; background: tra
 QToolButton#headerButton { border: none; border-radius: 5px; padding: 2px 6px; background: transparent; color: @text; }
 QToolButton#headerButton:hover, QToolButton#headerButton:pressed { background: @track; }
 QToolButton#headerButton:disabled { color: @muted; }
+QToolButton#cardMore { border: none; border-radius: 5px; padding: 0; background: transparent; }
+QToolButton#cardMore:hover, QToolButton#cardMore:pressed { background: @track; }
 /* The Files page's path: a box like a text box, each folder a flat button in it. */
 QFrame#pathBar { background: @input; border: 1px solid @border; border-radius: 6px; }
 QToolButton#crumb { border: none; border-radius: 4px; padding: 3px 6px; background: transparent; color: @text; }
@@ -158,9 +166,14 @@ QPlainTextEdit { background: @log_bg; border: 1px solid @border; border-radius: 
 QPlainTextEdit[words="true"] { font-family: "@family"; font-size: @sizept; }
 QTextEdit#activity { background: @log_bg; border: 1px solid @border; border-radius: 6px;
     font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; padding: 4px; }
+QAbstractScrollArea#changedLines { background: @log_bg; border: 1px solid @border; border-radius: 6px; }
 QTableView { background: @input; alternate-background-color: @log_bg; border: 1px solid @border; border-radius: 6px;
     gridline-color: @border; selection-background-color: @chosen; selection-color: @text; outline: none; }   /* (as the Files page's rows) */
 QTableView::item { padding: 2px 6px; }
+/* A list whose rows have drop-downs in them (ChannelChecksDialog.cpp): as the tables. */
+QFrame#checksList { background: @input; border: 1px solid @border; border-radius: 6px; }
+QScrollArea#checksArea, QWidget#checksRows, QFrame#checksList QLabel { background: transparent; }
+QLabel#listHead { color: @muted; font-weight: 600; }
 QTreeView { background: @input; border: 1px solid @border; border-radius: 6px; outline: none; }
 QTreeView::item { padding: 2px 6px; }
 /* A list that was reached with the Tab key (BaseStyle.cpp says so). */
@@ -173,6 +186,7 @@ QHeaderView::up-arrow, QHeaderView::down-arrow { image: none; width: 0; height: 
 /* The line under the headings is the header's own, so it reaches past the last column too. */
 QHeaderView { background: @card; border: none; border-bottom: 1px solid @border; border-top-left-radius: 5px; border-top-right-radius: 5px; }
 QTableCornerButton::section { background: @card; border: none; }
+QWidget#headEnd { background: @card; border: none; border-bottom: 1px solid @border; border-top-right-radius: 5px; }
 QLabel#pill { border-radius: 11px; padding: 3px 12px; font-weight: 600; }
 /* A state that something can be done about: "Restart Needed". */
 QPushButton#pill { background: @warn_bg; color: @warn; border: 1px solid @warn_bg; border-radius: 6px; font-weight: 600; padding: 6px 14px; }
@@ -200,6 +214,7 @@ QScrollArea { background: transparent; border: none; }
 QScrollArea > QWidget#qt_scrollarea_viewport, QScrollArea > QWidget#qt_scrollarea_viewport > QWidget { background: transparent; border: none; }
 QCheckBox, QRadioButton { spacing: 8px; }
 QCheckBox::indicator { width: 16px; height: 16px; border: 1px solid @muted; border-radius: 4px; background: @input; }
+QHeaderView QCheckBox::indicator { width: 14px; height: 14px; }
 QCheckBox::indicator:hover { border-color: @accent; }
 QCheckBox::indicator:checked { background: @accent; border-color: @accent; image: url(@tick); }
 QCheckBox::indicator:indeterminate { background: @accent; border-color: @accent; image: url(@dash); }
@@ -222,8 +237,8 @@ QListView::item { border-radius: 4px; padding: 3px 4px; }
    which was invisible in light themes: the server's list, 2026-12-20). Lists with their own drawing (channels,
    sidebar) paint over this. */
 QListView::item:selected { background: @accent; color: @accent_text; }
-QListWidget#matchList { selection-color: @text; }
-QListWidget#matchList::item:selected { background: @chosen; color: @text; }   /* (as the tables' rows) */
+QListWidget { selection-color: @text; }
+QListWidget::item:selected { background: @chosen; color: @text; }   /* (as the tables' rows) */
 QListView::item:hover:!selected { background: @track; }
 QTabWidget::pane { border: 1px solid @border; border-radius: 6px; top: -1px; background: @card; padding: 10px; }
 QTabBar::tab { background: transparent; color: @muted; padding: 7px 12px; border: none; border-bottom: 2px solid transparent; }
@@ -246,7 +261,7 @@ QFrame#fileTop { background: @card; border: none; }
 QFrame#fileUnder, QFrame#fileLine { background: @border; border: none; }
 QSplitter#filesSplit::handle { background: @border; }
 QWidget#fileLeft[quiet="true"] { background: @card; }
-QListWidget#places { background: transparent; border: none; border-radius: 0; }
+QListWidget#places, QListWidget#lineList { background: transparent; border: none; border-radius: 0; }
 QTableView#files, QListView#fileGrid, QListView#fileColumn { background: @bg; border: none; border-radius: 0; }
 QTableView#files { selection-background-color: transparent; selection-color: @text; }
 QTableView#files QHeaderView, QTableView#files QHeaderView::section { background: @bg; border: none; font-weight: 400; }
@@ -281,6 +296,14 @@ QWidget#fileRow QToolButton#primary:disabled { border-color: @track; }
 QFrame#viewSwitch { background: transparent; border: 1px solid @border; border-radius: 9px; }
 QFrame#viewSwitch QToolButton#fileTool { padding: 5px; }
 QLineEdit#fileSearch { border-radius: 8px; padding: 7px 8px 7px 4px; }
+QLineEdit#goField, QLineEdit#goField:focus { border: none; background: transparent; padding: 0; font-size: 11.6pt; }
+QListView#goList { background: transparent; border: none; }
+QLabel#goWords { color: @muted; background: transparent; }
+QLabel#goWords:disabled, QLabel#keyHint:disabled { color: @unusable; }
+/* A name typed in the list (RenameInList), and what is wrong with it */
+QLineEdit#renameField { border: 1px solid @accent; border-radius: 5px; padding: 0 6px; }
+QLineEdit#renameField[tone="err"] { border-color: @err; }
+QLabel#renameProblem { color: @err; background: @card; border: 1px solid @err; border-radius: 5px; padding: 5px 9px; }
 QLabel#keyHint { color: @muted; background: @card; border: 1px solid @border; border-radius: 4px; padding: 0 5px; font-size: 8.5pt; }
 QFrame#pathBar { border-radius: 8px; }
 QFrame#pathBar[quiet="true"] { background: transparent; border: none; }
@@ -312,9 +335,11 @@ QScrollArea#guideScroll, QWidget#guideIn { background: transparent; border: none
 QFrame#guideSide { background: transparent; border: none; border-right: 1px solid @border; }
 QFrame#guideBar { background: transparent; border: none; border-bottom: 1px solid transparent; }
 QFrame#guideBar[line="true"] { border-bottom: 1px solid @border; }
+QFrame#ruleList { background: @input; border: 1px solid @border; border-radius: 6px; }
+QLabel#ruleHead { color: @muted; font-weight: 600; padding: 7px 0 4px 0; }
 QFrame#vpnFrame { background: transparent; border: 1px solid @border; border-radius: 8px; }
 QFrame#vpnRail { background: transparent; border: none; border-right: 1px solid @border; }
-QListView#posters { background: transparent; border: none; border-radius: 0; }
+QListView#posters, QListView#savedCommands { background: transparent; border: none; border-radius: 0; }
 QToolButton#posterArrow { background: @card; border: 1px solid @border; border-radius: 17px; padding: 0; }
 QToolButton#posterArrow:hover { border-color: @accent; }
 QLabel#mediaTitle { font-size: 17pt; font-weight: 600; background: transparent; }
@@ -331,7 +356,8 @@ QLabel#guideHeading { font-size: 14pt; font-weight: 600; background: transparent
 QLabel#guideStep { font-size: 11.5pt; font-weight: 600; background: transparent; }
 QLabel#guideText { font-size: 10.5pt; background: transparent; }
 QFrame#guideCode { background: @log_bg; border: 1px solid @border; border-radius: 9px; }
-QLabel#guideCommand { font-family: "Cascadia Mono", Consolas, monospace; font-size: 10pt; background: transparent; }
+QLabel#guideCommand, QLineEdit[code="true"] { font-family: "Cascadia Mono", Consolas, monospace; font-size: 10pt; }
+QLabel#guideCommand { background: transparent; }
 QLineEdit#guideSearch { background: @input; border: 1px solid @border; border-radius: 16px; padding: 7px 10px 7px 7px; font-size: 10.5pt; }
 QLineEdit#guideSearch:focus { border-color: @accent; }
 QListWidget#guideContents { background: transparent; border: none; }
@@ -363,6 +389,10 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     s.replace(QStringLiteral("@faint_accent"), over("accent", 0.16));
     s.replace(QStringLiteral("@chosen"), fileviews::chosenColor(palette(t)).name());
     s.replace(QStringLiteral("@faint"), over("text", 0.07));
+    {
+        const QColor m(t.c("muted")), c(t.c("card"));
+        s.replace(QStringLiteral("@unusable"), QColor((m.red() * 3 + c.red() * 2) / 5, (m.green() * 3 + c.green() * 2) / 5, (m.blue() * 3 + c.blue() * 2) / 5).name());
+    }
     s.replace(QStringLiteral("@scroll"), over("text", flat ? 0.6 : 0.24));
     s.replace(QStringLiteral("@accent_hover"), accentHover(t));
     // Longest keys first, so "@accent" doesn't eat the start of "@accent_text".

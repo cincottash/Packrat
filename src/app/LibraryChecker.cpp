@@ -9,10 +9,20 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QDateTime>
+#include <QIODevice>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
 #include <QSaveFile>
+#include <QSet>
 #include <QThread>
 #include <QThreadPool>
+#include <QUrl>
+
+#include <algorithm>
+#include <utility>
 
 using namespace core::check;
 namespace remote = core::remote;
@@ -324,6 +334,8 @@ void LibraryChecker::stop()
         const auto then = std::exchange(m_matches, {});
         end();
         if (then) then({}, {});
+    } else if (m_work == Fetching) {
+        say(q("Stopping…"));                               // (what is being written is written to its end)
     } else if (m_work != LookingUp) {
         m_conn->stop();                                    // it ends by itself, and says how far it came
         say(q("Stopping…"));
@@ -599,8 +611,9 @@ void LibraryChecker::compare()
 
 QString LibraryChecker::whyNot(const QStringList& paths) const
 {
-    const QString locked = ReadOnly::why(m_server.name);
-    return locked.isEmpty() && m_held ? m_held(m_server.name, paths) : locked;
+    if (const QString locked = ReadOnly::why(m_server.name); !locked.isEmpty()) return locked;
+    const QString now = m_converting ? m_converting(paths) : QString();
+    return now.isEmpty() && m_held ? m_held(m_server.name, paths) : now;
 }
 
 void LibraryChecker::toTrash(const QList<Finding>& all, Then then)
@@ -739,7 +752,7 @@ void LibraryChecker::versionsToTrash(const Finding& film, int keepOne, Then then
             all += s.size;
             go << f;
         }
-        if (size > 0 && all != size) return refuse(q("A file has changed since the check, so nothing was moved. Check again."));
+        if (size > 0 && all != size) return refuse(q("A file has changed since the check, so nothing was moved. Check again: then its new size is shown."));
         toTrash(go, std::move(then));
     });
 }
@@ -884,9 +897,70 @@ void LibraryChecker::rename(const Plan& p, bool scan, Then then)
         if (!o.moved.isEmpty()) keep();
         end();
         if (!o.moved.isEmpty()) emit changed();
-        if (scan && !o.moved.isEmpty() && m_jelly && m_jelly->isAdmin()) m_jelly->change("POST", q("/Library/Refresh"), {}, {}, {}, {});
+        if (scan && !o.moved.isEmpty()) tellJellyfin();
         then(o);
     });
+}
+
+void LibraryChecker::tellJellyfin()
+{
+    if (m_jelly && m_jelly->state() == JellyfinClient::Ready && m_jelly->isAdmin()) m_jelly->change("POST", q("/Library/Refresh"), {}, {}, {}, {});
+}
+
+void LibraryChecker::converted(const QString& path, const QString& now, qint64 size)
+{
+    m_report.findings.removeIf([&path](const Finding& f) { return f.kind == Kind::Heavy && f.path == path; });
+    // What the other lists know of this file is the old one's: one of them says which file of a film goes to the Trash.
+    for (Finding& f : m_report.findings) {
+        if (f.path == path && f.size > 0 && size > 0) f.size = size;
+        for (Version& v : f.versions) {
+            if (v.path() != path || v.paths.size() != 1) continue;
+            m_before.insert(now, v);
+            if (size > 0) {
+                v.size = size;
+                v.bitRate = v.ticks > 0 ? qint64(double(size) * 8 / (double(v.ticks) / 1e7)) : 0;
+            }
+            v.container = now.endsWith(QLatin1String(".mkv"), Qt::CaseInsensitive) ? q("mkv") : q("mp4");
+            for (core::jelly::Stream& s : v.streams) {
+                if (s.type == QLatin1String("Video") && !playsVideo(s)) {
+                    s.codec = q("h264");
+                    s.bits = 8;
+                    s.range = q("SDR");
+                    s.bitRate = 0;
+                } else if (s.type == QLatin1String("Audio") && !playsSound(s.codec)) {
+                    s.codec = q("aac");
+                    s.channels = qMin(s.channels, 6);
+                    s.bitRate = 0;
+                }
+            }
+        }
+        if (f.kind == Kind::Twice) f.size = couldGo(f.versions, Keep::Better);
+    }
+    if (now != path) renamed({Move{path, now}});
+    keep();
+    emit changed();
+    tellJellyfin();
+}
+
+void LibraryChecker::unconverted(const Finding& f, const QString& now)
+{
+    if (m_before.contains(now)) {
+        const Version was = m_before.take(now);
+        for (Finding& x : m_report.findings) {
+            if (x.path == now && x.size > 0 && was.size > 0) x.size = was.size;
+            for (Version& v : x.versions) {
+                if (v.path() != now) continue;
+                v = was;
+                v.paths = {now};                                  // (renamed() gives it its old one)
+            }
+            if (x.kind == Kind::Twice) x.size = couldGo(x.versions, Keep::Better);
+        }
+    }
+    if (now != f.path) renamed({Move{now, f.path}});
+    if (!f.path.isEmpty() && !f.id.isEmpty() && std::none_of(m_report.findings.cbegin(), m_report.findings.cend(), [&f](const Finding& x) { return x.id == f.id; })) m_report.findings << f;
+    keep();
+    emit changed();
+    tellJellyfin();
 }
 
 void LibraryChecker::renameBack(const Outcome& was, Then then)
@@ -1051,4 +1125,200 @@ void LibraryChecker::lookUpNext()
         m_jelly->send("POST", QStringLiteral("/Items/%1/Refresh").arg(x.of.item), {{q("metadataRefreshMode"), q("FullRefresh")}, {q("imageRefreshMode"), q("FullRefresh")}, {q("replaceAllMetadata"), q("false")}, {q("replaceAllImages"), q("false")}}, {}, done, 60000);
     else
         m_jelly->send("POST", q("/Items/RemoteSearch/Apply/") + x.of.item, {{q("replaceAllImages"), q("true")}}, QJsonDocument(x.match.all).toJson(QJsonDocument::Compact), done, 120000);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Missing subtitles
+
+void LibraryChecker::readSubtitles(const core::subtitles::Hit& h, std::function<void(const QByteArray&, const QString&)> then)
+{
+    if (!m_jelly || (m_jelly->state() != JellyfinClient::Ready && m_jelly->state() != JellyfinClient::Away)) return then({}, q("Sign in on the Jellyfin page first."));
+    m_jelly->get(q("/Providers/Subtitles/Subtitles/") + QString::fromLatin1(QUrl::toPercentEncoding(h.id)), {}, [h, then](const JellyfinClient::Answer& a) {
+        const QString by = h.by.isEmpty() ? q("the site they are from") : h.by;
+        if (a.ok()) {
+            const bool good = core::subtitles::isSubtitles(a.body, core::subtitles::formatOf(h));
+            return then(good ? a.body : QByteArray(), good ? QString() : QStringLiteral("What came from %1 isn't a file with subtitles.").arg(by));
+        }
+        if (a.status == 403) return then({}, q("This user of Jellyfin isn't allowed to fetch subtitles. An administrator can allow it."));
+        if (a.status >= 500) return then({}, QStringLiteral("Jellyfin couldn't get them from %1. Often the downloads of the day are used up, or the plugin has no account yet.").arg(by));
+        then({}, whyOf(a));
+    }, 60000);
+}
+
+void LibraryChecker::fetchSubtitles(const QList<Subtitles>& l, Then then)
+{
+    Outcome o;
+    QStringList beside;
+    for (const Subtitles& s : l) beside << s.film;
+    if (const QString why = whyNot(beside); isBusy() || !m_conn->isOpen() || !why.isEmpty()) {
+        o.error = !why.isEmpty() ? why : isBusy() ? q("Something else is still being done.") : QStringLiteral("Packrat isn't connected to %1.").arg(m_server.name);
+        return then(o);
+    }
+    begin(Fetching, q("Getting the subtitles…"));
+    m_fetches = l;
+    m_outcome = o;
+    m_then = std::move(then);
+    m_at = m_failedInRow = 0;
+    fetchNext();
+}
+
+void LibraryChecker::fetchNext()
+{
+    // Twice in a row it didn't work: the downloads of the day are used up, most likely. The other ones aren't tried.
+    if (m_failedInRow >= 2)
+        for (; m_at < m_fetches.size(); ++m_at) m_outcome.stayed << qMakePair(core::subtitles::fileName(nameOf(m_fetches.at(m_at).film), m_fetches.at(m_at).language, m_fetches.at(m_at).hit), q("It wasn't tried any more, after two that didn't work."));
+    m_outcome.stopped = *m_stop && m_at < m_fetches.size();
+    if (*m_stop || m_at >= m_fetches.size() || !m_outcome.error.isEmpty()) {
+        const Then then = std::exchange(m_then, {});
+        const Outcome o = std::exchange(m_outcome, {});
+        m_fetches.clear();
+        if (o.done > 0) keep();
+        end();
+        if (o.done > 0) {
+            tellItems(o.items);
+            emit changed();
+        }
+        if (then) then(o);
+        return;
+    }
+    const Subtitles s = m_fetches.at(m_at);
+    say(m_fetches.size() == 1 ? q("Getting the subtitles…") : QStringLiteral("Getting subtitles %1 of %2: %3").arg(m_at + 1).arg(m_fetches.size()).arg(nameOf(s.film)), m_fetches.size() == 1 ? -1 : double(m_at) / double(m_fetches.size()));
+    if (!s.text.isEmpty()) return writeBeside(s, s.text);
+    readSubtitles(s.hit, [this, s, round = m_round, self = QPointer<LibraryChecker>(this)](const QByteArray& text, const QString& problem) {
+        if (!self || round != m_round) return;
+        if (!problem.isEmpty()) {
+            m_outcome.stayed << qMakePair(core::subtitles::fileName(nameOf(s.film), s.language, s.hit), problem);
+            ++m_failedInRow;
+            ++m_at;
+            return fetchNext();
+        }
+        writeBeside(s, text);
+    });
+}
+
+void LibraryChecker::writeBeside(const Subtitles& s, const QByteArray& text)
+{
+    struct Wrote {
+        QString path, problem;
+        bool lost = false;
+    };
+    const QString server = m_server.name;
+    m_conn->run<Wrote>([s, text, server](core::SshSession& ssh) {
+        const auto no = [&](const QString& why) { return ssh.lost() ? Wrote{{}, lost(server), true} : Wrote{{}, why}; };
+        const QString folder = s.film.section(QLatin1Char('/'), 0, -2) + QLatin1Char('/'), name = nameOf(s.film);
+        core::RemoteEntry film;
+        QString error;
+        if (!ssh.stat(s.film, &film, &error)) return no(q("The film isn't where it was at the check."));
+        if (film.isDir) return no(q("The film is a whole disc in a folder: there is no place beside it."));
+        for (int n = 1; n <= 20; ++n) {
+            const QString path = folder + core::subtitles::fileName(name, s.language, s.hit, n);
+            core::RemoteEntry there;
+            if (ssh.stat(path, &there, &error)) continue;                 // never over a file that is there
+            if (ssh.lost()) return no({});
+            const qint64 now = QDateTime::currentSecsSinceEpoch();
+            bool made = false;
+            if (ssh.writeNew(path, text, &error, &made)) {
+                // Whoever may read the film may read them too: Jellyfin is another user there.
+                QString none;
+                ssh.setTime(path, now, int((film.permissions & 0666) | 0600), &none);
+                return Wrote{path, {}};
+            }
+            const QString why = error;
+            if (ssh.lost()) return no({});
+            QString none;
+            // Begun and not finished (a full drive): that half file is this one's own, and nothing else is ever taken away.
+            if (made) ssh.removeFile(path, &none);
+            else if (ssh.stat(path, &there, &none)) continue;             // somebody else made one with that name just now
+            return no(QStringLiteral("They couldn't be saved beside the film: %1").arg(why));
+        }
+        return no(q("There are many subtitles beside it already."));
+    }, [this, s, size = text.size(), round = m_round](const Wrote& w) {
+        if (round != m_round) return;
+        if (!w.problem.isEmpty()) {
+            m_outcome.stayed << qMakePair(core::subtitles::fileName(nameOf(s.film), s.language, s.hit), w.problem);
+            if (w.lost) m_outcome.error = w.problem;
+        } else {
+            m_failedInRow = 0;
+            gotSubtitles(s, w.path, size);
+        }
+        ++m_at;
+        fetchNext();
+    });
+}
+
+void LibraryChecker::gotSubtitles(const Subtitles& s, const QString& path, qint64 size)
+{
+    ++m_outcome.done;
+    m_outcome.written << qMakePair(path, size);
+    if (!s.item.isEmpty() && !m_outcome.items.contains(s.of.item)) m_outcome.items << s.of.item;
+    for (qsizetype i = m_report.findings.size() - 1; i >= 0; --i) {
+        const Finding f = m_report.findings.at(i);
+        // Text beside a film whose own subtitles are pictures: nothing has to be converted for them any more.
+        const bool pictures = f.kind == Kind::Heavy && f.path == s.film && f.what.startsWith(q("Subtitles"));
+        if (!pictures && (f.kind != Kind::Subtitles || f.item != s.of.item || !languagesOf(f).contains(s.language))) continue;
+        if (std::none_of(m_outcome.before.cbegin(), m_outcome.before.cend(), [&f](const Finding& x) { return x.id == f.id; })) m_outcome.before << f;
+        const Finding left = without(f, s.language);
+        if (pictures || left.what.isEmpty()) m_report.findings.removeAt(i);
+        else m_report.findings[i] = left;
+    }
+}
+
+void LibraryChecker::dropSubtitles(const Outcome& was, Then then)
+{
+    Outcome o;
+    if (const QString why = ReadOnly::why(m_server.name); isBusy() || !m_conn->isOpen() || !why.isEmpty()) {
+        o.error = !why.isEmpty() ? why : isBusy() ? q("Something else is still being done.") : QStringLiteral("Packrat isn't connected to %1.").arg(m_server.name);
+        return then(o);
+    }
+    begin(Restoring, q("Moving them to the Trash…"));
+    const QString server = m_server.name;
+    m_conn->run<Outcome>([written = was.written, o, server](core::SshSession& s) mutable {
+        QStringList paths, going;
+        for (const auto& [path, size] : written) paths << path;
+        QByteArray out, err;
+        int code = 0;
+        QString error;
+        qint64 now = 0;
+        if (!s.look(stillCommand(paths), &out, nullptr, &code, &error)) {
+            o.error = lost(server);
+            return o;
+        }
+        const QList<Seen> seen = seenNow(int(paths.size()), out, &now);
+        for (qsizetype i = 0; i < paths.size(); ++i) {
+            if (seen.at(i).type == 'f' && seen.at(i).size == written.at(i).second) going << paths.at(i);
+            else o.stayed << qMakePair(nameOf(paths.at(i)), seen.at(i).type == '-' ? q("It isn't there any more.") : q("It was changed since, so it stays."));
+        }
+        if (going.isEmpty()) return o;
+        out.clear();
+        if (!s.exec(remote::trashCommand(going), &out, &err, &code, &error)) {
+            o.error = lost(server);
+            return o;
+        }
+        for (const remote::TrashItem& i : remote::parseTrashed(QString::fromUtf8(out)).moved) {
+            going.removeAll(i.originalPath);
+            o.trashed << i;
+            ++o.done;
+        }
+        for (const QString& p : std::as_const(going)) o.stayed << qMakePair(nameOf(p), whyOf(err, q("The server didn't move it.")));
+        return o;
+    }, [this, was, then](const Outcome& o) {
+        if (o.error.isEmpty() && o.stayed.isEmpty())
+            for (const Finding& f : was.before) {
+                m_report.findings.removeIf([&f](const Finding& x) { return x.id == f.id; });
+                m_report.findings << f;
+            }
+        keep();
+        end();
+        if (o.done > 0) tellItems(was.items);
+        emit changed();
+        then(o);
+    });
+}
+
+void LibraryChecker::tellItems(const QStringList& items)
+{
+    if (!m_jelly || m_jelly->state() != JellyfinClient::Ready || !m_jelly->isAdmin()) return;
+    if (items.size() > 20) return tellJellyfin();
+    for (const QString& id : items)
+        m_jelly->send("POST", QStringLiteral("/Items/%1/Refresh").arg(id), {{q("metadataRefreshMode"), q("Default")}, {q("imageRefreshMode"), q("Default")}, {q("replaceAllMetadata"), q("false")}, {q("replaceAllImages"), q("false")}}, {}, [](const JellyfinClient::Answer&) {}, 60000);
 }

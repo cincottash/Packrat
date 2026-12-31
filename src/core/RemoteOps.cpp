@@ -2,8 +2,11 @@
 
 #include "Ssh.h"
 
+#include <QMap>
 #include <QRegularExpression>
 #include <QUrl>
+
+#include <algorithm>
 
 namespace core::remote {
 
@@ -162,17 +165,20 @@ namespace {
 //   copy_ A B, move_ A B        only where nothing is (looked at again just before the name is given)
 //   copyOver A B, moveOver A B  Replace: a file is written over, a folder is merged into one of the same name
 //   no A                        "A didn't work"
+// What Replace takes away goes to the Trash first: k_aside and k_unaside are trashers()' ones then.
 QString doers()
 {
     return QStringLiteral(
         "s=0; k_d=; k_old=; "
         "k_clean() { case \"$k_d\" in */.packrat-?????" "?) rm -rf -- \"$k_d\";; esac; k_d=; }; "
         "trap 'k_clean; exit 143' TERM INT HUP; "
-        "no() { printf 'FAIL\\t%s\\n' \"$1\"; s=1; }; "
+        "k_aside() { :; }; k_unaside() { :; }; "
+        "no() { [ -n \"$k_quiet\" ] || printf 'FAIL\\t%s\\n' \"$1\"; s=1; }; k_quiet=; "
         "k_free() { { [ ! -e \"$1\" ] && [ ! -L \"$1\" ]; } || { printf 'something named %s is there now\\n' \"${1##*/}\" >&2; return 1; }; }; "
-        // a whole copy, then its name ($3: over what's there)
+        // a whole copy, then its name ($3: over what's there, $4 and $5: for k_aside)
         "k_whole() { k_d=$(mktemp -d \"${2%/*}/.packrat-XXXXXX\") || { k_d=; return 1; }; "
-        "cp -a -T -- \"$1\" \"$k_d/x\" && { [ -n \"$3\" ] || k_free \"$2\"; } && mv -f -T -- \"$k_d/x\" \"$2\"; set -- $?; k_clean; return $1; }; "
+        "cp -a -T -- \"$1\" \"$k_d/x\" && { if [ -n \"$3\" ]; then k_aside \"$2\" \"$4\" \"$5\"; else k_free \"$2\"; fi; } && mv -f -T -- \"$k_d/x\" \"$2\"; "
+        "set -- $?; [ $1 = 0 ] || k_unaside; k_was=; k_clean; return $1; }; "
         // the drive a folder is on, and whether both items' folders are on the same one
         "k_on() { stat -c %d:%m -- \"${1%/*}/\" 2>/dev/null; }; "
         "k_near() { [ \"$(k_on \"$1\")\" = \"$(k_on \"$2\")\" ]; }; "
@@ -183,32 +189,171 @@ QString doers()
         "if [ -n \"$k_old\" ] && k_near \"$1\" \"$2\"; then mv -f -T -- \"$1\" \"$2\"; return; fi; "
         "[ -w \"${1%/*}/\" ] || { printf 'nothing can be taken out of %s\\n' \"${1%/*}/\" >&2; return 1; }; "
         "k_whole \"$1\" \"$2\" \"$3\" && rm -rf -- \"$1\"; }; "
-        // a folder into one of the same name, file by file ($3: mv or cp)
-        "k_merge() { k_d=$(mktemp -d \"$2/.packrat-XXXXXX\") || { k_d=; return 1; }; "
+        // A folder into one of the same name, file by file ($3: mv or cp). What is in both goes to k_hold's folder ($4: its
+        // name) before the new one gets its place, and back when that fails.
+        "k_hold() { k_h=; }; k_held() { :; }; "
+        "k_merge() { k_hold \"$2\" \"$4\" || return 1; k_d=$(mktemp -d \"$2/.packrat-XXXXXX\") || { k_d=; k_held; return 1; }; "
         "k_b=$(cd -- \"$1\" && find . -type d -exec sh -c 'for f do [ -d \"$0/$f\" ] || { mkdir -- \"$0/$f\" && chmod \"$(stat -c %a -- \"$f\")\" \"$0/$f\"; } || echo bad; done' \"$2\" {} + && "
-        "find . ! -type d -exec sh -c 't=$1; h=$2; shift 2; for f do if [ \"$h\" = mv ]; then mv -f -T -- \"$f\" \"$0/$f\"; "
-        "else cp -a -T -- \"$f\" \"$t/x\" && mv -f -T -- \"$t/x\" \"$0/$f\"; fi || echo bad; done' \"$2\" \"$k_d\" \"$3\" {} + || echo bad); "
-        "k_clean; [ -z \"$k_b\" ]; }; "
+        "find . ! -type d -exec sh -c 't=$1; h=$2; o=$3; shift 3; e=; trap \"e=1\" TERM INT HUP; "
+        "bad() { echo bad; [ \"$h\" = mv ] || rm -f -- \"$t/x\"; }; "
+        "for f do [ -z \"$e\" ] || { echo bad; break; }; "
+        "x=$f; if [ \"$h\" = cp ]; then x=$t/x; cp -a -T -- \"$f\" \"$x\" || { bad; continue; }; fi; "
+        "a=; if [ -n \"$o\" ] && { [ -e \"$0/$f\" ] || [ -L \"$0/$f\" ]; }; then "
+        "{ [ ! -d \"$0/$f\" ] || [ -L \"$0/$f\" ]; } && mkdir -p -- \"$o/${f%/*}\" && mv -T -- \"$0/$f\" \"$o/$f\" || { bad; continue; }; a=1; fi; "
+        "mv -f -T -- \"$x\" \"$0/$f\" || { [ -z \"$a\" ] || [ -e \"$0/$f\" ] || mv -T -- \"$o/$f\" \"$0/$f\"; bad; }; "
+        "done' \"$2\" \"$k_d\" \"$3\" \"$k_h\" {} + || echo bad); "
+        "k_clean; k_held; [ -z \"$k_b\" ]; }; "
         "k_dirs() { [ -d \"$1\" ] && [ ! -L \"$1\" ] && [ -d \"$2\" ] && [ ! -L \"$2\" ]; }; "
         "copy_() { k_free \"$2\" && k_whole \"$1\" \"$2\" '' || no \"$1\"; }; "
         "move_() { k_free \"$2\" && k_move \"$1\" \"$2\" '' || no \"$1\"; }; "
-        "copyOver() { if k_dirs \"$1\" \"$2\"; then k_merge \"$1\" \"$2\" cp; else k_whole \"$1\" \"$2\" over; fi || no \"$1\"; }; "
-        "moveOver() { if ! k_dirs \"$1\" \"$2\"; then k_move \"$1\" \"$2\" over; "
-        "elif k_near \"$1\" \"$2\"; then k_merge \"$1\" \"$2\" mv && find \"$1\" -depth -type d -exec rmdir -- {} +; "
-        "else k_merge \"$1\" \"$2\" cp && rm -rf -- \"$1\"; fi || no \"$1\"; }; ");
+        // One item under two names (a drive that is there twice): to replace one is to lose both. (Two names of one file on
+        // the same drive are two files to a person: those are fine.)
+        "k_same() { [ \"$1\" -ef \"$2\" ] && { [ -d \"$1\" ] || ! k_near \"$1\" \"$2\"; } && echo 'they are the same item' >&2; }; "
+        // $3 and $4: k_aside's, $5: k_hold's
+        "copyOver() { if k_same \"$1\" \"$2\"; then false; elif k_dirs \"$1\" \"$2\"; then k_merge \"$1\" \"$2\" cp \"$5\"; else k_whole \"$1\" \"$2\" over \"$3\" \"$4\"; fi || no \"$1\"; }; "
+        "moveOver() { if k_same \"$1\" \"$2\"; then false; elif ! k_dirs \"$1\" \"$2\"; then "
+        "if k_near \"$1\" \"$2\"; then { k_aside \"$2\" \"$3\" \"$4\" && k_move \"$1\" \"$2\" over; } || { k_unaside; false; }; "
+        "elif [ ! -w \"${1%/*}/\" ]; then printf 'nothing can be taken out of %s\\n' \"${1%/*}/\" >&2; false; "
+        "else k_whole \"$1\" \"$2\" over \"$3\" \"$4\" && rm -rf -- \"$1\"; fi; "
+        "elif k_near \"$1\" \"$2\"; then k_merge \"$1\" \"$2\" mv \"$5\" && find \"$1\" -depth -type d -exec rmdir -- {} +; "
+        "else k_merge \"$1\" \"$2\" cp \"$5\" && rm -rf -- \"$1\"; fi || no \"$1\"; k_was=; }; ");
 }
 
-QString eachPair(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over, const char* plain, const char* replacing)
+// What all commands about the Trash need: this user's number (k_u), and k_bins, which prints every Trash of theirs: the
+// one in their home, and on each drive .Trash/<number> or .Trash-<number> at its top. A drive that is there under two
+// names has one Trash.
+QString bins()
+{
+    return QStringLiteral(
+        "k_u=$(id -u); "
+        "k_mounts() { awk '{ m = $2; gsub(/\\\\040/, \" \", m); gsub(/\\\\011/, \"\\t\", m); gsub(/\\\\134/, \"\\\\\\\\\", m); print m }' /proc/self/mounts 2>/dev/null; }; "
+        "k_bins() { { printf '%s\\n' \"$HOME/.local/share/Trash\"; k_mounts | while IFS= read -r m; do m=${m%/}; "
+        "[ -k \"$m/.Trash\" ] && [ ! -L \"$m/.Trash\" ] && printf '%s\\n' \"$m/.Trash/$k_u\"; printf '%s\\n' \"$m/.Trash-$k_u\"; done; } | "
+        "{ k_seen=' '; while IFS= read -r t; do [ -d \"$t/info\" ] && [ -d \"$t/files\" ] || continue; "
+        "[ ! -L \"$t\" ] || [ \"$t\" = \"$HOME/.local/share/Trash\" ] || continue; "
+        "i=$(stat -L -c %d:%i -- \"$t\"); case \"$k_seen\" in *\" $i \"*) continue;; esac; k_seen=\"$k_seen$i \"; printf '%s\\n' \"$t\"; done; }; }; "
+        // the items of one: the path of each .trashinfo whose item is there
+        "k_infos() { find \"$1/info/\" -maxdepth 1 -type f -name '*.trashinfo' 2>/dev/null | while IFS= read -r i; do n=${i##*/}; n=${n%.trashinfo}; "
+        "if [ -e \"$1/files/$n\" ] || [ -L \"$1/files/$n\" ]; then printf '%s\\n' \"$i\"; fi; done; }; ");
+}
+
+// An item's name in the Trash: its own, without what a line of a list can't hold, and short enough for ".trashinfo" and a
+// number after it. (Its real name is in its .trashinfo.)
+QString trashName(const QString& name)
+{
+    QString n = name;
+    for (QChar& c : n)
+        if (c.unicode() < 0x20 || c.unicode() == 0x7f) c = QLatin1Char('_');
+    while (n.toUtf8().size() > 230) n.chop(n.size() > 1 && n.at(n.size() - 1).isLowSurrogate() ? 2 : 1);
+    return n;
+}
+
+// The names an item gets in the Trash and in its .trashinfo, empty where they are its own.
+struct TrashNames {
+    QString there, written;
+    explicit TrashNames(const QString& name) : there(trashName(name)), written(QString::fromLatin1(QUrl::toPercentEncoding(name)))
+    {
+        if (there == name) there.clear();
+        if (written == name) written.clear();
+    }
+};
+const QString kReplaced = QStringLiteral(" (Replaced Files)");
+
+// The shell's part of the Trash (after doers()): k_from FOLDER, then k_trash NAME THERE WRITTEN for each item in it.
+QString trashers(bool copying)
+{
+    return bins() + QStringLiteral(
+        "LC_ALL=C; export LC_ALL; k_copying=%1; k_left=; k_i=; k_f=; k_home=\"$HOME/.local/share/Trash\"; k_all=$(k_mounts); k_nl='\n'; "
+        // the .trashinfo of an item that didn't come
+        "k_drop() { [ -z \"$k_i\" ] || [ -e \"$k_f\" ] || [ -L \"$k_f\" ] || rm -f -- \"$k_i\"; k_i=; }; "
+        // stopped just after an item came there: it is said, or Undo would leave that one behind
+        "k_late() { [ -z \"$k_i\" ] || [ -e \"$k_p\" ] || [ -L \"$k_p\" ] || { [ ! -e \"$k_f\" ] && [ ! -L \"$k_f\" ]; } || printf 'MOVED\\t%s\\t%s\\t%s\\n' \"$n\" \"$k_t\" \"$k_p\"; }; "
+        "trap 'k_clean; k_late; k_drop; exit 143' TERM INT HUP; "
+        "k_enc() { printf '%s' \"$1\" | od -An -v -tx1 | awk 'BEGIN { for (i = 33; i < 127; ++i) c[sprintf(\"%02x\", i)] = sprintf(\"%c\", i) } "
+        "{ for (i = 1; i <= NF; ++i) printf \"%s\", (($i in c) && c[$i] ~ /[A-Za-z0-9._~\\/-]/ ? c[$i] : \"%\" toupper($i)) }'; }; "
+        // A Trash at a drive's top is only used if it is this user's (or the drive's owner's: drives without owners, as
+        // Windows' ones, show the same one for everything), and no link to somewhere else. (umask: mkdir -m fails on drives without rights.)
+        "k_make() { [ -d \"$1\" ] || k_say=$(umask 077; mkdir -- \"$1\" 2>&1) || [ -d \"$1\" ]; }; "
+        "k_ours() { [ ! -L \"$1\" ] && [ -w \"$1\" ] && [ -x \"$1\" ] && { [ -O \"$1\" ] || [ \"$(stat -c %u -- \"$1\")\" = \"$(stat -c %u -- \"$k_top/\")\" ]; }; }; "
+        "k_bin() { k_make \"$1\" && k_ours \"$1\" && k_make \"$1/files\" && k_ours \"$1/files\" && k_make \"$1/info\" && k_ours \"$1/info\" && "
+        "[ \"$(stat -c %d:%m -- \"$1/files/\")\" = \"$k_here\" ]; }; "
+        // the folder the next items are in: which Trash is theirs (k_t), and their folder as its .trashinfo has it (k_rel)
+        "k_from() { k_dir=${1%/}; k_t=; k_say=; k_now=$(date +%Y-%m-%dT%H:%M:%S); k_phys=$(cd -- \"$1\" && pwd -P) || return; k_phys=${k_phys%/}; "
+        "k_here=$(stat -c %d:%m -- \"$k_phys/\"); k_top=${k_here#*:}; k_top=${k_top%/}; "
+        "if [ -n \"$k_copying\" ] || [ \"$k_here\" = \"$(stat -c %d:%m -- \"$k_home/files/\")\" ]; then k_t=$k_home; k_rel=$(k_enc \"$k_dir/\"); return; fi; "
+        "if [ -k \"$k_top/.Trash\" ] && [ -d \"$k_top/.Trash\" ] && [ ! -L \"$k_top/.Trash\" ] && k_bin \"$k_top/.Trash/$k_u\"; then k_t=\"$k_top/.Trash/$k_u\"; "
+        "elif k_bin \"$k_top/.Trash-$k_u\"; then k_t=\"$k_top/.Trash-$k_u\"; else return; fi; k_rel=${k_phys#\"$k_top\"}/; k_rel=$(k_enc \"${k_rel#/}\"); }; "
+        // It stays: its drive has no Trash. (Not for one that couldn't be taken out of its folder anyway.)
+        "k_stay() { if [ -w \"$k_dir/\" ]; then printf 'NOTRASH\\t%s\\t%s\\n' \"$k_say\" \"$1\"; k_left=1; else printf 'nothing can be taken out of %s\\n' \"$k_dir/\" >&2; no \"$1\"; fi; }; "
+        // only a new name on the same drive: 2 if the drive can't do that
+        "k_name() { if [ -z \"$k_old\" ]; then k_e=$(mv --no-copy -f -T -- \"$1\" \"$2\" 2>&1) && return 0; "
+        "case \"$k_e\" in *'ross-device link'|*'ross-device link (os error 18)') return 2;; *no-copy*) k_old=1;; *) printf '%s\\n' \"$k_e\" >&2; return 1;; esac; fi; "
+        "mv -f -T -- \"$1\" \"$2\" || return 1; }; "
+        // a copy: only of what can be taken away afterwards
+        "k_far() { if [ -d \"$1\" ] && [ ! -L \"$1\" ] && [ -n \"$(find \"$1\" -type d ! -writable -print -quit)\" ]; then echo 'Permission denied' >&2; return 1; fi; k_move \"$1\" \"$2\" ''; }; "
+        // name, name in the Trash, name as the .trashinfo has it (empty: the same)
+        "k_trash() { k_p=\"$k_dir/$1\"; if [ ! -e \"$k_p\" ] && [ ! -L \"$k_p\" ]; then echo 'No such file' >&2; no \"$k_p\"; return; fi; "
+        "if [ ! -L \"$k_p\" ]; then case \"$k_nl$k_all$k_nl\" in *\"$k_nl$k_phys/$1$k_nl\"*|*\"$k_nl$k_phys/$1/\"*) echo 'a drive is mounted there' >&2; no \"$k_p\"; return;; esac; fi; "
+        "[ -n \"$k_t\" ] || { k_stay \"$k_p\"; return; }; "
+        "n=${2:-$1}; i=1; while :; do if [ ! -e \"$k_t/files/$n\" ] && [ ! -L \"$k_t/files/$n\" ] && [ ! -e \"$k_t/info/$n.trashinfo\" ]; then "
+        "k_e=$( (set -C; printf '[Trash Info]\\nPath=%s%s\\nDeletionDate=%s\\n' \"$k_rel\" \"${3:-$1}\" \"$k_now\" > \"$k_t/info/$n.trashinfo\") 2>&1) && break; "
+        "case \"$k_e\" in *exist*) ;; *) i=9999; rm -f -- \"$k_t/info/$n.trashinfo\";; esac; fi; "
+        "i=$((i+1)); n=\"${2:-$1}.$i\"; [ $i -lt 9999 ] || { printf '%s\\n' \"$k_e\" >&2; no \"$k_p\"; return; }; done; "
+        "k_i=\"$k_t/info/$n.trashinfo\"; k_f=\"$k_t/files/$n\"; if [ -n \"$k_copying\" ]; then k_far \"$k_p\" \"$k_f\"; else k_name \"$k_p\" \"$k_f\"; fi; k_r=$?; "
+        "case $k_r in 0) printf 'MOVED\\t%s\\t%s\\t%s\\n' \"$n\" \"$k_t\" \"$k_p\"; k_i=;; 2) k_drop; k_stay \"$k_p\";; *) k_drop; no \"$k_p\";; esac; }; "
+        "[ -n \"$HOME\" ] && (umask 077; mkdir -p -- \"$k_home/files\" \"$k_home/info\") || exit 1; ")
+        .replace(QLatin1String("%1"), copying ? QStringLiteral("1") : QString());
+}
+
+// Replace (after trashers()): what is there goes to the Trash of its drive just before the new one gets its name.
+//   k_aside PATH THERE WRITTEN   a file, or a folder a file takes the place of; k_unaside puts it back when that fails
+//   k_hold FOLDER NAME, k_held   a merge: one item "<folder> (Replaced Files)" in the Trash for what is in both, taken away
+//                                again when nothing was
+// A drive without a Trash: nothing is replaced, unless that was agreed to (forGood).
+QString keepers(bool forGood)
+{
+    return QStringLiteral(
+        "k_good=%1; k_was=; k_h=; k_at=; "
+        "trap 'k_unaside; k_clean; k_held; k_late; k_drop; exit 143' TERM INT HUP; "
+        "k_go() { [ \"$k_at\" = \"$1\" ] || { k_from \"$1\"; k_at=$1; }; }; "
+        "k_none() { [ -n \"$k_good\" ] || { echo 'There is no Trash on that drive, so nothing was replaced.' >&2; return 1; }; }; "
+        "k_aside() { { [ -e \"$1\" ] || [ -L \"$1\" ]; } || return 0; k_was=; k_left=; k_go \"${1%/*}/\"; "
+        "k_quiet=1; k_trash \"${1##*/}\" \"$2\" \"$3\"; k_quiet=; "
+        "if [ -e \"$1\" ] || [ -L \"$1\" ]; then [ -n \"$k_left\" ] && k_none; return; fi; "
+        "k_to=$1; k_wasn=$n; k_wasi=\"$k_t/info/$n.trashinfo\"; k_was=$k_f; }; "
+        "k_unaside() { [ -n \"$k_was\" ] || return 0; k_free \"$k_to\" 2>/dev/null && mv -T -- \"$k_was\" \"$k_to\" && rm -f -- \"$k_wasi\" && printf 'BACK\\t%s\\t%s\\n' \"$k_wasn\" \"$k_t\"; k_was=; }; "
+        "k_hold() { k_h=; k_go \"$1/\"; [ -n \"$k_t\" ] || { k_none; return; }; n=$2; i=1; while :; do "
+        "if [ ! -e \"$k_t/files/$n\" ] && [ ! -L \"$k_t/files/$n\" ] && [ ! -e \"$k_t/info/$n.trashinfo\" ]; then "
+        "k_e=$( (set -C; printf '[Trash Info]\\nPath=%s%s\\nDeletionDate=%s\\n' \"${k_rel%/}\" \"$(k_enc ' (Replaced Files)')\" \"$k_now\" > \"$k_t/info/$n.trashinfo\") 2>&1) && break; "
+        "case \"$k_e\" in *exist*) ;; *) printf '%s\\n' \"$k_e\" >&2; rm -f -- \"$k_t/info/$n.trashinfo\"; return 1;; esac; fi; "
+        "i=$((i+1)); n=\"$2.$i\"; [ $i -lt 9999 ] || return 1; done; "
+        "mkdir -- \"$k_t/files/$n\" || { rm -f -- \"$k_t/info/$n.trashinfo\"; return 1; }; k_hn=$n; k_hp=\"$1 (Replaced Files)\"; k_ht=$k_t; k_h=\"$k_t/files/$n\"; }; "
+        "k_held() { [ -n \"$k_h\" ] || return 0; if [ -n \"$(find \"$k_h\" ! -type d -print -quit)\" ]; then printf 'MOVED\\t%s\\t%s\\t%s\\n' \"$k_hn\" \"$k_ht\" \"$k_hp\"; "
+        "else find \"$k_h\" -depth -type d -exec rmdir -- {} +; [ -e \"$k_h\" ] || rm -f -- \"$k_ht/info/$k_hn.trashinfo\"; fi; k_h=; }; ")
+        .arg(forGood ? QStringLiteral("1") : QString());
+}
+
+QString eachPair(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over, bool forGood, const char* plain, const char* replacing)
 {
     QString out = doers();
-    for (const auto& [from, to] : pairs) out += QLatin1String(over.contains(to) ? replacing : plain) + QLatin1Char(' ') + q(from) + QLatin1Char(' ') + q(to) + QStringLiteral("; ");
+    if (std::any_of(pairs.cbegin(), pairs.cend(), [&over](const auto& p) { return over.contains(p.second); })) out += trashers(false) + keepers(forGood);
+    for (const auto& [from, to] : pairs) {
+        const bool replaces = over.contains(to);
+        out += QLatin1String(replaces ? replacing : plain) + QLatin1Char(' ') + q(from) + QLatin1Char(' ') + q(to);
+        if (replaces) {
+            const QString name = to.section(QLatin1Char('/'), -1);
+            const TrashNames t(name);
+            out += QLatin1Char(' ') + q(t.there) + QLatin1Char(' ') + q(t.written) + QLatin1Char(' ') + q(trashName(name + kReplaced));
+        }
+        out += QStringLiteral("; ");
+    }
     return out + QStringLiteral("exit $s");
 }
 }  // namespace
 
-QString copyPairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over) { return eachPair(pairs, over, "copy_", "copyOver"); }
+QString copyPairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over, bool forGood) { return eachPair(pairs, over, forGood, "copy_", "copyOver"); }
 
-QString movePairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over) { return eachPair(pairs, over, "move_", "moveOver"); }
+QString movePairsCommand(const QList<QPair<QString, QString>>& pairs, const QSet<QString>& over, bool forGood) { return eachPair(pairs, over, forGood, "move_", "moveOver"); }
 
 QString sameDriveCommand(const QStringList& sources, const QString& destFolder)
 {
@@ -308,35 +453,6 @@ QString freeName(const QString& name, const QStringList& taken, bool isDir, bool
 // ---- Trash ----
 
 namespace {
-// What all commands about the Trash need: this user's number (k_u), and k_bins, which prints every Trash of theirs: the
-// one in their home, and on each drive .Trash/<number> or .Trash-<number> at its top. A drive that is there under two
-// names has one Trash.
-QString bins()
-{
-    return QStringLiteral(
-        "k_u=$(id -u); "
-        "k_mounts() { awk '{ m = $2; gsub(/\\\\040/, \" \", m); gsub(/\\\\011/, \"\\t\", m); gsub(/\\\\134/, \"\\\\\\\\\", m); print m }' /proc/self/mounts 2>/dev/null; }; "
-        "k_bins() { { printf '%s\\n' \"$HOME/.local/share/Trash\"; k_mounts | while IFS= read -r m; do m=${m%/}; "
-        "[ -k \"$m/.Trash\" ] && [ ! -L \"$m/.Trash\" ] && printf '%s\\n' \"$m/.Trash/$k_u\"; printf '%s\\n' \"$m/.Trash-$k_u\"; done; } | "
-        "{ k_seen=' '; while IFS= read -r t; do [ -d \"$t/info\" ] && [ -d \"$t/files\" ] || continue; "
-        "[ ! -L \"$t\" ] || [ \"$t\" = \"$HOME/.local/share/Trash\" ] || continue; "
-        "i=$(stat -L -c %d:%i -- \"$t\"); case \"$k_seen\" in *\" $i \"*) continue;; esac; k_seen=\"$k_seen$i \"; printf '%s\\n' \"$t\"; done; }; }; "
-        // the items of one: the path of each .trashinfo whose item is there
-        "k_infos() { find \"$1/info/\" -maxdepth 1 -type f -name '*.trashinfo' 2>/dev/null | while IFS= read -r i; do n=${i##*/}; n=${n%.trashinfo}; "
-        "if [ -e \"$1/files/$n\" ] || [ -L \"$1/files/$n\" ]; then printf '%s\\n' \"$i\"; fi; done; }; ");
-}
-
-// An item's name in the Trash: its own, without what a line of a list can't hold, and short enough for ".trashinfo" and a
-// number after it. (Its real name is in its .trashinfo.)
-QString trashName(const QString& name)
-{
-    QString n = name;
-    for (QChar& c : n)
-        if (c.unicode() < 0x20 || c.unicode() == 0x7f) c = QLatin1Char('_');
-    while (n.toUtf8().size() > 230) n.chop(n.size() > 1 && n.at(n.size() - 1).isLowSurrogate() ? 2 : 1);
-    return n;
-}
-
 bool isTrashDir(const QString& dir)
 {
     static const QRegularExpression known(QStringLiteral("^/.*(/\\.local/share/Trash|/\\.Trash-\\d+|/\\.Trash/\\d+)$|^/\\.Trash-\\d+$|^/\\.Trash/\\d+$"));
@@ -351,54 +467,28 @@ bool isTrashDir(const QString& dir)
 // (NOTRASH), unless copying was agreed to: then it is copied whole into the home Trash before the original goes.
 QString trashCommand(const QStringList& paths, bool copying)
 {
-    QString out = doers() + bins() + QStringLiteral(
-        "LC_ALL=C; export LC_ALL; k_copying=%1; k_left=; k_i=; k_f=; k_home=\"$HOME/.local/share/Trash\"; k_all=$(k_mounts); k_nl='\n'; "
-        // the .trashinfo of an item that didn't come
-        "k_drop() { [ -z \"$k_i\" ] || [ -e \"$k_f\" ] || [ -L \"$k_f\" ] || rm -f -- \"$k_i\"; k_i=; }; "
-        "trap 'k_clean; k_drop; exit 143' TERM INT HUP; "
-        "k_enc() { printf '%s' \"$1\" | od -An -v -tx1 | awk 'BEGIN { for (i = 33; i < 127; ++i) c[sprintf(\"%02x\", i)] = sprintf(\"%c\", i) } "
-        "{ for (i = 1; i <= NF; ++i) printf \"%s\", (($i in c) && c[$i] ~ /[A-Za-z0-9._~\\/-]/ ? c[$i] : \"%\" toupper($i)) }'; }; "
-        // A Trash at a drive's top is only used if it is this user's (or the drive's owner's: drives without owners, as
-        // Windows' ones, show the same one for everything), and no link to somewhere else. (umask: mkdir -m fails on drives without rights.)
-        "k_make() { [ -d \"$1\" ] || k_say=$(umask 077; mkdir -- \"$1\" 2>&1) || [ -d \"$1\" ]; }; "
-        "k_ours() { [ ! -L \"$1\" ] && [ -w \"$1\" ] && [ -x \"$1\" ] && { [ -O \"$1\" ] || [ \"$(stat -c %u -- \"$1\")\" = \"$(stat -c %u -- \"$k_top/\")\" ]; }; }; "
-        "k_bin() { k_make \"$1\" && k_ours \"$1\" && k_make \"$1/files\" && k_ours \"$1/files\" && k_make \"$1/info\" && k_ours \"$1/info\" && "
-        "[ \"$(stat -c %d:%m -- \"$1/files/\")\" = \"$k_here\" ]; }; "
-        // the folder the next items are in: which Trash is theirs (k_t), and their folder as its .trashinfo has it (k_rel)
-        "k_from() { k_dir=${1%/}; k_t=; k_say=; k_now=$(date +%Y-%m-%dT%H:%M:%S); k_phys=$(cd -- \"$1\" && pwd -P) || return; k_phys=${k_phys%/}; "
-        "k_here=$(stat -c %d:%m -- \"$k_phys/\"); k_top=${k_here#*:}; k_top=${k_top%/}; "
-        "if [ -n \"$k_copying\" ] || [ \"$k_here\" = \"$(stat -c %d:%m -- \"$k_home/files/\")\" ]; then k_t=$k_home; k_rel=$(k_enc \"$k_dir/\"); return; fi; "
-        "if [ -k \"$k_top/.Trash\" ] && [ -d \"$k_top/.Trash\" ] && [ ! -L \"$k_top/.Trash\" ] && k_bin \"$k_top/.Trash/$k_u\"; then k_t=\"$k_top/.Trash/$k_u\"; "
-        "elif k_bin \"$k_top/.Trash-$k_u\"; then k_t=\"$k_top/.Trash-$k_u\"; else return; fi; k_rel=${k_phys#\"$k_top\"}/; k_rel=$(k_enc \"${k_rel#/}\"); }; "
-        // It stays: its drive has no Trash. (Not for one that couldn't be taken out of its folder anyway.)
-        "k_stay() { if [ -w \"$k_dir/\" ]; then printf 'NOTRASH\\t%s\\t%s\\n' \"$k_say\" \"$1\"; k_left=1; else printf 'nothing can be taken out of %s\\n' \"$k_dir/\" >&2; no \"$1\"; fi; }; "
-        // only a new name on the same drive: 2 if the drive can't do that
-        "k_name() { if [ -z \"$k_old\" ]; then k_e=$(mv --no-copy -f -T -- \"$1\" \"$2\" 2>&1) && return 0; "
-        "case \"$k_e\" in *'ross-device link'|*'ross-device link (os error 18)') return 2;; *no-copy*) k_old=1;; *) printf '%s\\n' \"$k_e\" >&2; return 1;; esac; fi; "
-        "mv -f -T -- \"$1\" \"$2\" || return 1; }; "
-        // a copy: only of what can be taken away afterwards
-        "k_far() { if [ -d \"$1\" ] && [ ! -L \"$1\" ] && [ -n \"$(find \"$1\" -type d ! -writable -print -quit)\" ]; then echo 'Permission denied' >&2; return 1; fi; k_move \"$1\" \"$2\" ''; }; "
-        // name, name in the Trash, name as the .trashinfo has it (empty: the same)
-        "k_trash() { k_p=\"$k_dir/$1\"; if [ ! -e \"$k_p\" ] && [ ! -L \"$k_p\" ]; then echo 'No such file' >&2; no \"$k_p\"; return; fi; "
-        "if [ ! -L \"$k_p\" ]; then case \"$k_nl$k_all$k_nl\" in *\"$k_nl$k_phys/$1$k_nl\"*|*\"$k_nl$k_phys/$1/\"*) echo 'a drive is mounted there' >&2; no \"$k_p\"; return;; esac; fi; "
-        "[ -n \"$k_t\" ] || { k_stay \"$k_p\"; return; }; "
-        "n=${2:-$1}; i=1; while :; do if [ ! -e \"$k_t/files/$n\" ] && [ ! -L \"$k_t/files/$n\" ] && [ ! -e \"$k_t/info/$n.trashinfo\" ]; then "
-        "k_e=$( (set -C; printf '[Trash Info]\\nPath=%s%s\\nDeletionDate=%s\\n' \"$k_rel\" \"${3:-$1}\" \"$k_now\" > \"$k_t/info/$n.trashinfo\") 2>&1) && break; "
-        "case \"$k_e\" in *exist*) ;; *) i=9999; rm -f -- \"$k_t/info/$n.trashinfo\";; esac; fi; "
-        "i=$((i+1)); n=\"${2:-$1}.$i\"; [ $i -lt 9999 ] || { printf '%s\\n' \"$k_e\" >&2; no \"$k_p\"; return; }; done; "
-        "k_i=\"$k_t/info/$n.trashinfo\"; k_f=\"$k_t/files/$n\"; if [ -n \"$k_copying\" ]; then k_far \"$k_p\" \"$k_f\"; else k_name \"$k_p\" \"$k_f\"; fi; k_r=$?; "
-        "case $k_r in 0) printf 'MOVED\\t%s\\t%s\\t%s\\n' \"$n\" \"$k_t\" \"$k_p\"; k_i=;; 2) k_drop; k_stay \"$k_p\";; *) k_drop; no \"$k_p\";; esac; }; "
-        "[ -n \"$HOME\" ] && (umask 077; mkdir -p -- \"$k_home/files\" \"$k_home/info\") || exit 1; ")
-        .replace(QLatin1String("%1"), copying ? QStringLiteral("1") : QString());
+    QString out = doers() + trashers(copying);
     QString folder;
     for (const QString& p : paths) {
         const QString in = parentRemote(p), name = p.section(QLatin1Char('/'), -1);
         if (!p.startsWith(QLatin1Char('/')) || name.isEmpty() || name == QLatin1String(".") || name == QLatin1String("..")) continue;
         if (in != folder) out += QStringLiteral("k_from ") + q(folder = in) + QStringLiteral("; ");
-        const QString there = trashName(name), written = QString::fromLatin1(QUrl::toPercentEncoding(name));
-        out += QStringLiteral("k_trash ") + q(name) + QLatin1Char(' ') + q(there == name ? QString() : there) + QLatin1Char(' ') + q(written == name ? QString() : written) + QStringLiteral("; ");
+        const TrashNames t(name);
+        out += QStringLiteral("k_trash ") + q(name) + QLatin1Char(' ') + q(t.there) + QLatin1Char(' ') + q(t.written) + QStringLiteral("; ");
     }
     return out + QStringLiteral("if [ $s = 0 ] && [ -n \"$k_left\" ]; then echo 'There is no Trash on that drive, so nothing was deleted.' >&2; exit %1; fi; exit $s").arg(NoTrash);
+}
+
+QString hasTrashCommand(const QString& folder)
+{
+    return QStringLiteral(
+        "k_u=$(id -u); k_a=$(stat -c %d:%m -- %1/); k_top=${k_a#*:}; k_top=${k_top%/}; k_yes=0; "
+        "k_mine() { [ -d \"$1\" ] && [ ! -L \"$1\" ] && [ -w \"$1\" ] && { [ -O \"$1\" ] || [ \"$(stat -c %u -- \"$1\")\" = \"$(stat -c %u -- \"$k_top/\")\" ]; }; }; "
+        "k_h=\"$HOME/.local/share/Trash/files/\"; [ -d \"$k_h\" ] || k_h=\"$HOME/\"; "
+        "if [ \"$k_a\" = \"$(stat -c %d:%m -- \"$k_h\")\" ]; then k_yes=1; "
+        "elif [ -k \"$k_top/.Trash\" ] && [ ! -L \"$k_top/.Trash\" ] && [ -w \"$k_top/.Trash\" ]; then k_yes=1; "
+        "elif [ -e \"$k_top/.Trash-$k_u\" ] || [ -L \"$k_top/.Trash-$k_u\" ]; then k_mine \"$k_top/.Trash-$k_u\" && k_yes=1; "
+        "elif [ -w \"$k_top/\" ]; then k_yes=1; fi; printf 'TRASH\\t%s\\n' $k_yes").arg(q(folder == QLatin1String("/") ? QString() : folder));
 }
 
 Trashed parseTrashed(const QString& output)
@@ -410,7 +500,11 @@ Trashed parseTrashed(const QString& output)
             i.name = line.section(QLatin1Char('\t'), 1, 1);
             i.trashDir = line.section(QLatin1Char('\t'), 2, 2);
             i.originalPath = line.section(QLatin1Char('\t'), 3);
+            if (!t.moved.isEmpty() && t.moved.last().name == i.name && t.moved.last().trashDir == i.trashDir) continue;   // (stopped right after it was said)
             t.moved << i;
+        } else if (line.startsWith(QLatin1String("BACK\t"))) {   // (Replace: the new one couldn't get its place)
+            const QString name = line.section(QLatin1Char('\t'), 1, 1), dir = line.section(QLatin1Char('\t'), 2);
+            t.moved.removeIf([&](const TrashItem& i) { return i.name == name && i.trashDir == dir; });
         } else if (line.startsWith(QLatin1String("NOTRASH\t"))) {
             t.stayed << line.section(QLatin1Char('\t'), 2);
             if (t.why.isEmpty()) t.why = line.section(QLatin1Char('\t'), 1, 1);
@@ -434,6 +528,36 @@ QString mountedInCommand(const QString& folder)
 {
     return bins() + QStringLiteral("k_p=$(cd -- %1 && pwd -P) || exit 1; k_p=${k_p%/}; [ -r /proc/self/mounts ] || exit 1; "
                                    "k_mounts | while IFS= read -r m; do case \"${m%/}\" in \"$k_p\"|\"$k_p\"/*) printf 'MOUNT\\t%s\\n' \"$m\";; esac; done").replace(QLatin1String("%1"), q(folder));
+}
+
+QString mayNotEmptyCommand(const QString& folder)
+{
+    return bins() + QStringLiteral("k_p=%1; k_d=$(dirname -- \"$k_p\"); if [ ! -w \"$k_d\" ] || [ ! -x \"$k_d\" ]; then printf 'NO\\t%s\\n' \"$k_d\"; "
+                                   "else find \"$k_p\" -type d ! \\( -readable -writable -executable \\) ! -empty -printf 'NO\\t%p\\n' -quit 2>/dev/null; fi; exit 0").replace(QLatin1String("%1"), q(folder));
+}
+
+QString parseMayNotEmpty(const QString& output)
+{
+    for (const QString& line : output.split(QLatin1Char('\n')))
+        if (line.startsWith(QLatin1String("NO\t"))) return line.mid(3);
+    return {};
+}
+
+QString staysPut(const QString& path, const QString& home)
+{
+    QString p = path;
+    while (p.size() > 1 && p.endsWith(QLatin1Char('/'))) p.chop(1);
+    if (p == QLatin1String("/")) return QStringLiteral("It is the whole server.");
+    if (!home.isEmpty() && home != QLatin1String("/")) {
+        if (p == home) return QStringLiteral("It is your own home folder: the key that signs you in is kept in it.");
+        if (home.startsWith(p + QLatin1Char('/'))) return QStringLiteral("Your own home folder is in it.");
+        if (p == home + QStringLiteral("/.ssh")) return QStringLiteral("The key that signs you in is kept in it.");
+    }
+    static const QStringList system = {QStringLiteral("bin"), QStringLiteral("boot"), QStringLiteral("dev"), QStringLiteral("etc"), QStringLiteral("home"), QStringLiteral("lib"), QStringLiteral("lib32"),
+                                       QStringLiteral("lib64"), QStringLiteral("media"), QStringLiteral("mnt"), QStringLiteral("opt"), QStringLiteral("proc"), QStringLiteral("root"), QStringLiteral("run"),
+                                       QStringLiteral("sbin"), QStringLiteral("srv"), QStringLiteral("sys"), QStringLiteral("tmp"), QStringLiteral("usr"), QStringLiteral("var")};
+    if (p.count(QLatin1Char('/')) == 1 && system.contains(p.mid(1))) return QStringLiteral("It belongs to the server's system.");
+    return {};
 }
 
 QStringList parseMountedIn(const QString& output)
@@ -596,6 +720,38 @@ QString chownCommand(const QStringList& paths, const QString& owner, const QStri
     return QStringLiteral("chown %1%2 -- %3").arg(recursive ? QStringLiteral("-R ") : QString(), q(who), quoted(paths));
 }
 
+QString rightsNowCommand(const QStringList& paths, bool recursive)
+{
+    return QStringLiteral("find %1%2 ! -type l -printf '%m\\t%U:%G\\t%p\\0' | head -z -n %3")
+        .arg(quoted(paths), recursive ? QString() : QStringLiteral(" -maxdepth 0")).arg(kRightsKept + 1);
+}
+
+QString rightsBackCommand(const QByteArray& now)
+{
+    // (chown first: it takes some rights away by itself)
+    QMap<QString, QStringList> owner, mode;
+    int n = 0;
+    for (const QByteArray& one : now.split('\0')) {
+        const QStringList f = QString::fromUtf8(one).split(QLatin1Char('\t'));
+        if (f.size() < 3) continue;
+        const QString path = f.mid(2).join(QLatin1Char('\t'));
+        if (path.contains(QChar::ReplacementCharacter)) return {};   // (a name that can't be said back)
+        mode[f.at(0)] << path;
+        owner[f.at(1)] << path;
+        ++n;
+    }
+    if (n == 0 || n > kRightsKept) return {};
+    QString out = QStringLiteral("s=0; ");
+    const auto each = [&out](const QMap<QString, QStringList>& sorted, const QString& command) {
+        for (auto it = sorted.cbegin(); it != sorted.cend(); ++it)
+            for (qsizetype at = 0; at < it->size(); at += 200) out += command.arg(q(it.key()), quoted(it->mid(at, 200)));
+    };
+    // (only who has another owner now: giving a file to its own owner isn't allowed everywhere)
+    each(owner, QStringLiteral("for p in %2; do [ \"$(stat -c %u:%g -- \"$p\")\" = %1 ] || chown -- %1 \"$p\" || s=1; done; "));
+    each(mode, QStringLiteral("chmod -- %1 %2 || s=1; "));
+    return out + QStringLiteral("exit $s");
+}
+
 QString modeText(int mode, bool isDir)
 {
     QString s = isDir ? QStringLiteral("d") : QStringLiteral("-");
@@ -735,6 +891,17 @@ bool parseFreeSpace(const QString& output, qint64* freeBytes, qint64* totalBytes
     if (freeBytes) *freeBytes = avail;
     if (totalBytes) *totalBytes = total;
     return true;
+}
+
+qint64 freeSpace(SshSession& s, QString folder)
+{
+    while (folder.size() > 1 && !s.stat(folder, nullptr, nullptr)) folder = parentRemote(folder);
+    QByteArray said, bad;
+    int code = -1;
+    QString why;
+    qint64 free = -1, all = -1;
+    if (!s.look(freeSpaceCommand(folder), &said, &bad, &code, &why)) return -1;
+    return parseFreeSpace(QString::fromUtf8(said), &free, &all) ? free : -1;
 }
 
 }  // namespace core::remote

@@ -8,6 +8,7 @@
 #include "FileIcons.h"
 #include "ListTable.h"
 
+#include <QLabel>
 #include <QPainter>
 #include <QRegularExpression>
 
@@ -104,9 +105,70 @@ protected:
     }
 };
 
+// The sign a state begins with ("✓ Sent"), by the name of its icon; empty: it has none. "dot" is a filled circle.
+inline QString signOf(const QString& text)
+{
+    if (text.size() < 3 || text.at(1) != QLatin1Char(' ')) return {};
+    switch (text.at(0).unicode()) {
+    case 0x2713: return QStringLiteral("check");
+    case 0x2715: return QStringLiteral("close");
+    case 0x2013: return QStringLiteral("minus");
+    case 0x25CF: return QStringLiteral("dot");
+    case '!': return QStringLiteral("alert");
+    default: return {};
+    }
+}
+inline void paintSign(QPainter* p, const QString& sign, const QRectF& r, const QColor& c)
+{
+    if (sign != QLatin1String("dot")) return icons::paint(p, sign, r, c);
+    p->save();
+    p->setRenderHint(QPainter::Antialiasing);
+    p->setPen(Qt::NoPen);
+    p->setBrush(c);
+    p->drawEllipse(r.center(), r.width() * 0.23, r.width() * 0.23);
+    p->restore();
+}
+
+// A line of words with a sign drawn before it, in the line's own color. Where the words wrap, they stay beside the sign.
+class SignLabel : public QLabel {
+public:
+    explicit SignLabel(QWidget* parent = nullptr) : QLabel(parent) {}
+    // gap: from the sign to the words; before: what is left free on the left
+    void setSign(const QString& icon, const QColor& color = {}, int before = 0, int gap = 7)
+    {
+        m_sign = icon;
+        m_color = color;
+        m_before = before;
+        const QMargins m = contentsMargins();
+        setContentsMargins(before + kSign + gap, m.top(), m.right(), m.bottom());
+        update();
+    }
+    QString sign() const { return m_sign; }
+
+protected:
+    void paintEvent(QPaintEvent* e) override
+    {
+        QLabel::paintEvent(e);
+        if (m_sign.isEmpty()) return;
+        QPainter p(this);
+        const int line = fontMetrics().height(), top = (alignment() & Qt::AlignTop) || heightForWidth(width()) > line * 3 / 2 ? contentsMargins().top() : (height() - line) / 2;
+        paintSign(&p, m_sign, QRectF(m_before, top + (line - kSign) / 2.0 + 0.5, kSign, kSign), m_color.isValid() ? m_color : palette().color(foregroundRole()));
+    }
+
+private:
+    QString m_sign;
+    QColor m_color;
+    int m_before = 0;
+};
+
 class StateCell : public HoverDelegate {
 public:
     using HoverDelegate::HoverDelegate;
+    static QString signIn(const QModelIndex& i)
+    {
+        const QString own = i.data(kIconRole).toString();
+        return own.isEmpty() ? signOf(i.data().toString()) : own;
+    }
 
     // "✓ Sent": the sign is drawn, the words follow it.
     static QString words(const QString& text)
@@ -116,6 +178,7 @@ public:
     QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
         QSize z = HoverDelegate::sizeHint(o, i);
+        if (signIn(i).isEmpty()) return z;
         z.setWidth(QFontMetrics(o.font).horizontalAdvance(words(i.data().toString())) + kSign + 26);
         return z;
     }
@@ -123,6 +186,8 @@ public:
 protected:
     void paintCell(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
+        const QString sign = signIn(i);
+        if (sign.isEmpty()) return HoverDelegate::paintCell(p, o, i);
         QStyleOptionViewItem full(o);
         initStyleOption(&full, i);
         const QString text = words(full.text);
@@ -130,7 +195,7 @@ protected:
         const QFontMetrics fm(full.font);
         const QColor c = ink(full);
         p->save();
-        icons::paint(p, i.data(kIconRole).toString(), QRectF(r.left() - 1, r.center().y() - kSign / 2.0 + 0.5, kSign, kSign), c);
+        paintSign(p, sign, QRectF(r.left() - 1, r.center().y() - kSign / 2.0 + 0.5, kSign, kSign), c);
         r.setLeft(r.left() + kSign + 5);
         p->setFont(full.font);
         p->setPen(c);

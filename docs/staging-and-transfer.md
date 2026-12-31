@@ -18,6 +18,8 @@ keep seeding.
 
 The original files are never renamed or moved.
 
+The page's second tab, [On the Way to Jellyfin](on-the-way.md), does all of this by itself if you want it to.
+
 ## Transfer
 
 ![The Transfer page: five named files ready to send to the media server with rsync](../.github/readme/transfer.png)
@@ -32,7 +34,7 @@ server's settings, or the folder above it when that is the `Movies` folder itsel
 shows land.
 
 What was sent is remembered: Transfer doesn't count it again, and Staging shows it as **Sent** when it has left the Ready
-folder. **Send Again** in the right-click menu makes a file count as new.
+folder. **Media Info…** there shows what is inside a film (see [Media Info](server.md#media-info)). **Send Again** in the right-click menu makes a file count as new.
 
 **Take Sent Files Out of the Folder** removes a file from the folder here once it has arrived. The downloads themselves stay
 (the Ready folder holds second names of them). To keep every file safe:
@@ -62,7 +64,7 @@ with its folders and its rules:
 
 **Compare…** lists every difference before anything runs: what is new, changed or deleted, and on which side. Each file has
 an arrow for where it goes, and a click changes it. Nothing that deletes is ticked beforehand. **Compare All…** does it for
-every pair in one window. **Edit Pair…**, **Last Report…** and **Remove Pair…** are in the right-click menu of a card.
+every pair in one window. **Edit Pair…**, **Last Report…** and **Remove Pair…** are behind the **⋯** button of a card, and in its right-click menu.
 
 What was the same after the last sync is remembered, so a deleted file can be told from a new one. In the first sync
 nothing counts as deleted. Files of the same size with different dates are read on both sides to see if they are the same.

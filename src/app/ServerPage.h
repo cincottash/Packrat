@@ -12,6 +12,8 @@
 #pragma once
 
 #include "FileViews.h"
+#include "GoSource.h"
+#include "MediaProbe.h"
 #include "Page.h"
 #include "Player.h"
 #include "Settings.h"
@@ -20,6 +22,7 @@
 #include "core/ServerFacts.h"
 #include "core/Ssh.h"
 
+#include <QPersistentModelIndex>
 #include <QElapsedTimer>
 #include <QListWidget>
 #include <QSet>
@@ -47,6 +50,8 @@ class QPushButton;
 class QToolButton;
 class QSplitter;
 class QStackedWidget;
+class RenameInList;
+class RenameKeys;
 class RemotePreview;
 class SearchBox;
 class ServerButton;
@@ -85,7 +90,7 @@ private:
     friend class PlacesDelegate;
 };
 
-class ServerPage : public Page {
+class ServerPage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit ServerPage(Settings& s, QWidget* parent = nullptr);
@@ -95,6 +100,7 @@ public:
     QString title() const override { return QStringLiteral("Files"); }
     void setPlayer(Player* p) override { m_player = p; }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString statusText() const override;
     QString statusTone() const override;
     void applyLook() override;
@@ -162,7 +168,8 @@ public:
     void undo();                                              // Ctrl+Z
     QString undoText() const;                                 // what Undo would undo ("" when nothing)
     void showProperties();                                    // Alt+Enter
-    void renameSelection();                                   // F2: one, or several at once
+    void renameSelection();                                   // F2: one right in the list, or several at once in a window
+    void showMediaInfo();                                     // Media Info…: the film or the sound file that is chosen
     void newFolder();
     void newTextFile();
     void compressSelection(core::remote::ArchiveKind kind);
@@ -182,6 +189,8 @@ public:
     void showFileOf(const QString& server, const QString& path);   // the same on that server (Library Check)
     // Show in Files on another page: the folder that this is in, with it chosen. Connects first where that is needed.
     void showPath(const QString& server, const QString& path);
+    // This server, and this folder of it (empty: the one it opens with). Connects first where that is needed.
+    void goTo(const QString& server, const QString& folder = {});
     // Why these mustn't be moved now (a job of this page works on them), as a sentence; empty: they may.
     QString whyHeld(const QString& server, const QStringList& paths) const;
     // --screenshot --server-sample: the file manager as if connected, with made-up folders (README pictures; nothing
@@ -191,11 +200,14 @@ public:
     enum class Conflict { Ask, Replace, KeepBoth, Skip, Cancel };
     void setConflictAnswerForTests(Conflict c) { m_testConflict = c; }
     Thumbs* thumbs() const { return m_thumbs; }
+    MediaProbe* media() const { return m_media; }             // tests
+    RenameInList* renaming() const { return m_rename; }       // tests
 
 signals:
     void serversChanged();                                    // added, changed or removed (Transfer and Console list them)
     void openConsole(const core::SshProfile& p, const QString& folder);
     void guideWanted(const QString& topic);                   // the guide's page about connecting a server
+    void convertWanted(const QString& server, const QString& path);   // Media Info: Library Check asks and does it
     void listed();                                            // a folder's listing arrived (tests)
     void jobDone(bool ok);                                    // a copy, move, trash, archive... finished (tests)
     void previewReady();                                      // the details pane filled in (tests)
@@ -274,6 +286,7 @@ private:
         QString command;                                      // run on the server (stoppable)
         QStringList reads, changes;                           // paths it works on (FileJobs)
         bool quick = false;
+        QString place;                                        // the folder what comes of it is in
         int fine = 0;                                         // an exit code that is no error either: done looks at it
         // Looked at before it starts: why it can't be done ("": it can), and how many bytes it is about.
         std::function<QString(core::SshSession&, qint64* total)> before;
@@ -291,6 +304,7 @@ private:
     };
     Picked picked() const;
     bool heldBack(const QStringList& paths, bool changes);    // a job is at work on them: said, and true
+    bool staysPut(const QStringList& paths, const QString& verb);   // the own home folder or one of the system: said, and true
     void said(const QString& text, const QString& action = {}, std::function<void()> run = {});
     void changedOnServer(const QStringList& folders, const QStringList& now, const Picked& was);
     bool leaveJobs(const QString& doWhat);                    // before disconnecting: asks when jobs run; false: stay
@@ -299,12 +313,14 @@ private:
     QString pathOf(const core::RemoteEntry& e) const;         // the entry's full path (search results hold a relative one)
     struct Before {                                           // looked up before a copy or an upload
         bool ok = false, sameDrive = false, small = false;
+        bool trash = true;                                    // what is replaced there can go to a Trash
         QString why;
         QHash<QString, core::RemoteEntry> there;              // what is in the folder, by name
         QHash<QString, core::RemoteEntry> coming;             // the items, by path
         qint64 bytes = 0;
     };
-    void lookBefore(const QStringList& sources, const QString& destFolder, std::function<void(const Before&)> done);
+    // names: what the items are called; when one is taken there, the drive's Trash is looked for too.
+    void lookBefore(const QStringList& sources, const QStringList& names, const QString& destFolder, std::function<void(const Before&)> done);
     // begun: called when it starts (not when it was cancelled, or there was nothing to do).
     void transferItems(const QStringList& sources, const QString& destFolder, bool move, std::function<void()> begun = {});
     void uploadLocal(const QStringList& localPaths, const QString& destFolder);
@@ -313,10 +329,13 @@ private:
                     std::function<void(const QStringList& localPaths, const QStringList& errors)> done, bool quiet = false, bool quick = false);
     QStringList downloadForDrag(const QStringList& paths, const QSet<QString>& folders);   // blocking: the drop on Windows waits for it
     void dropOnFolder(const QMimeData* data, Qt::DropAction action, const QString& folder);
-    QList<Conflict> askConflicts(const QList<Clash>& clashes, const QString& folder, const QString& from);   // empty: Cancel
+    QList<Conflict> askConflicts(const QList<Clash>& clashes, const QString& folder, const QString& from, bool trash);   // empty: Cancel
     // What's wrong with a new name in that folder, for the window that asks for it.
     std::function<QString(const QString&)> takenHere(const QString& folder) const;
+    bool renameTo(const QList<QPair<QString, QString>>& pairs, const Picked& was, std::function<void(bool ok)> done = {});
     void problem(const QString& text);                        // something didn't work: said over the list, and in Activity
+    void reportJobs();                                        // the long ones, in the window's list of jobs
+    static QString jobId(int id);
     void openTyped(const QString& text);                      // the address bar: a path, "~", a name in this folder
     QString typedPath(const QString& text) const;
     void suggestFolders(const QString& typedFolder);
@@ -331,6 +350,18 @@ private:
     void updateStatusLine();
     void schedulePreview();
     void loadPreview();
+    // What is inside the films, and the name typed in the list (ServerMedia.cpp)
+    void buildMedia();
+    void fitMediaColumns();                                   // which of the list's columns are there
+    void columnsMenu(QMenu* m);
+    void lookAtMedia();
+    MediaProbe::File mediaFile(const core::RemoteEntry& e) const;
+    void showInside();
+    void giveSampleMedia();
+    static QString playedLine(const core::RemoteEntry& e, double seconds);
+    bool canShowMedia() const;                                // one film or sound file is chosen
+    void buildRename();
+    bool renameInList(const QString& path);
     void lookAtChosen();                                      // Gallery's picture, Columns' next column
     void showTrash(const QList<core::remote::TrashItem>& items, const QString& from);
     void trashPaths(const QStringList& paths);
@@ -400,6 +431,7 @@ private:
     QStringList m_selectAfter;                                // chosen once the folder is there
     QString m_jellyfinPath;                                   // to be shown once the page is connected
     QString m_showPath;                                       // the same for showPath()
+    QString m_goTo;                                           // the folder to open once it is connected
     QString m_statusLines;                                    // the server menu's: drive, Jellyfin, uptime
     int m_ping = -1;                                          // milliseconds for a question and its answer
     bool m_paneAsked = false;                                 // the details pane in a window too narrow for it by itself
@@ -419,12 +451,13 @@ private:
     } m_clip;
     QSet<QString> m_clipDirs;                                 // paths known to be folders (cut, copied or dragged)
     struct UndoStep {
-        enum Kind { Rename, Move, Copy, Trash, Created } kind;
+        enum Kind { Rename, Move, Copy, Trash, Created, Restored, Rights } kind;
         QList<QPair<QString, QString>> pairs;                 // Rename, Move, Copy: (from, to)
-        QStringList paths;                                    // Trash, Created
+        QStringList paths;                                    // Trash, Created, Restored, Rights
         QString text;                                         // "Move of 3 items"
-        int replaced = 0;                                     // what was there before is gone: those can't be undone
-        QList<core::remote::TrashItem> trashed = {};          // Trash: where they are in it
+        int replaced = 0;                                     // went into what was there already: those can't be undone
+        QList<core::remote::TrashItem> trashed = {};          // where they are in the Trash (Move, Copy, Created: what was replaced)
+        QString command = {};                                 // Rights: gives back the old ones; empty: too many, can't be undone
     };
     QList<UndoStep> m_undo;
     QString m_undoFor;                                        // the server the steps belong to
@@ -434,6 +467,23 @@ private:
     int m_previewSeq = 0;
     std::shared_ptr<std::atomic_int> m_previewNow = std::make_shared<std::atomic_int>(0);   // the item asked about: work for another one stops
     QString m_previewPath;                                    // the item in the details pane
+
+    MediaProbe* m_media = nullptr;
+    QTimer m_lookTimer;                                       // which films are in view
+    bool m_hasMedia = false;                                  // some of the folder's files are films or music
+    RenameInList* m_rename = nullptr;
+    QTimer m_followTimer;
+    QPersistentModelIndex m_renameRow;
+    void withNewNames(const QString& folder, int reading, QList<core::RemoteEntry>* entries);
+    struct NewName {
+        QString name;
+        int from = 0;                                         // the first reading that has it for sure; 0: not done on the server yet
+    };
+    QHash<QString, NewName> m_renaming;                       // typed in the list, by the old path
+    int m_readings = 0;
+    QPair<QString, QString> m_renameAgain;                    // the server refused this new name: path, name
+    RenameKeys* m_renameKeys = nullptr;                       // in the bar below ...
+    RenameKeys* m_renameKeysOver = nullptr;                   // ... and over the list, in the quiet look
 
     // The rows on top
     QWidget* m_top = nullptr;
@@ -507,6 +557,8 @@ private:
     QAction* m_parentRowAct = nullptr;                        // "..": off, but for who wants it
     QAction* m_previewAct = nullptr;
     QAction* m_commandRowAct = nullptr;
+    QAction* m_mediaInfoAct = nullptr;
+    QAction* m_renameAct = nullptr;
     QAction* m_undoAct = nullptr;
     QAction* m_lockAct = nullptr;
     QList<QAction*> m_viewActs;                               // in the order of fileviews::all()

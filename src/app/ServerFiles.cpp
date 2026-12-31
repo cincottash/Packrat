@@ -131,6 +131,17 @@ bool ServerPage::heldBack(const QStringList& paths, bool changes)
     return true;
 }
 
+bool ServerPage::staysPut(const QStringList& paths, const QString& verb)
+{
+    for (const QString& p : paths) {
+        const QString why = remote::staysPut(p, m_home);
+        if (why.isEmpty()) continue;
+        tell(QStringLiteral("%1 can't be %2 here. %3").arg(named({p}), verb, why), QStringLiteral("warn"));
+        return true;
+    }
+    return false;
+}
+
 // Done, in Activity and in the bubble, there with something to do about it.
 void ServerPage::said(const QString& text, const QString& action, std::function<void()> run)
 {
@@ -181,6 +192,7 @@ void ServerPage::runJob(const Job& job, std::function<void(const Result&)> done)
     j.reads = job.reads;
     j.changes = job.changes;
     j.quick = job.quick;
+    j.place = job.place;
     const QString cmd = remote::stoppable(job.command);
     m_jobs->add<Result>(j, [cmd, before = job.before](core::SshSession& s, const FileJobs::Control& c) {
         Result r;
@@ -284,17 +296,23 @@ void ServerPage::duplicateSelection()
 }
 
 // What is where the items go, and what they are: asked over the page's own line, it is quick.
-void ServerPage::lookBefore(const QStringList& sources, const QString& destFolder, std::function<void(const Before&)> done)
+void ServerPage::lookBefore(const QStringList& sources, const QStringList& names, const QString& destFolder, std::function<void(const Before&)> done)
 {
-    m_conn->run<Before>([sources, destFolder](core::SshSession& s) {
+    m_conn->run<Before>([sources, names, destFolder](core::SshSession& s) {
         Before b;
         QList<RemoteEntry> e;
         b.ok = s.list(destFolder, &e, &b.why);
         for (const RemoteEntry& x : std::as_const(e)) b.there.insert(x.name, x);
-        if (!b.ok || sources.isEmpty()) return b;
+        if (!b.ok) return b;
         QByteArray out;
         int code = 0;
         QString err;
+        if (std::any_of(names.cbegin(), names.cend(), [&b](const QString& n) { return b.there.contains(n); })) {
+            s.look(remote::hasTrashCommand(destFolder), &out, nullptr, &code, &err);
+            b.trash = !out.contains("TRASH\t0");
+            out.clear();
+        }
+        if (sources.isEmpty()) return b;
         s.look(remote::sameDriveCommand(sources, destFolder), &out, nullptr, &code, &err);
         b.sameDrive = remote::parseRoom(QString::fromUtf8(out)).sameDrive;
         b.small = sources.size() <= 200;
@@ -312,11 +330,18 @@ void ServerPage::lookBefore(const QStringList& sources, const QString& destFolde
     }, [self = QPointer<ServerPage>(this), done](const Before& b) { if (self) done(b); });
 }
 
-QList<ServerPage::Conflict> ServerPage::askConflicts(const QList<Clash>& clashes, const QString& folder, const QString& from)
+// What a copy or an upload replaced: said at the end of its message.
+static QString inTheTrash(const QList<remote::TrashItem>& gone)
+{
+    return gone.isEmpty() ? QString() : gone.size() == 1 && !gone.first().originalPath.endsWith(QLatin1String(" (Replaced Files)"))
+               ? QStringLiteral(" The one that was there is in the Trash.") : QStringLiteral(" What was replaced is in the Trash.");
+}
+
+QList<ServerPage::Conflict> ServerPage::askConflicts(const QList<Clash>& clashes, const QString& folder, const QString& from, bool trash)
 {
     if (m_testConflict == Conflict::Cancel) return {};
     if (m_testConflict != Conflict::Ask) return QList<Conflict>(clashes.size(), m_testConflict);
-    ConflictDialog d(clashes, folderName(folder), from, this);
+    ConflictDialog d(clashes, folderName(folder), from, trash, this);
     if (d.exec() != QDialog::Accepted) return {};
     QList<Conflict> out;
     for (const ConflictDialog::Answer a : d.answers())
@@ -340,10 +365,13 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
                  .arg(named(sources) + (sources.size() == 1 ? QStringLiteral(" is") : QStringLiteral(" are")), folderName(destFolder), sources.size() == 1 ? QStringLiteral("it") : QStringLiteral("them")));
         return;
     }
-    if (heldBack(sources, move)) return;
+    if ((move && staysPut(sources, QStringLiteral("moved"))) || heldBack(sources, move)) return;
     const QSet<QString> dirs = m_clipDirs;
     const Picked was = picked();
-    lookBefore(sources, destFolder, [this, sources, destFolder, move, dirs, was, begun](const Before& b) {
+    QStringList called;
+    for (const QString& s : sources)
+        if (core::parentRemote(s) != destFolder) called << baseName(s);
+    lookBefore(sources, called, destFolder, [this, sources, destFolder, move, dirs, was, begun](const Before& b) {
         const QString verb = move ? QStringLiteral("move") : QStringLiteral("copy");
         if (!b.ok) {
             problem(QStringLiteral("Couldn't %1 %2 to %3. %4").arg(verb, named(sources), folderName(destFolder), plainWhy(b.why)));
@@ -366,12 +394,12 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
             QStringList parents;
             for (const QString& s : std::as_const(clashing)) parents << core::parentRemote(s);
             parents.removeDuplicates();
-            const QList<Conflict> a = askConflicts(clashes, destFolder, parents.size() == 1 ? folderName(parents.first()) : QStringLiteral("Several Folders"));
+            const QList<Conflict> a = askConflicts(clashes, destFolder, parents.size() == 1 ? folderName(parents.first()) : QStringLiteral("Several Folders"), b.trash);
             if (a.size() != clashing.size() || !m_conn->isOpen()) return;   // Cancel
             for (qsizetype i = 0; i < a.size(); ++i) answer.insert(clashing.at(i), a.at(i));
         }
         QList<QPair<QString, QString>> pairs;
-        QSet<QString> replacing;   // targets that were there already (Replace): never undone, see below
+        QSet<QString> replacing;   // targets that were there already (Replace)
         QSet<QString> given;       // the names handed out here
         for (const QString& s : sources) {
             const QString name = baseName(s);
@@ -408,7 +436,8 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
         job.reads = move ? QStringList() : from;
         job.changes = move ? from + to : to;
         job.quick = newName || b.small;
-        const QString plain = move ? remote::movePairsCommand(pairs, replacing) : remote::copyPairsCommand(pairs, replacing);
+        job.place = destFolder;
+        const QString plain = move ? remote::movePairsCommand(pairs, replacing, !b.trash) : remote::copyPairsCommand(pairs, replacing, !b.trash);
         job.command = newName ? plain : remote::watched(plain, destFolder, to);
         if (!newName)
             job.before = [from, destFolder, replaces = !replacing.isEmpty()](core::SshSession& s, qint64* total) {
@@ -424,13 +453,17 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
         if (begun) begun();
         runJob(job, [this, pairs, move, replacing, was, place, destFolder](const Result& r) {
             const QStringList failed = failedLines(r.out);
+            const QList<remote::TrashItem> gone = remote::parseTrashed(r.out).moved;   // what was replaced
+            QStringList back;
+            for (const remote::TrashItem& t : gone) back << t.originalPath;
             QList<QPair<QString, QString>> done, undoable;
             for (const auto& pr : pairs) {
                 if (r.code != 0 && (failed.contains(pr.first) || failed.isEmpty())) continue;
                 done << pr;
-                // Undo never takes in what was there before: a target that was replaced (a folder merged into one of the
-                // same name) isn't moved back or sent to the Trash, since it holds files that were there first.
-                if (!replacing.contains(pr.second)) undoable << pr;
+                // Undo never takes in what was there before: a folder that was merged into one of the same name isn't
+                // moved back or sent to the Trash, since it holds files that were there first. (A file that replaced one
+                // is: the old one comes back out of the Trash then.)
+                if (!replacing.contains(pr.second) || back.contains(pr.second)) undoable << pr;
             }
             QStringList names, now, folders{destFolder};
             for (const auto& pr : std::as_const(done)) {
@@ -443,13 +476,19 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
                 const QString text = QStringLiteral("%1 of %2").arg(move ? QStringLiteral("Move") : QStringLiteral("Copy"), named(names));
                 UndoStep step{move ? UndoStep::Move : UndoStep::Copy, undoable, {}, text};
                 step.replaced = int(done.size() - undoable.size());
+                for (const remote::TrashItem& t : gone)
+                    if (std::any_of(undoable.cbegin(), undoable.cend(), [&t](const auto& pr) { return pr.second == t.originalPath; })) step.trashed << t;
                 m_undo << step;
                 const QString first = done.size() == 1 && baseName(done.first().first) != baseName(done.first().second) ? QStringLiteral(" as %1").arg(baseName(done.first().second)) : QString();
-                const QString what = QStringLiteral("%1 %2 to %3%4.").arg(move ? QStringLiteral("Moved") : QStringLiteral("Copied"), named(names), place, first);
+                const QString what = QStringLiteral("%1 %2 to %3%4.").arg(move ? QStringLiteral("Moved") : QStringLiteral("Copied"), named(names), place, first) + inTheTrash(gone);
                 if (r.code == 0) said(what, undoable.isEmpty() ? QString() : QStringLiteral("Undo"), [this] { undo(); });
                 else log(what);
+            } else if (!gone.isEmpty()) {   // (stopped in between: the new one isn't there, the old one is in the Trash)
+                m_undo << UndoStep{UndoStep::Trash, {}, back, QStringLiteral("Move of %1 to the Trash").arg(named(back)), 0, gone};
+                log(QStringLiteral("%1 is in the Trash.").arg(named(back)));
             }
             changedOnServer(folders, now, was);
+            if (!gone.isEmpty()) countTrash();
             lookAtDrives();
         });
     });
@@ -518,7 +557,9 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
     if (refused()) return;
     if (localPaths.isEmpty() || !m_conn->isOpen()) return;
     const Picked was = picked();
-    lookBefore({}, destFolder, [this, localPaths, destFolder, was](const Before& b) {
+    QStringList called;
+    for (const QString& l : localPaths) called << QFileInfo(l).fileName();
+    lookBefore({}, called, destFolder, [this, localPaths, destFolder, was](const Before& b) {
         const QString place = folderName(destFolder);
         if (!b.ok) {
             problem(QStringLiteral("Couldn't upload to %1. %2").arg(place, plainWhy(b.why)));
@@ -542,7 +583,7 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
         }
         QHash<QString, Conflict> answer;
         if (!clashes.isEmpty()) {
-            const QList<Conflict> a = askConflicts(clashes, destFolder, QStringLiteral("This Computer"));
+            const QList<Conflict> a = askConflicts(clashes, destFolder, QStringLiteral("This Computer"), b.trash);
             if (a.size() != clashing.size() || !m_conn->isOpen()) return;
             for (qsizetype i = 0; i < a.size(); ++i) answer.insert(clashing.at(i), a.at(i));
         }
@@ -553,7 +594,7 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
         qint64 total = 0;
         QSet<QString> given;      // the names handed out here
         QSet<QString> over;       // the files that may be replaced; for the others something may have come meanwhile
-        QSet<QString> replaced;   // of tops: never undone
+        QSet<QString> replaced;   // of tops: were there already
         for (const QString& l : localPaths) {
             const QFileInfo fi(l);
             QString name = fi.fileName();
@@ -592,13 +633,15 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
         j.what = QStringLiteral("Uploading %1 to %2").arg(named(tops), place);
         j.icon = QStringLiteral("upload");
         j.changes = tops;
+        j.place = tops.size() == 1 && !folders.isEmpty() ? tops.first() : destFolder;
         j.quick = files.size() <= 20 && total < 8 * 1024 * 1024;
         struct R {
             QStringList errors;
             QString why;            // nothing was sent, for this reason
             bool stopped = false;
+            QList<remote::TrashItem> gone;   // what was replaced
         };
-        m_jobs->add<R>(j, [folders, files, over, total, destFolder](core::SshSession& s, const FileJobs::Control& c) {
+        m_jobs->add<R>(j, [folders, files, over, total, destFolder, forGood = !b.trash](core::SshSession& s, const FileJobs::Control& c) {
             R r;
             QByteArray df;
             int none = 0;
@@ -631,16 +674,22 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
                 QByteArray out, err;
                 int code = 0;
                 QString e;
-                s.exec(remote::movePairsCommand(finish, over), &out, &err, &code, &e);
+                s.exec(remote::movePairsCommand(finish, over, forGood), &out, &err, &code, &e);
+                r.gone = remote::parseTrashed(QString::fromUtf8(out)).moved;
                 for (const QString& f : failedLines(QString::fromUtf8(out)))
                     r.errors << QStringLiteral("%1 is there whole, but couldn't get its real name (something may have taken it meanwhile).").arg(baseName(f));
             }
             r.stopped = c.stopped();
             return r;
         }, [this, tops, replaced, destFolder, place, was](const R& r) {
+            // (as with a copy: a file that replaced one can be undone, a folder that went into one can't)
             QStringList fresh;
-            for (const QString& t : tops)
-                if (!replaced.contains(t)) fresh << t;
+            QList<remote::TrashItem> olds;
+            for (const QString& t : tops) {
+                const auto old = std::find_if(r.gone.cbegin(), r.gone.cend(), [&t](const remote::TrashItem& i) { return i.originalPath == t; });
+                if (!replaced.contains(t) || old != r.gone.cend()) fresh << t;
+                if (old != r.gone.cend()) olds << *old;
+            }
             if (!r.why.isEmpty()) {
                 problem(QStringLiteral("Couldn't upload %1 to %2. %3").arg(named(tops), place, r.why));
             } else if (!r.errors.isEmpty()) {
@@ -650,12 +699,11 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
                 log(QStringLiteral("Stopped uploading %1: the rest wasn't sent.").arg(named(tops)));
                 tell(QStringLiteral("Stopped uploading %1: the rest wasn't sent.").arg(named(tops)));
             } else {
-                UndoStep step{UndoStep::Created, {}, fresh, QStringLiteral("Upload of %1").arg(named(tops))};
-                step.replaced = int(replaced.size());
-                m_undo << step;
-                said(QStringLiteral("Uploaded %1 to %2.").arg(named(tops), place), fresh.isEmpty() ? QString() : QStringLiteral("Undo"), [this] { undo(); });
+                m_undo << UndoStep{UndoStep::Created, {}, fresh, QStringLiteral("Upload of %1").arg(named(tops)), int(tops.size() - fresh.size()), olds};
+                said(QStringLiteral("Uploaded %1 to %2.").arg(named(tops), place) + inTheTrash(r.gone), fresh.isEmpty() ? QString() : QStringLiteral("Undo"), [this] { undo(); });
             }
             changedOnServer({destFolder}, tops, was);
+            if (!r.gone.isEmpty()) countTrash();
             lookAtDrives();
             emit jobDone(r.errors.isEmpty() && r.why.isEmpty() && !r.stopped);
         });
@@ -672,7 +720,7 @@ void ServerPage::downloadSelected()
     }
     qint64 bytes = 0;
     for (const RemoteEntry& e : selectedEntries()) bytes += e.isDir ? 0 : e.size;
-    const QString to = QFileDialog::getExistingDirectory(this, QStringLiteral("Download %1 To").arg(named(paths)), localStart(m_s.filesDownloadTo),
+    const QString to = QFileDialog::getExistingDirectory(this, QStringLiteral("Download %1 To").arg(paths.size() == 1 ? named(paths) : QStringLiteral("%1 Items").arg(core::fmt::count(paths.size()))), localStart(m_s.filesDownloadTo),
                                                          filedialogs::options(QFileDialog::ShowDirsOnly));
     if (to.isEmpty()) return;
     m_s.filesDownloadTo = to;
@@ -696,6 +744,8 @@ void ServerPage::downloadTo(const QStringList& remotes, const QSet<QString>& dir
     j.what = quiet ? QStringLiteral("Downloading %1 for the Drop").arg(named(remotes)) : QStringLiteral("Downloading %1 to %2").arg(named(remotes), place);
     j.icon = QStringLiteral("download");
     j.reads = remotes;
+    j.place = localFolder;
+    j.onPc = true;
     j.quick = quick || quiet;   // (Explorer waits for a drop)
     struct R {
         QStringList tops, errors;
@@ -833,7 +883,7 @@ void ServerPage::trashSelection()
 void ServerPage::trashPaths(const QStringList& paths)
 {
     if (refused()) return;
-    if (paths.isEmpty() || !m_conn->isOpen() || heldBack(paths, true)) return;
+    if (paths.isEmpty() || !m_conn->isOpen() || staysPut(paths, QStringLiteral("moved to the Trash")) || heldBack(paths, true)) return;
     const Picked was = picked();
     Job job;
     job.items = named(paths);
@@ -957,7 +1007,7 @@ void ServerPage::deleteSelectedForever()
     const bool inTrash = m_view == View::Trash;
     const QList<remote::TrashItem> trashed = selectedTrash();
     const QStringList paths = chosenPaths();
-    if (heldBack(inTrash ? trashFiles(trashed) : paths, true)) return;
+    if ((!inTrash && staysPut(paths, QStringLiteral("deleted"))) || heldBack(inTrash ? trashFiles(trashed) : paths, true)) return;
     QSet<QString> dirs;
     int folders = 0;
     for (const RemoteEntry& e : sel) {
@@ -985,6 +1035,7 @@ void ServerPage::deleteSelectedForever()
     struct R {
         QStringList gone, errors;
         QString why;
+        qint64 part = 0;                                      // of a folder that could only be deleted in part: how many items went
     };
     m_jobs->add<R>(j, [paths, dirs](core::SshSession& s, const FileJobs::Control& c) {
         R r;
@@ -992,6 +1043,7 @@ void ServerPage::deleteSelectedForever()
             if (c.stopped()) break;
             QString err;
             bool ok = true;
+            qint64 went = 0;
             if (dirs.contains(p)) {
                 // Never into another drive that is mounted in the folder. Not known: nothing is deleted.
                 QByteArray out;
@@ -1001,13 +1053,21 @@ void ServerPage::deleteSelectedForever()
                 if (!looked) err = QStringLiteral("The app couldn't look whether another drive is mounted in it.");
                 else if (!drives.isEmpty()) err = QStringLiteral("The drive %1 is mounted in it.").arg(drives.first());
                 ok = looked && drives.isEmpty();
+                // Nor half of it: what this user may not empty is found before anything goes.
+                if (ok && s.look(remote::mayNotEmptyCommand(p), &out, nullptr, &code, nullptr) && code == 0) {
+                    if (const QString no = remote::parseMayNotEmpty(QString::fromUtf8(out)); !no.isEmpty()) {
+                        err = QStringLiteral("Nothing of it was deleted: this user may not take anything out of %1.").arg(no);
+                        ok = false;
+                    }
+                }
             }
-            if (ok) ok = dirs.contains(p) ? s.removeTree(p, &err) : s.removeFile(p, &err);
+            if (ok) ok = dirs.contains(p) ? s.removeTree(p, &err, &went) : s.removeFile(p, &err);
             if (ok) {
                 r.gone << p;
                 continue;
             }
             r.errors << p;
+            r.part += went;
             if (r.why.isEmpty()) r.why = plainWhy(err);
         }
         return r;
@@ -1017,7 +1077,9 @@ void ServerPage::deleteSelectedForever()
             if (r.errors.isEmpty()) said(text);
             else log(text);
         }
-        if (!r.errors.isEmpty()) problem(QStringLiteral("Couldn't delete %1. %2").arg(named(r.errors), r.why));
+        if (r.part > 0) problem(QStringLiteral("Only a part of %1 was deleted: %2 gone for good, the rest is still there. %3")
+                                    .arg(named(r.errors), core::fmt::countOf(r.part, QStringLiteral("item is"), QStringLiteral("items are")), r.why));
+        else if (!r.errors.isEmpty()) problem(QStringLiteral("Couldn't delete %1. %2").arg(named(r.errors), r.why));
         QStringList folders;
         for (const QString& p : paths) folders << core::parentRemote(p);
         changedOnServer(folders, {}, was);
@@ -1174,16 +1236,27 @@ void ServerPage::restoreSelection()
     job.changes = trashFiles(t) + back;
     job.quick = true;
     job.command = remote::restoreCommand(t);
-    runJob(job, [this, back, folders](const Result& r) {
+    runJob(job, [this, t, back, folders](const Result& r) {
         const QStringList failed = failedLines(r.out);
         QStringList now;
         for (const QString& p : back)
             if (!failed.contains(p) && (r.code == 0 || !failed.isEmpty())) now << p;
+        for (qsizetype i = m_undo.size() - 1; i >= 0; --i) {   // (their "Move to the Trash" is undone with this)
+            UndoStep& s = m_undo[i];
+            if (s.kind != UndoStep::Trash) continue;
+            s.trashed.removeIf([&](const remote::TrashItem& x) { return std::any_of(t.cbegin(), t.cend(), [&](const remote::TrashItem& y) { return now.contains(y.originalPath) && x.name == y.name && x.trashDir == y.trashDir; }); });
+            s.paths.clear();
+            for (const remote::TrashItem& x : std::as_const(s.trashed)) s.paths << x.originalPath;
+            s.text = QStringLiteral("Move of %1 to the Trash").arg(named(s.paths));
+            if (s.trashed.isEmpty()) m_undo.removeAt(i);
+        }
+        if (!now.isEmpty()) m_undo << UndoStep{UndoStep::Restored, {}, now, QStringLiteral("Restoring %1").arg(named(now))};
         if (!now.isEmpty() && r.code == 0)
             said(QStringLiteral("Restored %1 to %2.").arg(named(now), folders.size() == 1 ? folderName(folders.first()) : QStringLiteral("where they were")), QStringLiteral("Show"), [this, now] {
                 m_selectAfter = namesIn(core::parentRemote(now.first()), now);
                 openFolder(core::parentRemote(now.first()));
             });
+        if (m_view == View::Trash) m_wantKeys = true;             // (its button is grey now: the list has the keys, Ctrl+Z among them)
         changedOnServer(folders, now, picked());
         countTrash();
         lookAtDrives();
@@ -1232,9 +1305,10 @@ void ServerPage::undo()
     }
     if (!m_conn->isOpen()) return;
     const UndoStep step = m_undo.last();
-    if (step.replaced > 0 && step.pairs.isEmpty() && step.paths.isEmpty()) {   // said, never another step without a word
+    const bool tooMany = step.kind == UndoStep::Rights && step.command.isEmpty();
+    if (tooMany || (step.replaced > 0 && step.pairs.isEmpty() && step.paths.isEmpty())) {   // said, never another step without a word
         m_undo.removeLast();
-        tell(QStringLiteral("%1 replaced what was there, so it can't be undone.%2")
+        tell((tooMany ? QStringLiteral("%1 can't be undone: too many items were changed.%2") : QStringLiteral("%1 went into what was there already, so it can't be undone.%2"))
                  .arg(step.text, m_undo.isEmpty() ? QString() : QStringLiteral(" Undo again takes back the step before it: %1.").arg(m_undo.last().text)),
              QStringLiteral("warn"));
         return;
@@ -1262,6 +1336,16 @@ void ServerPage::undo()
             lookAtDrives();
         };
     };
+    // What was replaced comes back once the new one is out of its place.
+    const auto thenOld = [this, job, step, after](const Result& r) {
+        if (step.trashed.isEmpty() || r.code != 0) return after({})(r);
+        Job old = job;
+        old.changes += trashFiles(step.trashed);
+        old.command = remote::restoreCommand(step.trashed);
+        QStringList back;
+        for (const remote::TrashItem& t : step.trashed) back << t.originalPath;
+        runJob(old, after(back));
+    };
     switch (step.kind) {
     case UndoStep::Rename:
     case UndoStep::Move: {
@@ -1272,17 +1356,27 @@ void ServerPage::undo()
         }
         // Never over something that's at the old place now: that one is left, and the message says so.
         job.command = remote::movePairsCommand(back);
+        for (const remote::TrashItem& t : step.trashed) now << t.originalPath;
+        if (!step.trashed.isEmpty()) {
+            job.changes += trashFiles(step.trashed);
+            job.command = QStringLiteral("( %1 ); k_1=$?; ( %2 ); k_2=$?; [ $k_1 = 0 ] || exit $k_1; exit $k_2").arg(job.command, remote::restoreCommand(step.trashed));
+        }
         runJob(job, after(now));
         break;
     }
     case UndoStep::Copy: {   // the copies go to the Trash (never deleted outright)
         QStringList made;
         for (const auto& pr : step.pairs) made << pr.second;
-        toTrash(job, made, [after](const Result& r, const QList<remote::TrashItem>&) { after({})(r); });
+        toTrash(job, made, [thenOld](const Result& r, const QList<remote::TrashItem>&) { thenOld(r); });
         break;
     }
     case UndoStep::Created:
-        toTrash(job, step.paths, [after](const Result& r, const QList<remote::TrashItem>&) { after({})(r); });
+    case UndoStep::Restored:
+        toTrash(job, step.paths, [thenOld](const Result& r, const QList<remote::TrashItem>&) { thenOld(r); });
+        break;
+    case UndoStep::Rights:
+        job.command = step.command;
+        runJob(job, after(step.paths));
         break;
     case UndoStep::Trash:
         job.changes += trashFiles(step.trashed);
@@ -1299,11 +1393,12 @@ void ServerPage::renameSelection()
 {
     if (refused()) return;
     const QList<RemoteEntry> sel = selectedEntries();
-    if (sel.isEmpty() || !m_conn->isOpen() || m_view == View::Trash || heldBack(chosenPaths(), true)) return;
+    if (sel.isEmpty() || !m_conn->isOpen() || m_view == View::Trash || staysPut(chosenPaths(), QStringLiteral("renamed")) || heldBack(chosenPaths(), true)) return;
     const Picked was = picked();
     QList<QPair<QString, QString>> pairs;
     if (sel.size() == 1) {
         const QString from = pathOf(sel.first());
+        if (renameInList(from)) return;                        // else a window asks for it: Gallery has no names to type over
         asks::Name ask;
         ask.title = QStringLiteral("Rename");
         ask.label = QStringLiteral("New Name");
@@ -1332,7 +1427,13 @@ void ServerPage::renameSelection()
                     break;
                 }
     }
-    if (pairs.isEmpty() || !m_conn->isOpen()) return;
+    renameTo(pairs, was);
+}
+
+// done: the server has done it, or not. false: nothing was begun (a job works on them; it was said).
+bool ServerPage::renameTo(const QList<QPair<QString, QString>>& pairs, const Picked& was, std::function<void(bool ok)> done)
+{
+    if (pairs.isEmpty() || !m_conn->isOpen()) return false;
     // A new name that's another chosen item's old one (a swap, a shift of numbers): through temporary names first.
     QSet<QString> olds;
     QStringList held, froms;
@@ -1341,7 +1442,7 @@ void ServerPage::renameSelection()
         froms << pr.first;
         held << pr.first << pr.second;
     }
-    if (heldBack(held, true)) return;
+    if (heldBack(held, true)) return false;
     bool chain = false;
     for (const auto& pr : pairs) chain = chain || (olds.contains(pr.second) && pr.second != pr.first);
     QList<QPair<QString, QString>> steps;
@@ -1364,7 +1465,8 @@ void ServerPage::renameSelection()
     job.changes = held;
     job.quick = true;
     job.command = remote::movePairsCommand(steps);   // (a name that's taken is never written over; the dialog checks this too)
-    runJob(job, [this, pairs, was](const Result& r) {
+    runJob(job, [this, pairs, was, done](const Result& r) {
+        if (done) done(r.code == 0);
         if (r.code == 0) {
             const QString text = pairs.size() == 1 ? QStringLiteral("Renamed %1 to %2.").arg(baseName(pairs.first().first), baseName(pairs.first().second))
                                                    : QStringLiteral("Renamed %1.").arg(items(pairs.size()));
@@ -1378,6 +1480,7 @@ void ServerPage::renameSelection()
         }
         changedOnServer(folders, now, was);
     });
+    return true;
 }
 
 // What's wrong with a new name in that folder: something has it already. (What isn't listed now is found by the server.)
@@ -1501,21 +1604,28 @@ void ServerPage::showProperties()
             const remote::Rights rights = dlg->rights();
             const bool rec = dlg->recursive(), owner = dlg->ownerChanged();
             QStringList commands;
-            if (!rights.isEmpty()) commands << remote::chmodCommand(paths, rights, rec);
+            // The owner first: a name the server doesn't know, or one that may not be given, and nothing at all is changed.
             if (owner) commands << remote::chownCommand(paths, dlg->owner(), dlg->group(), rec);
+            if (!rights.isEmpty()) commands << remote::chmodCommand(paths, rights, rec);
             struct R {
                 int code = -1;
                 QByteArray err;
-                QString error;
+                QString error, back;
             };
-            m_conn->run<R>([command = commands.join(QStringLiteral(" && "))](core::SshSession& s) {
+            m_conn->run<R>([command = commands.join(QStringLiteral(" && ")), paths, rec](core::SshSession& s) {
                 R r;
+                QByteArray now;
+                int code = 0;
+                QString no;
+                s.look(remote::rightsNowCommand(paths, rec), &now, nullptr, &code, &no);
                 s.exec(command, nullptr, &r.err, &r.code, &r.error);
+                if (r.code == 0) r.back = remote::rightsBackCommand(now);
                 return r;
-            }, [this, dlg, owner, rights, what = paths.size() == 1 ? baseName(paths.first()) : items(paths.size())](const R& r) {
+            }, [this, dlg, owner, rights, paths, what = paths.size() == 1 ? baseName(paths.first()) : items(paths.size())](const R& r) {
                 if (r.code == 0) {
-                    log(owner && rights.isEmpty() ? QStringLiteral("Changed the owner of %1.").arg(what) : owner ? QStringLiteral("Changed the rights and the owner of %1.").arg(what)
-                                                                                                             : QStringLiteral("Changed the rights of %1.").arg(what));
+                    const QString of = owner && rights.isEmpty() ? QStringLiteral("the owner") : owner ? QStringLiteral("the permissions and the owner") : QStringLiteral("the permissions");
+                    m_undo << UndoStep{UndoStep::Rights, {}, paths, QStringLiteral("Change of %1 of %2").arg(of, what), 0, {}, r.back};
+                    said(QStringLiteral("Changed %1 of %2.").arg(of, what), r.back.isEmpty() ? QString() : QStringLiteral("Undo"), [this] { undo(); });
                     if (dlg) dlg->saved();
                 } else {
                     QString why = firstLine(QString::fromUtf8(r.err));
@@ -1558,6 +1668,7 @@ void ServerPage::compressSelection(remote::ArchiveKind kind)
     job.icon = QStringLiteral("archive");
     job.reads = chosenPaths();
     job.changes = {path};
+    job.place = in;
     job.command = remote::compressCommand(in, names, archive, kind);
     runJob(job, [this, path, in, was, archive, of = job.items](const Result& r) {
         if (r.code == 0) {
@@ -1606,6 +1717,7 @@ void ServerPage::extractSelection(bool intoOwnFolder)
     job.icon = QStringLiteral("archive");
     job.reads = archives;
     job.changes = made;
+    job.place = made.value(0);
     job.command = QStringLiteral("s=0; %1; exit $s").arg(parts.join(QStringLiteral("; ")));
     runJob(job, [this, made, folders, was, of = job.items](const Result& r) {
         if (r.code == 0 && !made.isEmpty()) {
@@ -1777,8 +1889,8 @@ void ServerPage::loadPreview()
             QStringList what;
             if (dirs > 0) what << core::fmt::countOf(dirs, QStringLiteral("folder"), QStringLiteral("folders"));
             if (single > 0) what << QStringLiteral("%1 (%2)").arg(core::fmt::countOf(single, QStringLiteral("file"), QStringLiteral("files")), core::fmt::size(bytes));
-            m_preview->showMessage(QStringLiteral("%1 chosen\n%2%3").arg(items(sel.size()), what.join(QStringLiteral(", ")),
-                                                                         dirs > 0 ? QStringLiteral("\n\nProperties (Alt+Enter) counts what is in the folders.") : QString()));
+            m_preview->showMessage(dirs > 0 ? QStringLiteral("Properties (Alt+Enter) counts what is in the folders.") : QString(),
+                                   QStringLiteral("%1 Chosen").arg(core::fmt::countOf(sel.size(), QStringLiteral("Item"), QStringLiteral("Items"))), what.join(QStringLiteral(", ")));
             if (!trash) m_preview->offerDownload();
         }
         emit previewReady();
@@ -1802,8 +1914,14 @@ void ServerPage::loadPreview()
     } else {
         facts << qMakePair(QStringLiteral("Where"), core::parentRemote(path));
     }
-    if (!again || m_preview->shownName() != baseName(e.name)) m_preview->showItem(e, baseName(e.name), chips, facts);
+    const bool played = !trash && !e.isDir && !e.broken && (kind == files::Kind::Video || kind == files::Kind::Music);
+    if (!again || m_preview->shownName() != baseName(e.name)) {
+        m_preview->showItem(e, baseName(e.name), chips, facts);
+        if (played) m_preview->showPlayed(core::media::shortName(baseName(e.name)), playedLine(e, 0), m_thumbs->has(path));
+    }
     m_preview->setCommands(!trash);
+    m_media->ask(played ? mediaFile(e) : MediaProbe::File());
+    if (played) showInside();
     if (path.isEmpty()) {
         emit previewReady();
         return;
@@ -1814,12 +1932,12 @@ void ServerPage::loadPreview()
         remote::Details about;
         QList<RemoteEntry> inside;
         bool listed = false;
-        QByteArray text, media;
+        QByteArray text;
     };
     SshConnection* line = m_thumbs->line() ? m_thumbs->line() : m_conn;
     QPointer<ServerPage> self(this);
     auto now = m_previewNow;
-    line->run<P>([path, e, kind, text, now, seq](core::SshSession& s) {
+    line->run<P>([path, e, text, now, seq](core::SshSession& s) {
         P p;
         const auto stale = [now, seq] { return now->load() != seq; };
         if (stale()) return p;
@@ -1831,10 +1949,6 @@ void ServerPage::loadPreview()
         if (stale()) return p;
         if (e.isDir) p.listed = s.list(path, &p.inside, &err);
         else if (text) s.readStart(path, 64 * 1024, &p.text, &err);
-        else if (kind == files::Kind::Video || kind == files::Kind::Music)
-            // ffprobe when the server has it (Jellyfin's own is in its container: not reachable from here).
-            s.look(QStringLiteral("command -v ffprobe >/dev/null 2>&1 && timeout 20 ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height "
-                                  "-of default=nw=1 -- %1").arg(core::shellQuote(path)), &p.media, nullptr, &code, &err, stale);
         return p;
     }, [self, seq, e, path, line = QPointer<SshConnection>(line), now](const P& p) {
         if (!self || seq != self->m_previewSeq) return;   // another item was chosen meanwhile
@@ -1842,15 +1956,6 @@ void ServerPage::loadPreview()
         if (!p.about.owner.isEmpty())
             pane->addFacts({qMakePair(QStringLiteral("Owner"), p.about.owner + (!self->lockedWhy().isEmpty() ? QString() : p.about.writable ? QStringLiteral(", can be changed") : QStringLiteral(", can't be changed by you")))});
         if (!p.text.isEmpty() && !p.text.contains('\0')) pane->setText(QString::fromUtf8(p.text));
-        if (!p.media.isEmpty()) {
-            const files::MediaFacts m = files::parseMedia(QString::fromUtf8(p.media));
-            RemotePreview::Facts f;
-            if (m.seconds > 0) f << qMakePair(QStringLiteral("Length"), core::fmt::length(m.seconds));
-            if (!m.video.isEmpty()) f << qMakePair(QStringLiteral("Video"), m.video);
-            if (!m.sound.isEmpty()) f << qMakePair(QStringLiteral("Sound"), m.sound);
-            pane->addFacts(f, 1);
-            if (!m.resolution.isEmpty()) pane->addChip(m.resolution);
-        }
         if (p.listed) {
             // Hidden items are counted as such, as in the list's own line at the bottom.
             QList<RemoteEntry> in = p.inside;
@@ -1873,7 +1978,7 @@ void ServerPage::loadPreview()
             pane->setInside(in.mid(0, kShown), qMax(0, count - kShown));
         }
         emit self->previewReady();
-        if (!e.isDir || !line || !line->isOpen()) return;
+        if (!e.isDir || e.isLink || !line || !line->isOpen()) return;      // (a link is no folder of its own: 0 B)
         // How much is in the folder, all the way down.
         line->run<QString>([path, now, seq](core::SshSession& s) {
             if (now->load() != seq) return QString();
@@ -1998,6 +2103,7 @@ void ServerPage::showSampleForScreenshot()
     add(QStringLiteral("Collection.nfo"), false, 1843, 1);
     m_model->setFolder(m_path);
     m_model->setEntries(e, true);
+    giveSampleMedia();
     m_pathBar->setPath(m_path);
     m_freeBytes = 1530LL * 1024 * 1024 * 1024;
     m_diskTotal = 3726LL * 1024 * 1024 * 1024;

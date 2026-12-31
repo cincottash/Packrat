@@ -4,12 +4,17 @@
 #include "Ssh.h"
 #include "Unfinished.h"
 
+#include <QByteArrayView>
+#include <QDateTime>
+#include <QHash>
 #include <QJsonArray>
+#include <QJsonValue>
 #include <QRegularExpression>
 
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <utility>
 
 namespace core::check {
 
@@ -18,6 +23,9 @@ namespace {
 QString q(const char* s) { return QString::fromLatin1(s); }
 
 bool isYear(QStringView t) { return t.size() == 4 && (t.startsWith(QLatin1String("19")) || t.startsWith(QLatin1String("20"))) && t.at(2).isDigit() && t.at(3).isDigit(); }
+
+// "No English, German or French"
+QString missingText(const QStringList& l) { return l.size() == 1 ? QStringLiteral("No %1").arg(l.first()) : QStringLiteral("No %1 or %2").arg(l.mid(0, l.size() - 1).join(q(", ")), l.last()); }
 
 QStringView nameOf(const QString& path) { return QStringView(path).mid(path.lastIndexOf(QLatin1Char('/')) + 1); }
 QString parentOf(const QString& path) { return path.left(qMax(qsizetype(0), path.lastIndexOf(QLatin1Char('/')))); }
@@ -673,6 +681,7 @@ private:
                 f.itemType = s.item.isEmpty() ? QString() : q("Series");
                 f.count = int(gone.size());
                 f.missing = numbersText(gone);
+                f.last = most;
                 f.why = QStringLiteral("Season %1 has %2, up to episode %3.").arg(number).arg(fmt::countOf(n.there.size(), q("episode"), q("episodes"))).arg(most);
                 Finding inside = f;
                 inside.path += q("/-");                    // the folder shown is the show's own
@@ -715,6 +724,7 @@ private:
                     if (known && !same(m.item).isEmpty() && !at.contains(same(m.item))) at.insert(same(m.item), g);
                     for (Version v : m.versions) {
                         if (std::any_of(groups.at(g).versions.cbegin(), groups.at(g).versions.cend(), [&v](const Version& o) { return o.path() == v.path(); })) continue;
+                        if (gone(v.path())) continue;
                         withParts(v);
                         groups[g].versions << v;
                     }
@@ -759,6 +769,8 @@ private:
         }
         for (Group& g : groups) {
             if (g.versions.size() < 2) continue;
+            for (Version& v : g.versions)                     // (a file that was replaced since Jellyfin's last scan: as large as it is now)
+                if (const int i = v.paths.size() == 1 ? fileAt(v.path()) : -1; i >= 0 && file(i).type == 'f' && file(i).size > 0) v.size = file(i).size;
             Finding f;
             f.kind = Kind::Twice;
             f.id = idOf(Kind::Twice, g.id);
@@ -791,6 +803,23 @@ private:
         for (const int i : m_tree.dirs.at(d).files)
             if (file(i).path == path) return i;
         return -1;
+    }
+
+    // Jellyfin still has it, but it isn't on the server any more: the folder it was in was read, and it isn't there.
+    bool gone(const QString& path) const
+    {
+        if (!m_in.hasFiles || !m_in.listing.whole || fileAt(path) >= 0) return false;
+        QString below = path, in = parentOf(path);
+        while (m_tree.find(in) < 0) {
+            below = in;
+            in = parentOf(in);
+            if (in.size() < 2) return false;                          // (in none of the folders looked through)
+        }
+        const int d = m_tree.find(in);
+        if (m_tree.dirs.at(d).closed || m_in.listing.missing.contains(m_tree.root(d))) return false;
+        for (const int i : m_tree.dirs.at(d).files)
+            if (file(i).path == below) return false;                  // (a link: what is behind it wasn't looked at)
+        return true;
     }
 
     // A film in several files is one version: all of them stay, or all of them go.
@@ -923,7 +952,9 @@ private:
             if (m.missing || (m.item.type != QLatin1String("Movie") && m.item.type != QLatin1String("Episode"))) continue;
             QSet<QString> subtitles, sound;
             bool looked = false, unknown = false;
+            if (!m.versions.isEmpty() && std::all_of(m.versions.cbegin(), m.versions.cend(), [this](const Version& v) { return gone(v.path()); })) continue;
             for (const Version& v : m.versions) {
+                if (gone(v.path())) continue;
                 looked = looked || !v.streams.isEmpty();
                 for (const jelly::Stream& s : v.streams) {
                     if (s.type == QLatin1String("Subtitle")) {
@@ -956,7 +987,7 @@ private:
             if (none.isEmpty() || (m_in.onlyForeign && heard)) continue;
             Finding f = of(Kind::Subtitles, m);
             f.size = m.versions.first().size > 0 ? m.versions.first().size : -1;
-            f.what = none.size() == 1 ? QStringLiteral("No %1").arg(none.first()) : QStringLiteral("No %1 or %2").arg(none.mid(0, none.size() - 1).join(q(", ")), none.last());
+            f.what = missingText(none);
             QStringList has(subtitles.cbegin(), subtitles.cend());
             has.sort();
             f.why = has.isEmpty() ? q("It has no subtitles at all.") : QStringLiteral("It has subtitles in %1.").arg(has.join(q(", ")));
@@ -981,11 +1012,16 @@ int lines(const Version& v)                   // how high the picture is; 0: not
     return !m.hasMatch() ? 0 : m.captured(1).isEmpty() ? 2160 : m.captured(1).toInt();
 }
 
-bool easyVideo(const jelly::Stream& v)
+bool commonCodec(const QString& codec)
 {
     static const QStringList common = {q("h264"), q("avc"), q("vp8"), q("vp9")};
-    if (v.range.startsWith(QLatin1String("DOVI")) || v.range.startsWith(QLatin1String("HDR")) || v.range == QLatin1String("HLG")) return false;
-    return common.contains(v.codec.toLower()) && (v.bits <= 8 || v.codec.startsWith(QLatin1String("vp"), Qt::CaseInsensitive));
+    return common.contains(codec.toLower());
+}
+bool isHdr(const jelly::Stream& v) { return v.range.startsWith(QLatin1String("HDR")) || v.range == QLatin1String("HLG"); }
+bool easyVideo(const jelly::Stream& v)
+{
+    if (v.range.startsWith(QLatin1String("DOVI")) || isHdr(v)) return false;
+    return commonCodec(v.codec) && (v.bits <= 8 || v.codec.startsWith(QLatin1String("vp"), Qt::CaseInsensitive));
 }
 bool easySound(const QString& codec)
 {
@@ -1246,12 +1282,75 @@ QString numbersText(QList<int> n)
     return l.join(q(", ")) + q(" and ") + last;
 }
 
+QList<int> numbersIn(const QString& text)
+{
+    QList<int> l;
+    static const QRegularExpression re(q("(\\d+)(?: to (\\d+))?"));
+    for (auto i = re.globalMatch(text); i.hasNext();) {
+        const auto m = i.next();
+        const int from = m.captured(1).toInt(), to = m.captured(2).isEmpty() ? from : m.captured(2).toInt();
+        for (int n = from; n <= to && l.size() < 10000; ++n) l << n;
+    }
+    return l;
+}
+
+QString gapText(const Finding& f)
+{
+    return QStringLiteral("%1, %2, %3 %4").arg(f.name, f.what, numbersIn(f.missing).size() == 1 ? q("Episode") : q("Episodes"), f.missing);
+}
+
+QString aroundText(const Finding& f)
+{
+    const QList<int> gone = numbersIn(f.missing);
+    if (gone.size() != 1 || f.last <= 0) return f.why.endsWith(QLatin1Char('.')) ? f.why.chopped(1) : f.why;
+    const int e = gone.first(), before = e - 1 >= 1 && e - 1 <= f.last ? e - 1 : 0, after = e + 1 <= f.last ? e + 1 : 0;
+    if (before && after) return QStringLiteral("Episodes %1 and %2 are there, this one isn't").arg(before).arg(after);
+    if (before || after) return QStringLiteral("Episode %1 is there, this one isn't").arg(qMax(before, after));
+    return QStringLiteral("The season goes up to episode %1, this one isn't there").arg(f.last);
+}
+
+QString searchWords(const Finding& f, int episode)
+{
+    // As such files are named: small letters without signs. "Grey's Anatomy (2005)": "greys anatomy".
+    QStringView title = f.name;
+    titleYear(title, &title);
+    QString plain;
+    for (const QChar c : title.toString().normalized(QString::NormalizationForm_D)) {
+        if (c.category() == QChar::Mark_NonSpacing || c == QLatin1Char('\'') || c == QChar(0x2019) || c == QLatin1Char('.')) continue;
+        if (c == QLatin1Char('&')) plain += q(" and ");
+        else plain += c.isLetterOrNumber() ? c.toLower() : QLatin1Char(' ');
+    }
+    const int season = f.what.section(QLatin1Char(' '), 1).toInt();
+    plain = plain.normalized(QString::NormalizationForm_C).simplified() + QStringLiteral(" s%1").arg(season, 2, 10, QLatin1Char('0'));
+    return episode > 0 ? plain + QStringLiteral("e%1").arg(episode, 2, 10, QLatin1Char('0')) : plain;
+}
+
+bool playsVideo(const jelly::Stream& v) { return easyVideo(v); }
+bool playsSound(const QString& codec) { return easySound(codec); }
+
+QStringList languagesOf(const Finding& f)
+{
+    if (f.kind != Kind::Subtitles || !f.what.startsWith(q("No "))) return {};
+    QString s = f.what.mid(3);
+    return s.replace(q(" or "), q(", ")).split(q(", "), Qt::SkipEmptyParts);
+}
+
+Finding without(const Finding& f, const QString& language)
+{
+    Finding r = f;
+    QStringList l = languagesOf(f);
+    l.removeAll(language);
+    r.what = l.isEmpty() ? QString() : missingText(l);
+    r.why = QStringLiteral("It has subtitles in %1.").arg(language);
+    return r;
+}
+
 QString heavyText(const Version& v)
 {
     if (const jelly::Stream* s = v.video(); s && !s->codec.isEmpty() && !easyVideo(*s)) {
-        const QString codec = v.container.contains(QLatin1String("avi"), Qt::CaseInsensitive) && s->codec == QLatin1String("mpeg4") ? q("Xvid") : jelly::codecName(s->codec);
+        const QString codec = pictureCodec(*s, v.container);
         if (s->range.startsWith(QLatin1String("DOVI"))) return QStringLiteral("Video, %1 Dolby Vision").arg(codec);
-        if (s->range.startsWith(QLatin1String("HDR")) || s->range == QLatin1String("HLG")) return QStringLiteral("Video, %1 HDR").arg(codec);
+        if (isHdr(*s)) return QStringLiteral("Video, %1 HDR").arg(codec);
         return s->bits > 8 ? QStringLiteral("Video, %1 %2-bit").arg(codec).arg(s->bits) : QStringLiteral("Video, %1").arg(codec);
     }
     const jelly::Stream* hard = nullptr;
@@ -1259,7 +1358,7 @@ QString heavyText(const Version& v)
     for (const jelly::Stream& s : v.streams) {
         if (s.type != QLatin1String("Audio")) continue;
         sound = true;
-        if (easySound(s.codec)) easy = true;              // another one that plays: Jellyfin takes that one
+        if (playsSound(s.codec)) easy = true;              // another one that plays: Jellyfin takes that one
         else if (!hard) hard = &s;
     }
     if (sound && !easy && hard) {
@@ -1275,10 +1374,153 @@ QString heavyText(const Version& v)
     return pictures && !text ? q("Subtitles, pictures instead of text") : QString();
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Which devices play it as it is
+
+QString deviceName(Device d) { return d == Device::Tv ? q("TV") : d == Device::Phone ? q("Phone") : q("Browser"); }
+
+QString deviceTip(Device d)
+{
+    return d == Device::Tv      ? q("A 4K television of the last years, or a box or stick at one.")
+           : d == Device::Phone ? q("A phone or tablet with Jellyfin's app.")
+                                : q("Jellyfin in a browser, on any computer.");
+}
+
+QString pictureCodec(const jelly::Stream& s, const QString& container)
+{
+    return container.contains(QLatin1String("avi"), Qt::CaseInsensitive) && s.codec == QLatin1String("mpeg4") ? q("Xvid") : jelly::codecName(s.codec);
+}
+
+QString soundCodec(const QString& codec)
+{
+    static const QHash<QString, QString> h = {{q("ac3"), q("AC-3")}, {q("eac3"), q("E-AC-3")}, {q("truehd"), q("TrueHD")}, {q("mlp"), q("MLP")}, {q("wmapro"), q("WMA Pro")}, {q("wmalossless"), q("WMA Lossless")}, {q("wmav1"), q("WMA")}};
+    const QString c = codec.toLower();
+    if (c.startsWith(QLatin1String("pcm"))) return q("LPCM");
+    return h.value(c, jelly::codecName(c));
+}
+
+namespace {
+
+QString listed(QStringList l, const QString& last)     // "HEVC and TrueHD"
+{
+    if (l.size() < 2) return l.join(QString());
+    const QString end = l.takeLast();
+    return l.join(q(", ")) + last + end;
+}
+
+Fit yes(const QString& text = q("Yes")) { return {Fit::Yes, text, {}}; }
+Fit no(const QString& what) { return {Fit::No, QStringLiteral("No %1").arg(what), what}; }
+
+Fit picturePlays(Device d, const jelly::Stream& s, const QString& container)
+{
+    const QString c = s.codec.toLower(), name = pictureCodec(s, container);
+    const bool hevc = c == QLatin1String("hevc") || c == QLatin1String("h265"), av1 = c == QLatin1String("av1");
+    if (c.isEmpty()) return yes();
+    if (d == Device::Browser) {
+        if (easyVideo(s)) return yes();
+        if (!commonCodec(c)) return no(name);
+        return no(s.range.startsWith(QLatin1String("DOVI")) ? q("Dolby Vision") : isHdr(s) ? q("HDR") : QStringLiteral("%1-bit %2").arg(s.bits).arg(name));
+    }
+    const bool taken = commonCodec(c) || hevc || av1 || (d == Device::Tv && (c == QLatin1String("mpeg2video") || c == QLatin1String("vc1")));
+    if (!taken) return no(name);
+    if (s.range == QLatin1String("DOVI")) return no(q("Dolby Vision"));   // (the kind that has nothing else for a screen without it)
+    if (s.bits > 8 && (c == QLatin1String("h264") || c == QLatin1String("avc"))) return no(QStringLiteral("%1-bit %2").arg(s.bits).arg(name));
+    if (d == Device::Phone && (s.width > 2048 || s.height > 2048 || (s.width > 0 && qMin(s.width, s.height) > 1200))) {
+        const QString text = QStringLiteral("%1 is too large").arg(jelly::pictureSize(s.width, s.height));
+        return {Fit::No, text, text};
+    }
+    return yes();
+}
+
+bool soundPlays(Device d, const QString& codec)
+{
+    const QString c = codec.toLower();
+    if (d == Device::Browser) return easySound(c) && c != QLatin1String("ac3") && c != QLatin1String("eac3");
+    if (easySound(c)) return true;
+    if (c.startsWith(QLatin1String("wma"))) return false;
+    return d == Device::Tv || c != QLatin1String("truehd");
+}
+
+Fit soundFit(Device d, const Version& v)
+{
+    QList<const jelly::Stream*> all;                      // the one that is taken first, first
+    for (const jelly::Stream& s : v.streams)
+        if (s.type == QLatin1String("Audio")) all << &s;
+    if (all.isEmpty()) return {};
+    std::stable_partition(all.begin(), all.end(), [](const jelly::Stream* s) { return s->first; });
+    if (soundPlays(d, all.first()->codec)) return yes();
+    for (const jelly::Stream* s : std::as_const(all))
+        if (soundPlays(d, s->codec)) return yes(QStringLiteral("%1 track").arg(soundCodec(s->codec)));
+    QStringList names;
+    for (const jelly::Stream* s : std::as_const(all))
+        if (const QString n = soundCodec(s->codec); !names.contains(n)) names << n;
+    return {Fit::No, QStringLiteral("No %1").arg(listed(names, q(" or "))), names.first()};
+}
+
+Fit subtitleFit(Device d, const Version& v)
+{
+    QStringList text, pictures;
+    bool any = false, hasText = false;
+    for (const jelly::Stream& s : v.streams) {
+        if (s.type != QLatin1String("Subtitle")) continue;
+        any = true;
+        hasText = hasText || s.text;
+        QStringList& to = s.text ? text : pictures;
+        if (const QString n = jelly::language(s.language); !to.contains(n)) to << n;
+    }
+    if (!any) return {};
+    pictures.removeIf([&text](const QString& n) { return text.contains(n); });
+    if (d != Device::Browser || pictures.isEmpty()) return yes();
+    // There is text as well: it plays, and only who turns these on has them put into the picture.
+    const bool named = !pictures.contains(q("Unknown"));
+    const QString said = !named ? q("Pictures have to be converted") : pictures.size() == 1 ? QStringLiteral("%1 has to be converted").arg(pictures.first())
+                         : pictures.size() == 2 ? QStringLiteral("%1 have to be converted").arg(listed(pictures, q(" and "))) : QStringLiteral("%1 languages have to be converted").arg(pictures.size());
+    return {hasText ? Fit::Note : Fit::No, said, hasText ? QString() : q("picture subtitles")};
+}
+
+}  // namespace
+
+QList<Plays> playsOn(const Version& v)
+{
+    QList<Plays> l;
+    if (!v.video() && !v.sound()) return l;
+    for (const Device d : {Device::Tv, Device::Phone, Device::Browser}) {
+        Plays p;
+        p.device = d;
+        if (const jelly::Stream* s = v.video()) p.picture = picturePlays(d, *s, v.container);
+        p.sound = soundFit(d, v);
+        p.subtitles = subtitleFit(d, v);
+        l << p;
+    }
+    return l;
+}
+
+QString Plays::why() const
+{
+    QStringList what;
+    const bool large = picture.how == Fit::No && picture.what == picture.text;   // a sentence of its own
+    if (picture.how == Fit::No && !large) what << picture.what;
+    if (sound.how == Fit::No) what << sound.what;
+    if (subtitles.how == Fit::No) what << subtitles.what;
+    if (!large) return what.isEmpty() ? QString() : q("no ") + listed(what, q(" or "));
+    return what.isEmpty() ? picture.text : picture.text + q(", no ") + listed(what, q(" or "));
+}
+
+int playing(const QList<Plays>& all) { return int(std::count_if(all.cbegin(), all.cend(), [](const Plays& p) { return p.whole(); })); }
+
+bool muchShorter(const Version& v, const QList<Version>& all)
+{
+    qint64 most = 0;
+    for (const Version& x : all) most = qMax(most, x.ticks);
+    return v.ticks > 0 && v.ticks < most / 4 * 3;
+}
+
 int keepFirst(const QList<Version>& v, Keep rule)
 {
     int best = 0;
-    const auto better = [rule](const Version& a, const Version& b) {      // a instead of b
+    const auto better = [rule, &v](const Version& a, const Version& b) {  // a instead of b
+        // Whatever the rule is: what isn't the whole film is never the one that stays.
+        if (const bool sa = muchShorter(a, v), sb = muchShorter(b, v); sa != sb) return sb;
         if (rule == Keep::Smaller && a.size != b.size) return a.size > 0 && (b.size <= 0 || a.size < b.size);
         if (rule == Keep::Newer && a.added != b.added) return a.added.isValid() && (!b.added.isValid() || a.added > b.added);
         if (rule == Keep::Plays && heavyText(a).isEmpty() != heavyText(b).isEmpty()) return heavyText(a).isEmpty();
@@ -1509,6 +1751,7 @@ QJsonObject Finding::toJson() const
     text("type", itemType);
     text("cannot", cannot);
     text("missing", missing);
+    if (last > 0) o[q("last")] = last;
     if (!poster.isNull()) o.insert(q("poster"), QJsonObject{{q("item"), poster.item}, {q("kind"), poster.kind}, {q("tag"), poster.tag}});
     if (year > 0) o.insert(q("year"), year);
     if (isDir) o.insert(q("dir"), true);
@@ -1544,6 +1787,7 @@ Finding Finding::fromJson(const QJsonObject& o)
     f.itemType = o.value(q("type")).toString();
     f.cannot = o.value(q("cannot")).toString();
     f.missing = o.value(q("missing")).toString();
+    f.last = o.value(q("last")).toInt();
     const QJsonObject picture = o.value(q("poster")).toObject();
     f.poster = {picture.value(q("item")).toString(), picture.value(q("kind")).toString(), picture.value(q("tag")).toString()};
     f.year = o.value(q("year")).toInt();

@@ -13,6 +13,11 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <functional>
+#include <memory>
+
+class JobsButton;
+class JobsView;
 class QAction;
 class QActionGroup;
 class QCheckBox;
@@ -26,6 +31,8 @@ class Player;
 class QStackedWidget;
 class QToolButton;
 class QVariantAnimation;
+class GoBox;
+class GoWindow;
 class IconButton;
 class Page;
 class PanelEdge;
@@ -56,6 +63,15 @@ public:
     static QRect firstGeometry(const QRect& screen);   // the window at the first start, on a screen with this free room
     PanelEdge* sidebarEdge() const { return m_sidebarEdge; }
     Shortcuts* shortcuts() const { return m_shortcuts; }
+    GoBox* go() const { return m_go; }        // Go to Anything (Ctrl+K)
+    JobsButton* jobsButton() const { return m_jobsBtn; }
+    JobsView* jobsView() const { return m_jobsView; }
+
+    // Closing the window leaves the app beside the clock, if the user wants that (Settings > Notifications) and there is such a place.
+    bool staysBesideTheClock() const;
+    bool isAway() const { return m_away; }     // it is there now
+    void comeBack();                           // the window, in front
+    void quit();                               // really: asks about what isn't finished, as closing the window does
 
     // A command's shortcut, changed as the Settings window's Keyboard Shortcuts page does it: an error to show
     // (keys another command uses), or empty when done.
@@ -74,6 +90,8 @@ protected:
     bool eventFilter(QObject* watched, QEvent* e) override;
 
 private:
+    friend class GoWindow;                     // what the window has for Go to Anything
+    void buildGo(QMenu* menu);
     void buildMenus();
     void buildUnitsMenu(QMenu* view);
     void unitsChanged();
@@ -106,6 +124,9 @@ private:
     void showReset();                        // whether there is something for it to do
     void about();
     void saveSettingsSoon();
+    void buildTray();                        // the icon beside the clock and its menu
+    void updateTray();
+    void goAway();
 
     QMenu* shortcutMenu(Command* c, QWidget* parent);   // the small menu of a right-clicked command
     void askShortcut(Command* c);
@@ -126,6 +147,14 @@ private:
     QLabel* m_pageTitle = nullptr;
     QLabel* m_pill = nullptr;
     QLabel* m_samplePill = nullptr;
+    JobsButton* m_jobsBtn = nullptr;         // everything all pages are doing (Jobs)
+    JobsView* m_jobsView = nullptr;
+    QAction* m_jobsAct = nullptr;
+    QMenu* m_trayMenu = nullptr;
+    QAction* m_trayPause = nullptr;
+    std::function<void()> m_trayHead;        // its first line, as it is now
+    bool m_away = false, m_quits = false;
+    QList<QPointer<QWidget>> m_awayToo;      // other windows that were open, for when it comes back
     QToolButton* m_notKept = nullptr;
 
     QMenu* m_viewMenu = nullptr;
@@ -152,6 +181,10 @@ private:
     QSlider* m_opacitySlider = nullptr;
     QLabel* m_opacityValue = nullptr;
     QHash<QString, QAction*> m_goActions;
+    GoBox* m_go = nullptr;
+    std::unique_ptr<GoWindow> m_goWindow;
+    QAction *m_goAct = nullptr, *m_goToo = nullptr;   // m_goToo: Ctrl+Shift+K, for where Ctrl+K is the terminal's
+    IconButton* m_goBtn = nullptr;            // in the header, beside the sidebar's
 
     QTimer m_saveTimer;
     QTimer m_themePreviewTimer;

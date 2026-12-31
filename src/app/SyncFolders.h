@@ -19,6 +19,7 @@ class CardBoard;
 class ElideLabel;
 class Notice;
 class PairCard;
+class QMenu;
 class QPushButton;
 class QScrollArea;
 class QStackedWidget;
@@ -37,6 +38,7 @@ public:
         double pace = 0;                    // the same as the bar counts, for the time left
         QString problem;                    // a sentence, on its card until the next look
         bool bad = false;                   // it didn't work (red), or it only waits for the user
+        bool ran = false;                   // what didn't work was the sync itself, not the look before it
         std::optional<syncrun::Report> report;   // of the last run
         bool byItself = false;              // nobody asked for the work going on
     };
@@ -80,6 +82,7 @@ signals:
     void changed();                         // something to save
     void stateChanged();                    // what it does, or how many pairs there are
     void serversWanted();                   // to add one
+    void wanted();                          // its tab is to be seen
 
 private:
     struct Task {
@@ -96,6 +99,7 @@ private:
     SyncPair* own(const QString& id);
     void rebuild();                         // the cards
     void show(const QString& id);           // what a card says
+    QMenu* pairMenu(const QString& id, QWidget* card);   // a pair's commands
     void showBottom();
     void saveSoon() { emit changed(); }
     void add(const Task& t);
@@ -110,6 +114,8 @@ private:
     syncrun::Job job(const SyncPair& p) const;
     void setProblem(const QString& id, const QString& text, bool bad);
     void plan(const QString& id);           // when it runs by itself next
+    void runNow(const QString& id);         // the next run by itself, now
+    void reportJobs();                      // what runs, waits and comes next, in the window's list of jobs
 
     Settings& m_s;
     Page* m_page;

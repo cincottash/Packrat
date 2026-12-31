@@ -14,7 +14,7 @@
 
 namespace files = core::files;
 
-ConflictDialog::ConflictDialog(const QList<Clash>& clashes, const QString& in, const QString& from, QWidget* parent) : QDialog(parent), m_clashes(clashes), m_in(in)
+ConflictDialog::ConflictDialog(const QList<Clash>& clashes, const QString& in, const QString& from, bool trash, QWidget* parent) : QDialog(parent), m_clashes(clashes), m_in(in), m_trash(trash)
 {
     setWindowTitle(QStringLiteral("Already There"));
     auto* v = new QVBoxLayout(this);
@@ -35,6 +35,12 @@ ConflictDialog::ConflictDialog(const QList<Clash>& clashes, const QString& in, c
     m_note->setTextFormat(Qt::PlainText);
     m_note->setWordWrap(true);
     v->addWidget(m_note);
+    m_gone = new QLabel;
+    m_gone->setTextFormat(Qt::PlainText);
+    m_gone->setWordWrap(true);
+    if (!trash) m_gone->setProperty("tone", QStringLiteral("warn"));
+    else m_gone->setObjectName(QStringLiteral("muted"));
+    v->addWidget(m_gone);
     m_all = new QCheckBox;
     v->addWidget(m_all);
     auto* row = new QHBoxLayout;
@@ -118,11 +124,13 @@ void ConflictDialog::show(int i)
     fill(m_there, c.there, dates && c.there.modified > c.coming.modified);
     fill(m_coming, c.coming, dates && c.coming.modified > c.there.modified);
     m_replace->setText(merge ? QStringLiteral("Merge") : QStringLiteral("Replace"));
-    m_replace->setToolTip(merge ? QStringLiteral("The new files go into the folder that is there. What is in both is replaced by the new one.")
-                                : QStringLiteral("The new one takes the place of the one that is there."));
+    m_replace->setToolTip(merge ? QStringLiteral("The new files go into the folder that is there. What is in both is replaced by the new one%1.").arg(m_trash ? QStringLiteral("; the old one goes to the Trash") : QString())
+                                : m_trash ? QStringLiteral("The new one takes the place of the one that is there, which goes to the Trash.") : QStringLiteral("The new one takes the place of the one that is there."));
     const bool same = !c.there.isDir && !c.coming.isDir && c.there.size == c.coming.size && dates && c.there.modified == c.coming.modified;
-    m_note->setText((same ? QStringLiteral("They have the same size and date. ") : QString()) + QStringLiteral("Keep Both calls the new one “%1”.").arg(c.keepName) +
-                    (merge ? QStringLiteral(" Merge puts the new files into the folder that is there; what is in both is replaced.") : QString()));
+    m_note->setText((same ? QStringLiteral("They have the same size and date. ") : QString()) + QStringLiteral("Keep Both calls the new one “%1”.").arg(c.keepName));
+    m_gone->setText(merge ? m_trash ? QStringLiteral("Merge puts the new files into the folder that is there. Of a file that is in both, the old one goes to the Trash.")
+                                    : QStringLiteral("Merge puts the new files into the folder that is there. Of a file that is in both, the old one is gone for good: this drive has no Trash.")
+                    : m_trash ? QStringLiteral("Replace moves the one that is there to the Trash.") : QStringLiteral("Replace deletes the one that is there for good: this drive has no Trash."));
     const int others = int(m_clashes.size()) - i - 1;
     m_all->setVisible(m_clashes.size() > 1);
     m_all->setText(others == 1 ? QStringLiteral("Do This for the Other One Too") : QStringLiteral("Do This for All %1 Others Too").arg(core::fmt::count(others)));

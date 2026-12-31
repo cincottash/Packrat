@@ -66,6 +66,11 @@ public:
     const QHash<QString, QString>& allDoing() const { return m_doing; }
     QString doingNow() const;                              // what's running, for a line at the bottom
     bool busy() const { return !m_doing.isEmpty(); }
+    struct Line {
+        QString key, doing, state;                         // "Updating jellyfin", "3 of 7 parts downloaded"
+        bool over = false;                                 // it has ended, and the lists are read once more before it is told
+    };
+    QList<Line> line() const;                              // all that is asked for: the first one runs, the others wait for it
     // Runs a command over the second connection; then the lists are read again. doing: "Stopping web".
     void change(const QString& key, const QString& doing, const QString& command, Done done);
     // Asks something and changes nothing. There is always an answer, also when the connection is gone.
@@ -104,7 +109,9 @@ signals:
     void sizesChanged();
     void updatesChecked();
     void working();                                        // something started, went on or ended
+    void ending(const QString& key, bool ok, bool stopped, const QString& why);   // one of line(), before working()
     void knownChanged();
+    void stopping(const QStringList& containers);          // the user stops these now, by name: no reason for an alert
 
 private:
     void took(const core::docker::Host& h);
@@ -145,6 +152,7 @@ private:
     QHash<QString, core::docker::Load> m_load;
     QHash<QString, QString> m_doing, m_far;
     QList<JobPtr> m_jobs;                                  // in the order they were asked for: one runs after the other
+    QList<JobPtr> m_over;                                  // ended, but not told yet
     QList<Ending> m_ending, m_nextEnding;                  // with the look that's under way; with the one after it
     QStringList m_known;
     QString m_problem;

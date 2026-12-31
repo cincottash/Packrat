@@ -1,6 +1,8 @@
 #include "PlayerLibrary.h"
 
+#include "Jobs.h"
 #include "VideoEngine.h"
+#include "core/Format.h"
 
 #include <QCryptographicHash>
 #include <QDir>
@@ -85,7 +87,9 @@ void PlayerLibrary::fetch()
     };
     connect(m_reply, &QNetworkReply::readyRead, this, take);
     connect(m_reply, &QNetworkReply::downloadProgress, this, [this](qint64 got, qint64 of) {
-        if (m_busy) emit progress(got, of > 0 ? of : m_from.bytes);
+        if (!m_busy) return;
+        report(got, of > 0 ? of : m_from.bytes);
+        emit progress(got, of > 0 ? of : m_from.bytes);
     });
     connect(m_reply, &QNetworkReply::finished, this, [this, file, sum, bad, take, archive] {
         QNetworkReply* r = m_reply;
@@ -112,6 +116,7 @@ void PlayerLibrary::stop()
 
 void PlayerLibrary::unpack(const QString& archive)
 {
+    report(1, 1);
     emit progress(1, 1);
     const QString into = QDir(m_folder).filePath(QStringLiteral("new"));
     QDir().mkpath(into);
@@ -146,8 +151,28 @@ void PlayerLibrary::unpack(const QString& archive)
     p->start();
 }
 
+void PlayerLibrary::report(qint64 got, qint64 of)
+{
+    Jobs::Job j;
+    j.id = QStringLiteral("tools/player");
+    j.page = QStringLiteral("jellyfin");
+    j.icon = QStringLiteral("download");
+    j.title = QStringLiteral("Video Player");
+    j.detail = got >= of ? QStringLiteral("Unpacking it") : QStringLiteral("%1 of %2").arg(core::fmt::size(got), core::fmt::size(of));
+    if (got < of) {
+        j.share = double(got) / double(of);
+        j.stop = [this] { stop(); };
+    }
+    j.again = [this] { fetch(); };
+    Jobs::it()->set(this, j);
+}
+
 void PlayerLibrary::end(bool ok, const QString& error)
 {
+    const QString id = QStringLiteral("tools/player");
+    if (ok) Jobs::it()->done(id, QStringLiteral("Ready to play"));
+    else if (error.isEmpty()) Jobs::it()->drop(id);
+    else Jobs::it()->failed(id, error, QStringLiteral("The video player couldn't be fetched"));
     m_busy = false;
     emit done(ok, error);
 }

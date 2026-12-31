@@ -6,21 +6,28 @@
 #include "JellyfinClient.h"
 #include "Settings.h"
 #include "core/LibraryCheck.h"
+#include "core/SubtitleHits.h"
 
+#include <QByteArray>
 #include <QHash>
+#include <QList>
 #include <QObject>
+#include <QPair>
 #include <QPointer>
+#include <QString>
+#include <QStringList>
 
 #include <atomic>
 #include <functional>
 #include <memory>
+#include <utility>
 
 class SshConnection;
 
 class LibraryChecker : public QObject {
     Q_OBJECT
 public:
-    enum Work { Idle, Checking, Trashing, Restoring, Renaming, RenamingBack, Searching, LookingUp };
+    enum Work { Idle, Checking, Trashing, Restoring, Renaming, RenamingBack, Searching, LookingUp, Fetching };
     struct Scope {
         QString library;                       // only this one, by its name; empty: all of them
         QStringList languages;                 // of the subtitles: "English"
@@ -36,6 +43,8 @@ public:
         QList<core::check::Move> moved;
         QStringList made;
         QList<core::check::Finding> before;    // the findings as they were
+        QList<QPair<QString, qint64>> written; // new files beside the films, and how large each is
+        QStringList items;                     // Jellyfin's, that have something new beside them
     };
     using Then = std::function<void(const Outcome&)>;
     struct Lookup {                            // what Jellyfin found for one of its items
@@ -43,6 +52,13 @@ public:
         bool again = false;                    // it knows the title: it only fetches what is missing
         core::jelly::Match match;              // else: what it is, if the name and the year say so
         QString problem;
+    };
+    struct Subtitles {                         // chosen for one film
+        core::check::Finding of;
+        QString film, item;                    // the file they are for, on the server; Jellyfin's id of it
+        QString language;                      // "English"
+        core::subtitles::Hit hit;
+        QByteArray text;                       // when they were fetched already
     };
 
     LibraryChecker(Settings& s, SshConnection* conn, QObject* parent);
@@ -53,6 +69,7 @@ public:
     QString server() const { return m_server.name; }
     // Why these mustn't be moved now (another page works on them), as a sentence; empty: they may.
     void setHeld(std::function<QString(const QString& server, const QStringList& paths)> f) { m_held = std::move(f); }
+    void setConverting(std::function<QString(const QStringList& paths)> f) { m_converting = std::move(f); }   // ... or they are being converted
     static QString lost(const QString& server);  // "The connection to Media Server was lost."
 
     // What was found
@@ -84,8 +101,14 @@ public:
     void withFiles(const QStringList& roots, std::function<void(bool ok, const QString& error, const QList<core::check::File>& files)> then);   // a fresh list of them
     void rename(const core::check::Plan& p, bool scan, Then then);
     void renameBack(const Outcome& o, Then then);
+    void converted(const QString& path, const QString& now, qint64 size = -1);   // this file plays as it is now, and has this name
+    void unconverted(const core::check::Finding& f, const QString& now);   // Undo: the old one is back
     void findMatches(const QList<core::check::Finding>& l, std::function<void(const QList<Lookup>&, const QString& error)> then);   // asks only
     void lookUp(const QList<Lookup>& l, Then then);
+    // Subtitles from Jellyfin's own search: read, and written beside the film under a name that isn't there yet.
+    void readSubtitles(const core::subtitles::Hit& h, std::function<void(const QByteArray& text, const QString& problem)> then);
+    void fetchSubtitles(const QList<Subtitles>& l, Then then);
+    void dropSubtitles(const Outcome& o, Then then);                   // Undo: they go to the Trash
 
 signals:
     void changed();                                                    // the findings
@@ -95,6 +118,7 @@ signals:
 private:
     QString whyNot(const QStringList& paths) const;
     std::function<QString(const QString&, const QStringList&)> m_held;
+    std::function<QString(const QStringList&)> m_converting;
     struct Found {                                                     // what the server said
         core::check::Listing listing;
         QList<core::check::Folder> folders;
@@ -117,11 +141,16 @@ private:
     void failCheck(const QString& why);
     void searchNext();
     void lookUpNext();
+    void fetchNext();
+    void writeBeside(const Subtitles& s, const QByteArray& text);
+    void gotSubtitles(const Subtitles& s, const QString& path, qint64 size);
+    void tellItems(const QStringList& items);                          // Jellyfin looks at these again
     void take(const QList<core::check::Finding>& l) { m_report.findings = l; }
     void gone(const QStringList& paths);                               // these aren't there any more
     void renamed(const QList<core::check::Move>& moves);
     void keep();
     void load();
+    void tellJellyfin();                                               // files were changed: it reads its folders again
     static QString file();
 
     Settings& m_s;
@@ -129,6 +158,7 @@ private:
     QPointer<JellyfinClient> m_jelly;
     core::SshProfile m_server;
     core::check::Report m_report;
+    QHash<QString, core::check::Version> m_before;                     // converted ones, by their new path, as they were: for Undo
     QList<core::check::Ignored> m_ignored;
     QHash<QString, Kept> m_all;                                        // of every server
     bool m_loaded = false, m_sample = false;
@@ -149,7 +179,8 @@ private:
     int m_total = 0;
     // of a look-up
     QList<Lookup> m_lookups;
-    int m_at = 0;
+    QList<Subtitles> m_fetches;
+    int m_at = 0, m_failedInRow = 0;
     Outcome m_outcome;
     Then m_then;
     std::function<void(const QList<Lookup>&, const QString&)> m_matches;

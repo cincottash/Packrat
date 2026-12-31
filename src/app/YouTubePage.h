@@ -3,6 +3,7 @@
 // its bottom bar.
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 #include "core/DownloadQueue.h"
@@ -45,7 +46,7 @@ class VideoFilter;
 class VideoModel;
 class VideoTable;
 
-class YouTubePage : public Page {
+class YouTubePage : public Page, public GoSource {
     Q_OBJECT
 public:
     // tools: the download tools (nullptr with the sample engine, which needs none).
@@ -59,6 +60,7 @@ public:
     QString key() const override { return QStringLiteral("youtube"); }
     QString title() const override { return QStringLiteral("YouTube"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     void addViewItems(QMenu* view) override;
     QString badge() const override;
     QString statusText() const override;
@@ -78,15 +80,21 @@ public:
     QList<core::Channel> channels() const;
     void setChannels(const QList<core::Channel>& channels);
     void selectChannel(int index);
+    void goToVideo(const QString& channel, const QString& id);
     void startDownload();
     void hoverRowForShots(int row) { showPreview(row); placePreview(row); }
-    void openSettings(int page = 0);   // the Settings window, at this page
+    void openSettings(int page = 0, const QString& option = {});   // the Settings window, at this page (and option)
     void setShortcuts(Shortcuts* s) { m_shortcuts = s; }   // for the Settings window's Keyboard Shortcuts page
     void unitsChanged() override;
     bool isSample() const { return m_engine->isSample(); }
     // --update-all: check every channel and download what's chosen, with no window and no dialogs. The Activity
     // lines also go to update-all.log in the app data folder. unattendedDone() at the end.
     void runUnattended();
+    // Automatic Checks of Channels: the window, and the channels whose time has come (looked at three times a minute).
+    void openChecks();
+    void checkWhatIsDue();
+    void checkAsInSettings();              // every channel without a time of its own, and what is ticked is downloaded then
+    void setClock(std::function<QDateTime()> f) { m_clock = std::move(f); }   // tests
     // Looks in the channels' folders again (all channels when ids is empty), on a worker thread: downloaded videos
     // whose files are gone become Deleted (unticked), videos found there become Downloaded. By itself at the start,
     // when a channel is chosen and when the window is used again (not more often than every few seconds a channel);
@@ -171,6 +179,7 @@ private:
 
     // Downloads
     void startOnly(const QSet<QString>& videoIds);   // these, whatever else is chosen
+    bool loadNew();                                  // what checks found for channels whose new videos are downloaded; whether it began
     void beginDownload();
     void pauseDownload();
     void stopDownload();
@@ -180,6 +189,7 @@ private:
     void onAllDone(bool stopped);
     void updateButtons();
     void updateProgress();
+    void reportJob();                            // the download that runs, in the window's list of jobs
     void afterDownload();
 
     void saveSettingsSoon();
@@ -202,6 +212,8 @@ private:
     QHash<QString, QString> m_folderProblems;    // a Save To folder -> why nothing can be saved there
     QString m_toolsLine;                         // what the download tools are doing
     QString m_lastRun;                           // how the last download ended
+    QString m_jobId, m_jobTitle, m_jobOf;        // in the list of jobs: what is downloaded, and whose it is
+    bool m_sameJob = false;                      // what failed of it, once more
     bool m_bad = false;                          // log(): this line is about something that failed
     bool m_preparing = false;                    // Start clicked; the tools are being fetched or updated
     bool m_headless = false;                     // --update-all
@@ -300,5 +312,9 @@ private:
     Cards* m_cards = nullptr;
     QTimer m_saveTimer;
     QTimer m_uiTimer;                      // the Progress card, while a download runs
-    QTimer m_autoCheckTimer;
+    QTimer m_autoCheckTimer;               // the check in Settings, of the channels without a time of their own
+    QTimer m_dueTimer;
+    std::function<QDateTime()> m_clock;
+    QHash<QString, QDateTime> m_checkAgain;   // a check that failed by itself: not again before
+    bool m_stoppedByHand = false;
 };

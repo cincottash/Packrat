@@ -20,6 +20,7 @@ public:
     bool busy() const { return m_busy; }
 
     void ensure();                          // fetch what's missing: progress(), then finished()
+    void fetchFfmpeg();                     // only this one, with its ffprobe (Media Info…); nothing while another is on its way
     void updateYtDlp(bool onlyOncePerDay);  // yt-dlp -U: progress(), then finished()
     void readVersions();                    // versions()
 
@@ -38,9 +39,11 @@ private:
     void fetch(const QString& tool);
     void unpack(const QString& tool, const QString& archive);
     void done(bool ok, const QString& error);
+    void report(const QString& tool, qint64 got, qint64 total);   // in the window's list of jobs; total 0: it is being unpacked
 
     QString m_folder;
     QNetworkAccessManager* m_net = nullptr;
     QStringList m_todo;
+    QString m_now;                                    // the one being fetched
     bool m_busy = false;
 };

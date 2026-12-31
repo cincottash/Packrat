@@ -1,6 +1,6 @@
 # Packrat privacy policy
 
-*Last updated: December 30, 2026.*
+*Last updated: December 31, 2026.*
 
 Packrat looks after your own media server from an Android phone, and brings media home to it from a Windows or Linux
 computer. It is made by cincottash. This page says what happens to your information when you use it. In short: **the
@@ -65,12 +65,38 @@ Packrat doesn't sell or share your information with anyone.
 ## The apps for Windows and Linux
 
 They work the same way: settings, lists and logs stay in the app's folder on your computer. Passwords and tokens are kept
-in Windows Credential Manager, or on Linux in a file that only your user can read. They contact these services when you
-use the feature:
+in Windows Credential Manager, or on Linux in a file that only your user can read. Some features keep something more:
+
+- **Go to Anything** remembers the last 30 things you opened with it (pages, commands, folders, films), on your computer
+  only. It looks films up in your own Jellyfin.
+- **Saved Commands** are kept on your computer. A command that you put on a schedule is also written to your server, under
+  your own user: its lines in the server's timetable (crontab), the command, and what its last ten runs said. The
+  [reference](docs/reference.md#on-your-server) says where.
+- **Jobs** keeps the last 200 finished downloads, uploads, scans and other jobs on your computer: their names, when they
+  ended and how, with the server or folder.
+- **On the Way to Jellyfin** keeps a list of the files in your staging folder on your computer: their names, sizes, how far
+  each one is, where on your server it went and its number in Jellyfin. Files go to your own server only.
+- **Automatic Downloads** keeps your feeds and rules, what was in the feeds and what came of it on your computer. The
+  address of a feed that holds a key is kept like a password.
+- **Set-Up Backup** writes the compose files, settings and lists you chose from your server into a folder of your choice
+  on your computer. Passwords in them are left out, or locked with a password of yours. A backup of Jellyfin, if you ask
+  for one, is made by Jellyfin itself and holds its users with their scrambled passwords.
+- **Health and Alerts** asks the servers you let it watch every 2 minutes how they are, and once a day what their drives say
+  about themselves. It only reads. The last 500 alerts, the names of servers, containers and services, and the drives'
+  values with their serial numbers are kept on your computer. While it is on, Packrat also asks your Jellyfin whether it
+  answers. Nothing of it goes anywhere else.
+- **Media Info** reads what is inside a film on your server or your computer. It isn't kept and goes nowhere else.
+- **Library Check** converts a film on your server only. The film's name and how far it is are kept there for a week, under
+  your own user.
+- **Find Subtitles** asks your own Jellyfin, and Jellyfin asks the site of the subtitle plugin you installed there. The
+  texts you look at are on your computer only while the window is open.
+
+The apps contact these services when you use the feature:
 
 - **YouTube**, for the channels and videos you fetch (through yt-dlp), and **SponsorBlock**, if you have sponsor segments
   marked or cut.
 - **GitHub**, to download yt-dlp, FFmpeg and Deno, and **IMDb**, to download its public list of titles for naming.
+- The **feeds** you add to Automatic Downloads, and the sites their entries point to.
 - The **torrent search sites** you search, and other people in a torrent, who can see your internet address (or your
   VPN's).
 - **Tailscale** (api.tailscale.com), if you enter a key from its website: your network's machines, users, names, rules,

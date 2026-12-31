@@ -116,6 +116,8 @@ Stream parseStream(const QJsonObject& s)
     one.channels = num(s, "Channels");
     one.bits = num(s, "BitDepth");
     one.bitRate = big(s, "BitRate");
+    one.frames = s.value(QLatin1String("RealFrameRate")).toDouble();
+    if (one.frames <= 0) one.frames = s.value(QLatin1String("AverageFrameRate")).toDouble();
     one.text = yes(s, "IsTextSubtitleStream");
     one.external = yes(s, "IsExternal");
     one.forced = yes(s, "IsForced");
@@ -618,17 +620,20 @@ QString language(const QString& code)
                                                 {q("rum"), q("ron")}, {q("slo"), q("slk")}, {q("ice"), q("isl")}, {q("mac"), q("mkd")}, {q("may"), q("msa")}, {q("alb"), q("sqi")}, {q("arm"), q("hye")},
                                                 {q("baq"), q("eus")}, {q("bur"), q("mya")}, {q("geo"), q("kat")}, {q("wel"), q("cym")}, {q("tib"), q("bod")}, {q("mao"), q("mri")}};
     const QString plain = code.section(QLatin1Char('-'), 0, 0).toLower();
+    if (plain == QLatin1String("no") || plain == QLatin1String("nb") || plain == QLatin1String("nor") || plain == QLatin1String("nob")) return q("Norwegian");
     const QLocale::Language l = QLocale::codeToLanguage(old.value(plain, plain));
     return l == QLocale::AnyLanguage || l == QLocale::C ? code : QLocale::languageToString(l);
 }
+
+QString pictureSize(int width, int height) { return sizeName(width, height); }
 
 QString codecName(const QString& codec)
 {
     static const QHash<QString, QString> h = {
         {q("h264"), q("H.264")}, {q("avc"), q("H.264")}, {q("hevc"), q("HEVC")}, {q("h265"), q("HEVC")}, {q("av1"), q("AV1")}, {q("vp9"), q("VP9")}, {q("vp8"), q("VP8")}, {q("mpeg4"), q("MPEG-4")},
-        {q("msmpeg4v3"), q("DivX 3")}, {q("msmpeg4v2"), q("MPEG-4")}, {q("mpeg2video"), q("MPEG-2")}, {q("mpeg1video"), q("MPEG-1")}, {q("vc1"), q("VC-1")}, {q("wmv3"), q("WMV")}, {q("aac"), q("AAC")},
+        {q("msmpeg4v3"), q("DivX 3")}, {q("msmpeg4v2"), q("MPEG-4")}, {q("mpeg2video"), q("MPEG-2")}, {q("mpeg1video"), q("MPEG-1")}, {q("vc1"), q("VC-1")}, {q("wmv3"), q("WMV")}, {q("wmv2"), q("WMV")}, {q("wmv1"), q("WMV")}, {q("theora"), q("Theora")}, {q("mjpeg"), q("Motion JPEG")}, {q("aac"), q("AAC")},
         {q("ac3"), q("Dolby Digital")}, {q("eac3"), q("Dolby Digital Plus")}, {q("truehd"), q("Dolby TrueHD")}, {q("dts"), q("DTS")}, {q("dca"), q("DTS")}, {q("flac"), q("FLAC")}, {q("mp3"), q("MP3")},
-        {q("mp2"), q("MP2")}, {q("opus"), q("Opus")}, {q("vorbis"), q("Vorbis")}, {q("alac"), q("ALAC")}, {q("wmav2"), q("WMA")}, {q("subrip"), q("SRT")}, {q("srt"), q("SRT")}, {q("ass"), q("ASS")},
+        {q("mp2"), q("MP2")}, {q("opus"), q("Opus")}, {q("vorbis"), q("Vorbis")}, {q("alac"), q("ALAC")}, {q("wmav2"), q("WMA")}, {q("wmav1"), q("WMA")}, {q("wmapro"), q("WMA")}, {q("subrip"), q("SRT")}, {q("srt"), q("SRT")}, {q("ass"), q("ASS")},
         {q("ssa"), q("SSA")}, {q("webvtt"), q("WebVTT")}, {q("mov_text"), q("MP4 text")}, {q("pgssub"), q("PGS")}, {q("dvdsub"), q("VobSub")}, {q("dvd_subtitle"), q("VobSub")}, {q("hdmv_pgs_subtitle"), q("PGS")}};
     const QString c = codec.toLower();
     if (c.startsWith(QLatin1String("pcm"))) return q("PCM");

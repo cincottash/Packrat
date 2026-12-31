@@ -4,6 +4,7 @@
 #include "Asks.h"
 #include "Dashboard.h"
 #include "FilesChrome.h"
+#include "Jobs.h"
 #include "ListTable.h"
 #include "MenuHelp.h"
 #include "Notice.h"
@@ -428,6 +429,7 @@ SpacePage::SpacePage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_con
 
     m_tick.setInterval(250);
     connect(&m_tick, &QTimer::timeout, this, &SpacePage::showTop);
+    connect(&m_tick, &QTimer::timeout, this, &SpacePage::reportJob);
     m_ageTimer.setInterval(20000);
     connect(&m_ageTimer, &QTimer::timeout, this, &SpacePage::showTop);
     m_ageTimer.start();
@@ -602,7 +604,7 @@ void SpacePage::makeBoards()
                           m_filter = new SearchBox;
                           m_filter->setPlaceholderText(QStringLiteral("Filter by Name or Folder"));
                           m_filter->setToolTip(QStringLiteral("Only files whose name, or a folder around them, has these words. Esc clears it."));
-                          m_filter->setKeyHint(QStringLiteral("Ctrl+K"));
+                          m_filter->setKeyHint(QStringLiteral("Ctrl+F"));
                           m_filter->installEventFilter(this);
                           auto* only = new QLabel(QStringLiteral("Only"));
                           only->setObjectName(QStringLiteral("muted"));
@@ -884,6 +886,18 @@ void SpacePage::choosePlace(const QString& path, const QString& title)
     showAll();
 }
 
+void SpacePage::showDrive(const QString& name, const QString& folder, const QString& title)
+{
+    if (isBusy() || m_sample) return;                 // what runs goes on: the page shows it
+    const int i = m_servers->findData(name);
+    if (i < 0) return;
+    if (i != m_servers->currentIndex()) {
+        m_servers->setCurrentIndex(i);
+        emit m_servers->activated(i);
+    }
+    choosePlace(folder, title);
+}
+
 void SpacePage::fillPlaces()
 {
     const QSignalBlocker quiet(m_places);
@@ -946,6 +960,7 @@ void SpacePage::scan()
     m_found = std::make_shared<std::atomic<qint64>>(0);
     m_since.start();
     m_tick.start();
+    reportJob();
     showAll();
     emit statusChanged();
     m_conn->clearStop();
@@ -1009,6 +1024,28 @@ void SpacePage::scan()
     }, [this](const Scan& r) { scanned(r); });
 }
 
+// The place can't be changed while it is scanned. How many files there are is known at its end only: no share.
+void SpacePage::reportJob()
+{
+    if (!m_scanning || !server()) return;
+    const Place what = place();
+    const QString name = server()->name;
+    Jobs::Job j;
+    j.id = QStringLiteral("space/%1/%2").arg(name, what.path);
+    j.page = key();
+    j.icon = QStringLiteral("space");
+    j.title = QStringLiteral("What Takes Up Space");
+    j.detail = QStringLiteral("Scanning %1").arg(what.path == kWhole ? name : what.title);
+    if (*m_found > 0) j.detail += QStringLiteral(", %1").arg(fmt::countOf(*m_found, QStringLiteral("file"), QStringLiteral("files")));
+    j.stop = [this] { stopScan(); };
+    j.stopTip = QStringLiteral("Stop. The last scan stays as it is.");
+    j.again = [this, name, path = what.path] {
+        emit Jobs::it()->wanted(key(), QString(), QString());
+        if (server() && server()->name == name && place().path == path) scan();
+    };
+    Jobs::it()->set(this, j);
+}
+
 void SpacePage::stopScan()
 {
     if (!m_scanning || !m_stopScan) return;
@@ -1035,6 +1072,10 @@ void SpacePage::scanned(const Scan& r)
         m_open = false;
     }
     const QString before = m_tree ? QStringLiteral(" What is shown is from the scan before.") : QString();
+    const QString job = server() ? QStringLiteral("space/%1/%2").arg(server()->name, place().path) : QString();
+    if (r.stopped) Jobs::it()->drop(job);
+    else if (!r.tree) Jobs::it()->failed(job, r.lost ? QStringLiteral("The connection was lost during the scan.") : r.error, QStringLiteral("The scan of %1 didn't work").arg(place().path == kWhole && server() ? server()->name : place().title));
+    else Jobs::it()->done(job, QStringLiteral("%1 scanned, %2").arg(place().path == kWhole && server() ? server()->name : r.tree->about().title, fmt::countOf(r.tree->root().files, QStringLiteral("file"), QStringLiteral("files"))));
     if (r.stopped) {
         tell(QStringLiteral("The scan was stopped.") + before);
     } else if (!r.tree) {

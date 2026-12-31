@@ -934,7 +934,7 @@ public:
                 {.type = Field::Switch, .key = q("QuickConnectAvailable"), .title = q("Quick Connect"), .note = q("Signing in with six digits instead of a password.")},
                 pick("LogFileRetentionDays", "Keep Logs For", {1, 3, 7, 14, 30, 90}, days),
                 // (For ever is "nothing" to Jellyfin. Its 0 would delete all of the activity.)
-                pick("ActivityLogRetentionDays", "Keep the Activity For", {7, 30, 90, 365}, days, "", {{q("Ever"), QString()}}),
+                pick("ActivityLogRetentionDays", "Keep the Activity For", {7, 30, 90, 365}, days, "", {{q("No Limit"), QString()}}),
             });
             languages(f, q("PreferredMetadataLanguage"), q("MetadataCountryCode"));
             m_c.get(q("/Localization/Options"), {}, [f = QPointer<Form>(f)](const P::Answer& a) { if (f) f->setChoices(q("UICulture"), codes(a.json().array(), "Name", "Value")); });

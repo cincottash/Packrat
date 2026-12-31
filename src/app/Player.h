@@ -48,8 +48,10 @@ public:
 
     void again();                                             // Play Again, Try Again
     void toggle();                                            // pause, go on
+    void setPaused(bool on);
     void skip(double seconds);
     void seek(double at, bool exact = true);
+    void goTo(double at);                                     // to a chapter: also when it couldn't be played, that's one more try
     void next(const QString& id = {});
     double at() const;
     double length() const;

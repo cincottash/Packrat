@@ -1,9 +1,11 @@
 #include "OverviewPage.h"
 
+#include "Alerts.h"
 #include "AppData.h"
 #include "ReadOnly.h"
 #include "DashParts.h"
 #include "Dashboard.h"
+#include "HealthView.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "Notice.h"
@@ -20,9 +22,12 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QStackedWidget>
 #include <QStyle>
+#include <QTabBar>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -78,7 +83,29 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_saveTimer.setInterval(400);
     connect(&m_saveTimer, &QTimer::timeout, this, [this] { m_s.save(appdata::settingsFile()); });
 
-    auto* b = new QVBoxLayout(this);
+    auto* all = new QVBoxLayout(this);
+    all->setContentsMargins(0, 0, 0, 0);
+    all->setSpacing(0);
+    m_tabs = new QTabBar;
+    m_tabs->setDrawBase(false);
+    m_tabs->setExpanding(false);
+    m_tabs->setUsesScrollButtons(true);
+    m_tabs->setElideMode(Qt::ElideNone);
+    m_tabs->addTab(QStringLiteral("Dashboard"));
+    m_tabs->addTab(QStringLiteral("Health and Alerts"));
+    m_health = new HealthView(s, this);
+    auto* tabs = new QHBoxLayout;
+    tabs->setContentsMargins(12, 10, 12, 0);
+    tabs->addWidget(m_tabs, 1);
+    tabs->addWidget(m_health->chooser());
+    all->addLayout(tabs);
+    m_stack = new QStackedWidget;
+    all->addWidget(m_stack, 1);
+    auto* first = new QWidget;
+    m_stack->addWidget(first);
+    m_stack->addWidget(m_health);
+
+    auto* b = new QVBoxLayout(first);
     b->setContentsMargins(12, 12, 12, 12);
     b->setSpacing(10);
 
@@ -157,7 +184,7 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
 
     m_board = new Dashboard(s, QStringLiteral("overview"));
     m_board->grid()->setWidens(true);
-    m_board->grid()->setRowHeights(64, 96);   // two rows hold four lines: in a small window the page scrolls, not each card
+    m_board->grid()->setRowHeights(78, 96);   // two rows hold four lines: in a small window the page scrolls, not each card
     addCards();
     m_board->start();
     b->addWidget(m_board, 1);
@@ -188,6 +215,14 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_menu->addAction(QStringLiteral("&Disconnect"), this, &OverviewPage::disconnectNow);
     connect(m_menu, &QMenu::aboutToShow, this, [this] {
         const QList<QAction*> a = m_menu->actions();
+        if (tab() == HealthTab) {                     // its cards are moved, not chosen; and F5 is Look Now
+            const Alerts* al = Alerts::it();
+            a.at(1)->setText(QStringLiteral("C&ustomize Cards"));
+            menus::setAvailable(a.at(0), al->isOn() && al->watchedServers() > 0 && !al->isLooking(), al->isLooking() ? QStringLiteral("A look is under way.") : QStringLiteral("No server is watched."), QStringLiteral("Asks the watched servers now."));
+            const QString there = QStringLiteral("That is for the Dashboard tab.");
+            for (const int i : {1, 3, 4}) menus::setAvailable(a.at(i), false, there);
+            return;
+        }
         a.at(1)->setText(m_board->customizing() ? QStringLiteral("Done C&ustomizing") : QStringLiteral("C&ustomize Cards"));
         const bool board = m_board->isVisibleTo(this);
         menus::setAvailable(a.at(0), m_connectedHere, QStringLiteral("Connect to the server first."));
@@ -221,7 +256,37 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
         if (isVisible()) connectNow(true);
         else showAll();
     });
+    const auto open = [this](int i) {
+        m_stack->setCurrentIndex(i);
+        m_health->chooser()->setVisible(i == HealthTab);
+    };
+    m_tabs->setCurrentIndex(s.overviewTab == QLatin1String("health") ? HealthTab : DashboardTab);
+    open(m_tabs->currentIndex());
+    connect(m_tabs, &QTabBar::currentChanged, this, [this, open](int i) {
+        untell();
+        open(i);
+        m_s.overviewTab = i == HealthTab ? QStringLiteral("health") : QStringLiteral("dashboard");
+        saveSettingsSoon();
+        lookAtServer();
+        emit statusChanged();
+    });
+    connect(m_health, &HealthView::changed, this, &OverviewPage::saveSettingsSoon);
+    connect(m_health, &HealthView::serverEdited, this, &OverviewPage::serverEdited);
+    connect(m_health, &HealthView::serversWanted, this, &OverviewPage::serversWanted);
+    connect(m_health, &HealthView::pageWanted, this, &OverviewPage::pageWanted);
+    connect(m_health, &HealthView::guideWanted, this, &OverviewPage::guideWanted);
+    connect(m_health, &HealthView::consoleWanted, this, &OverviewPage::consoleOnWanted);
+    connect(m_health, &HealthView::spaceWanted, this, &OverviewPage::spaceWanted);
+    connect(m_health, &HealthView::dashboardWanted, this, [this](const QString& name) {
+        showTab(DashboardTab);
+        const int i = m_servers->findData(name);
+        if (i < 0 || i == m_servers->currentIndex()) return;
+        m_servers->setCurrentIndex(i);
+        emit m_servers->activated(i);
+    });
+    connect(Alerts::it(), &Alerts::changed, this, &OverviewPage::alertsChanged);
     serversChanged();
+    alertsChanged();
 }
 
 OverviewPage::~OverviewPage()
@@ -346,6 +411,7 @@ const core::SshProfile* OverviewPage::server() const
 
 void OverviewPage::serversChanged()
 {
+    Alerts::it()->serversChanged();
     const QSignalBlocker quiet(m_servers);
     m_servers->clear();
     for (const core::SshProfile& p : m_s.servers) m_servers->addItem(p.name, p.name);
@@ -497,6 +563,7 @@ void OverviewPage::take(const Sample& s)
 void OverviewPage::refresh()
 {
     if (m_sample) return;
+    if (tab() == HealthTab) return Alerts::it()->lookNow();
     if (!m_connectedHere) return connectNow();
     m_refreshing = true;
     askFacts();
@@ -549,7 +616,7 @@ void OverviewPage::showHead()
     const bool there = m_facts.ok && (m_connectedHere || m_sample);
     const core::SshProfile* p = server();
     m_name->setText(p ? p->name : QStringLiteral("No Server"));
-    setTone(m_dot, m_connecting ? QStringLiteral("warn") : there ? (m_error.isEmpty() ? QStringLiteral("ok") : QStringLiteral("warn")) : QString());
+    setTone(m_dot, m_connecting ? QStringLiteral("busy") : there ? (m_error.isEmpty() ? QStringLiteral("ok") : QStringLiteral("warn")) : QString());
     QStringList about;
     if (there) {
         QString system = m_facts.system;
@@ -652,7 +719,7 @@ void OverviewPage::showCards()
             l << Row{.name = all.at(i).name, .text = degrees(all.at(i).celsius), .tone = heatTone(all.at(i).celsius)};
         }
         const bool rows = part("temperature", q("others"));
-        m_heat->setNumber(all.isEmpty() ? (now.ok ? QStringLiteral("Unknown") : none) : degrees(all.first().celsius), all.isEmpty() ? QString() : all.first().name, all.isEmpty() ? QString() : heatTone(all.first().celsius));
+        m_heat->setNumber(all.isEmpty() ? (now.ok ? QStringLiteral("Unknown") : none) : degrees(all.first().celsius), all.isEmpty() ? QString() : all.first().name, all.isEmpty() ? q("muted") : heatTone(all.first().celsius));
         m_heat->setToolTip(all.isEmpty() ? QStringLiteral("This server's sensors don't say.") : others.join(QLatin1Char('\n')));
         if (m_heatRows) m_heatRows->setRows(rows ? l : QList<Row>());
     }
@@ -687,7 +754,7 @@ void OverviewPage::showCards()
     }
     if (m_updateNumber) {
         const int n = m_facts.updates;
-        m_updateNumber->setNumber(n < 0 ? QStringLiteral("Unknown") : n == 0 ? QStringLiteral("None") : core::fmt::count(n), n > 0 ? (n == 1 ? QStringLiteral("update waiting") : QStringLiteral("updates waiting")) : n == 0 ? QStringLiteral("It's up to date.") : QStringLiteral("This system doesn't say."));
+        m_updateNumber->setNumber(n < 0 ? QStringLiteral("Unknown") : n == 0 ? QStringLiteral("None") : core::fmt::count(n), n > 0 ? (n == 1 ? QStringLiteral("update waiting") : QStringLiteral("updates waiting")) : n == 0 ? QStringLiteral("It's up to date.") : QStringLiteral("This system doesn't say."), n < 0 ? q("muted") : QString());
         QList<Row> l;
         if (m_facts.securityUpdates > 0) l << Row{.name = q("For Security"), .text = core::fmt::count(m_facts.securityUpdates)};
         if (m_facts.restartNeeded) l << Row{.name = q("Restart"), .text = q("Needed"), .tone = q("warn")};
@@ -804,27 +871,86 @@ void OverviewPage::showCards()
     }
 }
 
-void OverviewPage::resetView() { m_board->resetView(); }
+void OverviewPage::resetView()
+{
+    m_board->resetView();
+    m_health->resetView();
+}
 
 void OverviewPage::unitsChanged() { showCards(); }
 
 void OverviewPage::log(const QString& text, bool)
 {
-    m_about->setText(text);
+    if (tab() == DashboardTab) m_about->setText(text);
+}
+
+OverviewPage::Tab OverviewPage::tab() const { return Tab(m_tabs->currentIndex()); }
+
+void OverviewPage::showTab(Tab t) { m_tabs->setCurrentIndex(t); }
+
+QString OverviewPage::badge() const
+{
+    const Alerts* a = Alerts::it();
+    const qsizetype n = a->isOn() ? a->open().size() : 0;
+    return n ? QString::number(n) : QString();
+}
+
+// The state while there is no alert, and its tone.
+QPair<QString, QString> OverviewPage::watchText() const
+{
+    const Alerts* a = Alerts::it();
+    if (!a->isOn() || !a->watchedServers()) return {QStringLiteral("● Not Watching"), QStringLiteral("idle")};
+    for (const Alerts::Server& s : a->servers())
+        if (s.watched && (s.reach == Alerts::Reach::Silent || s.reach == Alerts::Reach::NeedsYou)) return {QStringLiteral("● Not Reached"), QStringLiteral("warn")};
+    if (!a->lastLook().isValid()) return {QStringLiteral("● Looking"), QStringLiteral("busy")};
+    return {QStringLiteral("● All Well"), QStringLiteral("ok")};
+}
+
+void OverviewPage::alertsChanged()
+{
+    const QString n = badge();
+    m_tabs->setTabText(HealthTab, n.isEmpty() ? QStringLiteral("Health and Alerts") : QStringLiteral("Health and Alerts ") + n);
+    const QString now = n + statusText() + statusTone();
+    if (now == m_told) return;
+    m_told = now;
+    emit badgeChanged();
+    emit statusChanged();
 }
 
 QString OverviewPage::statusText() const
 {
+    if (const QString n = badge(); !n.isEmpty()) return n == QLatin1String("1") ? QStringLiteral("● 1 Alert") : QStringLiteral("● %1 Alerts").arg(n);
+    if (tab() == HealthTab) return watchText().first;
     if (m_connecting) return QStringLiteral("● Connecting");
     if (!m_connectedHere && !m_sample) return server() ? QStringLiteral("● Not Connected") : QStringLiteral("● No Server");
     return QStringLiteral("● Connected");
 }
 
-QString OverviewPage::statusTone() const { return m_connecting ? QStringLiteral("busy") : m_connectedHere || m_sample ? (m_error.isEmpty() ? QStringLiteral("ok") : QStringLiteral("warn")) : QStringLiteral("idle"); }
+QString OverviewPage::statusTone() const
+{
+    if (!badge().isEmpty()) {
+        const QList<core::health::Alert> open = Alerts::it()->open();
+        return std::any_of(open.cbegin(), open.cend(), [](const core::health::Alert& a) { return a.f.bad; }) ? QStringLiteral("err") : QStringLiteral("warn");
+    }
+    if (tab() == HealthTab) return watchText().second;
+    return m_connecting ? QStringLiteral("busy") : m_connectedHere || m_sample ? (m_error.isEmpty() ? QStringLiteral("ok") : QStringLiteral("warn")) : QStringLiteral("idle");
+}
 
 void OverviewPage::showEvent(QShowEvent* e)
 {
     Page::showEvent(e);
+    lookAtServer();
+}
+
+// While the dashboard is looked at. (Health and Alerts has its own way to ask, and shows none of this.)
+void OverviewPage::lookAtServer()
+{
+    if (!isVisible() || tab() != DashboardTab) {
+        m_factsTimer.stop();
+        m_sampleTimer.stop();
+        m_ownTimer.stop();
+        return;
+    }
     m_ownTimer.start();
     if (m_sample) return;
     if (m_connectedHere) {

@@ -6,6 +6,7 @@
 #pragma once
 
 #include "JellyfinClient.h"
+#include "GoSource.h"
 #include "Page.h"
 #include "Player.h"
 
@@ -71,7 +72,7 @@ private:
     bool m_waits = false;                                         // for the code to be typed somewhere else
 };
 
-class JellyfinPage : public Page {
+class JellyfinPage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit JellyfinPage(Settings& s, QWidget* parent = nullptr);
@@ -80,6 +81,9 @@ public:
     QString key() const override { return QStringLiteral("jellyfin"); }
     QString title() const override { return QStringLiteral("Jellyfin"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
+    QString goMissing() const override;
+    void goOpened() override;
     QString statusText() const override;
     QString statusTone() const override;
     bool hasCards() const override { return true; }               // also before the first of them is made
@@ -171,5 +175,14 @@ private:
     QString m_homeOf, m_menuOf;                                   // the libraries Home and the menu were made for
     QTimer m_saveTimer, m_tick, m_typed;
     QElapsedTimer m_sessionsAsked, m_countsAsked;
+    // The films and shows by name, for Go to Anything.
+    struct GoFilm {
+        QString id, name, title, path;                            // title: with its year
+        int year = 0;
+        bool show = false;
+    };
+    void askGoFilms(int from);
+    QList<GoFilm> m_goFilms, m_goComing;
+    QElapsedTimer m_goAsked;
     bool m_sample = false;
 };

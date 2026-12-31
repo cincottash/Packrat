@@ -4,9 +4,11 @@
 #include "AppData.h"
 #include "Asks.h"
 #include "Cards.h"
+#include "ChannelChecksDialog.h"
 #include "Choices.h"
 #include "FileDialogs.h"
 #include "FileViews.h"
+#include "Jobs.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "PageTable.h"
@@ -14,6 +16,7 @@
 #include "ProgressCell.h"
 #include "SteadyText.h"
 #include "Tools.h"
+#include "core/CheckTimes.h"
 #include "core/Folders.h"
 #include "core/Nfo.h"
 #include "core/YtDlpEngine.h"
@@ -143,7 +146,8 @@ public:
         QFont bf = o.font;
         bf.setBold(true);
         const QFontMetrics bfm(bf);
-        const int badgeW = badge.isEmpty() ? 0 : bfm.horizontalAdvance(badge) + 16;
+        const bool sign = badge == QStringLiteral("✓");       // (drawn: a letter of another font stood in it)
+        const int badgeW = badge.isEmpty() ? 0 : (sign ? 13 : bfm.horizontalAdvance(badge)) + 16;
         const QRect textR = r.adjusted(10, 6, -(12 + badgeW), -6);
         p->setFont(bf);
         p->setPen(text);
@@ -172,7 +176,8 @@ public:
             p->drawRoundedRect(b, b.height() / 2.0, b.height() / 2.0);
             p->setFont(bf);
             p->setPen(fg);
-            p->drawText(b, Qt::AlignCenter, badge);
+            if (sign) icons::paint(p, QStringLiteral("check"), QRectF(b.center().x() - 6, b.center().y() - 6, 13, 13), fg);
+            else p->drawText(b, Qt::AlignCenter, badge);
             Q_UNUSED(tone);
         }
         p->restore();
@@ -251,16 +256,9 @@ YouTubePage::YouTubePage(Settings& s, core::Engine* engine, Tools* tools, QWidge
     connect(m_cards, &Cards::toggled, this, [this](const QString& t, bool open) { if (t == kActivity) emit activityToggled(open); });
     m_uiTimer.setInterval(400);
     connect(&m_uiTimer, &QTimer::timeout, this, &YouTubePage::updateProgress);
-    connect(&m_autoCheckTimer, &QTimer::timeout, this, [this] {
-        QList<int> all;
-        for (int i = 0; i < m_channels.size(); ++i) all << i;
-        if (!all.isEmpty()) {
-            log(QStringLiteral("Checking every channel for new videos (every %1).")
-                    .arg(core::fmt::countOf(m_s.autoCheckHours, QStringLiteral("hour"), QStringLiteral("hours"))));
-            m_startAfterCheck = m_queue->state() == core::DownloadQueue::State::Idle;
-            checkChannels(all);
-        }
-    });
+    connect(&m_autoCheckTimer, &QTimer::timeout, this, &YouTubePage::checkAsInSettings);
+    m_dueTimer.setInterval(20000);
+    connect(&m_dueTimer, &QTimer::timeout, this, &YouTubePage::checkWhatIsDue);
 
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);
@@ -362,6 +360,7 @@ YouTubePage::YouTubePage(Settings& s, core::Engine* engine, Tools* tools, QWidge
 
     applyLook();
     if (m_s.autoCheck) m_autoCheckTimer.start(m_s.autoCheckHours * 3600 * 1000);
+    m_dueTimer.start();
 
     if (engine->isSample())
         log(QStringLiteral("Sample channels: they're made up and downloads are simulated. Nothing is downloaded and "
@@ -862,6 +861,8 @@ void YouTubePage::buildMenus()
     });
     checkOne->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_F5));
     m_channelActions << checkOne;
+    QAction* times = chan->addAction(QStringLiteral("&Automatic Checks of Channels…"), this, &YouTubePage::openChecks);
+    connect(chan, &QMenu::aboutToShow, this, [this, times] { menus::setAvailable(times, !m_channels.isEmpty(), QStringLiteral("Add a channel first.")); });
     mirror(chan, QStringLiteral("&Refresh From Disk"), [this] { return m_diskBtn; }, QKeySequence(Qt::CTRL | Qt::Key_R));
     chan->addSeparator();
     m_channelFolderAct = chan->addAction(QStringLiteral("Open Channel &Folder"), this, [this] {
@@ -1124,6 +1125,27 @@ void YouTubePage::selectChannel(int index)
     showChannel();
 }
 
+void YouTubePage::goToVideo(const QString& channel, const QString& id)
+{
+    for (int i = 0; i < int(m_channels.size()); ++i)
+        if (m_channels[size_t(i)]->id == channel) selectChannel(i);
+    for (const bool all : {false, true}) {
+        if (all) {                                         // the search or the Uploaded box leaves it out
+            m_search->clear();
+            m_rangeCombo->setCurrentIndex(0);
+        }
+        for (int r = 0; r < m_filter->rowCount(); ++r) {
+            const Video* v = m_model->videoAt(m_filter->mapToSource(m_filter->index(r, 0)).row());
+            if (!v || v->id != id) continue;
+            m_table->selectionModel()->setCurrentIndex(m_filter->index(r, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            m_table->scrollTo(m_filter->index(r, 0), QAbstractItemView::PositionAtCenter);
+            m_table->setFocus();
+            return;
+        }
+    }
+    tell(QStringLiteral("It isn't in the list any more."), QStringLiteral("warn"));
+}
+
 void YouTubePage::refreshChannelList()
 {
     if (!m_channelList) return;
@@ -1353,6 +1375,9 @@ void YouTubePage::addChannel()
         m_addNote->style()->unpolish(m_addNote);
         m_addNote->style()->polish(m_addNote);
         m_addNote->show();
+        QTimer::singleShot(10000, m_addNote, [this, text] {     // with nothing in the field there is nothing left to say
+            if (m_urlEdit->text().trimmed().isEmpty() && m_addNote->text() == text) m_addNote->hide();
+        });
     };
     if (pasted.isEmpty()) {
         showNote(QStringLiteral("Paste a channel's link first, such as youtube.com/@name."), QStringLiteral("err"));
@@ -1416,6 +1441,7 @@ void YouTubePage::onLookedUp(const QString& url, const core::Channel& found)
                 .arg(c->name, core::fmt::countOf(existing, QStringLiteral("video"), QStringLiteral("videos"))));
     m_channels << c;
     refreshChannelList();
+    m_search->clear();                                        // (what was looked for in another channel's titles)
     selectChannel(int(m_channels.size()) - 1);
     updateButtons();
     updateProgress();
@@ -1489,11 +1515,16 @@ void YouTubePage::onChecked(const QString& channelId, const core::Channel& fresh
         if (!fresh.description.isEmpty()) c->description = fresh.description;
         if (!fresh.avatarUrl.isEmpty()) c->avatarUrl = fresh.avatarUrl;
         if (!fresh.bannerUrl.isEmpty()) c->bannerUrl = fresh.bannerUrl;
+        const QStringList since = c->newVideos == core::NewVideos::Download ? core::sinceLastCheck(*c, fresh.videos) : QStringList();
         const core::MergeResult r = core::mergeUploads(*c, fresh.videos, true);
+        for (const QString& id : since)
+            if (const Video* v = c->find(id); v && c->wants(*v) && !c->toLoad.contains(id)) c->toLoad << id;
+        c->lastFound = r.added;
+        m_checkAgain.remove(channelId);
         ++m_checked;
         m_checkAdded += r.added;
         const int found = m_engine->isSample() ? 0 : core::findExisting(*c);
-        c->lastChecked = QDateTime::currentDateTime();
+        c->lastChecked = m_clock ? m_clock() : QDateTime::currentDateTime();
         if (shown) {
             m_model->refresh();
             updateSummary();
@@ -1522,6 +1553,7 @@ void YouTubePage::onCheckFailed(const QString& channelId, const QString& reason)
     m_checking.remove(channelId);
     const Channel* c = channelById(channelId);
     m_checkFailed << (c ? c->name : channelId);
+    m_checkAgain.insert(channelId, (m_clock ? m_clock() : QDateTime::currentDateTime()).addSecs(1800));
     logBad(QStringLiteral("Couldn't check %1: %2").arg(m_checkFailed.last(), reason));
     refreshChannelList();
     updateButtons();
@@ -1539,10 +1571,115 @@ void YouTubePage::checkEnded()
         else if (m_checked == 0) tell(QStringLiteral("Couldn't check %1. Activity says why.").arg(listed(m_checkFailed)), QStringLiteral("err"));
         else tell(QStringLiteral("%1%2. Couldn't check %3: Activity says why.").arg(found, where, listed(m_checkFailed)), QStringLiteral("warn"));
     }
-    if (m_startAfterCheck) {
-        m_startAfterCheck = false;
-        startDownload();
+    if (std::exchange(m_startAfterCheck, false)) {
+        // What is ticked, as ever; but not of a channel whose new videos are only to be ticked.
+        const bool some = !m_headless && std::any_of(m_channels.cbegin(), m_channels.cend(), [](const auto& c) { return c->newVideos == core::NewVideos::Tick; });
+        if (!some) startDownload();
+        else {
+            QSet<QString> ids;
+            for (const auto& c : std::as_const(m_channels))
+                if (c->newVideos != core::NewVideos::Tick)
+                    for (const Video& v : std::as_const(c->videos))
+                        if (c->wants(v)) ids << v.id;
+            m_again.clear();
+            m_sameJob = false;
+            if (!ids.isEmpty()) startOnly(ids);
+        }
     }
+    loadNew();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Automatic Checks of Channels
+
+void YouTubePage::checkAsInSettings()
+{
+    QList<int> all;                        // (those with a time of their own, or By Hand, aren't meant)
+    for (int i = 0; i < m_channels.size(); ++i)
+        if (m_channels.at(i)->checkPlan.isEmpty()) all << i;
+    if (all.isEmpty()) return;
+    log(QStringLiteral("Checking %1 for new videos (every %2).")
+            .arg(all.size() == m_channels.size() ? QStringLiteral("every channel") : core::fmt::countOf(all.size(), QStringLiteral("channel"), QStringLiteral("channels")),
+                 core::fmt::countOf(m_s.autoCheckHours, QStringLiteral("hour"), QStringLiteral("hours"))));
+    m_startAfterCheck = m_queue->state() == core::DownloadQueue::State::Idle;
+    checkChannels(all);
+}
+
+void YouTubePage::checkWhatIsDue()
+{
+    if (m_headless) return;
+    const QDateTime now = m_clock ? m_clock() : QDateTime::currentDateTime();
+    QList<int> due;
+    QStringList names;
+    for (int i = 0; i < m_channels.size(); ++i) {
+        const Channel& c = *m_channels.at(i);
+        if (c.checkPlan.isEmpty() || m_checking.contains(c.id) || m_checkAgain.value(c.id, now) > now) continue;
+        if (!core::times::isDue(core::times::Plan::of(c.checkPlan), c.lastChecked, c.checkSince, now)) continue;
+        due << i;
+        names << c.name;
+    }
+    if (!due.isEmpty()) {
+        log(QStringLiteral("Time for an automatic check: %1.").arg(names.size() > 5 ? core::fmt::countOf(names.size(), QStringLiteral("channel"), QStringLiteral("channels")) : listed(names)));
+        checkChannels(due);
+    } else if (m_checking.isEmpty()) {
+        loadNew();                         // (what the last run of the app found and didn't finish)
+    }
+}
+
+bool YouTubePage::loadNew()
+{
+    if (m_headless || m_preparing || m_queue->state() != core::DownloadQueue::State::Idle) return false;   // (again when that is done)
+    QSet<QString> ids;
+    bool other = false;
+    for (const auto& c : std::as_const(m_channels)) {
+        if (c->toLoad.isEmpty()) continue;
+        // Unticked meanwhile, left out by Include, downloaded, or it failed: not any more.
+        other |= c->toLoad.removeIf([&](const QString& id) {
+            const Video* v = c->find(id);
+            return !v || !c->wants(*v) || v->status == Status::Failed;
+        }) > 0;
+        if (canSaveTo(*c)) ids.unite(QSet<QString>(c->toLoad.cbegin(), c->toLoad.cend()));
+    }
+    if (other) saveChannelsSoon();
+    if (ids.isEmpty()) return false;
+    m_again.clear();
+    m_sameJob = false;
+    startOnly(ids);
+    return true;
+}
+
+void YouTubePage::openChecks()
+{
+    if (m_channels.isEmpty()) return;
+    const QDateTime now = m_clock ? m_clock() : QDateTime::currentDateTime();
+    QPointer<ChannelChecksDialog> d = new ChannelChecksDialog(channels(), m_s, now, window());
+    const bool save = d->exec() == QDialog::Accepted;
+    if (!d) return;
+    const QList<ChannelChecksDialog::Row> rows = d->rows();
+    d->deleteLater();
+    if (!save) return;
+    int changed = 0;
+    for (const ChannelChecksDialog::Row& r : rows) {
+        Channel* c = channelById(r.id);
+        if (!c) continue;                  // (removed meanwhile)
+        const QString plan = r.plan.text();
+        // With a time of its own the window says Only Tick, so that is what counts: also when Settings' check of the others downloads what is ticked.
+        const core::NewVideos news = !plan.isEmpty() && r.news == core::NewVideos::AsBefore ? core::NewVideos::Tick : r.news;
+        if (plan == c->checkPlan && news == c->newVideos) continue;
+        ++changed;
+        if (plan != c->checkPlan) {
+            c->checkPlan = plan;
+            c->checkSince = plan.isEmpty() ? QDateTime() : now;
+            m_checkAgain.remove(c->id);
+        }
+        if (news != core::NewVideos::Download) c->toLoad.clear();
+        c->newVideos = news;
+        const QString then = news == core::NewVideos::Download ? QStringLiteral(" What it finds is downloaded.") : news == core::NewVideos::Tick ? QStringLiteral(" What it finds is only ticked.") : QString();
+        log(QStringLiteral("Automatic check of %1: %2.").arg(c->name, core::times::label(r.plan)) + then);
+    }
+    if (changed == 0) return;
+    saveChannelsSoon();
+    tell(QStringLiteral("Saved for %1.").arg(changed == 1 ? QStringLiteral("one channel") : QStringLiteral("%1 channels").arg(changed)), QStringLiteral("ok"));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1754,6 +1891,7 @@ void YouTubePage::channelMenu(const QPoint& pos)
         checkChannels({i});
     });
     menus::setAvailable(check, !m_checking.contains(c->id), QStringLiteral("This channel is being checked."));
+    m.addAction(QStringLiteral("Automatic Checks of Channels…"), this, &YouTubePage::openChecks);
     m.addSeparator();
     const QString why = whyNoFolder(c);
     QAction* folder = m.addAction(QStringLiteral("Open Channel Folder"), this, [this, c] {
@@ -1774,6 +1912,7 @@ void YouTubePage::channelMenu(const QPoint& pos)
     // The Tools menu's own command (its Delete key shown, and changeable with a right-click).
     m.addAction(m_removeAct);
     menus::setAvailable(m_removeAct, m_queue->state() == core::DownloadQueue::State::Idle, QStringLiteral("Stop the download first."));
+    menus::giveIcons(&m);
     m.exec(m_channelList->viewport()->mapToGlobal(pos));
     menus::setAvailable(m_removeAct, true, QString());
 }
@@ -1951,6 +2090,7 @@ void YouTubePage::videoMenu(const QPoint& pos)
         openFolder(f.isEmpty() ? QString() : QFileInfo(f).absolutePath());
     });
     menus::setAvailable(show, first->status == Status::Done && !first->file.isEmpty(), QStringLiteral("Not downloaded yet."));
+    menus::giveIcons(&m);
     m.exec(m_table->viewport()->mapToGlobal(pos));
     m_copyLinksAct->setText(QStringLiteral("&Copy Video Links"));
 }
@@ -2205,6 +2345,7 @@ void YouTubePage::startDownload()
 {
     if (m_preparing) return;   // (for the videos asked for before)
     m_again.clear();
+    m_sameJob = false;
     startOnly({});
 }
 
@@ -2298,6 +2439,14 @@ void YouTubePage::beginDownload()
                      for (const core::Job& j : jobs) b += j.bytes;
                      return b;
                  }(), m_s.dataUnit)));
+    QStringList names;
+    for (const core::Job& j : std::as_const(jobs))
+        if (!names.contains(j.channelName)) names << j.channelName;
+    if (!std::exchange(m_sameJob, false) || m_jobId.isEmpty()) m_jobId = QStringLiteral("youtube/") + QString::number(QDateTime::currentMSecsSinceEpoch(), 36);
+    m_jobTitle = jobs.size() == 1    ? jobs.first().title
+                 : names.size() == 1 ? QStringLiteral("%1, %2").arg(names.first(), few(jobs.size()))
+                                     : QStringLiteral("%1 of %2 channels").arg(few(jobs.size()), core::fmt::count(names.size()));
+    m_jobOf = jobs.size() == 1 ? names.first() : QString();
     m_queue->start(jobs);
     m_uiTimer.start();
     updateButtons();
@@ -2328,6 +2477,7 @@ void YouTubePage::pauseDownload()
 void YouTubePage::stopDownload()
 {
     if (m_queue->state() == core::DownloadQueue::State::Idle) return;
+    m_stoppedByHand = true;
     m_queue->stop();
 }
 
@@ -2349,6 +2499,7 @@ void YouTubePage::retryFailed()
     updateSummary();
     log(QStringLiteral("%1 to try again.").arg(core::fmt::countOf(ids.size(), QStringLiteral("failed video"), QStringLiteral("failed videos"))));
     m_again.clear();
+    m_sameJob = true;
     startOnly(ids);   // only these: what else is chosen waits for Start Download
 }
 
@@ -2366,6 +2517,7 @@ void YouTubePage::onJobFinished(const core::Job& job, const core::Outcome& o)
     m_model->setProgress(job.videoId, -1);
     if (Channel* c = channelById(job.channelId)) {
         core::applyOutcome(*c, job.videoId, o);
+        c->toLoad.removeAll(job.videoId);  // (it came, or was tried as often as Settings say)
         if (o.code == core::Outcome::Ok) writeChannelArt(*c);   // tvshow.nfo, poster and background, once
     }
     m_model->refreshVideo(job.videoId);
@@ -2380,6 +2532,11 @@ void YouTubePage::onJobFinished(const core::Job& job, const core::Outcome& o)
 void YouTubePage::onAllDone(bool stopped)
 {
     m_uiTimer.stop();
+    if (std::exchange(m_stoppedByHand, false) && stopped) {
+        bool any = false;                  // Stop means stop: what checks found stays ticked, and doesn't begin again by itself
+        for (const auto& c : std::as_const(m_channels)) any |= !std::exchange(c->toLoad, {}).isEmpty();
+        if (any) saveChannelsSoon();
+    }
     // Whatever didn't finish goes back to "to download" for the next Start.
     for (const auto& c : std::as_const(m_channels))
         for (Video& v : c->videos)
@@ -2391,6 +2548,17 @@ void YouTubePage::onAllDone(bool stopped)
     refreshChannelList();
     updateSummary();
     const int failed = m_queue->failedCount();
+    if (!m_headless) {
+        const QString id = m_jobId, size = core::fmt::size(m_queue->bytesDone(), m_s.dataUnit);
+        const int came = m_queue->finishedCount();
+        const bool one = came + failed == 1;
+        if (stopped) Jobs::it()->drop(id);
+        else if (failed == 0) Jobs::it()->done(id, one ? QStringLiteral("%1, %2").arg(m_jobOf, size) : QStringLiteral("%1, %2").arg(few(came), size),
+                                               one ? QStringLiteral("%1 is downloaded").arg(m_jobTitle) : QStringLiteral("%1 are downloaded").arg(few(came)));
+        else Jobs::it()->failed(id, one ? QStringLiteral("It couldn't be downloaded. Activity on the YouTube page says why.")
+                                        : QStringLiteral("%1 of %2 couldn't be downloaded. Activity on the YouTube page says why.").arg(core::fmt::count(failed), few(came + failed)),
+                                one ? QStringLiteral("%1 wasn't downloaded").arg(m_jobTitle) : QStringLiteral("%1 weren't downloaded").arg(failed == 1 ? QStringLiteral("Some videos") : few(failed)));
+    }
     const QString counts = QStringLiteral("%1 downloaded, %2 failed").arg(core::fmt::count(m_queue->finishedCount()), core::fmt::count(failed));
     m_lastRun = (stopped ? QStringLiteral("Download stopped: %1.") : QStringLiteral("Download finished: %1.")).arg(counts);
     if (stopped) {
@@ -2436,6 +2604,7 @@ void YouTubePage::onAllDone(bool stopped)
         QTimer::singleShot(3000, this, [this] { finishUnattended(m_queue->failedCount() > 0 ? 1 : 0); });
         return;
     }
+    if (!stopped && loadNew()) return;     // (found by a check while this ran)
     if (!stopped && m_s.afterDownload != QLatin1String("nothing")) afterDownload();
 }
 
@@ -2478,7 +2647,9 @@ void YouTubePage::afterDownload()
         log(QStringLiteral("Preview build: %1 would %2 now; nothing happens in this preview.").arg(QStringLiteral(APP_NAME), what));
         return;
     }
-    if (m_s.afterDownload == QLatin1String("quit")) window()->close();
+    if (m_s.afterDownload != QLatin1String("quit")) return;
+    window()->setProperty("quits", true);    // also when closing it would leave the app beside the clock
+    window()->close();
 }
 
 void YouTubePage::updateButtons()
@@ -2523,9 +2694,39 @@ void YouTubePage::updateButtons()
     emit badgeChanged();
 }
 
+void YouTubePage::reportJob()
+{
+    using State = core::DownloadQueue::State;
+    const State st = m_queue->state();
+    if (st == State::Idle || m_headless) return;     // (how it ended: onAllDone)
+    const bool paused = st == State::Paused;
+    Jobs::Job j;
+    j.id = m_jobId;
+    j.page = key();
+    j.icon = QStringLiteral("download");
+    j.title = m_jobTitle;
+    j.state = paused ? Jobs::State::Paused : Jobs::State::Running;
+    QStringList l{m_queue->total() == 1 ? m_jobOf
+                                        : QStringLiteral("%1 of %2 done").arg(core::fmt::count(qMin(m_queue->total(), m_queue->finishedCount() + m_queue->failedCount())), core::fmt::count(m_queue->total()))};
+    if (!paused && m_queue->speed() > 0) l << core::fmt::speed(m_queue->speed(), m_s.speedUnit);
+    j.detail = l.join(QStringLiteral(", "));
+    if (m_queue->bytesTotal() > 0) j.share = double(m_queue->bytesDone()) / double(m_queue->bytesTotal());
+    if (!paused) j.left = m_queue->secondsLeft();
+    j.pause = [this] { if (m_queue->state() == State::Running) pauseDownload(); };
+    j.resume = [this] { if (m_queue->state() == State::Paused) pauseDownload(); };
+    j.stop = [this] { stopDownload(); };
+    j.stopTip = QStringLiteral("Stop. What isn't downloaded yet stays chosen for the next download.");
+    j.again = [this, id = m_jobId] {
+        m_jobId = id;
+        retryFailed();
+    };
+    Jobs::it()->set(this, j);
+}
+
 void YouTubePage::updateProgress()
 {
     using State = core::DownloadQueue::State;
+    reportJob();
     const auto st = m_queue->state();
     const auto& work = m_queue->inWork();
     m_progLines->setRoom(qMax(m_queue->parallel(), int(work.size())));   // room for all of them from the start: the cards stay where they are
@@ -2584,7 +2785,7 @@ void YouTubePage::updateProgress()
     stats << (st == State::Running ? core::fmt::speed(m_queue->speed(), m_s.speedUnit) : QStringLiteral("Paused"));
     stats << QStringLiteral("%1 of %2 Done").arg(core::fmt::count(qMin(m_queue->total(), finished)), core::fmt::count(m_queue->total()));   // (several run at the same time)
     const qint64 secs = m_queue->secondsLeft();
-    if (secs >= 0) stats << QStringLiteral("Time Left: %1").arg(core::fmt::timeLeft(secs));
+    if (secs >= 0 && st == State::Running) stats << QStringLiteral("Time Left: %1").arg(core::fmt::timeLeft(secs));
     else if (st == State::Running) stats << QStringLiteral("Time Left: Measuring…");
     if (const QString then = afterWords(m_s.afterDownload); !then.isEmpty()) stats << QStringLiteral("then %1").arg(then);
     m_progStats->setParts(stats, {1});
@@ -2595,7 +2796,7 @@ void YouTubePage::updateProgress()
 // ---------------------------------------------------------------------------------------------------------------
 // Settings, view and the rest
 
-void YouTubePage::openSettings(int page)
+void YouTubePage::openSettings(int page, const QString& option)
 {
     SettingsDialog d(m_s, m_engine->isSample(), [this] {
         applyEngineOptions();
@@ -2608,6 +2809,7 @@ void YouTubePage::openSettings(int page)
         updateButtons();
     }, m_tools, m_net, this, m_shortcuts);
     d.showPage(SettingsDialog::Page(page));
+    if (!option.isEmpty()) QTimer::singleShot(0, &d, [&d, option] { d.showOption(option); });   // once it is there
     if (d.exec() == QDialog::Accepted) {
         if (d.keyChanged()) {
             if (d.jellyfinKey().isEmpty()) {

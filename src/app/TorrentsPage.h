@@ -3,6 +3,7 @@
 // link or a .torrent file, and open a finished one's folder on the Staging page.
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 #include "core/Services.h"
@@ -10,6 +11,7 @@
 
 #include <QAbstractTableModel>
 #include <QHash>
+#include <QSet>
 #include <QSortFilterProxyModel>
 #include <QTimer>
 #include <functional>
@@ -21,8 +23,13 @@ class QLabel;
 class QLineEdit;
 class ActivityLog;
 class QPushButton;
+class JellyfinClient;
 class QScrollArea;
+class QStackedWidget;
+class QTabBar;
 class QTableView;
+class AutoDownloads;
+class AutoTab;
 class BuiltinTorrents;
 class DropZone;
 class LimitCombo;
@@ -79,7 +86,7 @@ private:
     QList<core::search::Result> m_list;
 };
 
-class TorrentsPage : public Page {
+class TorrentsPage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit TorrentsPage(Settings& s, QWidget* parent = nullptr);
@@ -88,6 +95,7 @@ public:
     QString key() const override { return QStringLiteral("torrents"); }
     QString title() const override { return QStringLiteral("Torrents"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString badge() const override;
     QString statusText() const override;
     QString statusTone() const override;
@@ -100,6 +108,7 @@ public:
     void selectAll() override;
     void saveState() override;
     QList<Doing> doing() const override;
+    void reportJobs();                      // those that move, in the window's list of jobs
     void log(const QString& text, bool detailed = false) override;
 
     void connectEngine();                  // sign in to qBittorrent, or start the built-in engine
@@ -108,6 +117,7 @@ public:
     void setEngine(const QString& key);     // "qbittorrent" or "builtin"
     QString engineKey() const;
     bool isConnected() const { return m_connected; }
+    const QList<core::QbtTorrent>& torrents() const { return m_last; }   // as they were at the last look
     TorrentModel* model() const { return m_model; }
     BuiltinTorrents* builtin() const { return m_lt; }
     void setBuiltinStateFolder(const QString& folder) { m_stateFolder = folder; }   // tests
@@ -116,11 +126,19 @@ public:
     // The Search card: qBittorrent's search plugins (through qBittorrent when it's the engine and connected, else run
     // here with Python), and a result added to the engine in use.
     void search(const QString& query);
+    void fillSearch(const QString& words);  // only written into the field, with the keyboard in it: nothing is searched yet
     void stopSearch();
     void addSearchResult(int row);
     SearchModel* searchModel() const { return m_searchModel; }
     void showSearchSampleForScreenshot();   // --screenshot --search-sample: made-up results (README pictures)
     TorrentSearcher* searcher() const { return m_searcher; }
+    // The second tab: feeds and rules (AutoTab.h). file: where they are kept, library_check.json is looked for beside it.
+    enum Tab { ListTab, AutomaticTab };
+    void showTab(int tab);
+    AutoDownloads* automatic() const { return m_auto; }
+    AutoTab* autoTab() const { return m_autoTab; }
+    void startAutomatic(const QString& file, JellyfinClient* jellyfin);
+    void showAutomaticSample();             // --sample and pictures: made-up feeds that nobody is asked for
 
 signals:
     void openInStaging(const QString& folder, const QString& what);   // what: the torrent's file or folder in it
@@ -148,7 +166,8 @@ private:
     void addLink();
     void addFile();
     void addTorrentFile(const QString& file);
-    void added(const QString& name, bool ok, const QString& said);   // the answer to a link, a file and a search result
+    void added(const QString& name, bool ok, const QString& said);
+    int m_together = 0, m_togetherOk = 0, m_togetherOthers = 0;   // several that were dropped: one message for all   // the answer to a link, a file and a search result
     void whenReady(const QString& what, std::function<void()> then); // at once, or (asked first) after the engine has started
     void selectTorrent(const QString& hash);
     bool has(const QString& hash) const;
@@ -181,6 +200,8 @@ private:
     QList<std::function<void()>> m_afterConnect;
     QString m_defaultSave;
     QList<core::QbtTorrent> m_last;
+    QHash<QString, qint64> m_moved;         // the torrents in the list of jobs, and when each of them moved last
+    QSet<QString> m_pausedThere;            // paused from that list: they stay in it
 
     QScrollArea* m_leftScroll = nullptr;
     QComboBox* m_engineCombo = nullptr;
@@ -229,6 +250,11 @@ private:
     pagetable::EmptyText* m_noResults = nullptr;
     QString m_searched, m_searchProblem;    // the words last searched for, and why that didn't work
     bool m_pluginsAsked = false;            // the plugin list was asked for (first shown)
+    void buildAutomatic();
+    AutoDownloads* m_auto = nullptr;
+    AutoTab* m_autoTab = nullptr;
+    QTabBar* m_tabs = nullptr;
+    QStackedWidget* m_stack = nullptr;
     void buildSearch(QVBoxLayout* body);
     void fillPlugins();
 };

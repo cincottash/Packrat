@@ -111,7 +111,7 @@ public:
     bool rename(const QString& from, const QString& to, QString* error);
     bool makeFolder(const QString& path, QString* error);         // and the missing folders above it
     bool removeFile(const QString& path, QString* error);
-    bool removeTree(const QString& path, QString* error);         // a folder and everything in it
+    bool removeTree(const QString& path, QString* error, qint64* gone = nullptr);   // a folder and everything in it; gone: how many items went
     // When it was last changed (seconds since 1970), and its rights (0644; -1: as they are).
     bool setTime(const QString& path, qint64 seconds, int mode, QString* error);
     // Gives `from` the name `to`, in place of a file that's there.
@@ -127,8 +127,9 @@ public:
     // The first maxBytes of a file, into memory (the preview pane's pictures and text).
     bool readStart(const QString& remote, qint64 maxBytes, QByteArray* data, QString* error);
     // A new small file with these bytes, only the owner may read or write it (the config editor's; see ConfigFiles.h).
-    // A file that's there already is never written over: it fails.
-    bool writeNew(const QString& remote, const QByteArray& data, QString* error);
+    // A file that's there already is never written over: it fails. *made: the file is this call's own, also if it
+    // broke off half-way (only then may it be taken away again).
+    bool writeNew(const QString& remote, const QByteArray& data, QString* error, bool* made = nullptr);
 
     // The interactive terminal: a shell on a pseudo-terminal of this size. Reads and writes don't block.
     bool openShell(int cols, int rows, QString* error);

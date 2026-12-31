@@ -22,7 +22,7 @@ class DockerLog : public QDialog {
     Q_OBJECT
 public:
     using Command = std::function<QString(int lines, bool times)>;
-    DockerLog(DockerHost& d, const QString& title, Command command, QWidget* parent);
+    DockerLog(DockerHost& d, const QString& title, Command command, QWidget* parent, bool times = true);     // times: it can say when each line came
     QPlainTextEdit* text() const { return m_view; }
 
 protected:

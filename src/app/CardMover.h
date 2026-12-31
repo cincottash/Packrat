@@ -48,6 +48,7 @@ public:
 
     void setLocked(bool locked);                                // Lock Cards: no card can be picked up
     bool locked() const { return m_locked; }
+    void setStill(const QString& title);
     void setCardLocked(const QString& title, bool locked);     // this card alone
     bool cardLocked(const QString& title) const;
     bool canMove(const QString& title) const;                  // neither lock is on
@@ -86,6 +87,7 @@ private:
         QString title;
         QWidget* titleRow = nullptr;
         bool fixed = false;        // locked on its own
+        bool still = false;        // has no title to take hold of: the others go around it
     };
     struct Column {
         QString name;

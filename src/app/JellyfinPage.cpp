@@ -589,6 +589,7 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
         if (m_c->state() == P::Ready) {
             m_c->load(P::Views);
             if (JellyPlace* p = shown()) p->look();               // back again: everything may have changed
+            if (goChanged) askGoFilms(0);
         }
         showState();
     });
@@ -1070,6 +1071,8 @@ void JellyfinPage::signedOut()
     if (m_player && m_player->film() && m_player->film()->page() == key()) m_player->close();   // (signed out by the server)
     m_way.clear();
     m_at = -1;
+    m_goFilms.clear();
+    m_goAsked.invalidate();
     m_homeOf.clear();
     m_menuOf.clear();
     m_search->clear();

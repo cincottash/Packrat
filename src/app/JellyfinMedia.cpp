@@ -747,13 +747,16 @@ void Checks::set(const Item& i, bool whole, bool away)
     const QList<Check> all = whole ? core::jelly::checks(i) : QList<Check>();
     while (m_labels.size() > all.size()) delete m_labels.takeLast();
     while (m_labels.size() < all.size()) {
-        auto* t = jellyparts::text({}, "checkLine");
+        auto* t = new pathcells::SignLabel;
+        t->setObjectName(q("checkLine"));
+        t->setWordWrap(true);
         m_lines->addWidget(t);
         m_labels << t;
     }
     for (int k = 0; k < all.size(); ++k) {
-        QLabel* t = m_labels.at(k);
-        t->setText((all.at(k).ok ? q("✓ ") : all.at(k).bad ? q("✕ ") : q("! ")) + all.at(k).text);
+        pathcells::SignLabel* t = m_labels.at(k);
+        t->setText(all.at(k).text);
+        t->setSign(all.at(k).ok ? q("check") : all.at(k).bad ? q("close") : q("alert"));
         t->setToolTip(all.at(k).tip);
         const QString tone = all.at(k).ok ? q("ok") : all.at(k).bad ? q("err") : q("warn");
         if (t->property("tone").toString() == tone) continue;
@@ -767,7 +770,7 @@ QString Checks::text() const
 {
     QStringList l{m_rows->shownText()};
     if (!m_later->isHidden()) l << m_later->text();
-    for (const QLabel* t : m_labels) l << t->text();
+    for (const pathcells::SignLabel* t : m_labels) l << (t->sign() == QLatin1String("check") ? q("✓ ") : t->sign() == QLatin1String("close") ? q("✕ ") : q("! ")) + t->text();
     return l.join(QLatin1Char('\n'));
 }
 
@@ -816,6 +819,9 @@ void PlayOn::set(const Item& i)
         m_buttons.insert(t.id, b);
         m_v->insertWidget(m_v->count() - 1, row);
     }
+    int widest = 0;                                       // all of one width, the filled one has wider sides
+    for (QPushButton* b : std::as_const(m_buttons)) widest = qMax(widest, qMax(b->minimumWidth(), b->sizeHint().width()));
+    for (QPushButton* b : std::as_const(m_buttons)) b->setMinimumWidth(widest);
 }
 
 }  // namespace jellyparts

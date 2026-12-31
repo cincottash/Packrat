@@ -108,7 +108,7 @@ void CardMover::addCard(const QString& column, QFrame* card, const QString& titl
 // ---------------------------------------------------------------------------------------------------------------
 // Locks
 
-bool CardMover::movable(QFrame* card) const { return !m_locked && m_cards.contains(card) && !m_cards.value(card).fixed; }
+bool CardMover::movable(QFrame* card) const { return !m_locked && m_cards.contains(card) && !m_cards.value(card).fixed && !m_cards.value(card).still; }
 
 void CardMover::showDraggable(QFrame* card)
 {
@@ -133,6 +133,14 @@ void CardMover::setLocked(bool locked)
 {
     m_locked = locked;
     for (QFrame* f : std::as_const(m_built)) showDraggable(f);
+}
+
+void CardMover::setStill(const QString& title)
+{
+    QFrame* f = cardByTitle(title);
+    if (!f) return;
+    m_cards[f].still = true;
+    showDraggable(f);
 }
 
 void CardMover::setCardLocked(const QString& title, bool locked)

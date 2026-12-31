@@ -44,6 +44,7 @@ public:
     virtual void setPlayer(Player*) {}             // the window's: for pages with films
     virtual void showFilm() {}                     // the film that plays is this page's: where it is seen
     virtual void takeKeyboard() {}                 // opened by a click in the sidebar or by its shortcut: what is typed goes to it
+    virtual void openedAgain() {}                  // its name in the sidebar clicked while it is open: back to its first view
     virtual void selectAll() {}
     // What would be cut short or lost if the app closed now. Asked once for all pages together; only then stopForQuit().
     struct Unfinished {

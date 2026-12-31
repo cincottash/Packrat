@@ -3,11 +3,17 @@
 #include "ActivityLog.h"
 #include "AppData.h"
 #include "Asks.h"
+#include "AutoDownloads.h"
+#include "AutoLibrary.h"
+#include "AutoSample.h"
+#include "AutoTab.h"
 #include "BuiltinTorrents.h"
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "FileDrop.h"
+#include "ShowInFolder.h"
 #include "HalfFiles.h"
+#include "Jobs.h"
 #include "LimitCombo.h"
 #include "MenuHelp.h"
 #include "Net.h"
@@ -33,6 +39,7 @@
 #include <QSet>
 #include <QUrl>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDir>
 #include <QFormLayout>
 #include <QFrame>
@@ -46,6 +53,10 @@
 #include <QMimeData>
 #include <QPainter>
 #include <QPushButton>
+#include <QStackedWidget>
+#include <QStorageInfo>
+#include <QTabBar>
+#include <QThreadPool>
 #include <QRandomGenerator>
 #include <QRegularExpressionValidator>
 #include <QScrollArea>
@@ -400,7 +411,8 @@ TorrentsPage::TorrentsPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_poll.setInterval(kPollMs);
     connect(&m_poll, &QTimer::timeout, this, &TorrentsPage::refresh);
 
-    auto* v = new QVBoxLayout(this);
+    auto* torrents = new QWidget;                            // the first tab
+    auto* v = new QVBoxLayout(torrents);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     auto* columns = new QWidget;
@@ -414,12 +426,118 @@ TorrentsPage::TorrentsPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     v->addWidget(columns, 1);
     v->addWidget(buildBottom());
     buildMenu();
+    m_stack = new QStackedWidget;
+    m_stack->addWidget(torrents);
     m_cards->setup(qobject_cast<QVBoxLayout*>(m_leftScroll->widget()->layout()), m_leftScroll->widget(), m_leftScroll, {kEngine, kAdd},
                    &m_s.torrentsLeftCards, qobject_cast<QVBoxLayout*>(right->layout()), right, {kList, kSearch, kActivity},
                    &m_s.torrentsRightCards, {kList, kSearch, kActivity, kAdd});   // (Add Torrent: room to drop files on)
     setAcceptDrops(true);
+    buildAutomatic();
     applyLook();
     setEngine(m_s.torrentEngine);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The second tab: Automatic Downloads
+
+void TorrentsPage::buildAutomatic()
+{
+    m_auto = new AutoDownloads(m_s, this);
+    AutoDownloads::Host h;
+    h.engine = [this] { return m_engine; };
+    h.notReady = [this]() -> QString {
+        if (!m_connected) return m_engine == m_lt ? QStringLiteral("The built-in engine isn't running.") : QStringLiteral("Packrat isn't connected to qBittorrent.");
+        return m_engine == m_lt && m_lt->waitingForVpn() ? QStringLiteral("Waits for the VPN: torrents go only through it.") : QString();
+    };
+    h.folder = [this] { return m_s.torrentSaveTo; };
+    h.refresh = [this] { refresh(); };
+    h.log = [this](const QString& text, bool bad) {
+        if (bad) logBad(text);
+        else log(text);
+    };
+    h.room = [this](const QString& chosen, std::function<void(const AutoDownloads::Room&)> then) {
+        const QString folder = chosen.isEmpty() ? m_defaultSave : chosen;
+        const auto drive = [](const QString& path) { return path.left(2).toLower(); };
+        AutoDownloads::Room room;
+        for (const QbtTorrent& t : std::as_const(m_last))
+            if (!t.isDone() && !t.isPaused() && drive(t.savePath) == drive(folder)) room.coming += qint64(double(qMax<qint64>(0, t.size)) * (1 - t.progress));
+        const QString host = QUrl::fromUserInput(m_s.qbtUrl).host();
+        if (m_engine == m_qbt && host != QLatin1String("localhost") && host != QLatin1String("127.0.0.1") && host != QLatin1String("::1")) {
+            return m_qbt->freeSpace([then, room, host](qint64 free) mutable {   // (it tells the free space only)
+                room.free = room.total = free;
+                room.place = QStringLiteral("The drive of qBittorrent on %1").arg(host);
+                then(room);
+            });
+        }
+        // Beside the window: a drive that sleeps, or one in the network that is away, lets one wait.
+        QThreadPool::globalInstance()->start([self = QPointer<TorrentsPage>(this), folder, room, then]() mutable {
+            QString there = folder;
+            while (!there.isEmpty() && !QFileInfo::exists(there) && QFileInfo(there).path() != there) there = QFileInfo(there).path();
+            if (const QStorageInfo info(there); !there.isEmpty() && info.isValid() && info.isReady()) {
+                room.free = info.bytesAvailable();
+                room.total = info.bytesTotal();
+                const QString root = QDir::toNativeSeparators(info.rootPath());
+                room.place = QStringLiteral("The drive %1").arg(root.size() == 3 && root.at(1) == QLatin1Char(':') ? root.left(2) : root);
+            }
+            QMetaObject::invokeMethod(qApp, [self, room, then] { if (self) then(room); });
+        });
+    };
+    m_auto->setHost(h);
+    m_autoTab = new AutoTab(m_s, m_auto);
+    m_stack->addWidget(m_autoTab);
+    m_autoTab->addCommands(m_menu);
+    connect(m_autoTab, &AutoTab::changed, this, &TorrentsPage::saveSettingsSoon);
+    connect(m_autoTab, &AutoTab::told, this, [this](const QString& text, const QString& tone, const QString& action, const std::function<void()>& run) { tell(text, tone, action, run); });
+    connect(m_autoTab, &AutoTab::failed, this, &TorrentsPage::fail);
+    connect(m_autoTab, &AutoTab::whenReady, this, &TorrentsPage::whenReady);
+    connect(m_auto, &AutoDownloads::showWanted, this, [this] {
+        emit Jobs::it()->wanted(key(), QString(), QString());
+        showTab(AutomaticTab);
+    });
+    m_tabs = new QTabBar;
+    m_tabs->setDrawBase(false);
+    m_tabs->setExpanding(false);
+    m_tabs->setUsesScrollButtons(true);
+    m_tabs->setElideMode(Qt::ElideNone);
+    m_tabs->addTab(QStringLiteral("Torrents"));
+    m_tabs->addTab(QStringLiteral("Automatic Downloads"));
+    auto* v = new QVBoxLayout(this);
+    v->setContentsMargins(0, 0, 0, 0);
+    v->setSpacing(0);
+    auto* top = new QHBoxLayout;
+    top->setContentsMargins(12, 10, 12, 0);
+    top->addWidget(m_tabs);
+    v->addLayout(top);
+    v->addWidget(m_stack, 1);
+    const auto turnTo = [this](int i) {
+        m_stack->setCurrentIndex(i);
+        m_autoTab->raise();                                  // (last among its siblings, seen or not: what looks through the page finds the first tab's things first)
+    };
+    m_tabs->setCurrentIndex(qBound(0, m_s.torrentsTab, 1));
+    turnTo(m_tabs->currentIndex());
+    connect(m_tabs, &QTabBar::currentChanged, this, [this, turnTo](int i) {
+        turnTo(i);
+        m_s.torrentsTab = i;
+        saveSettingsSoon();
+    });
+}
+
+void TorrentsPage::showTab(int tab) { m_tabs->setCurrentIndex(tab); }
+
+void TorrentsPage::startAutomatic(const QString& file, JellyfinClient* jellyfin)
+{
+    if (!file.isEmpty()) m_auto->library()->setCheckFile(QFileInfo(file).dir().filePath(QStringLiteral("library_check.json")));
+    m_auto->library()->setJellyfin(jellyfin);
+    m_auto->setFile(file);
+    m_auto->start();
+}
+
+void TorrentsPage::showAutomaticSample()
+{
+    m_auto->library()->show(autosample::library());
+    m_auto->showSample(autosample::book(QDateTime::currentDateTime()));
+    m_auto->start();
+    if (m_s.autoRule.isEmpty()) m_autoTab->showRule(autosample::shownRule());
 }
 
 // The built-in engine writes every torrent's state before the app goes (a few seconds at most).
@@ -689,10 +807,20 @@ QWidget* TorrentsPage::buildRight()
         m.addSeparator();
         menus::setAvailable(m.addAction(QStringLiteral("Open in Staging"), this, [this] { m_stagingBtn->click(); }), m_stagingBtn->isEnabled(),
                             m_connected ? QStringLiteral("Choose one torrent only.") : off);
+        const QList<QbtTorrent> these = selectedTorrents();
+        const QString place = these.size() == 1 ? these.first().contentPath : QString();
+        menus::setAvailable(m.addAction(QStringLiteral("Show in Folder"), this, [place] { showInFolder(place); }), !place.isEmpty() && QFileInfo::exists(place),
+                            these.size() > 1 ? QStringLiteral("Choose one torrent only.") : QStringLiteral("Its files aren't on this PC now."));
+        m.addAction(these.size() > 1 ? QStringLiteral("Copy Magnet Links") : QStringLiteral("Copy Magnet Link"), this, [these] {
+            QStringList l;
+            for (const QbtTorrent& t : these) l << QStringLiteral("magnet:?xt=urn:btih:%1&dn=%2").arg(t.hash, QString::fromLatin1(QUrl::toPercentEncoding(t.name)));
+            QGuiApplication::clipboard()->setText(l.join(QLatin1Char('\n')));
+        });
         m.addSeparator();
         // The Tools menu's own Remove… (its Delete key shown, and changeable with a right-click).
         m.addAction(m_removeAct);
         menus::setAvailable(m_removeAct, m_removeBtn->isEnabled(), off);
+        menus::giveIcons(&m);
         m.exec(m_table->viewport()->mapToGlobal(pos));
         menus::setAvailable(m_removeAct, true, QString());
     });
@@ -880,6 +1008,7 @@ void TorrentsPage::buildSearch(QVBoxLayout* b)
         });
         menus::setAvailable(m.addAction(QStringLiteral("Open Its Page"), this, [page] { QDesktopServices::openUrl(QUrl(page)); }), !page.isEmpty(),
                             QStringLiteral("The site gave no page for it."));
+        menus::giveIcons(&m);
         m.exec(m_results->viewport()->mapToGlobal(pos));
     });
 }
@@ -950,6 +1079,15 @@ void TorrentsPage::search(const QString& query)
     updateSearchText();   // (a search that can't start has ended already)
 }
 
+void TorrentsPage::fillSearch(const QString& words)
+{
+    showTab(ListTab);
+    m_query->setText(words);
+    m_query->setFocus();
+    m_query->end(false);
+    if (!m_searcher->running()) updateSearchText();       // (nothing in red from an earlier search)
+}
+
 void TorrentsPage::stopSearch() { m_searcher->stop(); }
 
 void TorrentsPage::showSearchSampleForScreenshot()
@@ -1004,12 +1142,18 @@ void TorrentsPage::added(const QString& name, bool ok, const QString& said)
     if (ok) {
         const QString t = QStringLiteral("Added %1. %2").arg(name.isEmpty() ? QStringLiteral("the torrent") : what, said).trimmed();
         log(t);
-        tell(t, QStringLiteral("ok"));
+        ++m_togetherOk;
+        if (m_together < 2) tell(t, QStringLiteral("ok"));
     } else if (said == TorrentEngine::hasItAlready()) {
         log(QStringLiteral("%1 is already in the list.").arg(what));
         tell(QStringLiteral("%1 is already in the list.").arg(what));
     } else {
         fail(QStringLiteral("%1 wasn't added. %2").arg(what, said));
+    }
+    // Several dropped together have one message.
+    if (m_together > 0 && --m_together == 0 && (m_togetherOk > 1 || (m_togetherOk > 0 && m_togetherOthers > 0))) {
+        const QString left = m_togetherOthers == 1 ? QStringLiteral(" 1 file isn't a torrent and was left out.") : m_togetherOthers > 1 ? QStringLiteral(" %1 files aren't torrents and were left out.").arg(core::fmt::count(m_togetherOthers)) : QString();
+        tell(QStringLiteral("%1 added.").arg(core::fmt::countOf(m_togetherOk, QStringLiteral("torrent"), QStringLiteral("torrents"))) + left, QStringLiteral("ok"));
     }
     refresh();
 }
@@ -1121,6 +1265,7 @@ void TorrentsPage::unitsChanged()
 {
     Page::unitsChanged();
     for (LimitCombo* limit : {m_downLimit, m_upLimit}) limit->unitsChanged();
+    m_autoTab->unitsChanged();
     refresh();   // the totals line too (only while connected)
 }
 
@@ -1253,6 +1398,7 @@ void TorrentsPage::connectEngine()
             if (p.isEmpty()) return;
             m_defaultSave = QDir::cleanPath(QDir::fromNativeSeparators(p));
             m_saveTo->setItemText(0, QStringLiteral("Default Folder (%1)").arg(QDir::toNativeSeparators(m_defaultSave)));
+            m_autoTab->setDefaultFolder(m_defaultSave);
         });
         refresh();
         m_poll.start(isVisible() ? kPollMs : kPollHiddenMs);
@@ -1271,6 +1417,7 @@ void TorrentsPage::disconnectEngine()
     m_engine->stop();
     m_afterConnect.clear();
     m_last.clear();
+    reportJobs();
     m_model->setTorrents({});
     m_summary->setParts({kNoList}, {});
     m_saveTo->setItemText(0, QStringLiteral("Default Folder"));
@@ -1303,6 +1450,7 @@ void TorrentsPage::refresh()
             m_poll.stop();
             HalfFiles::all().away(engineKey());
             m_last.clear();
+            reportJobs();
             m_model->setTorrents({});
             m_summary->setParts({kNoList}, {});
             showStatus(QStringLiteral("Lost the connection. %1").arg(error), true);
@@ -1316,8 +1464,21 @@ void TorrentsPage::refresh()
         for (const QbtTorrent& t : list)
             for (const QbtTorrent& o : std::as_const(m_last))
                 if (o.hash == t.hash && !o.isDone() && t.isDone() && !o.state.startsWith(QLatin1String("checking"))) finished << t;
+        for (const QbtTorrent& t : std::as_const(finished)) {
+            Jobs::Job j;
+            j.id = QStringLiteral("torrents/") + t.hash;
+            j.page = key();
+            j.icon = QStringLiteral("download");
+            j.title = t.name;
+            if (!Jobs::it()->book().find(j.id) || Jobs::it()->book().find(j.id)->ended()) Jobs::it()->set(this, j);   // (it was too quick to be seen running)
+            Jobs::it()->done(j.id, core::fmt::size(t.size), QStringLiteral("%1 has arrived").arg(t.name));
+            m_moved.remove(t.hash);
+            m_pausedThere.remove(t.hash);
+        }
         for (const QbtTorrent& t : std::as_const(finished)) log(QStringLiteral("Finished: “%1”. Open in Staging names it for Jellyfin.").arg(t.name));
         m_last = list;
+        reportJobs();
+        m_auto->torrentsCame(list);
         HalfFiles::all().look(engineKey(), list);              // Staging and Transfer don't offer what isn't complete
         m_model->setTorrents(list);
         qint64 down = 0, up = 0;
@@ -1452,6 +1613,9 @@ void TorrentsPage::addLink()
     const auto note = [this](const QString& text, const QString& tone) {
         say(m_linkNote, text, tone, true);
         m_linkNote->show();
+        QTimer::singleShot(10000, m_linkNote, [this, text] {    // with nothing in the field there is nothing left to say
+            if (m_link->text().trimmed().isEmpty() && m_linkNote->text() == text) m_linkNote->hide();
+        });
     };
     if (link.isEmpty()) {
         note(QStringLiteral("Paste a magnet link first, or the address of a .torrent file."), QStringLiteral("err"));
@@ -1530,6 +1694,16 @@ void TorrentsPage::dropEvent(QDropEvent* e)
     e->setDropAction(Qt::CopyAction);
     e->accept();
     if (dropped.isEmpty()) return tell(QStringLiteral("Only .torrent files and magnet links can be dropped here. Videos belong on the Staging page."), QStringLiteral("warn"));
+    // With other files among them: those are named, before the torrents' own messages come.
+    QStringList others;
+    for (const QString& p : FileDrop::pathsIn(e->mimeData()))
+        if (!dropped.contains(p)) others << QFileInfo(p).fileName();
+    if (!others.isEmpty())
+        log(others.size() == 1 ? QStringLiteral("%1 isn't a torrent and was left out.").arg(others.first()) : QStringLiteral("%1 files aren't torrents and were left out.").arg(core::fmt::count(others.size())));
+    m_together = int(dropped.size());
+    m_togetherOk = 0;
+    m_togetherOthers = int(others.size());
+    if (m_together < 2 && others.isEmpty()) m_together = 0;
     // Afterwards: the program they come from waits until this returns, and a question may come first.
     QTimer::singleShot(0, this, [this, dropped] {
         for (const QString& d : dropped) {
@@ -1585,6 +1759,69 @@ void TorrentsPage::updateEmptyText()
                                               + QStringLiteral("\nPaste a magnet link into Add Torrent, or find one with Search.");
     else if (m_filter->rowCount() == 0) text = QStringLiteral("No Torrents Match the Filters\nChange Show or the words in Search Torrents.");
     m_emptyText->show(text, !text.isEmpty());
+}
+
+// Those that come in, not the ones that only seed or stand still. One that stops for a moment stays for a minute, so that the
+// list doesn't jump.
+void TorrentsPage::reportJobs()
+{
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    QList<Jobs::Job> l;
+    QSet<QString> there;
+    for (const QbtTorrent& t : std::as_const(m_last)) {
+        const bool bad = failed(t);
+        if (t.isDone() || (!bad && t.isPaused() && !m_pausedThere.contains(t.hash))) continue;
+        if (!bad && !t.isPaused() && !waits(t) && !stalled(t)) {
+            m_moved.insert(t.hash, now);
+            m_pausedThere.remove(t.hash);
+        }
+        if (!m_moved.contains(t.hash)) continue;
+        there.insert(t.hash);
+        const QString id = QStringLiteral("torrents/") + t.hash;
+        if (bad) {
+            Jobs::it()->failed(id, t.state == QLatin1String("missingFiles") ? QStringLiteral("Its files aren't where they were.") : QStringLiteral("%1 stopped it with an error.").arg(who()), QStringLiteral("%1 stopped").arg(t.name));
+            m_moved.remove(t.hash);
+            continue;
+        }
+        if (!t.isPaused() && now - m_moved.value(t.hash) > 60000) {
+            m_moved.remove(t.hash);
+            continue;
+        }
+        Jobs::Job j;
+        j.id = id;
+        j.page = key();
+        j.icon = QStringLiteral("download");
+        j.title = t.name;
+        j.state = t.isPaused() ? Jobs::State::Paused : Jobs::State::Running;
+        j.share = t.progress;
+        QStringList d{QStringLiteral("Torrent")};
+        if (!t.isPaused() && (waits(t) || stalled(t))) d << t.stateText().toLower();
+        else if (!t.isPaused() && t.dlSpeed > 0) {
+            d << core::fmt::speed(double(t.dlSpeed));
+            j.left = t.size > 0 ? qint64(double(t.size) * (1 - t.progress) / double(t.dlSpeed)) : t.eta;
+        }
+        j.detail = d.join(QStringLiteral(", "));
+        const auto act = [this, hash = t.hash](bool pause) {
+            if (!m_connected) return;
+            if (pause) m_pausedThere.insert(hash);
+            const auto done = [this, pause](bool ok, const QString& error) {
+                if (!ok) fail(QStringLiteral("%1 didn't %2 it. %3").arg(who(), pause ? QStringLiteral("pause") : QStringLiteral("resume"), error));
+                refresh();
+            };
+            if (pause) m_engine->pause({hash}, done);
+            else m_engine->resume({hash}, done);
+        };
+        j.pause = [act] { act(true); };
+        j.resume = [act] { act(false); };
+        j.show = [this, hash = t.hash] {
+            emit Jobs::it()->wanted(key(), QString(), QString());
+            showTab(ListTab);
+            selectTorrent(hash);
+        };
+        l << j;
+    }
+    m_moved.removeIf([&there](const std::pair<const QString&, qint64&>& m) { return !there.contains(m.first); });
+    Jobs::it()->all(this, QStringLiteral("torrents/"), l);
 }
 
 QList<Page::Doing> TorrentsPage::doing() const
@@ -1646,6 +1883,7 @@ void TorrentsPage::applyLook()
     m_status->ensurePolished();
     m_status->setMinimumHeight(2 * m_status->fontMetrics().lineSpacing());   // most of what it says fits: the card below stays where it is
     m_table->viewport()->update();
+    m_autoTab->applyLook();
 }
 
 void TorrentsPage::showEvent(QShowEvent* e)
@@ -1687,13 +1925,24 @@ void TorrentsPage::resetView()
     m_filterCombo->setCurrentIndex(qMax(0, m_filterCombo->findData(m_s.torrentsShow)));
     m_table->resetColumns();   // widths, order and sort as at the start; Name fills the list again
     m_results->resetColumns();
+    m_autoTab->resetView();
 }
-void TorrentsPage::focusSearch() { m_search->setFocus(); m_search->selectAll(); }
-void TorrentsPage::selectAll() { m_table->selectAll(); }
+void TorrentsPage::focusSearch()
+{
+    if (m_stack->currentIndex() == AutomaticTab) return m_autoTab->focusSearch();
+    m_search->setFocus();
+    m_search->selectAll();
+}
+void TorrentsPage::selectAll()
+{
+    if (m_stack->currentIndex() == AutomaticTab) m_autoTab->selectAll();
+    else m_table->selectAll();
+}
 void TorrentsPage::saveState()
 {
     m_table->keepState();
     m_results->keepState();
+    m_autoTab->saveState();
 }
 
 void TorrentsPage::log(const QString& text, bool detailed)

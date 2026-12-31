@@ -2,6 +2,10 @@
 
 #include "JellyfinSample.h"
 
+#include <QDateTime>
+#include <QJsonObject>
+#include <QLatin1String>
+
 using namespace core::check;
 
 namespace librarychecksample {
@@ -134,13 +138,15 @@ Report report()
 
     struct Gap {
         const char *show, *season, *missing;
-        int count;
+        int count, last;
     };
-    for (const Gap& g : {Gap{"Dragnet (1951)", "Season 3", "2 and 7", 2}, Gap{"The Lucy Show (1962)", "Season 2", "4 to 9", 6}, Gap{"One Step Beyond (1959)", "Season 1", "12, 13 and 17", 3}}) {
+    for (const Gap& g : {Gap{"Dragnet (1951)", "Season 3", "2", 1, 24}, Gap{"The Lucy Show (1962)", "Season 2", "4 to 9", 6, 28}, Gap{"One Step Beyond (1959)", "Season 1", "12, 13 and 17", 3, 22}, Gap{"Bonanza (1959)", "Season 2", "7", 1, 34}}) {
         Finding f = finding(Kind::Episodes, kShows, q(g.show), q(g.season), q(g.season), -1, 90);
         f.name = q(g.show).section(q(" ("), 0, 0);
         f.missing = q(g.missing);
         f.count = g.count;
+        f.last = g.last;
+        f.why = QStringLiteral("%1 has %2 episodes, up to episode %3.").arg(f.what).arg(g.last - g.count).arg(g.last);
         f.itemType = q("Series");
         f.item = f.id;
         l << f;
@@ -197,6 +203,7 @@ Report report()
     l << film(Kind::Heavy, q("Metropolis"), 1927, q("Video, HEVC 10-bit"), 88.0 * kGB) << film(Kind::Heavy, q("Charade"), 1963, q("Sound, TrueHD 7.1"), 56.9 * kGB)
       << film(Kind::Heavy, q("Night of the Living Dead"), 1968, q("Subtitles, pictures instead of text"), 41.4 * kGB) << film(Kind::Heavy, q("D.O.A."), 1950, q("Video, VC-1"), 22.4 * kGB)
       << film(Kind::Heavy, q("Detour"), 1945, q("Sound, DTS-HD"), 18.3 * kGB) << film(Kind::Heavy, q("The Lost World"), 1925, q("Video, WMV"), 2.1 * kGB) << film(Kind::Heavy, q("House on Haunted Hill"), 1959, q("Video, Xvid"), 1.4 * kGB);
+    for (qsizetype i = l.size() - 2; i < l.size(); ++i) l[i].path = l.at(i).path.chopped(3) + (i == l.size() - 1 ? q("avi") : q("wmv"));
     return r;
 }
 
@@ -215,6 +222,89 @@ QList<File> files()
     for (const QString& d : {kMovies, kShows, kDownloads, kShows + q("/Bonanza")}) l << File{d, 0, ago(60), 'd', {}};
     for (const Finding& f : report().findings)
         if (f.kind == Kind::Names) l << File{f.path, f.size, f.modified, 'f', {}};
+    return l;
+}
+
+core::convert::Host host()
+{
+    core::convert::Host h;
+    h.ok = h.pins = true;
+    h.user = h.group = 1000;
+    h.cores = 8;
+    h.tool.kind = core::convert::Tool::Own;
+    h.tool.folder = q("/usr/lib/jellyfin-ffmpeg");
+    h.tool.h264 = h.tool.often = true;
+    h.tool.tone = q("tonemapx");
+    return h;
+}
+
+core::convert::Probe probe(const Finding& f)
+{
+    using core::convert::Stream;
+    core::convert::Probe p;
+    const QString name = f.path.section(QLatin1Char('/'), -1), end = name.section(QLatin1Char('.'), -1);
+    p.there = p.writable = true;
+    p.size = f.size;
+    p.free = qint64(412 * kGB);
+    p.was = QStringLiteral("%1 1700000000 66:%2").arg(f.size).arg(name.size());
+    p.container = end == QLatin1String("avi") ? q("avi") : end == QLatin1String("wmv") ? q("asf") : q("matroska,webm");
+    p.seconds = 75 * 60;
+    const bool large = f.size > qint64(80 * kGB), small = f.size < qint64(5 * kGB);
+    const auto add = [&p](const char* type, const char* codec) -> Stream& {
+        Stream s;
+        s.index = int(p.streams.size());
+        s.type = q(type);
+        s.codec = q(codec);
+        p.streams << s;
+        return p.streams.last();
+    };
+    Stream& v = add("video", f.what.contains(QLatin1String("HEVC")) ? "hevc" : f.what.contains(QLatin1String("VC-1")) ? "vc1" : f.what.contains(QLatin1String("WMV")) ? "wmv3" : f.what.contains(QLatin1String("Xvid")) ? "mpeg4" : "h264");
+    v.width = large ? 3840 : small ? 640 : 1920;
+    v.height = large ? 2160 : small ? 480 : 1080;
+    v.bits = large ? 10 : 8;
+    v.pixels = large ? q("yuv420p10le") : q("yuv420p");
+    v.fps = 23.976;
+    Stream& a = add("audio", f.what.contains(QLatin1String("TrueHD")) ? "truehd" : f.what.contains(QLatin1String("DTS")) ? "dts" : small ? "mp3" : "aac");
+    a.channels = small ? 2 : f.what.contains(QLatin1String("7.1")) ? 8 : 6;
+    a.rate = small ? 128000 : 640000;
+    if (f.what.startsWith(QLatin1String("Subtitles"))) add("subtitle", "hdmv_pgs_subtitle").language = q("eng");
+    return p;
+}
+
+QJsonArray subtitles(const Finding& f)
+{
+    const QString name = f.name, dots = QString(f.name).remove(QLatin1Char('\'')).replace(QLatin1Char(' '), QLatin1Char('.')), year = QString::number(f.year);
+    const auto one = [](const QString& name, double rate, int downloads, bool same = false, bool sounds = false, const char* how = "") {
+        return QJsonObject{{q("Id"), name}, {q("Name"), name}, {q("ProviderName"), q("Open Subtitles")}, {q("Format"), q("srt")}, {q("FrameRate"), rate}, {q("DownloadCount"), downloads}, {q("IsHashMatch"), same}, {q("HearingImpaired"), sounds}, {q("Comment"), q(how)}};
+    };
+    if (f.name == QLatin1String("Vampyr") || f.name == QLatin1String("Diary of a Lost Girl")) return {};
+    if (f.name == QLatin1String("Faust")) return {one(QStringLiteral("%1.%2.eng.srt").arg(dots.toLower(), year), 23.976, 1310), one(QStringLiteral("%1 %2 25fps.srt").arg(name, year), 25, 644)};
+    return {one(QStringLiteral("%1.%2.Restored.1080p.BluRay.srt").arg(dots, year), 23.976, 4812, true, false, "With the texts of the restored version."), one(QStringLiteral("%1 (%2) 1080p BluRay.srt").arg(name, year), 23.976, 2377),
+            one(QStringLiteral("%1.%2.1080p.BluRay.SDH.srt").arg(dots, year), 23.976, 1094, false, true), one(QStringLiteral("%1_%2_eng.srt").arg(name.toLower().replace(QLatin1Char(' '), QLatin1Char('_')), year), 23.976, 861),
+            one(QStringLiteral("%1 %2 en.srt").arg(name, year), 25, 203)};
+}
+
+QList<core::convert::State> conversions()
+{
+    using core::convert::State;
+    using core::convert::Step;
+    QList<State> l;
+    for (const Finding& f : report().findings) {
+        if (f.kind != Kind::Heavy || f.name == QLatin1String("House on Haunted Hill") || f.what.startsWith(QLatin1String("Subtitles"))) continue;
+        State s;
+        s.job.id = QStringLiteral("20260102030405-00%1").arg(l.size());
+        s.job.title = QStringLiteral("%1 (%2)").arg(f.name).arg(f.year);
+        s.job.path = f.path;
+        s.job.next = f.path;
+        s.job.size = f.size;
+        s.job.seconds = 4500;
+        s.alive = l.isEmpty();
+        s.step = l.isEmpty() ? Step::Converting : Step::Waiting;
+        s.at = l.isEmpty() ? 1935 : -1;
+        s.speed = l.isEmpty() ? 5.4 : 0;
+        l << s;
+        if (l.size() == 3) break;
+    }
     return l;
 }
 

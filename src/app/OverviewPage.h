@@ -1,24 +1,30 @@
 // The Overview page (System > Overview): how the user's server is doing and what is going on, as a dashboard of cards the
 // user chooses, places and sizes (Dashboard). It asks the server over SSH, with commands that only read (ServerFacts);
 // what this app does itself (downloads, torrents, transfers), the VPN, Tailscale and Jellyfin come from their pages.
+// Its second tab is Health and Alerts (HealthView), which shows what the watching knows (Alerts).
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 #include "core/ServerFacts.h"
 
 #include <QElapsedTimer>
+#include <QPair>
 #include <QPointer>
 #include <QTimer>
 
 #include <functional>
 
 class Dashboard;
+class HealthView;
 class Notice;
 class PathCombo;
 class QFrame;
 class QLabel;
 class QPushButton;
+class QStackedWidget;
+class QTabBar;
 class QVBoxLayout;
 class SshConnection;
 
@@ -27,7 +33,7 @@ class Number;
 class Rows;
 }
 
-class OverviewPage : public Page {
+class OverviewPage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit OverviewPage(Settings& s, QWidget* parent = nullptr);
@@ -38,6 +44,7 @@ public:
     QMenu* toolsMenu() override { return m_menu; }
     QString statusText() const override;
     QString statusTone() const override;
+    QString badge() const override;           // open alerts
     bool activityShown() const override { return false; }
     void resetView() override;
     void unitsChanged() override;
@@ -70,6 +77,11 @@ public:
     void refresh();
     bool isConnected() const { return m_connectedHere; }
     Dashboard* board() const { return m_board; }
+    HealthView* health() const { return m_health; }
+    enum Tab { DashboardTab, HealthTab };
+    void showTab(Tab t);
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
+    Tab tab() const;
     const core::facts::Facts& facts() const { return m_facts; }
     void showAll();
     void showSampleForScreenshot();           // a made-up server
@@ -84,6 +96,8 @@ signals:
     void guideWanted(const QString& page);
     void pageWanted(const QString& key);
     void consoleWanted(const QString& command);   // typed there, not run
+    void consoleOnWanted(const QString& server, const QString& command);
+    void spaceWanted(const QString& server, const QString& folder, const QString& title);     // What Takes Up Space, of this drive
     void vpnWanted(bool on);
     void lookWanted();                        // the VPN's and Tailscale's pages look again
     void watchingWanted();                    // Jellyfin's page asks who is watching, if it's time to
@@ -101,6 +115,9 @@ private:
     void failedMenu();                        // why a service stopped, and starting it again
     void showHead();
     void showCards();
+    void alertsChanged();
+    void lookAtServer();
+    QPair<QString, QString> watchText() const;
     void fitDrives();
     int m_driveRows = 0;                                 // more rows than the two at the start
     void showParts(const QString& id);
@@ -128,6 +145,10 @@ private:
     QLabel* m_bannerText;
     Notice* m_notice;
     Dashboard* m_board;
+    QTabBar* m_tabs;
+    QStackedWidget* m_stack;
+    HealthView* m_health;
+    QString m_told;                           // the state and the number that were shown last
 
     // Each card's parts; null until the card is shown for the first time.
     dash::Rows *m_drives = nullptr, *m_hardware = nullptr, *m_busiest = nullptr, *m_largest = nullptr, *m_heatRows = nullptr, *m_now = nullptr, *m_transfers = nullptr,
