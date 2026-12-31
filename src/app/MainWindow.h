@@ -13,6 +13,8 @@
 #include <QPointer>
 #include <QTimer>
 
+#include <memory>
+
 class QAction;
 class QActionGroup;
 class QCheckBox;
@@ -26,6 +28,8 @@ class Player;
 class QStackedWidget;
 class QToolButton;
 class QVariantAnimation;
+class GoBox;
+class GoWindow;
 class IconButton;
 class Page;
 class PanelEdge;
@@ -56,6 +60,7 @@ public:
     static QRect firstGeometry(const QRect& screen);   // the window at the first start, on a screen with this free room
     PanelEdge* sidebarEdge() const { return m_sidebarEdge; }
     Shortcuts* shortcuts() const { return m_shortcuts; }
+    GoBox* go() const { return m_go; }        // Go to Anything (Ctrl+K)
 
     // A command's shortcut, changed as the Settings window's Keyboard Shortcuts page does it: an error to show
     // (keys another command uses), or empty when done.
@@ -74,6 +79,8 @@ protected:
     bool eventFilter(QObject* watched, QEvent* e) override;
 
 private:
+    friend class GoWindow;                     // what the window has for Go to Anything
+    void buildGo(QMenu* menu);
     void buildMenus();
     void buildUnitsMenu(QMenu* view);
     void unitsChanged();
@@ -152,6 +159,10 @@ private:
     QSlider* m_opacitySlider = nullptr;
     QLabel* m_opacityValue = nullptr;
     QHash<QString, QAction*> m_goActions;
+    GoBox* m_go = nullptr;
+    std::unique_ptr<GoWindow> m_goWindow;
+    QAction *m_goAct = nullptr, *m_goToo = nullptr;   // m_goToo: Ctrl+Shift+K, for where Ctrl+K is the terminal's
+    IconButton* m_goBtn = nullptr;            // in the header, beside the sidebar's
 
     QTimer m_saveTimer;
     QTimer m_themePreviewTimer;

@@ -4,6 +4,7 @@
 // Its second tab, Sync Folders, keeps pairs of folders the same (SyncFolders).
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 
@@ -36,7 +37,7 @@ class SyncFolders;
 class QTabBar;
 namespace pagetable { class EmptyText; }
 
-class TransferPage : public Page {
+class TransferPage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit TransferPage(Settings& s, QWidget* parent = nullptr);
@@ -45,6 +46,7 @@ public:
     QString key() const override { return QStringLiteral("transfer"); }
     QString title() const override { return QStringLiteral("Transfer"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString badge() const override;
     QString statusText() const override;
     QString statusTone() const override;

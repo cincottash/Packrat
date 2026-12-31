@@ -96,6 +96,7 @@ void fields(Settings& s, F&& f)
     f("speed_unit", s.speedUnit);
     f("speed_average_seconds", s.speedAverageSeconds);
     f("shortcuts", s.shortcuts);
+    f("go_recent", s.goRecent);
     // The kinds shown are each channel's Include now (ChannelOptions); "show_kinds" is no longer read.
     f("uploaded_range", s.uploadedRange);
     f("geometry", s.geometry);

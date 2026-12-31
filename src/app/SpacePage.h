@@ -3,6 +3,7 @@
 // the last one is shown, with its age (kept in the app's data folder). Nothing on the server is changed but by Move to Trash.
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 #include "SpaceMap.h"
@@ -43,7 +44,7 @@ class TypesModel;
 class FilesModel;
 }  // namespace spacelist
 
-class SpacePage : public Page {
+class SpacePage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit SpacePage(Settings& s, QWidget* parent = nullptr);
@@ -52,6 +53,7 @@ public:
     QString key() const override { return QStringLiteral("space"); }
     QString title() const override { return QStringLiteral("What Takes Up Space"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString statusText() const override;
     QString statusTone() const override;
     bool activityShown() const override { return false; }

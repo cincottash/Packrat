@@ -2595,7 +2595,7 @@ void YouTubePage::updateProgress()
 // ---------------------------------------------------------------------------------------------------------------
 // Settings, view and the rest
 
-void YouTubePage::openSettings(int page)
+void YouTubePage::openSettings(int page, const QString& option)
 {
     SettingsDialog d(m_s, m_engine->isSample(), [this] {
         applyEngineOptions();
@@ -2608,6 +2608,7 @@ void YouTubePage::openSettings(int page)
         updateButtons();
     }, m_tools, m_net, this, m_shortcuts);
     d.showPage(SettingsDialog::Page(page));
+    if (!option.isEmpty()) QTimer::singleShot(0, &d, [&d, option] { d.showOption(option); });   // once it is there
     if (d.exec() == QDialog::Accepted) {
         if (d.keyChanged()) {
             if (d.jellyfinKey().isEmpty()) {

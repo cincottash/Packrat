@@ -26,7 +26,7 @@ first screen.
 | **[Jellyfin](jellyfin.md)** | Your films and shows, playing them, and the whole admin panel |
 | **[VPN](vpn.md)** | ExpressVPN, the free Windscribe, and your own WireGuard, OpenVPN and Windows VPNs |
 | **[Network](network.md)** | DuckDNS, Nginx Proxy Manager, and the server's two addresses |
-| **[The window](window.md)** | Cards, panels, lists, shortcuts, themes |
+| **[The window](window.md)** | Go to Anything, cards, panels, lists, shortcuts, themes |
 | **[Reference](reference.md)** | Command line, where things are kept, credits |
 | **[Linux](linux.md)** | Starting the AppImage |
 | **[Status](status.md)** | What works, what has been tried for real, what's still to do |

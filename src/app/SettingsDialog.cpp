@@ -71,6 +71,7 @@ public:
     void add(const QString& label, QWidget* field, int width = kShort)   // width 0: to the end of the page
     {
         addWidget(new QLabel(label), m_row, 0);
+        field->setProperty("option", label);
         if (width > 0) {
             field->setFixedWidth(width);
             addWidget(field, m_row++, 1, Qt::AlignLeft);
@@ -221,6 +222,48 @@ SettingsDialog::SettingsDialog(Settings& s, bool sample, std::function<void()> o
 
 void SettingsDialog::showPage(Page p) { m_tabs->setCurrentIndex(int(p)); }
 
+// The controls that hold an option: those with a label beside them (Rows) and the boxes to tick.
+static QList<QPair<QString, QWidget*>> optionsOn(const QWidget* page)
+{
+    QList<QPair<QString, QWidget*>> l;
+    for (QWidget* w : page->findChildren<QWidget*>()) {
+        const QString name = w->property("option").toString();
+        if (!name.isEmpty()) l << QPair<QString, QWidget*>{name, w};
+        else if (const auto* box = qobject_cast<QCheckBox*>(w)) l << QPair<QString, QWidget*>{box->text(), w};
+    }
+    return l;
+}
+
+void SettingsDialog::showOption(const QString& name)
+{
+    for (const auto& [n, w] : optionsOn(m_tabs->currentWidget())) {
+        if (n != name) continue;
+        QWidget* field = w->focusPolicy() != Qt::NoFocus ? w : w->findChild<QLineEdit*>();
+        if (field) field->setFocus(Qt::TabFocusReason);
+        return;
+    }
+}
+
+// Read off the window itself, which is never shown: so a new option is found without being written down a second time.
+QList<SettingsDialog::Option> SettingsDialog::options(const Settings& s)
+{
+    Settings copy = s;
+    const SettingsDialog d(copy, true, {}, nullptr, nullptr);
+    QList<Option> l;
+    for (int i = 0; i < d.m_tabs->count(); ++i) {
+        const QString page = d.m_tabs->tabText(i);
+        l << Option{i, page, {}, {}};
+        for (const auto& [name, w] : optionsOn(d.m_tabs->widget(i))) {
+            QString value;
+            if (const auto* c = qobject_cast<QComboBox*>(w)) value = c->currentText();
+            else if (const auto* b = qobject_cast<QCheckBox*>(w)) value = b->isChecked() ? QStringLiteral("On") : QStringLiteral("Off");
+            else if (const auto* e = qobject_cast<QLineEdit*>(w); e && e->echoMode() == QLineEdit::Normal) value = e->text();
+            l << Option{i, page, name, value};
+        }
+    }
+    return l;
+}
+
 // Nothing that can't be right is kept: the page with it opens, its field is marked, and the window says why.
 void SettingsDialog::accept()
 {
@@ -324,6 +367,7 @@ QWidget* SettingsDialog::libraryPage()
                                      "each channel's own folder can be changed in its Channel Settings.")));
     auto* folder = new PathField(QDir::toNativeSeparators(m_s.defaults.folder));
     m_folder = folder;
+    folder->setProperty("option", QStringLiteral("Library Folder"));
     folder->setPlaceholderText(QStringLiteral("Choose the Library Folder"));
     auto* browse = new QPushButton(QStringLiteral("Choose…"));
     auto* fr = new QHBoxLayout;

@@ -3,6 +3,7 @@
 // link or a .torrent file, and open a finished one's folder on the Staging page.
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 #include "core/Services.h"
@@ -79,7 +80,7 @@ private:
     QList<core::search::Result> m_list;
 };
 
-class TorrentsPage : public Page {
+class TorrentsPage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit TorrentsPage(Settings& s, QWidget* parent = nullptr);
@@ -88,6 +89,7 @@ public:
     QString key() const override { return QStringLiteral("torrents"); }
     QString title() const override { return QStringLiteral("Torrents"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString badge() const override;
     QString statusText() const override;
     QString statusTone() const override;

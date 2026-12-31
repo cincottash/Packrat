@@ -97,6 +97,18 @@ void Shortcuts::applySaved()
         if (eq <= 0) continue;
         if (Command* c = find(entry.left(eq))) c->keys = QKeySequence::fromString(entry.mid(eq + 1), QKeySequence::PortableText);
     }
+    // Keys that the user gave to a command before a newer version gave them to another one stay with the user's: with both, Qt
+    // would run neither.
+    for (auto& c : m_commands) {
+        if (c->keys.isEmpty() || c->keys != c->defaultKeys) continue;
+        for (const auto& o : m_commands) {
+            const bool together = c->scope.isEmpty() || o->scope.isEmpty() || c->scope == o->scope;
+            if (o != c && together && o->keys == c->keys && o->keys != o->defaultKeys) {
+                c->keys = QKeySequence();
+                break;
+            }
+        }
+    }
     for (auto& c : m_commands) apply(c.get());
 }
 

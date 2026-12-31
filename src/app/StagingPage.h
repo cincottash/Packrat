@@ -5,6 +5,7 @@
 // second time. Every run can be undone.
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Player.h"
 #include "Settings.h"
@@ -98,7 +99,7 @@ private:
     QString m_text;
 };
 
-class StagingPage : public Page {
+class StagingPage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit StagingPage(Settings& s, QWidget* parent = nullptr);
@@ -109,6 +110,7 @@ public:
     void setPlayer(Player* p) override { m_player = p; }
     void play(const QString& path);                       // a video of the list: here, or in VLC (Settings > Playing)
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString badge() const override;
     QString statusText() const override;
     QString statusTone() const override;
@@ -168,6 +170,7 @@ private:
     void read(bool quiet);
     void onScanned(int generation, const QList<StagingRow>& rows);
     void selectMarked();
+    void goToRow(const QString& path);                    // this video, chosen and in view
     QString m_mark;                                       // what showFolder() was asked to select
     void tickAside();                                     // the ones set aside are ticked again
     QSet<QString> m_aside;                                // un-ticked while one torrent is looked at, not left out by hand

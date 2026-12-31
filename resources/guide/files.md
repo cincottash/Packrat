@@ -10,7 +10,7 @@ open: server
 ## Change the View
 Hold Ctrl and turn the mouse wheel: the pictures grow and shrink, then the list changes from tiles to details, as in Windows. The buttons at the top right do the same. Folders of films show their posters.
 ## Find Something
-Ctrl+K goes to the search box. The folder is filtered while you type; Enter looks in every folder below.
+Ctrl+F goes to the search box. The folder is filtered while you type; Enter looks in every folder below.
 ## Copy, Move, Rename
 Use the buttons above the list, the usual keys (Ctrl+C, Ctrl+X, Ctrl+V, F2) or drag items onto a folder. Chosen several? F2 renames them all at once. Ctrl+Z takes the last step back.
 ## To and from This Computer

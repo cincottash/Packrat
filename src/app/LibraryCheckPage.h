@@ -4,6 +4,7 @@
 #pragma once
 
 #include "LibraryChecker.h"
+#include "GoSource.h"
 #include "Page.h"
 
 #include <QHash>
@@ -36,7 +37,7 @@ class PartsLine;
 class TicksCombo;
 }
 
-class LibraryCheckPage : public Page {
+class LibraryCheckPage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit LibraryCheckPage(Settings& s, QWidget* parent = nullptr);
@@ -45,6 +46,7 @@ public:
     QString key() const override { return QStringLiteral("librarycheck"); }
     QString title() const override { return QStringLiteral("Library Check"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString badge() const override;
     QString statusText() const override;
     QString statusTone() const override;

@@ -1159,6 +1159,24 @@ void StagingPage::selectMarked()
     m_table->setFocus();
 }
 
+void StagingPage::goToRow(const QString& path)
+{
+    for (const bool all : {false, true}) {
+        if (all) {                                         // the search or the Show box leaves it out
+            m_search->clear();
+            m_showCombo->setCurrentIndex(0);
+        }
+        for (int r = 0; r < m_filter->rowCount(); ++r) {
+            if (m_model->at(m_filter->mapToSource(m_filter->index(r, 0)).row())->file.path != path) continue;
+            m_table->selectionModel()->setCurrentIndex(m_filter->index(r, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            m_table->scrollTo(m_filter->index(r, 0), QAbstractItemView::PositionAtCenter);
+            m_table->setFocus();
+            return;
+        }
+    }
+    tell(QStringLiteral("It isn't in the list any more."), QStringLiteral("warn"));
+}
+
 void StagingPage::tickAside()
 {
     const QSet<QString> aside = std::exchange(m_aside, {});

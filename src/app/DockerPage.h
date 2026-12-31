@@ -3,6 +3,7 @@
 #pragma once
 
 #include "DockerHost.h"
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 
@@ -24,7 +25,7 @@ class QStackedWidget;
 class QTabBar;
 class StacksTab;
 
-class DockerPage : public Page {
+class DockerPage : public Page, public GoSource {
     Q_OBJECT
 public:
     enum Tab { Containers, Stacks, Images, Volumes, Networks, TabCount };
@@ -35,6 +36,7 @@ public:
     QString key() const override { return QStringLiteral("docker"); }
     QString title() const override { return QStringLiteral("Docker"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString badge() const override;                                   // how many containers need attention
     QString statusText() const override;
     bool isConnected() const;

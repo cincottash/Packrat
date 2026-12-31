@@ -602,7 +602,7 @@ void SpacePage::makeBoards()
                           m_filter = new SearchBox;
                           m_filter->setPlaceholderText(QStringLiteral("Filter by Name or Folder"));
                           m_filter->setToolTip(QStringLiteral("Only files whose name, or a folder around them, has these words. Esc clears it."));
-                          m_filter->setKeyHint(QStringLiteral("Ctrl+K"));
+                          m_filter->setKeyHint(QStringLiteral("Ctrl+F"));
                           m_filter->installEventFilter(this);
                           auto* only = new QLabel(QStringLiteral("Only"));
                           only->setObjectName(QStringLiteral("muted"));

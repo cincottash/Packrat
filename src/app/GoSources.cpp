@@ -1,0 +1,400 @@
+// What the pages and the window have to offer to Go to Anything (GoSource.h): one goEntries() for each, all of them here.
+#include "GoSource.h"
+
+#include "ConsolePage.h"
+#include "DockerPage.h"
+#include "DockerTabs.h"
+#include "FilesChrome.h"
+#include "GoWindow.h"
+#include "GuidePage.h"
+#include "JellyfinAdmin.h"
+#include "JellyfinPage.h"
+#include "LibraryCheckPage.h"
+#include "LibraryCheckParts.h"
+#include "ListTable.h"
+#include "MainWindow.h"
+#include "MenuHelp.h"
+#include "Page.h"
+#include "ServerPage.h"
+#include "SettingsDialog.h"
+#include "Shortcuts.h"
+#include "SpacePage.h"
+#include "StagingPage.h"
+#include "SyncFolders.h"
+#include "TailscalePage.h"
+#include "TorrentsPage.h"
+#include "TransferPage.h"
+#include "VpnPage.h"
+#include "YouTubePage.h"
+#include "core/Docker.h"
+#include "core/Folders.h"
+#include "core/Format.h"
+#include "core/Guide.h"
+
+#include <QAction>
+#include <QActionGroup>
+#include <QComboBox>
+#include <QFileInfo>
+#include <QItemSelectionModel>
+#include <QJsonDocument>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMenuBar>
+#include <QPointer>
+#include <QRegularExpression>
+#include <QStackedWidget>
+#include <QTabBar>
+#include <QTimer>
+#include <QWidgetAction>
+
+namespace {
+
+using E = GoEntry;
+QString q(const char* s) { return QString::fromUtf8(s); }
+
+// A tab's name without its count: "Containers 12".
+QString tabName(const QTabBar* bar, int i)
+{
+    static const QRegularExpression count(QStringLiteral(" [\\d.,]+$"));
+    return bar->tabText(i).remove(count).remove(QLatin1Char('&'));
+}
+
+QString plain(QString text)
+{
+    text.replace(QStringLiteral("&&"), QStringLiteral("\x01"));
+    text.remove(QLatin1Char('&'));
+    return text.replace(QLatin1Char('\x01'), QLatin1Char('&'));
+}
+
+// "● 67 Need Attention" as it stands behind a name: "67 need attention". Names written in their own way stay ("VPN", "IMDb").
+QString quietly(const QString& status)
+{
+    QStringList words = QString(status).remove(QStringLiteral("● ")).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    for (int i = 1; i < words.size(); ++i) {
+        QString& w = words[i];
+        if (w.size() < 2 || w == QLatin1String("Jellyfin") || w == QLatin1String("Tailscale") || w == QLatin1String("Docker") || w.mid(1) != w.mid(1).toLower()) continue;
+        w[0] = w.at(0).toLower();
+    }
+    return words.join(QLatin1Char(' '));
+}
+
+QString baseName(const QString& path) { return path == QLatin1String("/") ? path : path.section(QLatin1Char('/'), -1, -1, QString::SectionSkipEmpty); }
+
+}  // namespace
+
+// ---------------------------------------------------------------------------------------------------------------
+// The window: its pages, every command of the menus, the settings
+
+void GoWindow::goEntries(QList<GoEntry>& to) const
+{
+    for (Page* p : std::as_const(w.m_pages)) {
+        QAction* a = w.m_goActions.value(p->key());
+        if (!a) continue;                                            // (the page of a film)
+        const QString tone = p->statusTone();
+        const bool tells = tone == QLatin1String("warn") || tone == QLatin1String("busy") || tone == QLatin1String("err");
+        to << E{.group = E::Pages, .id = q("page/") + p->key(), .title = p->title(), .detail = tells ? quietly(p->statusText()) : QString(), .also = p->key(), .icon = p->key(), .likely = 20, .main = true, .run = [a] { a->trigger(); }};
+    }
+    // The commands of the page shown come first, then the window's, then those of the other pages.
+    auto* shown = qobject_cast<Page*>(w.m_stack->currentWidget());
+    const auto ofPage = [&](Page* p) {
+        if (QMenu* m = p->toolsMenu()) commands(m, p->title(), p->key(), p == shown ? 40 : 0, to);
+    };
+    if (shown) ofPage(shown);
+    for (QAction* top : w.menuBar()->actions()) {
+        const QString name = plain(top->text());
+        if (top->menu() && name != QLatin1String("Go") && name != QLatin1String("Tools") && name != QLatin1String("Settings")) commands(top->menu(), name, {}, 10, to);
+    }
+    for (Page* p : std::as_const(w.m_pages))
+        if (p != shown) ofPage(p);
+    settings(to);
+}
+
+// A menu as it would open now: its page greys out what can't be used and says why, and lets go of it again.
+void GoWindow::commands(QMenu* menu, const QString& where, const QString& page, int likely, QList<GoEntry>& to) const
+{
+    emit menu->aboutToShow();
+    commandsIn(menu, {where}, page, likely, {}, to);
+    emit menu->aboutToHide();
+}
+
+void GoWindow::commandsIn(QMenu* menu, const QStringList& where, const QString& page, int likely, const QString& whyNot, QList<GoEntry>& to) const
+{
+    for (QAction* a : menu->actions()) {
+        if (a->isSeparator() || !a->isVisible() || qobject_cast<QWidgetAction*>(a) || a->property("goItself").toBool()) continue;
+        const QString no = !whyNot.isEmpty() ? whyNot : a->isEnabled() ? QString() : a->toolTip().isEmpty() || a->toolTip() == plain(a->text()).remove(QStringLiteral("…")) ? q("It can't be used right now.") : a->toolTip();
+        if (QMenu* sub = a->menu()) {
+            commandsIn(sub, where + QStringList{plain(sub->title())}, page, likely, no, to);
+            continue;
+        }
+        const QString name = plain(a->text());
+        if (name.isEmpty()) continue;
+        const Command* c = w.m_shortcuts->forAction(a);
+        const bool oneOf = a->isCheckable() && a->actionGroup() && a->actionGroup()->isExclusive();
+        E e{.group = E::Commands, .id = q("do/") + (where + QStringList{name}).join(QLatin1Char('/'))};
+        // One of several is told with what it is one of: "Data: GB", "Dark Themes: Nord".
+        e.title = oneOf && where.size() > 1 ? where.last() + q(": ") + name : name;
+        e.detail = (oneOf && where.size() > 1 ? where.mid(0, where.size() - 1) : where).join(q(", "));
+        if (oneOf) e.detail += a->isChecked() ? q(", in use") : QString();
+        else if (a->isCheckable()) e.detail += a->isChecked() ? q(", on now") : q(", off now");
+        e.also = where.mid(1).join(QLatin1Char(' '));
+        e.icon = menus::iconNameOf(a);
+        if (e.icon.isEmpty()) e.icon = oneOf || a->isCheckable() ? q("sliders") : q("right");
+        const QKeySequence keys = c ? c->keys : a->shortcut();
+        e.keys = keys.toString(QKeySequence::NativeText);
+        e.whyNot = no;
+        // "Choose a file in the list first.": in which one, when another page is shown.
+        if (!page.isEmpty() && w.currentPage() != page) e.whyNot.replace(q(" in the list first."), q(" in ") + where.first() + q(" first."));
+        e.likely = oneOf && page.isEmpty() ? -1 : likely;            // (the themes are many)
+        e.run = [a = QPointer<QAction>(a), page, win = &w] {
+            if (!a) return;
+            if (!page.isEmpty() && win->currentPage() != page) win->showPage(page);
+            a->trigger();                                            // as from the menu: it asks what it always asks
+        };
+        to << e;
+    }
+}
+
+void GoWindow::settings(QList<GoEntry>& to) const
+{
+    YouTubePage* has = w.m_youtube;                                  // (it opens the Settings window)
+    const QList<SettingsDialog::Option> all = SettingsDialog::options(w.m_s);
+    for (const SettingsDialog::Option& o : all) {
+        E e{.group = E::Settings, .icon = q("sliders")};
+        if (o.name.isEmpty()) {
+            e.id = QStringLiteral("settings/%1").arg(o.page);
+            e.title = o.pageName;
+            e.detail = q("Settings");
+            e.also = q("settings options preferences");
+            e.likely = 5;
+        } else {
+            e.id = QStringLiteral("setting/%1/%2").arg(o.page).arg(o.name);
+            e.title = o.value.isEmpty() ? o.name : o.name + q(": ") + o.value;
+            e.detail = o.pageName;
+        }
+        e.run = [has, page = o.page, name = o.name] { has->openSettings(page, name); };
+        to << e;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The pages
+
+void ServerPage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<ServerPage*>(this);
+    for (const core::SshProfile& p : std::as_const(m_s.servers)) {
+        const bool here = p.name == m_s.currentServer;
+        const auto open = [self, name = p.name] { self->goTo(name); };
+        to << E{.group = E::Servers, .id = q("server/") + p.name, .title = p.name, .detail = here && isConnected() ? q("Connected") : p.host, .also = q("server connect ") + p.host, .icon = q("server"), .likely = here ? 10 : 0, .run = open, .inFiles = open};
+        // The folders opened lately and the pinned ones.
+        QStringList folders = p.recent;
+        for (const QString& f : p.pinned)
+            if (!folders.contains(f)) folders << f;
+        for (const QString& f : std::as_const(folders)) {
+            const QString above = baseName(core::parentRemote(f));
+            QString detail = p.name;
+            if (!above.isEmpty() && above != QLatin1String("/")) detail += q(", ") + above;
+            to << E{.group = E::Folders, .id = q("folder/") + p.name + f, .title = baseName(f).isEmpty() ? f : baseName(f), .detail = detail, .also = f, .icon = q("folder"), .likely = here ? 10 : 0,
+                    .run = [self, name = p.name, f] { self->goTo(name, f); }, .inFiles = [self, name = p.name, f] { self->goTo(name, f); }};
+        }
+    }
+}
+
+void YouTubePage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<YouTubePage*>(this);
+    for (const auto& c : m_channels) {
+        const int fresh = c->toDownload();
+        QString detail = core::fmt::countOf(c->videos.size(), q("video"), q("videos"));
+        if (fresh > 0) detail += QStringLiteral(", %1 new").arg(core::fmt::count(fresh));
+        to << E{.group = E::Channels, .id = q("channel/") + c->id, .title = c->name, .detail = detail, .also = c->handle, .icon = q("youtube"), .run = [self, id = c->id] {
+                    for (int i = 0; i < int(self->m_channels.size()); ++i)
+                        if (self->m_channels[size_t(i)]->id == id) return self->selectChannel(i);
+                }};
+    }
+}
+
+void StagingPage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<StagingPage*>(this);
+    for (int i = 0; i < m_model->rowCount(); ++i) {
+        const StagingRow& r = *m_model->at(i);
+        const QString file = QFileInfo(r.file.path).fileName();
+        QString title = file;
+        if (r.match.isValid()) {
+            title = r.match.year > 0 ? QStringLiteral("%1 (%2)").arg(r.match.title).arg(r.match.year) : r.match.title;
+            const core::Release n = r.match.numbered(r.file.release);
+            if (r.match.kind == core::Release::Episode && n.episode >= 0) title += QStringLiteral(", Season %1, Episode %2").arg(std::max(0, n.season)).arg(n.episode);
+        }
+        const QString path = r.file.path;
+        QString state = m_model->index(i, StagingModel::State).data().toString();
+        if (state.size() > 2 && !state.at(0).isLetterOrNumber() && state.at(1) == QLatin1Char(' ')) state.remove(0, 2);   // "! Needs a Match"
+        to << E{.group = E::Staging, .id = q("staged/") + path, .title = title, .detail = quietly(state), .also = file, .icon = q("video"), .run = [self, path] { self->goToRow(path); }};
+    }
+}
+
+void TorrentsPage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<TorrentsPage*>(this);
+    for (int i = 0; i < m_model->rowCount(); ++i) {
+        const core::QbtTorrent& t = *m_model->at(i);
+        to << E{.group = E::Torrents, .id = q("torrent/") + t.hash, .title = t.name, .detail = t.isDone() ? t.stateText() : t.stateText() + q(", ") + core::fmt::percent(t.progress * 100), .icon = q("torrents"), .run = [self, hash = t.hash] {
+                    // One that the search or the Show box leaves out is shown all the same.
+                    self->selectTorrent(hash);
+                    if (self->selectedHashes() != QStringList{hash}) {
+                        self->m_search->clear();
+                        self->m_filterCombo->setCurrentIndex(0);
+                        self->selectTorrent(hash);
+                    }
+                    self->m_table->setFocus();
+                }};
+    }
+}
+
+void DockerPage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<DockerPage*>(this);
+    static const char* icons[] = {"docker", "tasks", "disc", "drive", "network"};
+    for (int i = 0; i < TabCount; ++i)
+        to << E{.group = E::Pages, .id = QStringLiteral("tab/docker/%1").arg(i), .title = tabName(m_bar, i), .detail = title(), .also = title(), .icon = q(icons[i]), .run = [self, i] { self->showTab(i); }};
+    for (const core::docker::Container& c : m_docker->host().containers)
+        to << E{.group = E::Containers, .id = q("container/") + c.name, .title = c.name, .detail = core::docker::stateText(c), .also = c.image.section(QLatin1Char('/'), -1).section(QLatin1Char(':'), 0, 0), .icon = q("docker"), .run = [self, id = c.id] {
+                    self->showTab(Containers);
+                    self->tab(Containers)->choose(id);
+                    self->tab(Containers)->list()->setFocus();
+                }};
+}
+
+void JellyfinPage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<JellyfinPage*>(this);
+    if (m_c->state() == JellyfinClient::Ready) {
+        const auto place = [&](const QString& id, const QString& name, const QString& icon) {
+            to << E{.group = E::Pages, .id = q("jellyfin/") + id, .title = name, .detail = title(), .also = title(), .icon = icon, .run = [self, id] { self->go(id); }};
+        };
+        for (const core::jelly::Item& v : m_c->views())
+            if (v.collection != QLatin1String("livetv")) place(q("library/") + v.id, v.name, v.collection == QLatin1String("music") ? q("music") : v.collection == QLatin1String("tvshows") ? q("tv") : q("video"));
+        place(q("favorites"), q("Favorites"), q("star"));
+        if (m_c->isAdmin())
+            for (const jellyadmin::Entry& e : jellyadmin::entries()) place(e.id, e.name, e.icon);
+    }
+    for (const GoFilm& f : m_goFilms) {
+        E e{.group = E::Films, .id = q("film/") + f.id, .title = f.title, .detail = title(), .icon = f.show ? q("tv") : q("video")};
+        e.run = [self, id = f.id] {
+            for (const GoFilm& one : std::as_const(self->m_goFilms)) {
+                if (one.id != id) continue;
+                core::jelly::Item i;
+                i.id = id;
+                i.type = one.show ? q("Series") : q("Movie");
+                i.name = one.name;
+                i.year = one.year;
+                i.folder = one.show;
+                i.path = one.path;
+                return self->open(i);
+            }
+        };
+        if (!f.path.isEmpty()) e.inFiles = [self, path = f.path] { emit self->fileWanted(path); };
+        to << e;
+    }
+}
+
+// The names of the films and shows, once in a while and only while somebody looks for something: a moment after the box was opened.
+void JellyfinPage::goOpened()
+{
+    QTimer::singleShot(350, this, [this] {
+        if (!goChanged) return;
+        m_c->wake();
+        askGoFilms(0);
+    });
+}
+
+void JellyfinPage::askGoFilms(int from)
+{
+    static constexpr int kEach = 2000, kMost = 20000;
+    if (m_c->state() != JellyfinClient::Ready || (from == 0 && m_goAsked.isValid() && m_goAsked.elapsed() < 5 * 60 * 1000)) return;
+    if (from == 0) {
+        m_goAsked.start();
+        m_goComing.clear();
+    }
+    m_c->get(q("/Items"), {{q("userId"), m_c->userId()}, {q("recursive"), q("true")}, {q("includeItemTypes"), q("Movie,Series")}, {q("fields"), q("Path")}, {q("enableImages"), q("false")}, {q("enableUserData"), q("false")},
+                           {q("sortBy"), q("SortName")}, {q("startIndex"), QString::number(from)}, {q("limit"), QString::number(kEach)}},
+             [this, from](const JellyfinClient::Answer& a) {
+                 if (!a.ok()) {
+                     m_goAsked.invalidate();                         // the next time the box opens
+                     return;
+                 }
+                 const core::jelly::Items got = core::jelly::parseItems(a.json());
+                 for (const core::jelly::Item& i : got.items)
+                     m_goComing << GoFilm{i.id, i.name, i.year > 0 ? QStringLiteral("%1 (%2)").arg(i.name).arg(i.year) : i.name, i.path, i.year, i.type == QLatin1String("Series")};
+                 if (!got.items.isEmpty() && from + int(got.items.size()) < std::min(got.total, kMost)) return askGoFilms(from + int(got.items.size()));
+                 m_goFilms = std::exchange(m_goComing, {});
+                 if (goChanged) goChanged();
+             });
+}
+
+void TailscalePage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<TailscalePage*>(this);
+    static const char* icons[] = {"device", "plug", "network", "person", "shield", "activity", "settings"};
+    for (int i = 0; i < TabCount; ++i)
+        to << E{.group = E::Pages, .id = QStringLiteral("tab/tailscale/%1").arg(i), .title = i == Options ? q("Tailscale Settings") : tabName(m_bar, i), .detail = title(), .also = title(), .icon = q(icons[i]), .run = [self, i] { self->showTab(i); }};
+}
+
+void TransferPage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<TransferPage*>(this);
+    for (const int i : {int(SendFiles), int(SyncTab)})
+        to << E{.group = E::Pages, .id = QStringLiteral("tab/transfer/%1").arg(i), .title = tabName(m_tabs, i), .detail = title(), .also = title(), .icon = i == SyncTab ? q("refresh") : q("upload"), .run = [self, i] { self->showTab(i); }};
+}
+
+void SpacePage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<SpacePage*>(this);
+    for (const int i : {0, 1})
+        to << E{.group = E::Pages, .id = QStringLiteral("tab/space/%1").arg(i), .title = tabName(m_bar, i), .detail = title(), .also = title(), .icon = i ? q("list") : q("columns"), .run = [self, i] { self->showTab(i); }};
+}
+
+void VpnPage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<VpnPage*>(this);
+    for (int i = 0; i < m_which->count(); ++i) {
+        const QString id = m_which->itemData(i).toString();
+        if (!id.isEmpty()) to << E{.group = E::Pages, .id = q("tab/vpn/") + id, .title = m_which->itemText(i), .detail = title(), .also = title(), .icon = q("vpn"), .run = [self, id] { self->choose(id); }};
+    }
+}
+
+void ConsolePage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<ConsolePage*>(this);
+    for (int i = 0; i < m_bar->count(); ++i) {
+        const QString name = plain(m_bar->bar()->tabText(i));
+        QWidget* terminal = m_tabs->widget(i);
+        to << E{.group = E::Pages, .id = QStringLiteral("tab/console/%1/%2").arg(i).arg(name), .title = name, .detail = title(), .also = q("console session"), .icon = q("console"), .run = [self, terminal = QPointer<QWidget>(terminal)] {
+                    if (const int at = terminal ? self->m_tabs->indexOf(terminal) : -1; at >= 0) self->m_bar->setCurrent(at);
+                    self->takeKeyboard();
+                }};
+    }
+}
+
+void LibraryCheckPage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<LibraryCheckPage*>(this);
+    if (!m_checker->isChecked()) return;                             // the lists are empty until then
+    QList<int> lists;
+    for (const core::check::Kind k : core::check::kinds()) lists << int(k);
+    lists << librarycheck::kIgnored;
+    for (const int i : std::as_const(lists))
+        to << E{.group = E::Pages, .id = q("tab/librarycheck/") + librarycheck::listKey(i), .title = librarycheck::listTitle(i), .detail = title(), .also = title(), .icon = q("librarycheck"), .run = [self, i] { self->openList(i); }};
+}
+
+void GuidePage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<GuidePage*>(this);
+    for (const core::guide::Article& a : m_guide.articles)
+        to << E{.group = E::Guide, .id = q("guide/") + a.id, .title = a.title, .detail = a.group, .also = q("guide help ") + a.name, .icon = q("guide"), .run = [self, id = a.id] { self->showArticle(id); }};
+    for (const core::guide::Problem& p : m_guide.problems) {
+        if (p.part.isEmpty()) continue;                              // (the article itself)
+        const core::guide::Article* a = m_guide.find(p.article);
+        to << E{.group = E::Guide, .id = q("guide/") + p.article + QLatin1Char('/') + p.part, .title = core::guide::plain(p.text), .detail = a ? a->title : QString(), .icon = q("question"), .run = [self, id = p.article, part = p.part] { self->showArticle(id, part); }};
+    }
+}

@@ -70,6 +70,13 @@ QString iconOf(const QString& text)
 
 }  // namespace
 
+QString iconNameOf(const QAction* a)
+{
+    QString text = a->text().remove(QLatin1Char('&'));
+    if (text.endsWith(QChar(0x2026))) text.chop(1);
+    return iconOf(text);
+}
+
 void giveIcons(QMenu* m)
 {
     QObject::connect(m, &QMenu::aboutToShow, m, [m] {

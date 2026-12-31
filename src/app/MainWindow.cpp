@@ -6,6 +6,8 @@
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "FileIcons.h"
+#include "GoBox.h"
+#include "GoWindow.h"
 #include "GuidePage.h"
 #include "IconButton.h"
 #include "LayoutWatch.h"
@@ -33,6 +35,7 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -343,6 +346,11 @@ QWidget* MainWindow::buildHeader()
     m_sidebarBtn = new IconButton(IconButton::panelOpenPaths());
     connect(m_sidebarBtn, &QToolButton::clicked, this, [this] { setSidebarShown(!sidebarShown(), true); });
     h->addWidget(m_sidebarBtn);
+    m_goBtn = new IconButton(icons::paths(QStringLiteral("search")));
+    m_goBtn->setAccessibleName(QStringLiteral("Go to Anything"));
+    connect(m_goBtn, &QToolButton::clicked, this, [this] { m_go->open(); });
+    h->addSpacing(-6);                              // the two belong together
+    h->addWidget(m_goBtn);
     auto* icon = new QLabel;
     {
         const qreal dpr = devicePixelRatioF();
@@ -679,6 +687,7 @@ void MainWindow::buildMenus()
 
     // Go: one item per page, in the sidebar's order (Ctrl+1 ...)
     QMenu* go = mb->addMenu(QStringLiteral("&Go"));
+    buildGo(go);
     auto* goGroup = new QActionGroup(this);
     int n = 1;
     QString group;
@@ -771,6 +780,41 @@ void MainWindow::buildMenus()
     for (QMenu* m : mb->findChildren<QMenu*>()) m->setToolTipsVisible(true);
     for (Page* p : std::as_const(m_pages))
         for (QMenu* m : p->findChildren<QMenu*>()) m->setToolTipsVisible(true);
+}
+
+// Go to Anything: its item in the menu, its keys and the box itself.
+void MainWindow::buildGo(QMenu* menu)
+{
+    m_goWindow = std::make_unique<GoWindow>(*this);
+    m_go = new GoBox(this, m_s.goRecent);
+    m_go->addSource(m_goWindow.get());
+    for (Page* p : std::as_const(m_pages))
+        if (auto* s = dynamic_cast<GoSource*>(p)) m_go->addSource(s, p->key());
+    m_go->showPage = [this](const QString& key) {
+        showPage(key);
+        if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->takeKeyboard();
+    };
+    m_go->used = [this] { saveSettingsSoon(); };
+    m_goAct = menu->addAction(QStringLiteral("Go to An&ything…"), m_go, &GoBox::open);
+    m_goAct->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_K));
+    m_goAct->setProperty("goItself", true);
+    m_goAct->setToolTip(QStringLiteral("A few letters find pages, commands, films, folders and settings. In a terminal Ctrl+K is the shell's: Ctrl+Shift+K opens it there too."));
+    menu->addSeparator();
+    m_goToo = new QAction(this);
+    addAction(m_goToo);
+    connect(m_goToo, &QAction::triggered, m_go, &GoBox::open);
+    // The second keys are free for any other command the user wants them for.
+    const auto keys = [this] {
+        const QKeySequence second(Qt::CTRL | Qt::SHIFT | Qt::Key_K);
+        bool taken = false;
+        for (const auto& c : m_shortcuts->commands()) taken = taken || c->keys == second;
+        m_goToo->setShortcut(taken ? QKeySequence() : second);
+        const QString first = m_goAct->shortcut().toString(QKeySequence::NativeText);
+        m_goBtn->setToolTip(first.isEmpty() ? QStringLiteral("Go to anything") : QStringLiteral("Go to anything (%1)").arg(first));
+    };
+    connect(m_shortcuts, &Shortcuts::changed, this, keys);
+    QTimer::singleShot(0, this, keys);                 // (the saved ones are read after the menus are made)
+    m_go->openKeys = [this] { return QList<QKeySequence>{m_goAct->shortcut(), m_goToo->shortcut()}; };
 }
 
 // View > Units: the data unit, the speed unit and how long the download speed is averaged over, on every page.
@@ -906,6 +950,12 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* e)
     if ((e->type() == QEvent::Show || e->type() == QEvent::Polish) && watched->isWidgetType()) {
         auto* w = static_cast<QWidget*>(watched);
         if (followsOpacity(w)) w->setWindowOpacity(m_s.windowOpacity / 100.0);
+    }
+    // On Linux Ctrl+K empties the rest of a text field: Go to Anything comes first there too (never in a terminal).
+    if (e->type() == QEvent::ShortcutOverride && m_goAct && qobject_cast<QLineEdit*>(watched) && watched->objectName() != QLatin1String("goField")
+        && QKeySequence(static_cast<QKeyEvent*>(e)->keyCombination()) == m_goAct->shortcut()) {
+        e->ignore();
+        return true;
     }
     // Every menu shows its items' tooltips (Qt's menus hide them unless asked): above all why an item is greyed out.
     if (e->type() == QEvent::Polish)

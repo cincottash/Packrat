@@ -12,6 +12,7 @@
 #pragma once
 
 #include "FileViews.h"
+#include "GoSource.h"
 #include "Page.h"
 #include "Player.h"
 #include "Settings.h"
@@ -85,7 +86,7 @@ private:
     friend class PlacesDelegate;
 };
 
-class ServerPage : public Page {
+class ServerPage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit ServerPage(Settings& s, QWidget* parent = nullptr);
@@ -95,6 +96,7 @@ public:
     QString title() const override { return QStringLiteral("Files"); }
     void setPlayer(Player* p) override { m_player = p; }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString statusText() const override;
     QString statusTone() const override;
     void applyLook() override;
@@ -182,6 +184,8 @@ public:
     void showFileOf(const QString& server, const QString& path);   // the same on that server (Library Check)
     // Show in Files on another page: the folder that this is in, with it chosen. Connects first where that is needed.
     void showPath(const QString& server, const QString& path);
+    // This server, and this folder of it (empty: the one it opens with). Connects first where that is needed.
+    void goTo(const QString& server, const QString& folder = {});
     // Why these mustn't be moved now (a job of this page works on them), as a sentence; empty: they may.
     QString whyHeld(const QString& server, const QStringList& paths) const;
     // --screenshot --server-sample: the file manager as if connected, with made-up folders (README pictures; nothing
@@ -400,6 +404,7 @@ private:
     QStringList m_selectAfter;                                // chosen once the folder is there
     QString m_jellyfinPath;                                   // to be shown once the page is connected
     QString m_showPath;                                       // the same for showPath()
+    QString m_goTo;                                           // the folder to open once it is connected
     QString m_statusLines;                                    // the server menu's: drive, Jellyfin, uptime
     int m_ping = -1;                                          // milliseconds for a question and its answer
     bool m_paneAsked = false;                                 // the details pane in a window too narrow for it by itself

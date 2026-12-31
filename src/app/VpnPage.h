@@ -4,6 +4,7 @@
 // time: when another one is on, Connect offers to switch.
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 #include "core/Vpn.h"
@@ -26,7 +27,7 @@ class VpnClient;
 class VpnView;
 class Windscribe;
 
-class VpnPage : public Page {
+class VpnPage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit VpnPage(Settings& s, QWidget* parent = nullptr);
@@ -35,6 +36,7 @@ public:
     QString key() const override { return QStringLiteral("vpn"); }
     QString title() const override { return QStringLiteral("VPN"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString statusText() const override;
     QString statusTone() const override;
     bool hasCards() const override { return true; }        // also before the first of them is made

@@ -2,6 +2,26 @@
 
 [← Guide](README.md)
 
+## Go to Anything
+
+**Ctrl+K**, the magnifier at the top left, or **Go ▸ Go to Anything…** opens one box over the window. A few letters find:
+
+- the pages and their tabs, and every command of the menus, with its shortcut. A command that can't be used now is grey and says
+  why. One that asks something asks as it does from its menu;
+- films and shows of Jellyfin (when signed in), staged files, torrents, YouTube channels;
+- servers, containers, the folders you opened or pinned in **Files**;
+- the settings, each with what it is set to, and the articles of the guide.
+
+The beginnings of words are enough, in any order (`dead night`), or only their first letters (`ltc`: Lock The Cards). Accents
+don't matter, and one typing mistake in a word doesn't either. `>` first finds commands only.
+
+The arrow keys and Page Up / Page Down choose, **Enter** opens, **Ctrl+Enter** shows a film or a folder of the server in
+**Files**, **Esc** closes the box and gives the keyboard back to where it was. With nothing typed, what you used last comes
+first (the last 30 are remembered, in the settings file).
+
+While you type in a terminal of the **Console**, Ctrl+K is the shell's, as in every terminal: there **Ctrl+Shift+K** opens the
+box, or the Go menu.
+
 ## Cards
 
 <img align="right" width="300" src="../.github/readme/card-drag.gif" alt="A card is dragged by its title: it follows the pointer, a dashed frame shows where it lands, the other cards make room, and it is dropped there, then dragged back to the top">

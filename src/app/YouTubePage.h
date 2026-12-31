@@ -3,6 +3,7 @@
 // its bottom bar.
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 #include "core/DownloadQueue.h"
@@ -45,7 +46,7 @@ class VideoFilter;
 class VideoModel;
 class VideoTable;
 
-class YouTubePage : public Page {
+class YouTubePage : public Page, public GoSource {
     Q_OBJECT
 public:
     // tools: the download tools (nullptr with the sample engine, which needs none).
@@ -59,6 +60,7 @@ public:
     QString key() const override { return QStringLiteral("youtube"); }
     QString title() const override { return QStringLiteral("YouTube"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     void addViewItems(QMenu* view) override;
     QString badge() const override;
     QString statusText() const override;
@@ -80,7 +82,7 @@ public:
     void selectChannel(int index);
     void startDownload();
     void hoverRowForShots(int row) { showPreview(row); placePreview(row); }
-    void openSettings(int page = 0);   // the Settings window, at this page
+    void openSettings(int page = 0, const QString& option = {});   // the Settings window, at this page (and option)
     void setShortcuts(Shortcuts* s) { m_shortcuts = s; }   // for the Settings window's Keyboard Shortcuts page
     void unitsChanged() override;
     bool isSample() const { return m_engine->isSample(); }

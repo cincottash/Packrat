@@ -27,6 +27,13 @@ public:
     SettingsDialog(Settings& s, bool sample, std::function<void()> changed, Tools* tools, Net* net, QWidget* parent = nullptr,
                    Shortcuts* shortcuts = nullptr);
     void showPage(Page p);
+    void showOption(const QString& name);    // with the keyboard on it: "Check for New Videos"
+    // Every page of this window (no name) and every option on it, as it is now (Go to Anything).
+    struct Option {
+        int page = 0;
+        QString pageName, name, value;       // "Downloads", "Check for New Videos", "Every Day"
+    };
+    static QList<Option> options(const Settings& s);
     QString jellyfinKey() const { return m_key; }
     bool keyChanged() const { return m_key != m_keyAtStart; }
     // Every option of this window back to its default (keyboard shortcuts too); asks first when ask is true.

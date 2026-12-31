@@ -10,6 +10,7 @@ phone: Tap **Console**. The session stays while you use other screens. In Files,
 open: console
 ## Copy and Paste
 pc: Ctrl+Shift+C and Ctrl+Shift+V. Ctrl+C alone stops a running command, as in every terminal.
+pc: Ctrl+K belongs to the terminal too while you type in it. Ctrl+Shift+K opens **Go to Anything** there, as does the **Go** menu.
 phone: Hold your finger on the text to select it. **Paste** is in the menu. The row above the keyboard has Esc, Tab, Ctrl and the arrows.
 ## pc: Find Something, Larger Text
 **Search This Session** at the top finds what has already gone by: Enter goes further up, Shift+Enter further down. Ctrl and the mouse wheel makes the text larger or smaller, Ctrl+0 as it was.

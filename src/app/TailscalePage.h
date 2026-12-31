@@ -3,6 +3,7 @@
 // knows; with one (made on Tailscale's website once) everything, and it can change what the website can.
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 #include "Tailnet.h"
@@ -19,7 +20,7 @@ class QTabBar;
 class QToolButton;
 class TailTab;
 
-class TailscalePage : public Page {
+class TailscalePage : public Page, public GoSource {
     Q_OBJECT
 public:
     enum Tab { Machines, Services, Dns, Users, Rules, Log, Options, TabCount };
@@ -30,6 +31,7 @@ public:
     QString key() const override { return QStringLiteral("tailscale"); }
     QString title() const override { return QStringLiteral("Tailscale"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString statusText() const override;
     QString statusTone() const override;
     bool activityShown() const override { return false; }

@@ -476,7 +476,7 @@ QWidget* ServerPage::buildTop()
     m_filter = new SearchBox;
     m_filter->setPlaceholderText(QStringLiteral("Search"));
     m_filter->setToolTip(QStringLiteral("Shows the names in this folder that hold this text. Enter searches every folder below this one too; Esc clears it."));
-    m_filter->setKeyHint(QStringLiteral("Ctrl+K"));
+    m_filter->setKeyHint(QStringLiteral("Ctrl+F"));
     m_filter->setMinimumWidth(130);
     m_filter->setMaximumWidth(330);
     m_filter->installEventFilter(this);
@@ -1592,7 +1592,7 @@ void ServerPage::buildMenu()
         if (m_view == View::Folder && !m_path.isEmpty()) openFolder(m_path, Nav::Again);
     });
     view->addSeparator();
-    pageAct(view, QStringLiteral("&Search"), [this] { focusSearch(); }, QKeySequence(Qt::CTRL | Qt::Key_K));
+    pageAct(view, QStringLiteral("&Search"), [this] { focusSearch(); });   // (Ctrl+F: Edit > Find)
     pageAct(view, QStringLiteral("&Refresh"), [this] { showAgain(); }, QKeySequence(Qt::Key_F5));
     m_menu->addSeparator();
     pageAct(m_menu, QStringLiteral("Open &Console Here"), [this] {
@@ -1932,6 +1932,7 @@ void ServerPage::connectCurrent()
         if (!ok) {
             m_jellyfinPath.clear();
             m_showPath.clear();
+            m_goTo.clear();
             if (wasCancelled(error)) {   // Cancel is no error: the page offers Connect again
                 log(error);
                 updateButtons();
@@ -1981,6 +1982,8 @@ void ServerPage::connectCurrent()
         if (!m_jellyfinPath.isEmpty()) showJellyfinPath(std::exchange(m_jellyfinPath, {}));
         if (const QString path = std::exchange(m_showPath, {}); !path.isEmpty())   // after the folder that is being opened
             m_conn->run<bool>([](core::SshSession&) { return true; }, [this, path, name = p.name](bool) { showPath(name, path); });
+        if (const QString path = std::exchange(m_goTo, {}); !path.isEmpty())
+            m_conn->run<bool>([](core::SshSession&) { return true; }, [this, path, name = p.name](bool) { goTo(name, path); });
         lookAtDrives();
         countTrash();
     }, [this](const core::SshProfile& np) {   // Set Up Key Sign-In ran: the server's settings changed
@@ -2045,6 +2048,17 @@ void ServerPage::showPath(const QString& server, const QString& path)
     }
     m_selectAfter = {baseName(path)};
     openFolder(core::parentRemote(path));
+}
+
+void ServerPage::goTo(const QString& server, const QString& folder)
+{
+    if (m_sample) return;
+    m_goTo = folder;
+    if (server != m_s.currentServer) chooseServer(server);         // (connects, if the other one was connected)
+    if (server != m_s.currentServer) m_goTo.clear();               // (a job of the other one goes on)
+    else if (m_conn->isOpen()) {
+        if (const QString f = std::exchange(m_goTo, {}); !f.isEmpty()) openFolder(f);
+    } else if (!m_connecting) connectCurrent();
 }
 
 QString ServerPage::whyHeld(const QString& server, const QStringList& paths) const

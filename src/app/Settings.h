@@ -211,6 +211,7 @@ struct Settings {
     // Keyboard shortcuts changed from their defaults (Settings window, or a right-click on a menu command):
     // "id=Ctrl+Shift+X" (Qt's portable text), "id=" for none.
     QStringList shortcuts;
+    QStringList goRecent;                // Go to Anything: what was used last, the latest first (GoEntry::id, 30 at most)
 
     bool load(const QString& path);
     bool save(const QString& path) const;

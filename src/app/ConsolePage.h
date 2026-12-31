@@ -2,6 +2,7 @@
 // runs on its own thread; the window never waits on the network.
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 #include "core/Ssh.h"
@@ -17,7 +18,7 @@ class QPushButton;
 class QStackedWidget;
 class TerminalWidget;
 
-class ConsolePage : public Page {
+class ConsolePage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit ConsolePage(Settings& s, QWidget* parent = nullptr);
@@ -26,6 +27,7 @@ public:
     QString key() const override { return QStringLiteral("console"); }
     QString title() const override { return QStringLiteral("Console"); }
     QMenu* toolsMenu() override { return m_menu; }
+    void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString badge() const override;
     QString statusText() const override;
     QString statusTone() const override;

@@ -281,6 +281,10 @@ QWidget#fileRow QToolButton#primary:disabled { border-color: @track; }
 QFrame#viewSwitch { background: transparent; border: 1px solid @border; border-radius: 9px; }
 QFrame#viewSwitch QToolButton#fileTool { padding: 5px; }
 QLineEdit#fileSearch { border-radius: 8px; padding: 7px 8px 7px 4px; }
+QLineEdit#goField, QLineEdit#goField:focus { border: none; background: transparent; padding: 0; font-size: 11.6pt; }
+QListView#goList { background: transparent; border: none; }
+QLabel#goWords { color: @muted; background: transparent; }
+QLabel#goWords:disabled, QLabel#keyHint:disabled { color: @unusable; }
 QLabel#keyHint { color: @muted; background: @card; border: 1px solid @border; border-radius: 4px; padding: 0 5px; font-size: 8.5pt; }
 QFrame#pathBar { border-radius: 8px; }
 QFrame#pathBar[quiet="true"] { background: transparent; border: none; }
@@ -363,6 +367,10 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     s.replace(QStringLiteral("@faint_accent"), over("accent", 0.16));
     s.replace(QStringLiteral("@chosen"), fileviews::chosenColor(palette(t)).name());
     s.replace(QStringLiteral("@faint"), over("text", 0.07));
+    {
+        const QColor m(t.c("muted")), c(t.c("card"));
+        s.replace(QStringLiteral("@unusable"), QColor((m.red() * 3 + c.red() * 2) / 5, (m.green() * 3 + c.green() * 2) / 5, (m.blue() * 3 + c.blue() * 2) / 5).name());
+    }
     s.replace(QStringLiteral("@scroll"), over("text", flat ? 0.6 : 0.24));
     s.replace(QStringLiteral("@accent_hover"), accentHover(t));
     // Longest keys first, so "@accent" doesn't eat the start of "@accent_text".

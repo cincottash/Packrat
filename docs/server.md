@@ -40,7 +40,7 @@ or a quiet one with just your files. In the quiet one a bar comes up when someth
   Alt+Left / Alt+Right), tabs (a middle click opens a folder in a new one; they're back at the next start), and
   at the left Home, the Trash, and folders pinned or opened lately.
 - **Drives:** every drive of the server with its free space, at the left. A new one appears by itself.
-- **Finding:** a filter as you type (Ctrl+K); Enter searches every folder below; Ctrl+H shows hidden files.
+- **Finding:** a filter as you type (Ctrl+F); Enter searches every folder below; Ctrl+H shows hidden files.
 - **Changing:** cut, copy, paste and duplicate, drag and drop onto folders, places or the path, Delete to the **Trash**
   (with **Restore**), Shift+Delete for good, **Undo** (Ctrl+Z), renaming several files at once (F2), new folders and
   text files, **Compress** and **Extract**. Copies, uploads and downloads run in the background, with a list of them.
