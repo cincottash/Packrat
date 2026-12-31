@@ -61,6 +61,7 @@ const QHash<QString, QString>& all()
         {QStringLiteral("fold"), QStringLiteral("M6 15l6-6 6 6")},
         // Commands
         {QStringLiteral("plus"), QStringLiteral("M12 5v14M5 12h14")},
+        {QStringLiteral("feed"), QStringLiteral("M5 19h.01M5 12a7 7 0 0 1 7 7M5 5a14 14 0 0 1 14 14")},
         {QStringLiteral("minus"), QStringLiteral("M6 12h12")},
         {QStringLiteral("close"), QStringLiteral("M6 6l12 12M18 6L6 18")},
         {QStringLiteral("more"), QStringLiteral("M4.200 12a.8.8 0 1 0 1.600 0a.8.8 0 1 0-1.600 0M11.200 12a.8.8 0 1 0 1.600 0a.8.8 0 1 0-1.600 0M18.200 12a.8.8 0 1 0 1.600 0a.8.8 0 1 0-1.600 0")},

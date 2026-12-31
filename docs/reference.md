@@ -26,6 +26,7 @@ Chosen at the first start; **File ▸ Change App Data Folder** moves it.
 | Finished and failed [jobs](jobs.md#what-is-kept) (at most 200) | `jobs.json` |
 | [On the Way to Jellyfin](on-the-way.md#what-is-kept): the files, how far each is, and the switches of the four steps | `way.json` |
 | The last Library Check, and what is ignored | `library_check.json` |
+| [Automatic Downloads](automatic-downloads.md): the feeds and their entries, the rules, what came | `auto_downloads.json` |
 | yt-dlp, ffmpeg, Deno | `tools\` |
 | The built-in torrent engine's torrents | `torrents\` |
 | The IMDb title list | `imdb\` |
@@ -51,10 +52,10 @@ is done is taken out after a week, the next time Packrat connects.
 
 ## Passwords and keys
 
-Passwords, keys and tokens (servers, qBittorrent, Jellyfin, DuckDNS, Nginx Proxy Manager) are kept in Windows
-Credential Manager under `Packrat/…`, never in a file. On Linux they're files in the app data folder that only your
-user can read. The phone app keeps its key and saved passwords encrypted by Android's Keystore, and none of it goes into
-Android's backups.
+Passwords, keys and tokens (servers, qBittorrent, Jellyfin, DuckDNS, Nginx Proxy Manager, torrent feeds whose address
+has a key in it) are kept in Windows Credential Manager under `Packrat/…`, never in a file. On Linux they're files in
+the app data folder that only your user can read. The phone app keeps its key and saved passwords encrypted by Android's
+Keystore, and none of it goes into Android's backups.
 
 ## Credits
 

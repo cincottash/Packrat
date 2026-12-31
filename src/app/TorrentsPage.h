@@ -23,8 +23,13 @@ class QLabel;
 class QLineEdit;
 class ActivityLog;
 class QPushButton;
+class JellyfinClient;
 class QScrollArea;
+class QStackedWidget;
+class QTabBar;
 class QTableView;
+class AutoDownloads;
+class AutoTab;
 class BuiltinTorrents;
 class DropZone;
 class LimitCombo;
@@ -127,6 +132,13 @@ public:
     SearchModel* searchModel() const { return m_searchModel; }
     void showSearchSampleForScreenshot();   // --screenshot --search-sample: made-up results (README pictures)
     TorrentSearcher* searcher() const { return m_searcher; }
+    // The second tab: feeds and rules (AutoTab.h). file: where they are kept, library_check.json is looked for beside it.
+    enum Tab { ListTab, AutomaticTab };
+    void showTab(int tab);
+    AutoDownloads* automatic() const { return m_auto; }
+    AutoTab* autoTab() const { return m_autoTab; }
+    void startAutomatic(const QString& file, JellyfinClient* jellyfin);
+    void showAutomaticSample();             // --sample and pictures: made-up feeds that nobody is asked for
 
 signals:
     void openInStaging(const QString& folder, const QString& what);   // what: the torrent's file or folder in it
@@ -237,6 +249,11 @@ private:
     pagetable::EmptyText* m_noResults = nullptr;
     QString m_searched, m_searchProblem;    // the words last searched for, and why that didn't work
     bool m_pluginsAsked = false;            // the plugin list was asked for (first shown)
+    void buildAutomatic();
+    AutoDownloads* m_auto = nullptr;
+    AutoTab* m_autoTab = nullptr;
+    QTabBar* m_tabs = nullptr;
+    QStackedWidget* m_stack = nullptr;
     void buildSearch(QVBoxLayout* body);
     void fillPlugins();
 };

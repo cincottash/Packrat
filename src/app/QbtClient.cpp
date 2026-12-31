@@ -239,6 +239,15 @@ void QbtClient::defaultSavePath(std::function<void(QString)> done)
     finish(again(), [done](bool ok, const QString&, const QByteArray& body) { done(ok ? QString::fromUtf8(body).trimmed() : QString()); }, false, again);
 }
 
+void QbtClient::freeSpace(std::function<void(qint64)> done)
+{
+    auto again = [this] { return get(QStringLiteral("/api/v2/sync/maindata")); };
+    finish(again(), [done](bool ok, const QString&, const QByteArray& body) {
+        const QJsonValue free = QJsonDocument::fromJson(ok ? body : QByteArray()).object().value(QLatin1String("server_state")).toObject().value(QLatin1String("free_space_on_disk"));
+        done(free.isDouble() && free.toDouble() > 0 ? free.toInteger() : -1);
+    }, false, again);
+}
+
 void QbtClient::searchPlugins(std::function<void(bool, QList<core::search::Plugin>, QString)> done)
 {
     auto again = [this] { return get(QStringLiteral("/api/v2/search/plugins")); };

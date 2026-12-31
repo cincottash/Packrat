@@ -318,6 +318,13 @@ core::ChannelOptions sampleDefaults(const Settings& s)
     return d;
 }
 
+QList<core::Channel> sampleChannels(const Settings& s)
+{
+    QList<core::Channel> l = core::sampleChannels(sampleDefaults(s));
+    core::sampleTimes(l, QDateTime::currentDateTime());
+    return l;
+}
+
 // A made-up download folder for pictures: release-style names, tiny files.
 void makeSampleStaging(const QString& root)
 {
@@ -399,7 +406,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
     MainWindow w(s, youtube, stagingPage, more);
     wp = &w;
     w.setAttribute(Qt::WA_DontShowOnScreen);
-    youtube->setChannels(core::sampleChannels(sampleDefaults(s)));
+    youtube->setChannels(sampleChannels(s));
     if (cli.isSet(QStringLiteral("channel"))) youtube->selectChannel(cli.value(QStringLiteral("channel")).toInt());
     int width = 1500, height = 880;
     if (cli.isSet(QStringLiteral("size"))) {
@@ -427,6 +434,10 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
         if (auto* sp = qobject_cast<SpacePage*>(p)) sp->showSampleForScreenshot(cli.value(QStringLiteral("space-tab")).toInt());
         if (auto* vp = qobject_cast<VpnPage*>(p)) vp->showSampleForScreenshot(cli.value(QStringLiteral("vpn")), cli.value(QStringLiteral("vpn-tab")), cli.value(QStringLiteral("vpn-state")));
         if (auto* jp = qobject_cast<JellyfinPage*>(p)) jp->showSampleForScreenshot(cli.value(QStringLiteral("jellyfin")));
+        if (auto* tp = qobject_cast<TorrentsPage*>(p); tp && cli.isSet(QStringLiteral("automatic"))) {
+            tp->showAutomaticSample();
+            tp->showTab(TorrentsPage::AutomaticTab);
+        }
         if (auto* lp = qobject_cast<LibraryCheckPage*>(p)) lp->showSampleForScreenshot(cli.value(QStringLiteral("check")));
         if (auto* gp = qobject_cast<GuidePage*>(p); gp && cli.isSet(QStringLiteral("guide-article"))) gp->showArticle(cli.value(QStringLiteral("guide-article")));
     }
@@ -581,6 +592,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("files-view"), QStringLiteral("With --server-sample: details, list, small, medium, large, extralarge, columns or gallery."), QStringLiteral("view")});
     cli.addOption({QStringLiteral("files-quiet"), QStringLiteral("With --server-sample: the look without tabs and commands.")});
     cli.addOption({QStringLiteral("server-sample"), QStringLiteral("With --screenshot: the Files page with made-up folders.")});
+    cli.addOption({QStringLiteral("automatic"), QStringLiteral("With --screenshot --page torrents: its second tab, with made-up feeds and rules.")});
     cli.addOption({QStringLiteral("search-sample"), QStringLiteral("With --screenshot: the Torrents page's search with made-up results.")});
     cli.addOption({QStringLiteral("customize"), QStringLiteral("With --screenshot: the Overview, the VPN or the Jellyfin page while its cards are customized.")});
     cli.addOption({QStringLiteral("vpn"), QStringLiteral("With --screenshot --page vpn: express, windscribe or own."), QStringLiteral("key"), QStringLiteral("express")});
@@ -666,7 +678,7 @@ int main(int argc, char* argv[])
     MainWindow w(settings, youtube, staging, more);
     wp = &w;
     QObject::connect(&one, &OneCopy::startedAgain, &w, &MainWindow::comeBack);
-    if (sample) youtube->setChannels(core::sampleChannels(sampleDefaults(settings)));
+    if (sample) youtube->setChannels(sampleChannels(settings));
     else youtube->setChannels(core::loadChannels(QDir(appdata::folder()).filePath(QStringLiteral("channels.json")), settings.defaults));
     w.show();
     if (sample && cli.isSet(QStringLiteral("jobs"))) sampleJobs(&w);
@@ -675,9 +687,17 @@ int main(int argc, char* argv[])
         w.log(QStringLiteral("The cards and the columns are back in their usual places, this once, so that everything fits the "
                              "window. Arrange them as you like: they stay that way from now on."));
     // The chosen torrent engine connects by itself (the built-in one picks up its torrents where they stopped).
-    if (!sample)
-        for (Page* p : more)
-            if (auto* t = qobject_cast<TorrentsPage*>(p)) QTimer::singleShot(0, t, &TorrentsPage::startIfChosen);
+    for (Page* p : more) {
+        auto* t = qobject_cast<TorrentsPage*>(p);
+        if (!t) continue;
+        if (sample) {
+            t->showAutomaticSample();
+            continue;
+        }
+        QTimer::singleShot(0, t, &TorrentsPage::startIfChosen);
+        const auto jp = std::find_if(more.cbegin(), more.cend(), [](Page* x) { return qobject_cast<JellyfinPage*>(x); });
+        t->startAutomatic(appdata::folder().isEmpty() ? QString() : QDir(appdata::folder()).filePath(QStringLiteral("auto_downloads.json")), jp == more.cend() ? nullptr : &static_cast<JellyfinPage*>(*jp)->client());
+    }
     const int code = app.exec();
     Tray::use({});                             // the icon goes while there still is an application
     return code;

@@ -20,6 +20,7 @@ first screen.
 | **[Files and your server](server.md)** | Saved SSH servers, signing in with a key, the file manager, the console, saved commands and their schedules |
 | **[What Takes Up Space](space.md)** | The biggest folders and files of a server, by type and as a map |
 | **[Torrents](torrents.md)** | qBittorrent or the built-in engine, VPN only, searching torrent sites |
+| **[Automatic Downloads](automatic-downloads.md)** | Feeds and rules for new episodes and films, limits, a time for each YouTube channel |
 | **[The phone app](phone.md)** | Installing it, adding a server, files, config files, services, console |
 | **[Tailscale](tailscale.md)** | Reaching the server from anywhere: setting it up, and looking after your network |
 | **[Docker](docker.md)** | The server's containers and stacks: starting, updating, logs, compose files, cleaning up |

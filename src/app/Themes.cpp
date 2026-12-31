@@ -169,6 +169,10 @@ QTextEdit#activity { background: @log_bg; border: 1px solid @border; border-radi
 QTableView { background: @input; alternate-background-color: @log_bg; border: 1px solid @border; border-radius: 6px;
     gridline-color: @border; selection-background-color: @chosen; selection-color: @text; outline: none; }   /* (as the Files page's rows) */
 QTableView::item { padding: 2px 6px; }
+/* A list whose rows have drop-downs in them (ChannelChecksDialog.cpp): as the tables. */
+QFrame#checksList { background: @input; border: 1px solid @border; border-radius: 6px; }
+QScrollArea#checksArea, QWidget#checksRows, QFrame#checksList QLabel { background: transparent; }
+QLabel#listHead { color: @muted; font-weight: 600; }
 QTreeView { background: @input; border: 1px solid @border; border-radius: 6px; outline: none; }
 QTreeView::item { padding: 2px 6px; }
 /* A list that was reached with the Tab key (BaseStyle.cpp says so). */
@@ -254,7 +258,7 @@ QFrame#fileTop { background: @card; border: none; }
 QFrame#fileUnder, QFrame#fileLine { background: @border; border: none; }
 QSplitter#filesSplit::handle { background: @border; }
 QWidget#fileLeft[quiet="true"] { background: @card; }
-QListWidget#places { background: transparent; border: none; border-radius: 0; }
+QListWidget#places, QListWidget#lineList { background: transparent; border: none; border-radius: 0; }
 QTableView#files, QListView#fileGrid, QListView#fileColumn { background: @bg; border: none; border-radius: 0; }
 QTableView#files { selection-background-color: transparent; selection-color: @text; }
 QTableView#files QHeaderView, QTableView#files QHeaderView::section { background: @bg; border: none; font-weight: 400; }

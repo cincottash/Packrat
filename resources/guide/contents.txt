@@ -11,6 +11,7 @@ youtube-names
 group: Torrents | torrents | qBittorrent, search, VPN only
 qbittorrent
 torrent-search
+pc: automatic-downloads
 vpn-only
 group: Staging and Transfer | staging | Jellyfin names, sending, syncing
 staging

@@ -89,6 +89,11 @@ public:
     // --update-all: check every channel and download what's chosen, with no window and no dialogs. The Activity
     // lines also go to update-all.log in the app data folder. unattendedDone() at the end.
     void runUnattended();
+    // Automatic Checks of Channels: the window, and the channels whose time has come (looked at three times a minute).
+    void openChecks();
+    void checkWhatIsDue();
+    void checkAsInSettings();              // every channel without a time of its own, and what is ticked is downloaded then
+    void setClock(std::function<QDateTime()> f) { m_clock = std::move(f); }   // tests
     // Looks in the channels' folders again (all channels when ids is empty), on a worker thread: downloaded videos
     // whose files are gone become Deleted (unticked), videos found there become Downloaded. By itself at the start,
     // when a channel is chosen and when the window is used again (not more often than every few seconds a channel);
@@ -173,6 +178,7 @@ private:
 
     // Downloads
     void startOnly(const QSet<QString>& videoIds);   // these, whatever else is chosen
+    bool loadNew();                                  // what checks found for channels whose new videos are downloaded; whether it began
     void beginDownload();
     void pauseDownload();
     void stopDownload();
@@ -305,5 +311,9 @@ private:
     Cards* m_cards = nullptr;
     QTimer m_saveTimer;
     QTimer m_uiTimer;                      // the Progress card, while a download runs
-    QTimer m_autoCheckTimer;
+    QTimer m_autoCheckTimer;               // the check in Settings, of the channels without a time of their own
+    QTimer m_dueTimer;
+    std::function<QDateTime()> m_clock;
+    QHash<QString, QDateTime> m_checkAgain;   // a check that failed by itself: not again before
+    bool m_stoppedByHand = false;
 };

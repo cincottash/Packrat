@@ -11,6 +11,8 @@ namespace core {
 
 // Three made-up channels in different states (partly downloaded with a failure, not started, up to date).
 QList<Channel> sampleChannels(const ChannelOptions& defaults);
+// ... with times of their own, for Automatic Checks of Channels. None is due now.
+void sampleTimes(QList<Channel>& channels, const QDateTime& now);
 
 class SampleEngine : public Engine {
     Q_OBJECT

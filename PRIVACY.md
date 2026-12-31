@@ -76,6 +76,8 @@ in Windows Credential Manager, or on Linux in a file that only your user can rea
   ended and how, with the server or folder.
 - **On the Way to Jellyfin** keeps a list of the files in your staging folder on your computer: their names, sizes, how far
   each one is, where on your server it went and its number in Jellyfin. Files go to your own server only.
+- **Automatic Downloads** keeps your feeds and rules, what was in the feeds and what came of it on your computer. The
+  address of a feed that holds a key is kept like a password.
 - **Media Info** reads what is inside a film on your server or your computer. It isn't kept and goes nowhere else.
 - **Library Check** converts a film on your server only. The film's name and how far it is are kept there for a week, under
   your own user.
@@ -87,6 +89,7 @@ The apps contact these services when you use the feature:
 - **YouTube**, for the channels and videos you fetch (through yt-dlp), and **SponsorBlock**, if you have sponsor segments
   marked or cut.
 - **GitHub**, to download yt-dlp, FFmpeg and Deno, and **IMDb**, to download its public list of titles for naming.
+- The **feeds** you add to Automatic Downloads, and the sites their entries point to.
 - The **torrent search sites** you search, and other people in a torrent, who can see your internet address (or your
   VPN's).
 - **Tailscale** (api.tailscale.com), if you enter a key from its website: your network's machines, users, names, rules,

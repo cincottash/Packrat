@@ -53,6 +53,8 @@ public:
     void all(QObject* page, const QString& group, const QList<Job>& now);
     // Files that need a look before anything can go on with them ("3 files have no match"). Told only while the window isn't in front.
     void look(const QString& page, const QString& headline, const QString& text);
+    // Something began without anybody there: "Bonanza S04E01 is being downloaded". Told like what is done, however short it took.
+    void begun(const QString& page, const QString& headline, const QString& text);
 
     // ---- for the window
     const core::jobs::Book& book() const { return m_book; }

@@ -63,6 +63,9 @@ void fields(Settings& s, F&& f)
     f("way_show", s.wayShow);
     f("way_before_hidden", s.wayBeforeHidden);
     f("way_table_state", s.wayTableState);
+    f("torrents_tab", s.torrentsTab);
+    f("auto_rule", s.autoRule);
+    f("auto_show", s.autoShow);
     f("transfer_to", s.transferTo);
     f("transfer_folder", s.transferFolder);
     f("transfer_method", s.transferMethod);

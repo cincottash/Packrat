@@ -31,3 +31,8 @@ When qBittorrent doesn't connect, the line under the button says why:
 **Search** looks through torrent sites with qBittorrent's search plugins (add or update them in qBittorrent's
 Search tab). With qBittorrent connected its own search runs; otherwise the same plugins run here with Python. Pick a
 category and all plugins or one; double-click a result to download it with the engine in use.
+
+## Automatic Downloads
+
+The page's second tab reads torrent feeds and downloads what fits your rules: see
+[Automatic Downloads](automatic-downloads.md).

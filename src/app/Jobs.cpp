@@ -117,6 +117,15 @@ void Jobs::look(const QString& page, const QString& headline, const QString& tex
     tell(cj::Kind::Look, j, headline);
 }
 
+void Jobs::begun(const QString& page, const QString& headline, const QString& text)
+{
+    cj::Job j;
+    j.page = page;
+    j.detail = text;
+    j.took = 24 * 3600;                                      // ("after so many minutes of work" is about work that ends)
+    tell(cj::Kind::Done, j, headline);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The window
 

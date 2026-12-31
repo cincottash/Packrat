@@ -1,5 +1,6 @@
 #include "Library.h"
 
+#include "CheckTimes.h"
 #include "Naming.h"
 #include "Nfo.h"
 
@@ -215,6 +216,24 @@ MergeResult mergeUploads(Channel& c, const QList<Video>& uploads, bool markNew)
     return r;
 }
 
+QStringList sinceLastCheck(const Channel& c, const QList<Video>& uploads)
+{
+    if (!c.lastChecked.isValid()) return {};
+    QSet<QString> known;
+    for (const Video& v : c.videos) known.insert(v.id);
+    const QDate from = c.lastChecked.toLocalTime().date().addDays(-2);       // (dates are the uploader's, and days only)
+    QStringList ids;
+    for (qsizetype i = 0; i < uploads.size(); ++i) {
+        const Video& v = uploads.at(i);
+        if (known.contains(v.id)) continue;
+        bool fresh = v.uploaded.isValid() && v.uploaded >= from;
+        if (!v.uploaded.isValid())                                           // (Shorts have no date): listed before one that was known
+            for (qsizetype n = i + 1; n < uploads.size() && !fresh; ++n) fresh = uploads.at(n).kind == v.kind && known.contains(uploads.at(n).id);
+        if (fresh) ids << v.id;
+    }
+    return ids;
+}
+
 int findExisting(Channel& c)
 {
     const QString dir = c.folder();
@@ -412,6 +431,11 @@ QJsonObject Channel::toJson() const
     o[QLatin1String("banner_url")] = bannerUrl;
     o[QLatin1String("options")] = options.toJson();
     if (lastChecked.isValid()) o[QLatin1String("last_checked")] = lastChecked.toUTC().toString(Qt::ISODate);
+    if (lastFound >= 0) o[QLatin1String("last_found")] = lastFound;
+    if (!checkPlan.isEmpty()) o[QLatin1String("check")] = checkPlan;
+    if (checkSince.isValid()) o[QLatin1String("check_since")] = checkSince.toUTC().toString(Qt::ISODate);
+    if (newVideos != NewVideos::AsBefore) o[QLatin1String("new_videos")] = newVideos == NewVideos::Download ? QStringLiteral("download") : QStringLiteral("tick");
+    if (!toLoad.isEmpty()) o[QLatin1String("to_load")] = QJsonArray::fromStringList(toLoad);
     QJsonArray vs;
     for (const Video& v : videos) {
         QJsonObject x;
@@ -444,6 +468,13 @@ Channel Channel::fromJson(const QJsonObject& o, const ChannelOptions& defaults)
     c.bannerUrl = o.value(QLatin1String("banner_url")).toString();
     c.options = ChannelOptions::fromJson(o.value(QLatin1String("options")).toObject(), defaults);
     c.lastChecked = QDateTime::fromString(o.value(QLatin1String("last_checked")).toString(), Qt::ISODate);
+    c.lastFound = o.value(QLatin1String("last_found")).toInt(-1);
+    c.checkPlan = times::Plan::of(o.value(QLatin1String("check")).toString()).text();
+    c.checkSince = QDateTime::fromString(o.value(QLatin1String("check_since")).toString(), Qt::ISODate);
+    const QString news = o.value(QLatin1String("new_videos")).toString();
+    c.newVideos = news == QLatin1String("download") ? NewVideos::Download : news == QLatin1String("tick") ? NewVideos::Tick : NewVideos::AsBefore;
+    for (const QJsonValue& x : o.value(QLatin1String("to_load")).toArray())
+        if (const QString one = x.toString(); !one.isEmpty()) c.toLoad << one;
     for (const QJsonValue& xv : o.value(QLatin1String("videos")).toArray()) {
         const QJsonObject x = xv.toObject();
         Video v;

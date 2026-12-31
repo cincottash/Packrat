@@ -57,6 +57,11 @@ struct ChannelOptions {
     static ChannelOptions fromJson(const QJsonObject& o, const ChannelOptions& defaults);
 };
 
+// What happens with the new videos a check of the channel finds. AsBefore: nothing was chosen for the channel, so they are ticked,
+// and the check of all channels in Settings downloads what is ticked. Tick: that check leaves the channel out, too. Download: they
+// are downloaded after each check of the channel.
+enum class NewVideos { AsBefore, Tick, Download };
+
 struct Channel {
     QString id;                           // YouTube's channel id (UC...)
     QString name;
@@ -68,6 +73,12 @@ struct Channel {
     ChannelOptions options;
     QList<Video> videos;                  // newest first
     QDateTime lastChecked;
+    int lastFound = -1;                   // new videos at that check; -1: nobody counted
+    // Automatic Checks of Channels (core/CheckTimes.h has the times).
+    QString checkPlan;                    // "": as in Settings
+    QDateTime checkSince;                 // when that was chosen: what would have been before isn't made up for
+    NewVideos newVideos = NewVideos::AsBefore;
+    QStringList toLoad;                   // NewVideos::Download: found, and not downloaded yet
 
     int count(Status s) const;
     int chosenCount() const;              // ticked, of the kinds the channel includes
@@ -88,6 +99,9 @@ struct MergeResult {
     int chosen = 0;
 };
 MergeResult mergeUploads(Channel& c, const QList<Video>& uploads, bool markNew);
+// Those of the uploads that came out since the last check, before they are merged: their ids. An old video that is listed for the
+// first time (a tab YouTube didn't give before, one that was private) isn't one of them: nobody asked for a hundred old ones.
+QStringList sinceLastCheck(const Channel& c, const QList<Video>& uploads);
 
 // Videos already in the channel's folder (a file whose name holds "[id]") count as downloaded. Returns how many
 // changed. Reads the folder only.

@@ -128,6 +128,9 @@ struct Settings {
     QString wayShow = QStringLiteral("today");   // its list: today, look, way, arrived, out, before
     QString wayBeforeHidden;             // the staging folder whose "14 files were here already" was put away
     QByteArray wayTableState;
+    int torrentsTab = 0;                 // Torrents, Automatic Downloads
+    QString autoRule;                    // Automatic Downloads: the chosen rule's id
+    QString autoShow = QStringLiteral("near");   // ... which entries are shown: near, fits, all, came
     QList<SyncPair> syncPairs;           // the pairs of Sync Folders (their cards' order is in boardCards)
 
     core::commands::Store savedCommands = core::commands::Store::fromJson({});   // beside the Console: at first the ones it comes with

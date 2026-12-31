@@ -59,7 +59,8 @@ blanks a Failed, Unavailable or Deleted status.
 
 **Check for New Videos** finds new uploads; those of the kinds a channel includes are ticked by themselves. The Settings
 window can check every few hours while the app runs, and `Packrat --update-all` does a whole round without a window, for
-Windows Task Scheduler ([command line](reference.md#command-line)).
+Windows Task Scheduler ([command line](reference.md#command-line)). **Tools ▸ YouTube ▸ Automatic Checks of Channels…**
+gives a channel [a time of its own](automatic-downloads.md#youtube-channels), and downloads its new videos if you like.
 
 ## Members-only or age-restricted videos
 

@@ -24,5 +24,6 @@ The search uses qBittorrent's own plugins. In qBittorrent, open its **Search** t
 Nobody shares it right now, or the VPN is off while the engine is set to use only that. Look for a result with more seeds.
 
 ## Next Steps
+- automatic-downloads
 - staging
 - vpn-only

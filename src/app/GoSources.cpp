@@ -1,6 +1,8 @@
 // What the pages and the window have to offer to Go to Anything (GoSource.h): one goEntries() for each, all of them here.
 #include "GoSource.h"
 
+#include "AutoDownloads.h"
+#include "AutoTab.h"
 #include "ConsolePage.h"
 #include "DockerPage.h"
 #include "DockerTabs.h"
@@ -26,6 +28,7 @@
 #include "TransferPage.h"
 #include "VpnPage.h"
 #include "YouTubePage.h"
+#include "core/AutoRules.h"
 #include "core/Docker.h"
 #include "core/Folders.h"
 #include "core/Format.h"
@@ -237,10 +240,17 @@ void StagingPage::goEntries(QList<GoEntry>& to) const
 void TorrentsPage::goEntries(QList<GoEntry>& to) const
 {
     auto* self = const_cast<TorrentsPage*>(this);
+    to << E{.group = E::Pages, .id = q("tab/torrents/automatic"), .title = q("Automatic Downloads"), .detail = title(), .also = title() + q(" rss feeds rules"), .icon = q("refresh"), .run = [self] { self->showTab(AutomaticTab); }};
+    for (const core::autodl::Rule& r : m_auto->book().rules)
+        to << E{.group = E::Pages, .id = q("rule/") + r.id, .title = r.name, .detail = q("Automatic Downloads"), .also = r.lookFor, .icon = q("refresh"), .run = [self, id = r.id] {
+                    self->showTab(AutomaticTab);
+                    self->m_autoTab->showRule(id);
+                }};
     for (int i = 0; i < m_model->rowCount(); ++i) {
         const core::QbtTorrent& t = *m_model->at(i);
         to << E{.group = E::Torrents, .id = q("torrent/") + t.hash, .title = t.name, .detail = t.isDone() ? t.stateText() : t.stateText() + q(", ") + core::fmt::percent(t.progress * 100), .icon = q("torrents"), .run = [self, hash = t.hash] {
                     // One that the search or the Show box leaves out is shown all the same.
+                    self->showTab(ListTab);
                     self->selectTorrent(hash);
                     if (self->selectedHashes() != QStringList{hash}) {
                         self->m_search->clear();
