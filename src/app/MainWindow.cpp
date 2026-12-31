@@ -1182,7 +1182,19 @@ int MainWindow::sidebarWidth() const
 int MainWindow::usualSidebarWidth() const
 {
     if (!m_sidebarHolder || !isVisible()) return kSidebarWidth;
-    return qBound(kSidebarLeast, centralWidget()->width() - pagesNeed(true), kSidebarWidth);
+    const int all = centralWidget()->width();
+    // Its own names are whole as long as nothing on the pages has to be cut off for them. (As its delegate paints them.)
+    int names = 0;
+    const QFontMetrics fm(m_sidebar->font());
+    QFont bold = m_sidebar->font();
+    bold.setBold(true);
+    for (int i = 0; i < m_sidebar->count(); ++i) {
+        const QListWidgetItem* it = m_sidebar->item(i);
+        const QString badge = it->data(BadgeRole).toString();
+        if (!it->data(GroupRole).toBool()) names = qMax(names, 30 + fm.horizontalAdvance(it->text()) + 2 + (badge.isEmpty() ? 8 : QFontMetrics(bold).horizontalAdvance(badge) + 21));
+    }
+    names += 12 + m_sidebar->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, m_sidebar);
+    return qBound(kSidebarLeast, qMax(all - pagesNeed(true), qMin(names, all - pagesNeed())), kSidebarWidth);
 }
 
 // The room the sidebar takes: its own width, 0 folded away, or something between while it slides.
