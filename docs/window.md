@@ -12,6 +12,8 @@
   smaller at their lower right corner, and **Customize** chooses which ones there are.
 - The padlock locks one card in place; **Lock Cards** in the header (or the View menu) keeps them all in place; turned
   off, each card's own padlock counts again.
+- **Reset Layout** beside it (also in the View menu) puts the cards of the page shown back as they were at first: their
+  places and sizes, open and unlocked. **Undo** brings yours back.
 
 <br clear="right">
 

@@ -8,6 +8,7 @@
 #include "FileIcons.h"
 #include "GuidePage.h"
 #include "IconButton.h"
+#include "LayoutWatch.h"
 #include "MenuHelp.h"
 #include "Page.h"
 #include "PlayerCards.h"
@@ -393,6 +394,17 @@ QWidget* MainWindow::buildHeader()
     m_pill->setObjectName(QStringLiteral("pill"));
     h->addWidget(m_pill);
     h->addSpacing(4);
+    // The user, 2026-12-30: "reset layout needs to be in all screens with cards".
+    m_resetBtn = new QToolButton;
+    m_resetBtn->setObjectName(QStringLiteral("headerButton"));
+    m_resetBtn->setText(QStringLiteral("Reset Layout"));
+    connect(m_resetBtn, &QToolButton::clicked, this, &MainWindow::resetLayout);
+    m_resetSoon.setSingleShot(true);
+    m_resetSoon.setInterval(0);
+    connect(&m_resetSoon, &QTimer::timeout, this, &MainWindow::showReset);
+    connect(LayoutWatch::it(), &LayoutWatch::changed, &m_resetSoon, qOverload<>(&QTimer::start));
+    h->addWidget(m_resetBtn);
+    h->addSpacing(4);
     h->addWidget(m_lockBox);                        // last: the pill's words change, and the box stays where it is
     return header;
 }
@@ -521,6 +533,7 @@ void MainWindow::updateHeader()
     auto* page = qobject_cast<Page*>(m_stack->currentWidget());
     if (!page) return;
     m_pageTitle->setText(QStringLiteral("›  ") + page->title());
+    m_resetSoon.start();
     m_samplePill->setVisible(page == m_youtube && m_youtube->isSample());
     m_pill->setText(page->statusText());
     if (m_pill->property("tone").toString() != page->statusTone()) {
@@ -655,10 +668,13 @@ void MainWindow::buildMenus()
         m_s.lockCards = on;
         if (m_lockBox) m_lockBox->setChecked(on);   // the box in the header shows the same
         for (Page* p : std::as_const(m_pages)) p->setCardsLocked(on);
+        showReset();
         saveSettingsSoon();
     });
     m_viewMenu->addSeparator();
-    m_viewMenu->addAction(QStringLiteral("&Reset View Options…"), this, &MainWindow::resetView);
+    m_resetAct = m_viewMenu->addAction(QStringLiteral("Reset La&yout"), this, &MainWindow::resetLayout);
+    m_viewMenu->addAction(QStringLiteral("&Reset View Options…"), this, &MainWindow::resetView)
+        ->setToolTip(QStringLiteral("Every page's cards, columns and locks, the sidebar, the units and the window's options."));
     m_viewMenu->setToolTipsVisible(true);
 
     // Go: one item per page, in the sidebar's order (Ctrl+1 ...)
@@ -1025,6 +1041,34 @@ void MainWindow::askShortcut(Command* c)
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+
+void MainWindow::showReset()
+{
+    const auto* page = qobject_cast<Page*>(m_stack->currentWidget());
+    if (!page || !m_resetBtn) return;
+    const bool cards = page->hasCards();
+    const QString no = !cards ? QStringLiteral("This page has no cards.") : m_s.lockCards ? QStringLiteral("Lock Cards is on: every card stays where it is.") : page->whyNoReset();
+    const QString tip = QStringLiteral("Puts the cards shown here back in their first places and sizes, open and unlocked. Undo brings yours back.");
+    m_resetBtn->setVisible(cards);
+    m_resetBtn->setEnabled(no.isEmpty());
+    m_resetBtn->setToolTip(no.isEmpty() ? tip : no);
+    if (m_resetAct) menus::setAvailable(m_resetAct, no.isEmpty(), no, tip);
+}
+
+void MainWindow::resetLayout()
+{
+    QPointer<Page> page = qobject_cast<Page*>(m_stack->currentWidget());
+    if (!page || m_s.lockCards || !page->whyNoReset().isEmpty()) return;
+    const auto back = page->resetLayout();
+    showReset();
+    saveSettingsSoon();
+    page->tell(QStringLiteral("The layout is as it was at first."), QStringLiteral("ok"), QStringLiteral("Undo"), [this, page, back] {
+        if (!page) return;
+        back();
+        showReset();
+        saveSettingsSoon();
+    });
+}
 
 void MainWindow::resetView()
 {

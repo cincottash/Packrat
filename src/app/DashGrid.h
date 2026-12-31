@@ -81,6 +81,7 @@ public:
     void reset();                                        // View > Reset View Options, Reset Layout
     bool isLocked() const { return m_locked; }           // Lock Cards
     bool canUndo() const { return !m_steps.isEmpty(); }
+    qsizetype steps() const { return m_steps.size(); }   // that undo() can take back
     void undo();                                         // the last change of the cards: also a Reset Layout
     QMenu* menuFor(const QString& id, QWidget* parent);  // a card's right click and its three dots
     QMenu* partsMenu(const QString& id, QWidget* parent);   // What It Shows
@@ -107,6 +108,7 @@ signals:
     void heldChanged(bool held);                         // a card is dragged or sized; it was let go
 
 protected:
+    void showEvent(QShowEvent* e) override;
     bool eventFilter(QObject* o, QEvent* e) override;
     void resizeEvent(QResizeEvent* e) override;
     void hideEvent(QHideEvent* e) override;

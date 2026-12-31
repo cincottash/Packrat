@@ -8,6 +8,7 @@
 #include "FileJobs.h"
 #include "Bubble.h"
 #include "FilesChrome.h"
+#include "LayoutWatch.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "Notice.h"
@@ -364,6 +365,7 @@ ServerPage::ServerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
         connect(split, &QSplitter::splitterMoved, this, [this] {
             m_s.filesSplit = m_split->saveState();
             m_s.filesInnerSplit = m_inner->saveState();
+            emit LayoutWatch::it()->changed();
             saveSettingsSoon();
         });
     connect(m_sides, &SidePanels::changed, this, &ServerPage::saveSettingsSoon);
@@ -2923,14 +2925,42 @@ void ServerPage::setActivityShown(bool shown)
 
 bool ServerPage::activityShown() const { return m_s.filesActivity; }
 
+void ServerPage::usualWidths()
+{
+    const auto give = [](QSplitter* s, const QWidget* side, int px) {        // (it may be at either side)
+        const int rest = qMax(100, s->width() - px);
+        s->setSizes(s->indexOf(const_cast<QWidget*>(side)) == 0 ? QList<int>{px, rest} : QList<int>{rest, px});
+    };
+    give(m_split, m_left, 214);
+    give(m_inner, m_preview, 312);
+    m_s.filesSplit.clear();
+    m_s.filesInnerSplit.clear();
+}
+
+bool ServerPage::ownLayoutIsUsual() const
+{
+    const auto far = [](const QWidget* w, int usual) { return w->isVisible() && qAbs(w->width() - usual) > 3; };
+    return !far(m_left, 214) && !far(m_preview, 312);
+}
+
+std::function<void()> ServerPage::resetOwnLayout()
+{
+    const QByteArray outer = m_split->saveState(), inner = m_inner->saveState();
+    usualWidths();
+    return [this, outer, inner] {
+        m_split->restoreState(outer);
+        m_inner->restoreState(inner);
+        m_s.filesSplit = outer;
+        m_s.filesInnerSplit = inner;
+        emit LayoutWatch::it()->changed();
+    };
+}
+
 void ServerPage::resetView()
 {
     m_table->resetColumns();   // widths, order and sort as at the start; Name fills the list again
     m_sides->reset();
-    m_split->setSizes({214, 1000});
-    m_inner->setSizes({800, 312});
-    m_s.filesSplit.clear();
-    m_s.filesInnerSplit.clear();
+    usualWidths();
     if (m_commandRowAct) {
         const QSignalBlocker a(m_commandRowAct);
         m_commandRowAct->setChecked(m_s.filesCommandRow);

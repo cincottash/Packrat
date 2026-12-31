@@ -119,6 +119,14 @@ public:
     void setCardLocked(const QString& title, bool locked, bool save = true);   // its padlock: this card alone
     bool isCardLocked(const QString& title) const;                 // its own lock (not Lock Cards)
     void resetView();                                              // folds, locks, columns, the side column's width
+    bool isUsual() const;                                          // none of it was changed
+    bool isSeen() const;                                           // on the page or the tab that is shown
+    struct Kept {                                                  // for Undo
+        QStringList folded, locked, left, right;
+        int side = 0, main = 0;                                    // the side column's widths, by where the main card is
+    };
+    Kept kept() const;
+    void take(const Kept& k);
 
     CardMover* mover() const { return m_mover; }
     PanelEdge* leftEdge() const { return m_edge; }                 // between the columns
@@ -179,6 +187,7 @@ private:
     QWidget* m_rightArea = nullptr;
     QStringList* m_leftOrder = nullptr;
     QStringList* m_rightOrder = nullptr;
+    QStringList m_usualLeft, m_usualRight;
     QStringList m_tall;
     QString m_main;
     QTimer m_fitSoon;               // a card's content changed: it may need another width

@@ -4,6 +4,7 @@
 #include "HeldCard.h"
 #include "MenuHelp.h"
 #include "Page.h"
+#include "LayoutWatch.h"
 #include "SidePanels.h"
 
 #include <QAbstractScrollArea>
@@ -53,6 +54,7 @@ protected:
 
 DashGrid::DashGrid(Settings& s, const QString& key, QWidget* parent) : QWidget(parent), m_s(s), m_key(key), m_locked(s.lockCards)
 {
+    connect(this, &DashGrid::changed, LayoutWatch::it(), &LayoutWatch::changed);
     m_slide.setStartValue(0.0);
     m_slide.setEndValue(1.0);
     m_slide.setEasingCurve(QEasingCurve::OutCubic);
@@ -195,6 +197,12 @@ void DashGrid::keep()
 {
     kept() = m_layout.isEmpty() ? QStringList{kNoCards} : toText(m_layout);
     emit changed();
+}
+
+void DashGrid::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    emit LayoutWatch::it()->changed();
 }
 
 bool DashGrid::isUsual() const

@@ -102,6 +102,8 @@ private:
     void applyOpacity();
     bool followsOpacity(const QWidget* w) const;
     void resetView();
+    void resetLayout();
+    void showReset();                        // whether there is something for it to do
     void about();
     void saveSettingsSoon();
 
@@ -135,6 +137,9 @@ private:
     QAction* m_detailedAct = nullptr;
     QAction* m_topAct = nullptr;
     QAction* m_lockAct = nullptr;
+    QAction* m_resetAct = nullptr;
+    QToolButton* m_resetBtn = nullptr;       // Reset Layout, beside it: the cards of the page shown
+    QTimer m_resetSoon;
     QCheckBox* m_lockBox = nullptr;          // Lock Cards in plain sight, in the header (the same as m_lockAct)
     QAction* m_sidebarAct = nullptr;
     IconButton* m_sidebarBtn = nullptr;      // in the header, at the left: folds the sidebar away and back

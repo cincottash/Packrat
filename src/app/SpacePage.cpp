@@ -696,7 +696,6 @@ void SpacePage::makeMenu()
         d->setCustomizing(!d->customizing());
     });
     cards->setCheckable(true);
-    QAction* reset = m_menu->addAction(QStringLiteral("&Reset Layout"), this, [this] { board(m_bar->currentIndex())->resetView(); });
     m_menu->addSeparator();
     QAction* on = m_menu->addAction(QStringLiteral("&Connect"), this, [this] { connectNow(); });
     QAction* off = m_menu->addAction(QStringLiteral("&Disconnect"), this, [this] {
@@ -712,7 +711,7 @@ void SpacePage::makeMenu()
         showAll();
         emit statusChanged();
     });
-    connect(m_menu, &QMenu::aboutToShow, this, [this, scanNow, stop, folder, into, up, all, trash, cards, reset, on, off] {
+    connect(m_menu, &QMenu::aboutToShow, this, [this, scanNow, stop, folder, into, up, all, trash, cards, on, off] {
         const QString none = !server() ? QStringLiteral("Add a server on the Files page first.") : QString();
         const QString busy = m_scanning ? QStringLiteral("A scan is running.") : waits() ? QStringLiteral("It is being connected.") : m_moving ? m_doing + QStringLiteral(".") : QString();
         const QString no = none.isEmpty() ? busy : none;
@@ -729,7 +728,6 @@ void SpacePage::makeMenu()
         const Dashboard* d = board(m_bar->currentIndex());
         cards->setChecked(d->customizing());
         menus::setAvailable(cards, !m_work->isHidden(), QStringLiteral("There is nothing to show yet: scan first."));
-        menus::setAvailable(reset, !d->grid()->isUsual() && !d->grid()->isLocked(), d->grid()->isLocked() ? QStringLiteral("Lock Cards is on: every card stays where it is.") : QStringLiteral("The cards are as at the start."));
         menus::setAvailable(on, server() && !m_open && !m_connecting && !m_sample, none.isEmpty() ? QStringLiteral("Already connected.") : none);
         menus::setAvailable(off, m_open, QStringLiteral("Not connected."));
     });

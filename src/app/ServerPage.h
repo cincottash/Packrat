@@ -101,6 +101,9 @@ public:
     void setActivityShown(bool shown) override;
     bool activityShown() const override;
     void resetView() override;
+    bool ownLayoutIsUsual() const override;                   // the widths of Places and the details
+    std::function<void()> resetOwnLayout() override;
+    void usualWidths();
     void setCardsLocked(bool locked) override;
     bool hasCards() const override { return true; }           // Places and the details: their padlocks, and Lock Cards
     void unitsChanged() override;

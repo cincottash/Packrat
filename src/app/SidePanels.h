@@ -32,6 +32,14 @@ public:
     void setOnRight(const QString& id, bool right);
     bool isUsual() const;                                  // every panel is at its first side
     void reset();
+    bool isSeen() const;                                   // on the page that is shown
+    struct Kept {                                          // for Undo
+        QStringList right, locked;
+        bool operator==(const Kept&) const = default;
+    };
+    Kept kept() const;
+    Kept usual() const;                                    // as reset() leaves them
+    void take(const Kept& k);
     void setLocked(bool all);                              // Lock Cards
     void setPanelLocked(const QString& id, bool locked);   // its own padlock
     bool isPanelLocked(const QString& id) const;

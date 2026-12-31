@@ -87,6 +87,8 @@ public:
     void setCardsLocked(bool locked) override;
     void applyLook() override;
     void resetView() override;
+    bool ownLayoutIsUsual() const override;                   // its menu's width
+    std::function<void()> resetOwnLayout() override;
     void focusSearch() override;
     std::optional<Unfinished> unfinished() override;
     void saveState() override;

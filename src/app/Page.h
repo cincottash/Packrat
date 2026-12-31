@@ -36,6 +36,9 @@ public:
     virtual void setActivityShown(bool) {}
     virtual bool activityShown() const { return true; }
     virtual void resetView() {}                    // its part of View > Reset View Options
+    // Reset Layout: the cards and panels that are seen now, as they were at first. Gives what puts them back (Undo).
+    std::function<void()> resetLayout();
+    QString whyNoReset() const;                    // why there is nothing to do, as a sentence; empty: there is
     virtual void unitsChanged();                   // View > Units changed (core::fmt has them): sizes and speeds again
     virtual void focusSearch() {}
     virtual void setPlayer(Player*) {}             // the window's: for pages with films
@@ -73,6 +76,8 @@ signals:
     void activityToggled(bool shown);              // its Activity card was folded or unfolded
 
 protected:
+    virtual bool ownLayoutIsUsual() const { return true; }                   // what isn't a card or a panel: widths beside them
+    virtual std::function<void()> resetOwnLayout() { return {}; }
     // The color of the line log() writes now: "err" while fail() writes it. A page's log() hands it to its ActivityLog.
     QString takeTone() { return std::exchange(m_tone, QString()); }
 

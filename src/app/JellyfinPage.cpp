@@ -13,6 +13,7 @@
 #include "JellyfinMedia.h"
 #include "JellyfinPlaces.h"
 #include "JellyfinSample.h"
+#include "LayoutWatch.h"
 #include "MenuHelp.h"
 #include "Net.h"
 #include "SidePanels.h"
@@ -1208,6 +1209,22 @@ void JellyfinPage::applyLook()
     showPath();
 }
 
+bool JellyfinPage::ownLayoutIsUsual() const { return m_stack->currentWidget() != m_body || m_s.panelWidth(q("jellyfin_menu"), 0) == 0; }
+
+std::function<void()> JellyfinPage::resetOwnLayout()
+{
+    if (m_stack->currentWidget() != m_body) return {};
+    const auto to = [this](int width) {
+        m_s.setPanelWidth(q("jellyfin_menu"), width);
+        m_split->setProperty("sized", false);
+        showState();
+        emit LayoutWatch::it()->changed();
+    };
+    const int was = m_s.panelWidth(q("jellyfin_menu"), 0);
+    to(0);
+    return [to, was] { to(was); };
+}
+
 void JellyfinPage::resetView()
 {
     m_signIn->board()->resetView();
@@ -1253,6 +1270,7 @@ void JellyfinPage::keepWidth()
     const int w = m_side->width();
     if (w == m_s.panelWidth(q("jellyfin_menu"), kMenuWidth)) return;
     m_s.setPanelWidth(q("jellyfin_menu"), w == kMenuWidth ? 0 : w);
+    emit LayoutWatch::it()->changed();
     saveSettingsSoon();
 }
 

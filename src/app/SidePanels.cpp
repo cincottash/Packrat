@@ -2,6 +2,7 @@
 
 #include "Cards.h"
 #include "DashGrid.h"
+#include "LayoutWatch.h"
 #include "MenuHelp.h"
 
 #include <QApplication>
@@ -137,7 +138,10 @@ protected:
 
 }  // namespace
 
-SidePanels::SidePanels(Settings& s, const QString& key, QWidget* page) : QObject(page), m_s(s), m_key(key), m_page(page), m_all(s.lockCards) {}
+SidePanels::SidePanels(Settings& s, const QString& key, QWidget* page) : QObject(page), m_s(s), m_key(key), m_page(page), m_all(s.lockCards)
+{
+    connect(this, &SidePanels::changed, LayoutWatch::it(), &LayoutWatch::changed);
+}
 
 QWidget* SidePanels::add(const QString& id, const QString& name, QWidget* panel, QSplitter* split, std::function<void(QMenu*)> more)
 {
@@ -222,6 +226,37 @@ void SidePanels::reset()
         setOnRight(it.key(), it->usuallyRight);
         m_s.lockedCards.removeAll(lockKey(it.key()));
         update(it.key());
+    }
+}
+
+bool SidePanels::isSeen() const
+{
+    return std::any_of(m_panels.cbegin(), m_panels.cend(), [](const Panel& p) { return p.split && p.split->isVisible(); });
+}
+
+SidePanels::Kept SidePanels::kept() const
+{
+    Kept k;
+    for (auto it = m_panels.cbegin(); it != m_panels.cend(); ++it) {
+        if (onRight(it.key())) k.right << it.key();
+        if (isPanelLocked(it.key())) k.locked << it.key();
+    }
+    return k;
+}
+
+SidePanels::Kept SidePanels::usual() const
+{
+    Kept k;
+    for (auto it = m_panels.cbegin(); it != m_panels.cend(); ++it)
+        if (it->usuallyRight) k.right << it.key();
+    return k;
+}
+
+void SidePanels::take(const Kept& k)
+{
+    for (auto it = m_panels.cbegin(); it != m_panels.cend(); ++it) {
+        setOnRight(it.key(), k.right.contains(it.key()));
+        setPanelLocked(it.key(), k.locked.contains(it.key()));
     }
 }
 

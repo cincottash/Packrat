@@ -4,10 +4,12 @@
 #include "Cards.h"
 #include "DashGrid.h"
 #include "Dashboard.h"
+#include "SidePanels.h"
 
 #include <QAbstractItemView>
 #include <QLayout>
 #include <QNetworkReply>
+#include <QPointer>
 #include <QProcess>
 
 void Page::unitsChanged()
@@ -37,6 +39,52 @@ void Page::fail(const QString& text)
 }
 
 void Page::untell() { Bubble::clear(this); }
+
+QString Page::whyNoReset() const
+{
+    bool any = false, usual = ownLayoutIsUsual();
+    for (const Cards* c : findChildren<Cards*>())
+        if (c->isSeen()) {
+            any = true;
+            usual = usual && c->isUsual();
+        }
+    for (const DashGrid* g : findChildren<DashGrid*>())
+        if (g->isVisible()) {
+            any = true;
+            usual = usual && g->isUsual();
+        }
+    for (const SidePanels* p : findChildren<SidePanels*>())
+        if (p->isSeen()) {
+            any = true;
+            usual = usual && p->kept() == p->usual();
+        }
+    if (!any) return QStringLiteral("There are no cards here now.");
+    return usual ? QStringLiteral("The layout is as it was at first.") : QString();
+}
+
+std::function<void()> Page::resetLayout()
+{
+    QList<std::function<void()>> back;
+    for (Cards* c : findChildren<Cards*>())
+        if (c->isSeen() && !c->isUsual()) {
+            back << [c = QPointer<Cards>(c), was = c->kept()] { if (c) c->take(was); };
+            c->resetView();
+        }
+    for (DashGrid* g : findChildren<DashGrid*>())
+        if (g->isVisible() && !g->isUsual()) {
+            g->reset();
+            back << [g = QPointer<DashGrid>(g), n = g->steps()] {              // with what was moved since, too
+                while (g && g->steps() >= n && g->canUndo()) g->undo();
+            };
+        }
+    for (SidePanels* p : findChildren<SidePanels*>())
+        if (p->isSeen() && !(p->kept() == p->usual())) {
+            back << [p = QPointer<SidePanels>(p), was = p->kept()] { if (p) p->take(was); };
+            p->reset();
+        }
+    if (const auto own = resetOwnLayout()) back << own;
+    return [back] { for (const auto& f : back) f(); };
+}
 
 bool Page::hasCards() const { return cardsNeed(false) >= 0 || findChild<DashGrid*>(); }
 

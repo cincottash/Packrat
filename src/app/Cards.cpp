@@ -2,6 +2,7 @@
 
 #include "CardMover.h"
 #include "FileIcons.h"
+#include "LayoutWatch.h"
 #include "Page.h"
 #include "PanelEdge.h"
 #include "Themes.h"
@@ -322,6 +323,7 @@ Cards::Cards(Settings& s, const QString& pageKey, QObject* parent) : QObject(par
     m_fitSoon.setSingleShot(true);
     m_fitSoon.setInterval(0);
     connect(&m_fitSoon, &QTimer::timeout, this, &Cards::fit);
+    connect(this, &Cards::changed, LayoutWatch::it(), &LayoutWatch::changed);
 }
 
 QFrame* Cards::make(const QString& title, QVBoxLayout** body, QLabel** titleLabel)
@@ -403,6 +405,8 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     m_rightWidget = rightWidget;
     m_leftOrder = leftOrder;
     m_rightOrder = rightOrder;
+    m_usualLeft = leftTitles;
+    m_usualRight = rightTitles;
     m_tall = tall;
     if (m_main.isEmpty()) m_main = tall.value(0);
     // The right column scrolls too, as the left one does (and both of Mandelscape's): with cards moved into it, it
@@ -684,7 +688,10 @@ bool Cards::eventFilter(QObject* o, QEvent* e)
         if (e->type() == QEvent::LayoutRequest) m_fitSoon.start();
     } else if (e->type() == QEvent::Resize || e->type() == QEvent::Show) {   // the page's columns together
         fit();
-        if (e->type() == QEvent::Show) m_fitSoon.start();   // once they are visible
+        if (e->type() == QEvent::Show) {
+            m_fitSoon.start();   // once they are visible
+            emit LayoutWatch::it()->changed();
+        }
     }
     return QObject::eventFilter(o, e);
 }
@@ -715,4 +722,47 @@ void Cards::resetView()
     m_asked = 0;
     fit();
     updateStretch();
+}
+
+bool Cards::isUsual() const
+{
+    for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it)
+        if (!isOpen(it.key()) || isCardLocked(it.key())) return false;
+    if (m_leftOrder && !m_leftOrder->isEmpty() && *m_leftOrder != m_usualLeft) return false;
+    if (m_rightOrder && !m_rightOrder->isEmpty() && *m_rightOrder != m_usualRight) return false;
+    return m_s.panelWidth(m_page, 0) == 0 && m_s.panelWidth(m_page + QStringLiteral("/right"), 0) == 0;
+}
+
+bool Cards::isSeen() const { return m_leftArea && m_leftArea->parentWidget() && m_leftArea->parentWidget()->isVisible(); }
+
+Cards::Kept Cards::kept() const
+{
+    Kept k;
+    for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) {
+        if (!isOpen(it.key())) k.folded << it.key();
+        if (isCardLocked(it.key())) k.locked << it.key();
+    }
+    if (m_leftOrder) k.left = *m_leftOrder;
+    if (m_rightOrder) k.right = *m_rightOrder;
+    k.side = m_s.panelWidth(m_page, 0);
+    k.main = m_s.panelWidth(m_page + QStringLiteral("/right"), 0);
+    return k;
+}
+
+void Cards::take(const Kept& k)
+{
+    for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) setCardLocked(it.key(), false, false);   // (a locked one stays where it is)
+    if (m_mover) m_mover->applyOrders({{QStringLiteral("left"), k.left}, {QStringLiteral("right"), k.right}});
+    if (m_leftOrder) *m_leftOrder = k.left;
+    if (m_rightOrder) *m_rightOrder = k.right;
+    for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) {
+        setOpen(it.key(), !k.folded.contains(it.key()), false);
+        setCardLocked(it.key(), k.locked.contains(it.key()), false);
+    }
+    m_s.setPanelWidth(m_page, k.side);
+    m_s.setPanelWidth(m_page + QStringLiteral("/right"), k.main);
+    m_asked = 0;
+    fit();
+    updateStretch();
+    emit changed();
 }
