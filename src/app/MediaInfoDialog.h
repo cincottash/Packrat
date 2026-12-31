@@ -24,7 +24,8 @@ public:
     void setWaiting(const QString& text = QStringLiteral("Reading what is in it…"));
     void setInfo(const core::media::Info& i);                  // one that couldn't be read says why
     void setProblem(const QString& why, const QString& button = {}, std::function<void()> pressed = {});
-    void setConvert(std::function<void()> f);                  // Convert…: only there when something can do it
+    // Convert…: only there when something can do it. why: it can't at the moment, and what to do about that.
+    void setConvert(std::function<void()> f, const QString& why = {});
     QString asText() const;                                    // what Copy as Text copies
     bool isWaiting() const { return !m_shown && !m_failed; }
     QString message() const;                                   // tests: said in place of the tables; empty: they are there
@@ -54,6 +55,7 @@ private:
     QPushButton* m_action;
     QPushButton* m_copy;
     QPushButton* m_convert;
+    QString m_noConvert;
     QLabel* m_said;
     std::function<void()> m_pressed, m_doConvert;
 };

@@ -186,10 +186,13 @@ void MediaInfoDialog::setProblem(const QString& why, const QString& button, std:
     m_convert->setEnabled(false);
 }
 
-void MediaInfoDialog::setConvert(std::function<void()> f)
+void MediaInfoDialog::setConvert(std::function<void()> f, const QString& why)
 {
     m_doConvert = std::move(f);
+    m_noConvert = why;
     m_convert->setVisible(bool(m_doConvert));
+    m_convert->setEnabled(m_shown && why.isEmpty());
+    m_convert->setToolTip(why.isEmpty() ? QStringLiteral("Makes a file of it that plays on most devices. What it will be and how long it takes is shown first.") : why);
 }
 
 QString MediaInfoDialog::asText() const { return m_shown ? media::asText(m_info, m_name) : QString(); }
@@ -208,7 +211,7 @@ void MediaInfoDialog::setInfo(const media::Info& i)
     m_instead->hide();
     m_content->show();
     m_copy->setEnabled(true);
-    m_convert->setEnabled(true);
+    m_convert->setEnabled(m_noConvert.isEmpty());
     fitTables();
     // As high as what is in it, once; a very long list of tracks scrolls.
     const int most = parentWidget() ? qMax(360, parentWidget()->window()->height() - 60) : 720;

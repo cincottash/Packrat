@@ -67,7 +67,8 @@ right-click on the headings, or **Tools ▸ Files ▸ View ▸ Columns in the Li
 
 **Media Info…** (Ctrl+I) shows everything about one file: size, length, container, chapters, every sound track and all
 subtitles with their languages, and what exactly each device can't play. **Copy as Text** copies it all, for a forum or a bug
-report. [Staging and Transfer](staging-and-transfer.md) have it for the files on this computer too.
+report. **Convert…** makes a film play everywhere, as in [Library Check](library-check.md#converting-a-film).
+[Staging and Transfer](staging-and-transfer.md) have the window for the files on this computer too.
 
 On a server, `ffprobe` reads the files: the one inside Jellyfin's Docker container, the one of an installed Jellyfin, or
 the one that came with ffmpeg. The app installs nothing there, and says so if there is none. Only the files in view are read, a

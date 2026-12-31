@@ -207,6 +207,7 @@ signals:
     void serversChanged();                                    // added, changed or removed (Transfer and Console list them)
     void openConsole(const core::SshProfile& p, const QString& folder);
     void guideWanted(const QString& topic);                   // the guide's page about connecting a server
+    void convertWanted(const QString& server, const QString& path);   // Media Info: Library Check asks and does it
     void listed();                                            // a folder's listing arrived (tests)
     void jobDone(bool ok);                                    // a copy, move, trash, archive... finished (tests)
     void previewReady();                                      // the details pane filled in (tests)

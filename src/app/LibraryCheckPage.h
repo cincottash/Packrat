@@ -64,6 +64,7 @@ public:
     void resetView() override;
     void unitsChanged() override;
     void setPlayer(Player* p) override;
+    void convertFile(const QString& server, const QString& path);          // a film of the Files page
     void focusSearch() override;
     void takeKeyboard() override;
     void selectAll() override;
@@ -154,6 +155,7 @@ private:
     void keepOne();
     void convert(Findings l);
     void askStop(core::convert::State s);
+    void tellConverts();                                                 // the list of jobs
     void convertsEnded(const QList<core::convert::State>& l, bool away);
     void undoConvert(const QList<core::convert::State>& l);
     void searchTorrents(const core::check::Finding& f, QWidget* from);

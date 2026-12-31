@@ -8,6 +8,7 @@
 #include "FilesChrome.h"
 #include "MediaInfoDialog.h"
 #include "MediaProbe.h"
+#include "ReadOnly.h"
 #include "RemotePreview.h"
 #include "RenameInList.h"
 #include "SshConnection.h"
@@ -300,6 +301,11 @@ void ServerPage::showMediaInfo()
         d->setWaiting();
         m_media->need(f);
     }
+    if (const core::SshProfile* p = currentProfile(); p && files::kindOf(e) == files::Kind::Video)
+        d->setConvert([this, dlg, name = p->name, path = f.path] {
+            if (dlg) dlg->close();
+            emit convertWanted(name, path);
+        }, ReadOnly::why(p->name));
     d->show();
 }
 

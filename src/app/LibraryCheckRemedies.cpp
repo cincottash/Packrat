@@ -6,6 +6,7 @@
 #include "Asks.h"
 #include "ConvertJobs.h"
 #include "FilesChrome.h"
+#include "Jobs.h"
 #include "LibraryCheckConvert.h"
 #include "LibraryCheckParts.h"
 #include "LibraryCheckSubtitles.h"
@@ -475,10 +476,89 @@ void LibraryCheckPage::askStop(core::convert::State s)
     });
 }
 
+// A film whose Media Info is open on the Files page: the same window as from the list.
+void LibraryCheckPage::convertFile(const QString& name, const QString& path)
+{
+    if (m_sample) return;
+    const int i = m_servers->findData(name);
+    if (i < 0) return;
+    if (!server() || server()->name != name) {
+        if (const QString why = whyNot(); !why.isEmpty() && m_checker->isBusy()) return fail(why);
+        m_servers->setCurrentIndex(i);
+        emit m_servers->activated(i);
+    }
+    if (const QString why = whyNot(); !why.isEmpty()) return fail(why);
+    if (const QString held = m_converts->whyHeld({path}); !held.isEmpty()) return tell(held);
+    // One that was found by a check is known already, with its film in Jellyfin.
+    for (const Finding& f : m_checker->report().findings)
+        if (f.kind == Kind::Heavy && f.path == path && f.cannot.isEmpty()) return convert({f});
+    Finding f;
+    f.kind = Kind::Heavy;
+    f.path = path;
+    f.name = filmTitle(path);
+    convert({f});
+}
+
+namespace {
+QString jobOf(const core::convert::State& s) { return q("convert/") + s.job.id; }
+Jobs::Job asJob(const LibraryCheckPage* page, const core::convert::State& s, const QString& server)
+{
+    Jobs::Job j;
+    j.id = jobOf(s);
+    j.page = page->key();
+    j.icon = q("video");
+    j.title = QStringLiteral("Convert %1").arg(s.job.title);
+    j.server = server;
+    j.place = s.step == core::convert::Step::Done && !s.job.next.isEmpty() ? s.job.next : s.job.path;
+    return j;
+}
+}  // namespace
+
+void LibraryCheckPage::tellConverts()
+{
+    using core::convert::State;
+    using core::convert::Step;
+    if (m_sample) return;
+    QList<Jobs::Job> all;
+    for (const State& s : m_converts->jobs()) {
+        if (s.over()) continue;
+        Jobs::Job j = asJob(this, s, m_converts->server());
+        const QString id = s.job.id;
+        const auto said = [this](const QString& problem) { if (!problem.isEmpty()) fail(problem); };
+        j.state = s.step == Step::Waiting ? Jobs::State::Waiting : s.paused ? Jobs::State::Paused : Jobs::State::Running;
+        j.share = s.share();
+        j.left = s.left();
+        j.detail = m_converts->isLost() ? QStringLiteral("No word from %1 at the moment, it goes on there").arg(m_converts->server())
+                   : s.step == Step::Waiting ? q("Waiting for the one before it") : s.step == Step::Converting ? QStringLiteral("On %1").arg(m_converts->server()) : stepText(s);
+        if (s.step == Step::Converting && !m_converts->isLost()) {
+            j.pause = [this, id, said] { m_converts->pause(id, true, said); };
+            j.resume = [this, id, said] { m_converts->pause(id, false, said); };
+        }
+        if (s.step != Step::Exchanging && !m_converts->isLost()) {
+            j.stop = [this, id] {
+                if (const State* now = m_converts->job(id)) askStop(*now);
+            };
+            j.stopTip = q("Stop. The film stays as it is.");
+        }
+        j.show = [this] { emit Jobs::it()->wanted(key(), QString(), QString()); };
+        all << j;
+    }
+    Jobs::it()->all(this, q("convert/"), all);
+}
+
 void LibraryCheckPage::convertsEnded(const QList<core::convert::State>& all, bool away)
 {
     using core::convert::State;
     using core::convert::Step;
+    for (const State& s : m_sample ? QList<State>() : all) {
+        if (s.step == Step::Stopped) {
+            Jobs::it()->drop(jobOf(s));
+            continue;
+        }
+        Jobs::it()->set(this, asJob(this, s, m_converts->server()));          // (one that ended while Packrat wasn't there is told, too)
+        if (s.step == Step::Done) Jobs::it()->done(jobOf(s), q("The old file is in the Trash"), QStringLiteral("%1 was converted").arg(s.job.title));
+        else Jobs::it()->failed(jobOf(s), failText(s), QStringLiteral("%1 wasn't converted").arg(s.job.title));
+    }
     QList<State> done;
     QStringList stopped;
     for (const State& s : all) {

@@ -75,6 +75,10 @@ in Windows Credential Manager, or on Linux in a file that only your user can rea
 - **Jobs** keeps the last 200 finished downloads, uploads, scans and other jobs on your computer: their names, when they
   ended and how, with the server or folder.
 - **Media Info** reads what is inside a film on your server or your computer. It isn't kept and goes nowhere else.
+- **Library Check** converts a film on your server only. The film's name and how far it is are kept there for a week, under
+  your own user.
+- **Find Subtitles** asks your own Jellyfin, and Jellyfin asks the site of the subtitle plugin you installed there. The
+  texts you look at are on your computer only while the window is open.
 
 The apps contact these services when you use the feature:
 

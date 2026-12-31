@@ -16,7 +16,7 @@ Use the buttons above the list, the usual keys (Ctrl+C, Ctrl+X, Ctrl+V) or drag 
 F2 lets you type a new name right in the list. Enter keeps it, Tab goes on to the next name, and Esc leaves it as it was. Chosen several? F2 renames them all at once.
 ## See What Is Inside a Film
 In a folder with films, the list says how large the picture is, what sound there is, and how many of three kinds of devices (TV, phone, browser) play the file as it is. For the others Jellyfin has to convert it while it plays.
-Ctrl+I, or **Media Info…** in the right-click menu, shows everything: every sound track, the subtitles, and what each device can't play. Right-click a heading of the list to hide a column.
+Ctrl+I, or **Media Info…** in the right-click menu, shows everything: every sound track, the subtitles, and what each device can't play. **Convert…** there makes a film play everywhere. Right-click a heading of the list to hide a column.
 ## To and from This Computer
 Drag files from Explorer into the list to upload them. Drag items onto Explorer, or click **Download**, to get them.
 ## Delete, and Get It Back

@@ -434,6 +434,7 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
             showCard(int(Kind::Heavy));
             showBottom();
         }
+        tellConverts();
         emit statusChanged();
     });
     connect(m_converts, &ConvertJobs::ended, this, &LibraryCheckPage::convertsEnded);

@@ -919,7 +919,7 @@ void LibraryChecker::converted(const QString& path, const QString& now)
 void LibraryChecker::unconverted(const Finding& f, const QString& now)
 {
     if (now != f.path) renamed({Move{now, f.path}});
-    if (!f.path.isEmpty() && std::none_of(m_report.findings.cbegin(), m_report.findings.cend(), [&f](const Finding& x) { return x.id == f.id; })) m_report.findings << f;
+    if (!f.path.isEmpty() && !f.id.isEmpty() && std::none_of(m_report.findings.cbegin(), m_report.findings.cend(), [&f](const Finding& x) { return x.id == f.id; })) m_report.findings << f;
     keep();
     emit changed();
     tellJellyfin();

@@ -224,6 +224,10 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         if (*window) (*window)->showPage(QStringLiteral("server"));
         server->showFileOf(name, path);
     });
+    QObject::connect(server, &ServerPage::convertWanted, checks, [checks, window](const QString& name, const QString& path) {
+        if (*window) (*window)->showPage(checks->key());
+        checks->convertFile(name, path);
+    });
     QObject::connect(checks, &LibraryCheckPage::torrentsWanted, torrents, [torrents, window](const QString& words) {
         if (*window) (*window)->showPage(QStringLiteral("torrents"));
         torrents->fillSearch(words);
