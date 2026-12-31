@@ -65,13 +65,16 @@ Packrat doesn't sell or share your information with anyone.
 ## The apps for Windows and Linux
 
 They work the same way: settings, lists and logs stay in the app's folder on your computer. Passwords and tokens are kept
-in Windows Credential Manager, or on Linux in a file that only your user can read. Two features keep something more:
+in Windows Credential Manager, or on Linux in a file that only your user can read. Some features keep something more:
 
 - **Go to Anything** remembers the last 30 things you opened with it (pages, commands, folders, films), on your computer
   only. It looks films up in your own Jellyfin.
 - **Saved Commands** are kept on your computer. A command that you put on a schedule is also written to your server, under
   your own user: its lines in the server's timetable (crontab), the command, and what its last ten runs said. The
   [reference](docs/reference.md#on-your-server) says where.
+- **Jobs** keeps the last 200 finished downloads, uploads, scans and other jobs on your computer: their names, when they
+  ended and how, with the server or folder.
+- **Media Info** reads what is inside a film on your server or your computer. It isn't kept and goes nowhere else.
 
 The apps contact these services when you use the feature:
 
