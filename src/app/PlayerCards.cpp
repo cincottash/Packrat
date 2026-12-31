@@ -85,7 +85,9 @@ PlayerSlot::PlayerSlot(Player& p, const QString& page, QWidget* parent) : QWidge
 
 PlayerSlot::~PlayerSlot()
 {
-    if (m_p && m_p->box() && m_p->box()->parentWidget() == this) m_p->rest();   // (it isn't this page's to take along)
+    if (!m_p || !m_p->box() || m_p->box()->parentWidget() != this) return;
+    m_p->rest();                                              // (it isn't this page's to take along)
+    m_p->placeSoon();                                         // a film that still plays goes on in the corner
 }
 
 void PlayerSlot::paintEvent(QPaintEvent*)

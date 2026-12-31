@@ -247,9 +247,7 @@ PlayerBox::PlayerBox(Player& p) : m_p(p)
         m_seek->setFade(m_fade);
         m_volume->setFade(m_fade);
         m_chrome->update();
-        QPalette pal;
-        pal.setColor(QPalette::WindowText, QColor(255, 255, 255, int(255 * m_fade)));
-        for (QLabel* l : {m_time, m_title}) l->setPalette(pal);
+        colorWords();
         if (m_shape == Full) setCursor(there ? Qt::ArrowCursor : Qt::BlankCursor);
     });
     m_rest.setSingleShot(true);
@@ -260,7 +258,25 @@ PlayerBox::PlayerBox(Player& p) : m_p(p)
     });
     connect(&m_p, &Player::changed, this, &PlayerBox::showState);
     connect(&m_p, &Player::moved, this, &PlayerBox::showTime);
+    colorWords();
     showState();
+}
+
+// White on the picture in every theme, and gone with the controls.
+void PlayerBox::colorWords()
+{
+    QPalette pal;
+    pal.setColor(QPalette::WindowText, QColor(255, 255, 255, int(255 * m_fade)));
+    for (QLabel* l : {m_time, m_title}) l->setPalette(pal);
+    pal.setColor(QPalette::WindowText, Qt::white);
+    for (QLabel* l : {m_words, m_small}) l->setPalette(pal);
+}
+
+void PlayerBox::changeEvent(QEvent* e)
+{
+    QWidget::changeEvent(e);
+    // Another theme gives every label its own color, also these: after that they get theirs back.
+    if (e->type() == QEvent::StyleChange) QMetaObject::invokeMethod(this, &PlayerBox::colorWords, Qt::QueuedConnection);
 }
 
 void PlayerBox::engineCame() { m_view->setEngine(m_p.engine()); }

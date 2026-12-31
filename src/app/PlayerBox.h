@@ -48,10 +48,12 @@ protected:
     void enterEvent(QEnterEvent*) override;
     void leaveEvent(QEvent*) override;
     void contextMenuEvent(QContextMenuEvent* e) override;
+    void changeEvent(QEvent* e) override;
     bool eventFilter(QObject* o, QEvent* e) override;
 
 private:
     void arrange();
+    void colorWords();
     void putMiddle();
     void makeRoom();
     void showState();
