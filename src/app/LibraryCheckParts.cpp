@@ -221,7 +221,7 @@ QString FindingsModel::text(const Finding& f, Field field) const
     switch (field) {
     case Name: return withYear(f);
     case NewName: return newName(f).isEmpty() ? QStringLiteral("–") : newName(f).section(QLatin1Char('/'), -1);
-    case Match: return f.guess == Guess::Sure ? QStringLiteral("✓ Sure") : f.guess == Guess::Likely ? QStringLiteral("● Likely") : QStringLiteral("⚠ Needs a Match");
+    case Match: return f.guess == Guess::Sure ? QStringLiteral("✓ Sure") : f.guess == Guess::Likely ? QStringLiteral("● Likely") : QStringLiteral("! Needs a Match");
     case What:
     case List: return f.what;
     case Folder: return f.folder;
@@ -502,7 +502,7 @@ FindingsList::FindingsList(int list, Settings& s, QWidget* parent) : QWidget(par
         case FindingsModel::What:
         case FindingsModel::List:
         case FindingsModel::Missing: c.widths << 180; c.least << 110; break;
-        case FindingsModel::Match: c.widths << 150; c.least << 0; c.longest.insert(at, QStringLiteral("⚠ Needs a Match")); break;
+        case FindingsModel::Match: c.widths << 150; c.least << 0; c.longest.insert(at, QStringLiteral("! Needs a Match")); break;
         case FindingsModel::Changed:
         case FindingsModel::Since: c.widths << 130; c.least << 0; c.longest.insert(at, QStringLiteral("December 30, 2024")); break;
         case FindingsModel::Size:
