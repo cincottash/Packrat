@@ -245,7 +245,6 @@ SpaceMap::SpaceMap(QWidget* parent) : QWidget(parent)
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
     setMinimumHeight(60);
-    setAttribute(Qt::WA_OpaquePaintEvent);
     setAccessibleName(QStringLiteral("Tree Map"));
 }
 

@@ -17,6 +17,7 @@ staging
 transfer
 group: Files | folder | Views, copying, Trash, search
 files
+pc: space
 phone-files
 phone: group: Config Files | text | Editing, undoing, applying
 config-files
@@ -60,6 +61,7 @@ page: torrents | qbittorrent
 page: staging | staging
 page: transfer | transfer
 page: server | files
+page: space | space
 page: console | console
 page: network | own-address
 page: vpn | vpn

@@ -86,7 +86,8 @@ QString openText(const QString& page)
                                            {QStringLiteral("server"), QStringLiteral("Open Files")},        {QStringLiteral("console"), QStringLiteral("Open the Console")},
                                            {QStringLiteral("network"), QStringLiteral("Open Network")},     {QStringLiteral("tailscale"), QStringLiteral("Open Tailscale")},
                                            {QStringLiteral("docker"), QStringLiteral("Open Docker")},       {QStringLiteral("overview"), QStringLiteral("Open the Overview")},
-                                           {QStringLiteral("vpn"), QStringLiteral("Open VPN")},             {QStringLiteral("jellyfin"), QStringLiteral("Open Jellyfin")}};
+                                           {QStringLiteral("vpn"), QStringLiteral("Open VPN")},             {QStringLiteral("jellyfin"), QStringLiteral("Open Jellyfin")},
+                                           {QStringLiteral("space"), QStringLiteral("Open What Takes Up Space")}};
     return t.value(page);
 }
 

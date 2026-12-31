@@ -26,6 +26,7 @@ Chosen at the first start; **File ▸ Change App Data Folder** moves it.
 | yt-dlp, ffmpeg, Deno | `tools\` |
 | The built-in torrent engine's torrents | `torrents\` |
 | The IMDb title list | `imdb\` |
+| The last scans of What Takes Up Space (names and sizes of the files, at most 12) | `space\` |
 
 ## Passwords and keys
 
