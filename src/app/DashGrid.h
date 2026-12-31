@@ -1,4 +1,4 @@
-// A dashboard of cards on a grid (Overview, and the VPN page): each card is dragged by its title or any empty part of it
+// A dashboard of cards on a grid (Overview, and the VPN page): each card is dragged by its top (CardGrip)
 // to another place, made larger or smaller at its corner, folded, locked with its padlock (or all of them with Lock
 // Cards), taken away and added again. The others slide aside while one is held. The layout is kept in the settings
 // under the grid's key; in a narrow window the cards are placed in half as many columns, with a layout of its own.
@@ -22,6 +22,7 @@ class QLabel;
 class QMenu;
 class QToolButton;
 class QVBoxLayout;
+class CardGrip;
 class HeldCard;
 class SidePanels;
 
@@ -111,6 +112,7 @@ private:
         QFrame* frame = nullptr;
         QWidget *head = nullptr, *body = nullptr, *corner = nullptr;
         QLabel* title = nullptr;
+        CardGrip* grip = nullptr;
         QToolButton *more = nullptr, *show = nullptr, *link = nullptr;
         QAbstractButton* lock = nullptr;
     };
@@ -141,6 +143,8 @@ private:
     QPoint cellAt(const QPointF& topLeft) const;
     void updateCard(const QString& id);
     void placeHead(const QString& id);
+    bool onWords(const QString& id, const QPoint& inTitle) const;
+    void showTitleHand(const QString& id, const QPoint& inTitle);
     void placeDots(const QString& id);
     void pointerLeft(const QString& id);                 // after a drag: nothing stays lit up where the pointer isn't any more
     void press(const QString& id, const QPointF& global, bool corner);
@@ -177,6 +181,7 @@ private:
     bool m_out = false;                                  // held outside the page
     bool m_makingWay = false;
     bool m_corner = false;
+    bool m_onGrip = false;                               // the press was on the card's top, or its corner: it can be dragged
     QPointF m_pressAt, m_last;
     QRect m_startRect, m_startCells;
     bool m_tooSmall = false;                             // the corner is held where the card can't get smaller

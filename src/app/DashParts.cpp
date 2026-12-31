@@ -294,7 +294,7 @@ void Rows::mouseMoveEvent(QMouseEvent* e)
     }
     if (opens) setCursor(Qt::PointingHandCursor);
     else unsetCursor();
-    if (!(e->buttons() & Qt::LeftButton) || m_pressed == -1) e->ignore();   // (the card is dragged by its empty parts)
+    if (!(e->buttons() & Qt::LeftButton) || m_pressed == -1) e->ignore();   // (a click there is the card's)
 }
 
 void Rows::mousePressEvent(QMouseEvent* e)

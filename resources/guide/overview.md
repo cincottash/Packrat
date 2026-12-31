@@ -16,7 +16,7 @@ done: connected
 ### Choose the cards
 Click **Customize**. The list at the right has every card: tick the ones you want. Some have parts of their own, such as single drives or the busiest programs.
 ### Put them in place
-Drag a card by its dots or its title. Pull its lower right corner to make it larger or smaller. The others make room.
+Drag a card by its top, where the pointer turns into a hand. Pull its lower right corner to make it larger or smaller. The others make room.
 ### Lock them
 The padlock on a card keeps it where it is. **Lock Cards** at the top locks them all.
 tip: **Reset Layout** puts the page back to how it was at the start.

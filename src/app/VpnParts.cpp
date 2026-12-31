@@ -1043,7 +1043,7 @@ void WorldMap::mouseMoveEvent(QMouseEvent* e)
         QToolTip::showText(e->globalPosition().toPoint(), m_hover >= 0 ? m_dots.at(m_hover).name : QString(), this);
         update();
     }
-    e->setAccepted(m_pressed >= 0);                       // an empty part of the map drags its card
+    e->setAccepted(m_pressed >= 0);                       // (a click beside the dots is the card's)
 }
 
 void WorldMap::mousePressEvent(QMouseEvent* e)

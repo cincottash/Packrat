@@ -333,6 +333,7 @@ void DashGrid::make(const QString& id)
         c.head->setAttribute(Qt::WA_StyledBackground);
         c.head->raise();
     }
+    c.grip = new CardGrip(c.frame, c.head, c.body, !k->plain);
     c.corner = new Corner(c.frame);
     m_cards.insert(id, c);
     k->fill(b);
@@ -342,6 +343,7 @@ void DashGrid::make(const QString& id)
     if (k->opens) {
         c.title->setProperty("dash", id);
         c.title->installEventFilter(this);
+        c.title->setMouseTracking(true);
     }
     connect(c.show, &QToolButton::clicked, this, [this, id] { setFolded(id, false); });
     connect(c.lock, &QAbstractButton::clicked, this, [this, id] { setCardLocked(id, !isCardLocked(id)); });
@@ -415,11 +417,25 @@ void DashGrid::updateCard(const QString& id)
         placeHead(id);
         c.head->raise();
     }
-    c.title->setCursor(k->opens ? Qt::PointingHandCursor : free ? Qt::OpenHandCursor : Qt::ArrowCursor);
-    const QString held = free ? QStringLiteral("Drag this card (by its title or any empty part) to another place.")
+    const QString held = free ? QStringLiteral("Drag this card from here to another place.")
                               : m_locked ? QStringLiteral("Lock Cards is on: every card stays where it is.") : QStringLiteral("Locked in place: its padlock unlocks it.");
     const bool cut = c.title->fontMetrics().horizontalAdvance(c.title->text()) > c.title->contentsRect().width();
     c.title->setToolTip((cut && !k->plain ? k->name + QLatin1Char('\n') : QString()) + (k->opens ? QStringLiteral("A click opens the page %1.\n%2").arg(k->page, held) : held));
+    c.grip->setFree(free, held);
+    c.grip->setShown(over);
+    showTitleHand(id, c.title->mapFromGlobal(QCursor::pos()));
+}
+
+// The words of a title that opens a page are a link; beside them its row takes hold of the card.
+bool DashGrid::onWords(const QString& id, const QPoint& inTitle) const
+{
+    const QLabel* t = m_cards.value(id).title;
+    return kind(id)->opens && t->rect().contains(inTitle) && inTitle.x() <= t->contentsRect().left() + t->fontMetrics().horizontalAdvance(t->text()) + 4;
+}
+
+void DashGrid::showTitleHand(const QString& id, const QPoint& inTitle)
+{
+    m_cards.value(id).title->setCursor(onWords(id, inTitle) ? Qt::PointingHandCursor : canMove(id) ? Qt::OpenHandCursor : Qt::ArrowCursor);
 }
 
 bool DashGrid::isShown(const QString& id) const { return indexOf(m_layout, id) >= 0; }
@@ -777,17 +793,20 @@ bool DashGrid::eventFilter(QObject* o, QEvent* e)
         m_pressed = id;
         m_corner = corner;
         m_pressAt = static_cast<QMouseEvent*>(e)->globalPosition();
+        m_onGrip = corner || m_cards.value(id).grip->holds(m_pressAt);
         return true;
+    } else if (t == QEvent::MouseMove && o == m_cards.value(id).title && !static_cast<QMouseEvent*>(e)->buttons()) {
+        showTitleHand(id, static_cast<QMouseEvent*>(e)->position().toPoint());
     } else if (t == QEvent::MouseMove && m_pressed == id && (static_cast<QMouseEvent*>(e)->buttons() & Qt::LeftButton)) {
         const QPointF at = static_cast<QMouseEvent*>(e)->globalPosition();
-        if ((at - m_pressAt).manhattanLength() >= (m_corner ? 3 : QApplication::startDragDistance()) && canMove(id)) press(id, at, m_corner);
+        if ((at - m_pressAt).manhattanLength() >= (m_corner ? 3 : QApplication::startDragDistance()) && m_onGrip && canMove(id)) press(id, at, m_corner);
         return true;
     } else if (t == QEvent::MouseButtonRelease) {
         // Not a click: somebody tried to drag a locked card.
         const bool click = m_pressed == id && !corner && !isFolded(id) && static_cast<QMouseEvent*>(e)->button() == Qt::LeftButton
                            && (static_cast<QMouseEvent*>(e)->globalPosition() - m_pressAt).manhattanLength() < QApplication::startDragDistance();
         m_pressed.clear();
-        if (click && o == m_cards.value(id).title) kind(id)->opens();
+        if (click && o == m_cards.value(id).title && onWords(id, static_cast<QMouseEvent*>(e)->position().toPoint())) kind(id)->opens();
         else if (click) emit cardClicked(id);
         return !corner;
     }

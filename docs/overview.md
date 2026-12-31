@@ -11,7 +11,7 @@ connection you already have. Nothing is installed on the server, and the page on
 
 - **Customize** opens a list of all cards. Tick the ones you want; some have parts of their own (single drives, the busiest
   programs, every sensor).
-- **Drag** a card by its dots or its title. The others make room, and close the gap it leaves.
+- **Drag** a card by its top, where the pointer turns into a hand. The others make room, and close the gap it leaves.
 - **Size** it at its lower right corner.
 - **Lock** it with its padlock, or all of them with **Lock Cards** in the header.
 - **Reset Layout** brings the first layout back.

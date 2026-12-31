@@ -117,7 +117,7 @@ void CardMover::showDraggable(QFrame* card)
     // the hide and show buttons"); the title row only drags.
     QString tip;
     if (movable(card))
-        tip = QStringLiteral("Drag this card (by its title or any empty part) to another place: left, right, above or below the others.");
+        tip = QStringLiteral("Drag this card from here to another place: left, right, above or below the others.");
     else if (!m_locked)
         tip = QStringLiteral("Locked in place: its padlock unlocks it.");
     else
@@ -126,6 +126,7 @@ void CardMover::showDraggable(QFrame* card)
         l->setCursor(movable(card) ? Qt::OpenHandCursor : Qt::ArrowCursor);
         l->setToolTip(tip);
     }
+    if (CardGrip* g = CardGrip::of(card)) g->setFree(movable(card), tip);
 }
 
 void CardMover::setLocked(bool locked)
@@ -308,10 +309,10 @@ bool CardMover::eventFilter(QObject* watched, QEvent* e)
     if (!card || !m_cards.contains(card)) return false;
     if (t == QEvent::MouseButtonPress) {
         auto* me = static_cast<QMouseEvent*>(e);
-        // Any press that reaches the card: its title, its empty space or plain text. Buttons, fields, lists and
-        // the log keep their own presses, so they never get here. (A locked card still folds at a click.)
+        // A press that reaches the card: buttons, fields and lists keep their own. It counts along the card's top only.
         if (me->button() == Qt::LeftButton && !m_dragging) {
-            m_pressCard = card;
+            const CardGrip* g = CardGrip::of(card);
+            m_pressCard = !g || g->holds(me->globalPosition()) ? card : nullptr;
             m_pressAt = me->globalPosition();
             return true;
         }

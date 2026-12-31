@@ -65,6 +65,29 @@ protected:
     void paintEvent(QPaintEvent* e) override;
 };
 
+// Where a card is taken hold of: along its top, where the pointer is a hand, and nowhere else (the user, 2026-12-30: "I
+// could only grab the card from the hand icon at the top"). It lies under the card's title row, or over the upper edge of a
+// card without one, which then shows its dots with the pointer. A folded card is all title row.
+class CardGrip : public QWidget {
+    Q_OBJECT
+public:
+    CardGrip(QFrame* card, QWidget* head, QWidget* body, bool titled = true);
+    void setFree(bool free, const QString& tip);              // it can be dragged now; what the tip says about it
+    void setShown(bool on);                                   // its dots: the pointer is on the card
+    bool holds(const QPointF& global) const;                  // this point of the screen is on it
+    static CardGrip* of(const QFrame* card);
+
+protected:
+    bool eventFilter(QObject* o, QEvent* e) override;
+    void paintEvent(QPaintEvent* e) override;
+
+private:
+    void place();
+    QFrame* m_card;
+    QWidget *m_head, *m_body;
+    bool m_titled, m_free = false, m_shown = false;
+};
+
 // A card's padlock, also for the cards of a dashboard (DashGrid). own: this card is locked; all: Lock Cards is on.
 namespace cardlock {
 QAbstractButton* make();

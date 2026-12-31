@@ -184,6 +184,69 @@ QAbstractButton* cardlock::make() { return new CardLock; }
 QToolButton* cardlock::dots() { return new Dots; }
 QToolButton* cardlock::fold() { return new Fold; }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Where a card is taken hold of
+
+CardGrip::CardGrip(QFrame* card, QWidget* head, QWidget* body, bool titled) : QWidget(card), m_card(card), m_head(head), m_body(body), m_titled(titled)
+{
+    setObjectName(QStringLiteral("cardGrip"));
+    for (QObject* o : {static_cast<QObject*>(card), static_cast<QObject*>(head), static_cast<QObject*>(body)}) o->installEventFilter(this);
+    if (titled) lower();                                      // (the row's own buttons and words lie on it)
+    else stackUnder(head);
+    place();
+}
+
+CardGrip* CardGrip::of(const QFrame* card) { return card ? card->findChild<CardGrip*>(QString(), Qt::FindDirectChildrenOnly) : nullptr; }
+
+void CardGrip::place()
+{
+    const int high = m_body->isHidden() ? m_card->height() : m_titled ? m_head->geometry().bottom() + 4 : 14;
+    setGeometry(0, 0, m_card->width(), qMin(high, m_card->height()));
+}
+
+void CardGrip::setFree(bool free, const QString& tip)
+{
+    m_free = free;
+    for (QWidget* w : {static_cast<QWidget*>(this), m_head}) {
+        w->setCursor(free ? Qt::OpenHandCursor : Qt::ArrowCursor);
+        w->setToolTip(tip);
+    }
+    update();
+}
+
+void CardGrip::setShown(bool on)
+{
+    if (std::exchange(m_shown, on) != on) update();
+}
+
+bool CardGrip::holds(const QPointF& global) const { return rect().contains(mapFromGlobal(global).toPoint()); }
+
+bool CardGrip::eventFilter(QObject* o, QEvent* e)
+{
+    switch (e->type()) {
+    case QEvent::Resize:
+    case QEvent::Move:
+    case QEvent::ShowToParent:
+    case QEvent::HideToParent:
+        place();
+        break;
+    default:
+        break;
+    }
+    return QWidget::eventFilter(o, e);
+}
+
+void CardGrip::paintEvent(QPaintEvent*)
+{
+    if (m_titled || !m_free || !m_shown || m_body->isHidden()) return;
+    QPainter p(this);                                         // two rows of dots in the middle, as on the panels beside a page
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(palette().color(QPalette::PlaceholderText));
+    for (const double x : {-10.0, -5.0, 0.0, 5.0, 10.0})
+        for (const double y : {-2.5, 2.5}) p.drawEllipse(QPointF(width() / 2.0 + x, 7 + y), 1.2, 1.2);
+}
+
 void cardlock::show(QAbstractButton* button, bool own, bool all)
 {
     auto* lock = static_cast<CardLock*>(button);
@@ -285,6 +348,7 @@ QFrame* Cards::make(const QString& title, QVBoxLayout** body, QLabel** titleLabe
     bl->setContentsMargins(0, 0, 0, 0);
     bl->setSpacing(8);
     lay->addWidget(b, 1);
+    new CardGrip(frame, headRow, b);
     *body = bl;
     if (titleLabel) *titleLabel = t;
     m_cards.insert(title, {frame, b, toggle, headRow, lock});
