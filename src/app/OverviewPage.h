@@ -4,6 +4,7 @@
 // Its second tab is Health and Alerts (HealthView), which shows what the watching knows (Alerts).
 #pragma once
 
+#include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
 #include "core/ServerFacts.h"
@@ -32,7 +33,7 @@ class Number;
 class Rows;
 }
 
-class OverviewPage : public Page {
+class OverviewPage : public Page, public GoSource {
     Q_OBJECT
 public:
     explicit OverviewPage(Settings& s, QWidget* parent = nullptr);
