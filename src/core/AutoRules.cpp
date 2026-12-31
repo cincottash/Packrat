@@ -10,6 +10,7 @@
 #include <QRegularExpression>
 
 #include <algorithm>
+#include <limits>
 #include <utility>
 
 namespace core::autodl {
@@ -471,6 +472,12 @@ int Book::countToday(const QDateTime& now, qint64* bytes) const
     return n;
 }
 
+int Book::leftToday(const QDateTime& now) const
+{
+    if (perDay.startsWith(QLatin1Char('g'))) return overLimit(1, now).isEmpty() ? std::numeric_limits<int>::max() : 0;
+    return int(std::clamp<qint64>(QStringView(perDay).mid(1).toLongLong() - countToday(now, nullptr), 0, std::numeric_limits<int>::max()));
+}
+
 QString Book::overLimit(qint64 bytes, const QDateTime& now) const
 {
     qint64 had = 0;
@@ -479,9 +486,9 @@ QString Book::overLimit(qint64 bytes, const QDateTime& now) const
     if (perDay.startsWith(QLatin1Char('g'))) {
         const qint64 next = bytes > 0 ? bytes : kNotKnown;
         if (next > most * kGB) return QStringLiteral("It is larger than the %1 GB that may come in a day.").arg(most);
-        return had + next > most * kGB ? QStringLiteral("%1 came today, and %2 GB is the most in a day. It comes tomorrow.").arg(fmt::size(had)).arg(most) : QString();
+        return had + next > most * kGB ? QStringLiteral("Tomorrow: %1 came today, and %2 GB is the most in a day.").arg(fmt::size(had)).arg(most) : QString();
     }
-    return n >= most ? QStringLiteral("%1 came today, the most in a day. It comes tomorrow.").arg(fmt::count(n)) : QString();
+    return n >= most ? QStringLiteral("Tomorrow: %1 came today, the most in a day.").arg(fmt::count(n)) : QString();
 }
 
 QString perDayText(const QString& p)
@@ -753,7 +760,8 @@ QList<Verdict> judge(const Book& book, const Rule& rule, const Library& library,
             if (r.what != Read::Episodes) return {Why::NoEpisode, r.what == Read::Season ? QStringLiteral("A whole season") : QStringLiteral("No episode in its name")};
             if (library.from == Library::Nothing) return {Why::NotKnown, QStringLiteral("What is missing isn't known")};
             const QSet<int> gaps = show != library.shows.cend() ? show->missing.value(r.season) : QSet<int>();
-            if (!std::all_of(r.episodes.cbegin(), r.episodes.cend(), [&](int n) { return gaps.contains(n); })) return {Why::NotMissing, QStringLiteral("Not one of the missing ones")};
+            if (!std::all_of(r.episodes.cbegin(), r.episodes.cend(), [&](int n) { return gaps.contains(n); })) 
+                return {Why::NotMissing, library.from == Library::Server && (show == library.shows.cend() || show->have.value(r.season).isEmpty()) ? QStringLiteral("Its season isn't there at all") : QStringLiteral("Not one of the missing ones")};
         }
         if (on && !also.contains(i.id())) {
             // (One whose own date is days older than the rule is an old one too: sites put them in again.)

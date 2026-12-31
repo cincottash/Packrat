@@ -40,6 +40,7 @@ public:
     void setRoom(int least, int most) { m_least = least; m_most = most; updateGeometry(); }   // rows
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
+    int rowHeight() const;
 
     QRect boxRect(const QRect& row) const;                   // what a click has to hit
     QRect dotsRect(const QRect& row) const;
@@ -79,7 +80,8 @@ public:
         QString id, title, feed, result, tip;
         qint64 bytes = -1;
         QDateTime when;
-        bool good = false, waits = false;                    // it comes (or came); it fits, and something is in the way
+        bool good = false, waits = false;                    // it comes; it fits, and something is in the way
+        bool came = false, bad = false;                      // it was downloaded; it couldn't be
         bool operator==(const Row&) const = default;
     };
     using QAbstractTableModel::QAbstractTableModel;
@@ -129,6 +131,7 @@ private:
     void tell(bool ok, const QString& text);
     AutoDownloads* m_a;
     bool m_change;
+    QString m_changed;                                       // the id of the feed whose address is changed
     QLineEdit *m_address, *m_name = nullptr;
     QLabel *m_line, *m_what;
     LineList* m_list;

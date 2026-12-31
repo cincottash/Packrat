@@ -92,6 +92,8 @@ public:
 
     static bool isMadeUp(const QString& address);                        // ends in ".example": there is no such place
 
+    const core::autodl::Feed* feedAt(const QString& address);          // the one with this address
+
 signals:
     void changed();                                                      // anything: at most every 100 ms
     void byHandDone(const QString& title, bool ok, const QString& said);

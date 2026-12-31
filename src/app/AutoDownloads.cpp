@@ -156,6 +156,15 @@ void AutoDownloads::showSample(const ad::Book& b)
 
 QString AutoDownloads::address(const ad::Feed& f) const { return f.secret ? m_addresses.value(f.id) : f.address; }
 
+const ad::Feed* AutoDownloads::feedAt(const QString& address)
+{
+    for (const ad::Feed& f : std::as_const(m_book.feeds)) {
+        if (f.secret && !m_addresses.contains(f.id)) m_addresses.insert(f.id, secrets::load(secretOf(f.id)));
+        if (this->address(f) == address) return &f;
+    }
+    return nullptr;
+}
+
 QString AutoDownloads::addressToCopy(const QString& id)
 {
     const ad::Feed* f = m_book.feed(id);

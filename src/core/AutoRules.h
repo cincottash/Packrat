@@ -162,6 +162,7 @@ public:
 
     // How much may still come today. bytes: of the next one, -1: not known. Empty: it may; else why not, as a sentence.
     QString overLimit(qint64 bytes, const QDateTime& now) const;
+    int leftToday(const QDateTime& now) const;        // how many may still come today
     int countToday(const QDateTime& now, qint64* bytes = nullptr) const;        // by rules only
 
     QByteArray toJson() const;

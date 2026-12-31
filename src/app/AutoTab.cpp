@@ -136,9 +136,9 @@ void AutoTab::buildFeeds()
     auto* add = new QPushButton(QStringLiteral("Add Feed…"));
     add->setObjectName(QStringLiteral("addFeed"));
     add->setToolTip(QStringLiteral("Adds an RSS or Atom feed with torrents. What is in it is shown first."));
-    row->addWidget(m_every, 1);
+    row->addWidget(add);                                    // (as under RULES: the button, then how often)
     row->addStretch(0);
-    row->addWidget(add);
+    row->addWidget(m_every, 1);
     b->addLayout(row);
     connect(add, &QPushButton::clicked, this, &AutoTab::addFeed);
     connect(m_every, &QComboBox::activated, this, [this] { m_a->setMinutes(m_every->currentData().toInt()); });
@@ -195,7 +195,7 @@ void AutoTab::buildRule()
     m_quality = new QComboBox;
     m_quality->setToolTip(QStringLiteral("Of several versions the first quality comes, once.\nRepacks First: a mended release (REPACK, PROPER) goes before the others."));
     m_episodes = new QComboBox;
-    m_episodes->setToolTip(QStringLiteral("Only New Ones: from this episode on.\nOnly Missing Ones: gaps in the seasons that are in the library."));
+    m_episodes->setToolTip(QStringLiteral("Only New Ones: from this episode on.\nOnly Missing Ones: gaps in the seasons that are in the library. A season that isn't there at all is no gap: Only New Ones has it."));
     m_size = new QComboBox;
     m_size->setToolTip(QStringLiteral("What is larger isn't taken, and what doesn't say its size neither. The size in the torrent itself counts, too."));
     m_from = new QComboBox;
@@ -469,11 +469,10 @@ void AutoTab::tryRule()
     const ad::Rule* r = rule();
     const ad::Book& book = m_a->book();
     const QDateTime now = m_a->now();
-    const QString shown = r && !r->name.trimmed().isEmpty() ? r->name.simplified() : QStringLiteral("The Rule");
     if (!isOpen(m_show)) {
         const QSignalBlocker quiet(m_show);
         m_show->clear();
-        m_show->addItem(QStringLiteral("%1 and Close Ones").arg(shown), QStringLiteral("near"));
+        m_show->addItem(QStringLiteral("This Rule and Close Ones"), QStringLiteral("near"));
         m_show->addItem(QStringLiteral("Only What Fits"), QStringLiteral("fits"));
         m_show->addItem(QStringLiteral("All Entries"), QStringLiteral("all"));
         m_show->addItem(QStringLiteral("Downloaded So Far"), QStringLiteral("came"));
@@ -487,7 +486,7 @@ void AutoTab::tryRule()
         return f ? f->name : QString();
     };
     QList<TriedModel::Row> rows;
-    int all = 0, fit = 0;
+    int all = 0, fit = 0, failed = 0;
     if (!r) {                                                // no rule yet: what is there, to make one like it
         for (const ad::Item* i : book.items()) {
             ++all;
@@ -508,9 +507,14 @@ void AutoTab::tryRule()
             if (const QString why = v.fits() ? m_a->waitsFor(row.id) : QString(); !why.isEmpty() && !why.startsWith(QLatin1String("Its turn"))) {
                 row.waits = true;
                 row.result = why;
+            } else if (v.fits() && row.result == QLatin1String("Comes next") && m_a->book().leftToday(m_a->now()) == 0) {
+                row.result = QStringLiteral("Comes tomorrow");       // (as many as may come in a day have come)
             }
             if (const ad::Taken* t = book.takenItem(*v.item)) {
                 const ad::Rule* by = book.rule(t->rule);
+                row.came = v.why == ad::Why::Came;
+                row.bad = t->state == ad::Taken::Failed;
+                if (t->bytes > 0) row.bytes = t->bytes;      // the torrent's own size, not the feed's word
                 if (!t->problem.isEmpty()) row.tip = t->problem;
                 else if (v.why == ad::Why::Came) row.tip = t->rule.isEmpty() ? QStringLiteral("%1, by hand.").arg(v.text) : by ? QStringLiteral("%1, by the rule %2.").arg(v.text, by->name) : v.text;
             }
@@ -520,7 +524,8 @@ void AutoTab::tryRule()
             for (qsizetype n = book.taken.size() - 1; n >= 0; --n) {
                 const ad::Taken& t = book.taken.at(n);
                 if (t.rule != r->id) continue;
-                rows << TriedModel::Row{.id = t.item, .title = t.title, .feed = t.feed, .result = ad::cameText(t, now), .tip = t.problem, .bytes = t.bytes, .when = t.at, .good = ad::Book::blocks(t)};
+                rows << TriedModel::Row{.id = t.item, .title = t.title, .feed = t.feed, .result = ad::cameText(t, now), .tip = t.problem, .bytes = t.bytes, .when = t.at, .came = ad::Book::blocks(t), .bad = !ad::Book::blocks(t)};
+                failed += rows.last().bad;
             }
         const ad::Library& lib = m_a->library()->now();
         const ad::Read typed = ad::read(r->lookFor.section(QLatin1Char(','), 0, 0).simplified());
@@ -537,7 +542,7 @@ void AutoTab::tryRule()
         for (int i = 0; i < chosen.size(); ++i) pagetable::selectId(m_table, chosen.at(i), i > 0);
     m_table->verticalScrollBar()->setValue(at);
     m_count->setText(!r ? countOf(all, QStringLiteral("entry"), QStringLiteral("entries"))
-                     : show == QLatin1String("came") ? QStringLiteral("%1 downloaded").arg(core::fmt::count(rows.size()))
+                     : show == QLatin1String("came") ? QStringLiteral("%1 downloaded").arg(core::fmt::count(rows.size() - failed)) + (failed ? QStringLiteral(", %1 failed").arg(core::fmt::count(failed)) : QString())
                                                      : QStringLiteral("%1 of %2 fit").arg(core::fmt::count(fit), countOf(all, QStringLiteral("entry"), QStringLiteral("entries"))));
     QString empty;
     if (book.feeds.isEmpty()) empty = QStringLiteral("Nothing to Try It On Yet\nWith a feed, its entries are here, each with the reason why it fits or doesn't.");
@@ -563,6 +568,15 @@ void AutoTab::resizeEvent(QResizeEvent* e)
     QTimer::singleShot(0, this, &AutoTab::fitShow);          // once the cards have their new sizes
 }
 
+// The ages stood still while another page was open.
+void AutoTab::showEvent(QShowEvent* e)
+{
+    QWidget::showEvent(e);
+    if (e->spontaneous()) return;
+    fillFeeds();
+    tryRule();
+}
+
 void AutoTab::updateButtons()
 {
     const ad::Rule* r = rule();
@@ -584,7 +598,9 @@ void AutoTab::updateButtons()
             ++waits;
             if (first.isEmpty()) first = w;
         }
-        line = waits > 0 ? QStringLiteral("%1: %2").arg(waits == 1 ? QStringLiteral("1 waits") : QStringLiteral("%1 wait").arg(core::fmt::count(waits)), first)
+        const QString many = waits == 1 ? QStringLiteral("1 waits") : QStringLiteral("%1 wait").arg(core::fmt::count(waits));
+        const QString tomorrow = QStringLiteral("Tomorrow: ");
+        line = waits > 0 ? first.startsWith(tomorrow) ? QStringLiteral("%1 until tomorrow: %2").arg(many, first.mid(tomorrow.size())) : QStringLiteral("%1: %2").arg(many, first)
                          : QStringLiteral("This rule is on. What comes to the feeds and fits is downloaded, %1.").arg(ad::perDayText(m_a->book().perDay).replace(0, 1, QStringLiteral("a")).replace(QStringLiteral(" Most "), QStringLiteral(" most ")).replace(QStringLiteral(" a Day"), QStringLiteral(" a day")));
     }
     m_state->setText(line);
@@ -918,6 +934,8 @@ void AutoTab::turnOn(const QString& id)
     const QString limit = ad::perDayText(m_a->book().perDay);
     more << QStringLiteral("Its downloads go to %1. All rules together bring %2.")
                 .arg(folder.isEmpty() ? QStringLiteral("the torrent engine's default folder") : QDir::toNativeSeparators(folder), limit.startsWith(QLatin1String("At Most ")) ? QStringLiteral("at most ") + limit.mid(8).replace(QStringLiteral(" a Day"), QStringLiteral(" a day")) : limit);
+    const int left = m_a->book().leftToday(m_a->now());         // of what may come in a day
+    if (left < now.size()) more << (left == 0 ? QStringLiteral("Today's number is used up, so what is there now would begin tomorrow.") : QStringLiteral("%1 can still come today, the others would come from tomorrow on.").arg(core::fmt::count(left)));
     if (const QString why = m_a->nothingMay(); !why.isEmpty()) more << QStringLiteral("Nothing can come at the moment. %1").arg(why);
     QPointer<TurnOnDialog> d = new TurnOnDialog(*r, now, more, window());
     const bool yes = d->exec() == QDialog::Accepted;
@@ -932,6 +950,8 @@ void AutoTab::turnOn(const QString& id)
     const QString waits = also.isEmpty() ? QString() : m_a->nothingMay();
     const QString many = also.size() == 1 ? QStringLiteral("one entry") : QStringLiteral("%1 entries").arg(also.size());
     emit told(also.isEmpty()    ? QStringLiteral("%1 is on. What comes from now on is downloaded.").arg(x->name)
+              : waits.isEmpty() && left == 0 ? QStringLiteral("%1 is on, and %2 from tomorrow on: today's number is used up.").arg(x->name, many + (also.size() == 1 ? QStringLiteral(" comes") : QStringLiteral(" come")))
+              : waits.isEmpty() && left < also.size() ? QStringLiteral("%1 is on. %2 of %3 come now, the others from tomorrow on.").arg(x->name, core::fmt::count(left), many)
               : waits.isEmpty() ? QStringLiteral("%1 is on, and %2 now.").arg(x->name, many + (also.size() == 1 ? QStringLiteral(" comes") : QStringLiteral(" come")))
                                 : QStringLiteral("%1 is on, and %2. %3").arg(x->name, many + (also.size() == 1 ? QStringLiteral(" waits") : QStringLiteral(" wait")), waits),
               QStringLiteral("ok"), {}, {});

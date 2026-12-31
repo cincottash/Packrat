@@ -82,6 +82,7 @@ private:
     QStringList selected() const;
     void fitShow();
     void resizeEvent(QResizeEvent* e) override;
+    void showEvent(QShowEvent* e) override;
 
     Settings& m_s;
     AutoDownloads* m_a;

@@ -51,7 +51,8 @@ public:
     explicit Painter(LineList* l) : QStyledItemDelegate(l), m_l(l) {}
     QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex&) const override
     {
-        return {100, qMax(m_l->m_rowHeight, o.fontMetrics.height() + QFontMetrics(smaller(o.font)).height() + 8)};
+        Q_UNUSED(o);
+        return {100, m_l->rowHeight()};
     }
     void paint(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
@@ -67,8 +68,8 @@ public:
             p->setBrush(chosen ? fileviews::chosenColor(of) : fileviews::hoverColor(of));
             p->drawRoundedRect(QRectF(o.rect).adjusted(0, 0.5, 0, -0.5), 6, 6);
         }
-        const QColor text = themed(QStringLiteral("text")), muted = themed(QStringLiteral("muted"));
-        const QColor lit = l->tone.isEmpty() ? muted : themed(l->tone);
+        const QColor text = themed(QStringLiteral("text")), muted = onChosen(themed(QStringLiteral("muted")), chosen);
+        const QColor lit = l->tone.isEmpty() ? muted : onChosen(themed(l->tone), chosen);
         const QRect box = m_l->boxRect(o.rect);
         if (l->checks) {
             QStyleOptionViewItem b;
@@ -134,8 +135,15 @@ LineList::LineList(int rowHeight, QWidget* parent) : QListWidget(parent), m_rowH
     });
 }
 
-QSize LineList::sizeHint() const { return {200, qBound(m_least, int(m_lines.size()), m_most) * m_rowHeight + 2}; }
-QSize LineList::minimumSizeHint() const { return {60, qBound(m_least, int(m_lines.size()), qMax(m_least, qMin(3, m_most))) * m_rowHeight + 2}; }
+// All rows are of one height: with a second line in any of them, there is room for it in all.
+int LineList::rowHeight() const
+{
+    const bool two = std::any_of(m_lines.cbegin(), m_lines.cend(), [](const Line& l) { return !l.under.isEmpty(); });
+    return two ? qMax(m_rowHeight, fontMetrics().height() + QFontMetrics(smaller(font())).height() + 8) : qMax(m_rowHeight, fontMetrics().height() + 6);
+}
+
+QSize LineList::sizeHint() const { return {200, qBound(m_least, int(m_lines.size()), m_most) * rowHeight() + 2}; }
+QSize LineList::minimumSizeHint() const { return {60, qBound(m_least, int(m_lines.size()), qMax(m_least, qMin(3, m_most))) * rowHeight() + 2}; }
 
 void LineList::setLines(const QList<Line>& l)
 {
@@ -304,14 +312,16 @@ QVariant TriedModel::data(const QModelIndex& i, int role) const
         return {};
     case Qt::TextAlignmentRole: return int((i.column() == Size || i.column() == Age ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter);
     case Qt::ForegroundRole:
-        if (i.column() == Result && (r->good || r->waits)) return themed(r->waits ? QStringLiteral("warn") : QStringLiteral("ok"));
+        if (i.column() == Result && (r->good || r->waits || r->bad)) return themed(r->waits || r->bad ? QStringLiteral("warn") : QStringLiteral("ok"));
+        if (r->came && i.column() == Result) return {};
         if (r->good && (i.column() == Entry || i.column() == Size)) return {};
         return themed(QStringLiteral("muted"));
     case Qt::DecorationRole:
         if (i.column() != Sign) return {};
-        return icons::icon(r->good ? QStringLiteral("check") : QStringLiteral("minus"), themed(r->waits ? QStringLiteral("warn") : r->good ? QStringLiteral("ok") : QStringLiteral("muted")));
+        return icons::icon(r->bad ? QStringLiteral("alert") : r->came ? QStringLiteral("download") : r->good ? QStringLiteral("check") : QStringLiteral("minus"),
+                           themed(r->waits || r->bad ? QStringLiteral("warn") : r->came ? QStringLiteral("accent") : r->good ? QStringLiteral("ok") : QStringLiteral("muted")));
     case Qt::AccessibleTextRole:
-        if (i.column() == Sign) return r->good ? QStringLiteral("Fits") : QStringLiteral("Doesn't fit");
+        if (i.column() == Sign) return r->bad ? QStringLiteral("Failed") : r->came ? QStringLiteral("Downloaded") : r->good ? QStringLiteral("Fits") : QStringLiteral("Doesn't fit");
         break;
     case Qt::ToolTipRole:
         if (i.column() == Result || i.column() == Sign) return r->tip.isEmpty() ? r->result : r->tip;
@@ -382,7 +392,7 @@ void TwoHalves::share()
 // ---------------------------------------------------------------------------------------------------------------
 // Add Feed
 
-FeedDialog::FeedDialog(AutoDownloads* a, const ad::Feed* change, QWidget* parent) : QDialog(parent), m_a(a), m_change(change)
+FeedDialog::FeedDialog(AutoDownloads* a, const ad::Feed* change, QWidget* parent) : QDialog(parent), m_a(a), m_change(change), m_changed(change ? change->id : QString())
 {
     setObjectName(QStringLiteral("ask"));
     setWindowTitle(change ? QStringLiteral("Address of %1").arg(change->name) : QStringLiteral("Add Feed"));
@@ -476,6 +486,7 @@ void FeedDialog::look()
     QString problem;
     const QString where = core::feed::checked(m_address->text(), &problem);
     if (where.isEmpty()) return tell(false, problem);
+    if (const ad::Feed* same = m_a->feedAt(where); same && (!m_change || same->id != m_changed)) return tell(false, QStringLiteral("%1 has this address already.").arg(same->name));
     const int round = ++m_round;
     m_ok->setEnabled(false);
     m_ok->setText(QStringLiteral("Looking…"));
@@ -533,10 +544,10 @@ TurnOnDialog::TurnOnDialog(const ad::Rule& r, const QList<Entry>& now, const QSt
         m_later = new QRadioButton(QStringLiteral("Only What Comes From Now On"));
         m_later->setChecked(true);
         v->addWidget(m_later);
+        words(QStringLiteral("What is there now is left alone, in every version of it."), true)->setIndent(24);
         m_now = new QRadioButton((now.size() == 1 ? QStringLiteral("This One Now%1, and What Comes") : QStringLiteral("These %2 Now%1, and What Comes").arg(QStringLiteral("%1"), core::fmt::count(now.size())))
                                      .arg(size.isEmpty() ? QString() : QStringLiteral(" (%1)").arg(size)));
         v->addWidget(m_now);
-        words(QStringLiteral("With the first, what is there now doesn't come later in another version either."), true);
     }
     for (const QString& m : more) words(m, true);
     auto* row = new QHBoxLayout;
