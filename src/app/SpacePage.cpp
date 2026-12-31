@@ -1337,8 +1337,8 @@ QString SpacePage::whyNoTrash(const std::vector<quint32>& nodes) const
         if (std::any_of(m_drives.begin(), m_drives.end(), [&](const Drive& d) { return d.mount == path || isBelow(d.mount, path); })) return QStringLiteral("%1 is a drive, not a folder on one.").arg(name);
         if (isBelow(path, own) || isBelow(path, media)) continue;
         const QString top = path.section(QLatin1Char('/'), 1, 1);
-        if (isSystemFolder(top) || path.count(QLatin1Char('/')) < 2)
-            return QStringLiteral("%1 belongs to the server's system: only what is in the media folder, the home folder or on a drive of its own is moved from here.").arg(name);
+        if (isSystemFolder(top)) return QStringLiteral("%1 belongs to the server's system and stays where it is.").arg(name);
+        if (path.count(QLatin1Char('/')) < 2) return QStringLiteral("%1 is at the very top of the server and stays where it is.").arg(name);
     }
     return {};
 }

@@ -39,8 +39,8 @@ Right-click a file or a folder: **Show in Files** opens the file manager there, 
 and **Move to Trash…** moves it to the Trash of its drive. Packrat asks first, with the names, the number of files and their
 size, and **Undo** puts it back. The drive has the room once the Trash is emptied, on the [Files](server.md) page.
 
-What belongs to the server's system can't be moved from here, only what is in your media folder, your home folder or on a
-drive of its own. On a server that's set to **Read Only** nothing can.
+What belongs to the server's system (`/etc`, `/usr`, `/var` and the like) can't be moved from here, nor a whole drive, your
+home folder or your media folder itself. On a server that's set to **Read Only** nothing can.
 
 ## Good to know
 

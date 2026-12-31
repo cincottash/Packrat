@@ -31,7 +31,7 @@ Packrat keeps the last scan on this computer and shows it with its age the next 
 ### Some folders couldn't be read
 Your user may not look into them, so their files aren't counted. Click the line beside the scan's age to see which ones.
 ### Move to Trash stays grey
-Its tip says why. What belongs to the server's system can't be moved from here, only what is in your media folder, your home folder or on a drive of its own. On a server that is set to **Read Only** nothing can.
+Its tip says why. What belongs to the server's system, such as `/etc`, `/usr` and `/var`, can't be moved from here, nor a whole drive, your home folder or your media folder. On a server that is set to **Read Only** nothing can.
 ### The sizes don't add up to what the drive says
 **Size** is what the files hold, and **Allocated** what they take on the drive. A file with two names (a hard link, as Sonarr and Radarr make them) is counted once. Folders that couldn't be read are missing.
 
