@@ -909,7 +909,8 @@ QString stepText(const State& s)
     case Step::Waiting: return q("Waiting");
     case Step::Converting: return s.paused ? q("Paused") : q("Converting");
     case Step::Checking: return q("Checking the new file");
-    case Step::Ready: return s.watched ? q("Somebody is watching it: the files are exchanged afterwards") : s.blind ? q("The new file is ready, and waits because it can't be told whether somebody is watching the film") : q("The new file is ready, and takes the old one's place when nobody is watching the film");
+    case Step::Ready: return s.watched ? q("Somebody is watching it: the files are exchanged afterwards") : s.blind ? q("The new file is ready, and waits because it can't be told whether somebody is watching the film")
+                                          : s.job.jellyfin.isEmpty() ? q("The new file is ready. For two minutes the server looks whether somebody is watching the film") : q("The new file is ready, and takes the old one's place when nobody is watching the film");
     case Step::Exchanging: return q("The old file goes to the Trash");
     case Step::Done: return q("Converted");
     case Step::Failed: return q("Not converted");

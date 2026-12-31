@@ -60,7 +60,7 @@ private:
     QPushButton *m_ok, *m_cancel;
     QPointer<QWidget> m_focus;
     std::function<void(Tailnet::Done)> m_work;
-    QString m_busyText = QStringLiteral("Asking Tailscale…"), m_foot;
+    QString m_busyText = QStringLiteral("Asking Tailscale…"), m_footText;
     bool m_ready = true, m_busy = false;
 };
 

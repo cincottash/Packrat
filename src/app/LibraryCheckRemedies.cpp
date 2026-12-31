@@ -488,6 +488,13 @@ void LibraryCheckPage::convertFile(const QString& name, const QString& path)
         m_servers->setCurrentIndex(i);
         emit m_servers->activated(i);
     }
+    if (m_connecting) {                                               // it goes on by itself once the server has answered
+        m_then = [this, name, path, before = std::move(m_then)](bool ok) {
+            if (before) before(ok);
+            if (ok) QTimer::singleShot(0, this, [this, name, path] { convertFile(name, path); });
+        };
+        return;
+    }
     if (const QString why = whyNot(); !why.isEmpty()) return fail(why);
     if (const QString held = m_converts->whyHeld({path}); !held.isEmpty()) return tell(held);
     // One that was found by a check is known already, with its film in Jellyfin.
