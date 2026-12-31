@@ -1674,18 +1674,27 @@ private:
             gone->setText(q("Remove"));
             h->addWidget(gone, 0, Qt::AlignTop);
             connect(gone, &QToolButton::clicked, this, [this, id = t->id, o] {
-                if (const Task* x = task(id)) {
+                changeTriggers(id, [o](const QJsonArray& now) {
                     QJsonArray l;
                     bool done = false;
-                    for (const QJsonValue& v : x->triggers) {
+                    for (const QJsonValue& v : now) {
                         if (!done && v.toObject() == o) done = true;
                         else l << v;
                     }
-                    setTriggers(id, l, told({}));
-                }
+                    return l;
+                }, told({}));
             });
             m_triggers->addWidget(row);
         }
+    }
+    // As they are now, not as they were at the last look: what was added in the browser meanwhile stays.
+    void changeTriggers(const QString& id, const std::function<QJsonArray(const QJsonArray&)>& change, P::Done done)
+    {
+        m_c.send("GET", QStringLiteral("/ScheduledTasks/%1").arg(id), {}, {}, [self = QPointer<TasksPlace>(this), id, change, done](const P::Answer& a) {
+            const QJsonObject o = QJsonDocument::fromJson(a.body).object();
+            if (!a.ok() || !o.value(q("Triggers")).isArray()) return done(false, a.ok() ? q("Jellyfin didn't say when it runs now.") : a.error);
+            if (self) self->setTriggers(id, change(o.value(q("Triggers")).toArray()), done);
+        });
     }
     void setTriggers(const QString& id, const QJsonArray& l, P::Done done)
     {
@@ -1769,13 +1778,13 @@ private:
         show();
         check();
         d->setWork([this, id = t->id, trigger, most](P::Done done) {
-            const Task* x = task(id);
-            if (!x) return done(false, q("Jellyfin doesn't have this task any more."));
+            if (!task(id)) return done(false, q("Jellyfin doesn't have this task any more."));
             QJsonObject o = trigger();
             if (most->currentData().toInt() > 0) o[q("MaxRuntimeTicks")] = double(most->currentData().toInt() * 3600 * kTicks);
-            QJsonArray l = x->triggers;
-            l << o;
-            setTriggers(id, l, done);
+            changeTriggers(id, [o](QJsonArray l) {
+                l << o;
+                return l;
+            }, done);
         });
         d->open();
         kind->setFocus();

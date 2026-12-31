@@ -3,6 +3,7 @@
 #include "AndroidSystem.h"
 #include "SavedFiles.h"
 #include "app/Themes.h"
+#include "core/KeptFile.h"
 
 #include <QClipboard>
 #include <QDateTime>
@@ -101,6 +102,9 @@ PhoneApp::PhoneApp(const QString& folder, QObject* parent)
     m_configs.setApply([this](const QString& path) { return m_docker.apply(path); });
     connect(&m_console, &PhoneConsole::said, this, &PhoneApp::said);
     connect(&m_store, &PhoneStore::trouble, this, &PhoneApp::said);
+    QTimer::singleShot(0, this, [this] {             // what couldn't be read at the start, when there is a screen to say it on
+        for (const QString& line : core::kept::takeUntold()) emit said(line);
+    });
     connect(&m_store, &PhoneStore::serversChanged, this, &PhoneApp::serversChanged);
     connect(&m_store, &PhoneStore::currentChanged, this, &PhoneApp::serversChanged);
     connect(&m_server, &PhoneServer::changed, this, &PhoneApp::serversChanged);

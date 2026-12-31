@@ -56,6 +56,8 @@ public:
     void showPage(const QString& key);
     QString currentPage() const;
     void log(const QString& text);             // a line in the Activity log of the page shown
+    void trouble(const QString& text);         // the same in red, and as a message over the page
+    void changeDataFolder();
     static constexpr int kSidebarWidth = 200;   // the sidebar's usual width (double-click on its edge: back to it)
     void setSidebarWidth(int px, bool save);   // kept (save) or only shown while its edge is dragged
     void setSidebarShown(bool shown, bool slide);   // folded away or back (kept); slide: over 180 ms

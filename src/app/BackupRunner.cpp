@@ -831,11 +831,17 @@ void BackupRunner::run(const QString& how)
                 // One that was ticked and can't be had now is said in the backup, not left out in silence. (Not signed in to
                 // Nginx Proxy Manager: its files are taken.)
                 QStringList parts;
+                // (Its drive isn't mounted: a backup without what the one before had takes no older one's place.)
+                const auto hadBefore = [this](const QString& key) {
+                    return std::any_of(m_backups.cbegin(), m_backups.cend(), [&](const Backup& b) {
+                        return b.good && b.manifest.server == m_jobServer && std::any_of(b.manifest.files.cbegin(), b.manifest.files.cend(), [&key](const core::backup::File& f) { return f.part == key; });
+                    });
+                };
                 for (const QString& key : allParts()) {
                     if (!isOn(key)) continue;
                     const QString no = part(key).whyOff;
                     if (no.isEmpty() || key == kLocked) parts << key;
-                    else if ((key == kDocker && !m_there->docker.problem.isEmpty()) || (key == kJellyfin && m_there->hasJellyfin)) j->missed << Missed{{}, key, partName(key), no};
+                    else if ((key == kDocker && (!m_there->docker.problem.isEmpty() || hadBefore(key))) || (key == kJellyfin && m_there->hasJellyfin)) j->missed << Missed{{}, key, partName(key), no};
                 }
                 j->wanted.parts = parts;
                 j->password = m_password;

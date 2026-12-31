@@ -36,6 +36,7 @@
 #include "WayRunner.h"
 #include "WayView.h"
 #include "YouTubePage.h"
+#include "core/KeptFile.h"
 #include "core/SampleEngine.h"
 #include "core/Ssh.h"
 #include "core/YtDlpEngine.h"
@@ -44,6 +45,9 @@
 #include <windows.h>
 #endif
 
+#include <QDateTime>
+#include <QProcess>
+#include <QMessageBox>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDesktopServices>
@@ -677,7 +681,15 @@ int main(int argc, char* argv[])
     }
     // Beside the clock it can't be seen that it runs already: started again, that one comes back.
     OneCopy one(appdata::isTemporary() ? QString() : appdata::folder());
-    if (!unattended && !cli.isSet(QStringLiteral("sample")) && one.another()) return 0;
+    const auto noteUpdate = [](const QString& text) {              // (as the page's own lines in this file)
+        QFile f(QDir(appdata::folder()).filePath(QStringLiteral("update-all.log")));
+        if (f.open(QIODevice::Append | QIODevice::Text)) f.write((QDateTime::currentDateTime().toString(Qt::ISODate) + QStringLiteral("  ") + text + QLatin1Char('\n')).toUtf8());
+        fprintf(stdout, "%s\n", text.toLocal8Bit().constData());
+    };
+    if (!cli.isSet(QStringLiteral("sample")) && one.another(unattended ? OneCopy::As::Update : OneCopy::As::Window)) {
+        if (unattended) noteUpdate(QStringLiteral(APP_NAME " is open already, so its window does the update."));
+        return 0;
+    }
     Settings settings;
     settings.load(appdata::settingsFile());
     // A server already trusted with OpenSSH on this PC (`ssh user@host`) isn't asked about again; the file is only read.
@@ -692,8 +704,15 @@ int main(int argc, char* argv[])
     realEngine.setWorkFolder(QDir(appdata::folder()).filePath(QStringLiteral("work")));
 
     if (unattended) {
+        const QList<core::Channel> channels = core::loadChannels(QDir(appdata::folder()).filePath(QStringLiteral("channels.json")), settings.defaults);
+        // With nobody there, nothing is done with half of what the user has set.
+        if (const QStringList wrong = core::kept::takeUntold(); !wrong.isEmpty()) {
+            for (const QString& line : wrong) noteUpdate(line);
+            return 2;
+        }
         YouTubePage page(settings, engine, &tools);
-        page.setChannels(core::loadChannels(QDir(appdata::folder()).filePath(QStringLiteral("channels.json")), settings.defaults));
+        page.setChannels(channels);
+        QObject::connect(&one, &OneCopy::windowWanted, &page, &YouTubePage::handOver);
         QObject::connect(&page, &YouTubePage::unattendedDone, &app, [&app](int code) { app.exit(code); });
         QTimer::singleShot(0, &page, [&page] { page.runUnattended(); });
         return app.exec();
@@ -719,6 +738,7 @@ int main(int argc, char* argv[])
     MainWindow w(settings, youtube, staging, more);
     wp = &w;
     QObject::connect(&one, &OneCopy::startedAgain, &w, &MainWindow::comeBack);
+    QObject::connect(&one, &OneCopy::updateWanted, youtube, &YouTubePage::updateAll);
     if (sample) youtube->setChannels(sampleChannels(settings));
     else youtube->setChannels(core::loadChannels(QDir(appdata::folder()).filePath(QStringLiteral("channels.json")), settings.defaults));
     w.show();
@@ -739,9 +759,17 @@ int main(int argc, char* argv[])
         const auto jp = std::find_if(more.cbegin(), more.cend(), [](Page* x) { return qobject_cast<JellyfinPage*>(x); });
         t->startAutomatic(appdata::folder().isEmpty() ? QString() : QDir(appdata::folder()).filePath(QStringLiteral("auto_downloads.json")), jp == more.cend() ? nullptr : &static_cast<JellyfinPage*>(*jp)->client());
     }
+    core::kept::setTeller([&w](const QString& text) { w.trouble(text); });      // (what couldn't be read at the start, too)
+    if (one.tookOver()) QTimer::singleShot(0, youtube, &YouTubePage::updateAll);      // where the unattended one stopped
     Alerts::it()->start();
     const int code = app.exec();
+    core::kept::setTeller({});
     Alerts::it()->stop();
     Tray::use({});                             // the icon goes while there still is an application
+    if (appdata::changing()) {
+        if (const QString wrong = appdata::takeNext(); !wrong.isEmpty()) QMessageBox::warning(nullptr, QStringLiteral("App Data Folder"), wrong);
+        const QString image = qEnvironmentVariable("APPIMAGE");      // (on Linux the program itself lies in a folder that goes with it)
+        QProcess::startDetached(image.isEmpty() ? QCoreApplication::applicationFilePath() : image, appdata::startArguments());
+    }
     return code;
 }

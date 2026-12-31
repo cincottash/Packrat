@@ -1317,6 +1317,24 @@ static QList<QPair<QString, QString>> renameSteps(const QList<QPair<QString, QSt
     }
     return steps + second;
 }
+// All of them in one command. With temporary names it is all or nothing: when one of them can't get its new name (it was
+// taken in between), every one gets its old one back, and none is left with a temporary name.
+static QString renameCommand(const QList<QPair<QString, QString>>& pairs)
+{
+    const QList<QPair<QString, QString>> steps = renameSteps(pairs);
+    if (steps.size() == pairs.size()) return remote::movePairsCommand(steps);
+    const qsizetype n = pairs.size();
+    QString off, back;
+    for (qsizetype i = 0; i < n; ++i) {
+        const QString tmp = core::shellQuote(steps.at(i).second);
+        off += QStringLiteral("k_there %1 || mv -n -T -- %2 %1; ").arg(tmp, core::shellQuote(pairs.at(i).second));
+        back += QStringLiteral("k_there %1 || ! k_there %2 || mv -n -T -- %2 %1; ").arg(core::shellQuote(pairs.at(i).first), tmp);
+    }
+    return QStringLiteral("k_there() { [ -e \"$1\" ] || [ -L \"$1\" ]; }; ( %1 ); k_r=$?; "
+                          "[ $k_r != 0 ] || { ( %2 ); k_r=$?; [ $k_r = 0 ] || { %3}; }; "
+                          "[ $k_r = 0 ] || { %4}; exit $k_r")
+        .arg(remote::movePairsCommand(steps.mid(0, n)), remote::movePairsCommand(steps.mid(n)), off, back);
+}
 
 void ServerPage::undo()
 {
@@ -1377,7 +1395,7 @@ void ServerPage::undo()
             now << it->first;
         }
         // Never over something that's at the old place now: that one is left, and the message says so.
-        job.command = remote::movePairsCommand(step.kind == UndoStep::Rename ? renameSteps(back) : back);
+        job.command = step.kind == UndoStep::Rename ? renameCommand(back) : remote::movePairsCommand(back);
         for (const remote::TrashItem& t : step.trashed) now << t.originalPath;
         if (!step.trashed.isEmpty()) {
             job.changes += trashFiles(step.trashed);
@@ -1469,7 +1487,7 @@ bool ServerPage::renameTo(const QList<QPair<QString, QString>>& pairs, const Pic
     job.icon = QStringLiteral("rename");
     job.changes = held;
     job.quick = true;
-    job.command = remote::movePairsCommand(renameSteps(pairs));   // (a name that's taken is never written over; the dialog checks this too)
+    job.command = renameCommand(pairs);   // (a name that's taken is never written over; the dialog checks this too)
     runJob(job, [this, pairs, was, done](const Result& r) {
         if (done) done(r.code == 0);
         if (r.code == 0) {

@@ -29,6 +29,7 @@
 #include "core/Folders.h"
 #include "core/Format.h"
 #include "core/Imdb.h"
+#include "core/KeptFile.h"
 #include "core/Unfinished.h"
 
 #include <QApplication>
@@ -56,7 +57,6 @@
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
-#include <QSaveFile>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSettings>
@@ -2265,9 +2265,7 @@ void StagingPage::buildImdb()
 
 void StagingPage::loadMemory()
 {
-    QFile f(QDir(appdata::folder()).filePath(QStringLiteral("staging.json")));
-    if (!f.open(QIODevice::ReadOnly)) return;
-    const QJsonObject o = QJsonDocument::fromJson(f.readAll()).object();
+    const QJsonObject o = core::kept::read(QDir(appdata::folder()).filePath(QStringLiteral("staging.json")));
     const QJsonObject files = o.value(QLatin1String("files")).toObject();
     for (auto it = files.begin(); it != files.end(); ++it) m_fileMatches.insert(it.key(), MediaMatch::fromJson(it.value().toObject()));
     const QJsonObject shows = o.value(QLatin1String("shows")).toObject();
@@ -2289,11 +2287,7 @@ void StagingPage::saveMemory()
     for (const QJsonObject& r : std::as_const(m_runs)) runs.append(r);
     const QJsonObject o{{QStringLiteral("files"), files}, {QStringLiteral("shows"), shows}, {QStringLiteral("left_out"), left},
                         {QStringLiteral("runs"), runs},   {QStringLiteral("made"), made}};
-    QSaveFile f(QDir(appdata::folder()).filePath(QStringLiteral("staging.json")));
-    if (f.open(QIODevice::WriteOnly)) {
-        f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
-        f.commit();
-    }
+    core::kept::write(QDir(appdata::folder()).filePath(QStringLiteral("staging.json")), QJsonDocument(o).toJson(QJsonDocument::Indented));
 }
 
 void StagingPage::saveSettingsSoon() { m_saveTimer.start(); }

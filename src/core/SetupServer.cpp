@@ -916,6 +916,7 @@ QString composeCheck(const docker::Cli& c, const docker::Stack& s)
     QString files;
     for (const QString& f : s.files) files += q(" -f ") + shellQuote(f);
     const QString folder = s.folder.isEmpty() ? parentRemote(s.file()) : s.folder;
+    if (s.hasFile() && folder != parentRemote(s.file())) files += q(" --project-directory ") + shellQuote(folder);      // (as Docker.cpp's stackCommand)
     return q("sh -c %1").arg(shellQuote(q("PATH=$PATH:/usr/local/bin:/snap/bin; cd %1 2>/dev/null || cd /; %2 -p %3%4 config -q 2>&1").arg(shellQuote(folder), composeOf(c), shellQuote(s.name), files)));
 }
 

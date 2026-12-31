@@ -2,12 +2,13 @@
 
 #include "AndroidSystem.h"
 #include "app/AppData.h"
+#include "core/KeptFile.h"
 
+#include <QThread>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
-#include <QSaveFile>
 #include <algorithm>
 
 namespace {
@@ -16,9 +17,8 @@ QString g_folder;
 // Empty: written; otherwise what went wrong.
 QString writeFile(const QString& path, const QJsonObject& o)
 {
-    QSaveFile f(path);
-    if (f.open(QIODevice::WriteOnly) && f.write(QJsonDocument(o).toJson()) > 0 && f.commit()) return QString();
-    return QStringLiteral("The phone couldn't save it: %1").arg(f.errorString());
+    QString why;
+    return core::kept::write(path, QJsonDocument(o).toJson(), &why) ? QString() : QStringLiteral("The phone couldn't save it: %1").arg(why);
 }
 }
 
@@ -37,10 +37,7 @@ PhoneStore::PhoneStore(const QString& folder, QObject* parent) : QObject(parent)
 
 void PhoneStore::load()
 {
-    auto read = [this](const char* name) {
-        QFile f(QDir(m_folder).filePath(QString::fromLatin1(name)));
-        return f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject();
-    };
+    const auto read = [this](const char* name) { return core::kept::read(QDir(m_folder).filePath(QString::fromLatin1(name))); };
     const QJsonObject o = read("phone.json");
     m_secrets = read("secrets.json");
     for (const QJsonValue& v : o.value(QLatin1String("servers")).toArray()) {
@@ -311,9 +308,15 @@ bool PhoneStore::phoneKey(core::sshkeys::KeyPair* pair, QString* error)
 {
     pair->privatePem = secret(QStringLiteral("phone-key")).toUtf8();
     pair->publicLine = publicKeyLine();
+    // (Android's key store doesn't always answer at once.)
+    for (int i = 0; i < 4 && pair->privatePem.isEmpty() && m_secrets.contains(QStringLiteral("phone-key")); ++i) {
+        QThread::msleep(150);
+        pair->privatePem = secret(QStringLiteral("phone-key")).toUtf8();
+    }
     if (!pair->privatePem.isEmpty() && !pair->publicLine.isEmpty()) return true;
-    // The first time (or Android's key store no longer opens the old one): a new key. The date tells two of them apart
-    // in the server's list.
+    // The first time (or Android's key store no longer opens the old one, which is kept all the same): a new key. The date
+    // tells two of them apart in the server's list.
+    if (m_secrets.contains(QStringLiteral("phone-key"))) m_secrets.insert(QStringLiteral("phone-key-of-") + m_settings.value(QStringLiteral("key_made")).toString(), m_secrets.value(QStringLiteral("phone-key")));
     const QString today = QDate::currentDate().toString(Qt::ISODate);
     if (!core::sshkeys::makeKeyInMemory(QStringLiteral("packrat-phone-%1").arg(today), pair, error)) return false;
     if (!setSecret(QStringLiteral("phone-key"), QString::fromUtf8(pair->privatePem))) {

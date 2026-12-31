@@ -9,7 +9,7 @@
 
 | Option | What it does |
 |---|---|
-| `--update-all` | Check every channel and download what's chosen, with no window, then quit (for Windows Task Scheduler). The log goes to `update-all.log` in the app data folder. |
+| `--update-all` | Check every channel and download what's chosen, with no window, then quit (for Windows Task Scheduler). The log goes to `update-all.log` in the app data folder. When a window is open with the same folder, that window does it. It ends with 0, or with 2 when one of its own files couldn't be read. |
 | `--data-folder <folder>` | Use this app data folder for this run only. |
 | `--sample` | Open made-up sample channels whose downloads are only simulated (nothing is saved). |
 | `--self-check` | Check that every part of the program is there (SQLite, HTTPS, pictures, the torrent engine, SSH), print the result, and quit. |
@@ -17,7 +17,12 @@
 
 ## The app data folder
 
-Chosen at the first start; **File ▸ Change App Data Folder** moves it.
+Chosen at the first start; **File ▸ Change App Data Folder** moves it: Packrat closes, copies everything there and opens
+again. The old folder stays as it was. When the new one has settings of Packrat already, you choose: use those, or take
+yours along. What was there then goes into a folder named `before-` with the date and time.
+
+A file in it that can't be opened at the moment is never written over. A damaged one is kept as `<name>.broken-<date>`, and
+Packrat says so.
 
 | What | Where |
 |---|---|

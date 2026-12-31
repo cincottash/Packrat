@@ -19,11 +19,13 @@
 #include <libtorrent/version.hpp>
 #include <libtorrent/write_resume_data.hpp>
 
+#include "HalfFiles.h"
 #include "BuiltinTorrents.h"
 
 #include "NetAdapters.h"
 #include "core/Format.h"
 
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QElapsedTimer>
@@ -203,11 +205,53 @@ void writeResume(const QString& dir, const lt::add_torrent_params& p)
     }
 }
 
+// libtorrent takes a file that has the name of one of the torrent's for a half one of it, and writes its pieces into it. One of
+// the user's own would be gone. Whether it is the torrent's shows in its pieces: if none of those looked at is right, it isn't.
+// Empty: nothing is in the way.
+QString inTheWay(const lt::torrent_info& ti, const QString& folder)
+{
+    const lt::file_storage& files = ti.files();
+    const std::int64_t length = ti.piece_length();
+    for (const lt::file_index_t i : files.file_range()) {
+        if (files.pad_file_at(i) || files.file_size(i) == 0) continue;
+        const QString path = QDir::cleanPath(QDir::fromNativeSeparators(text(files.file_path(i, QDir::toNativeSeparators(folder).toStdString()))));
+        const QFileInfo there(path);
+        if (!there.isFile() || there.size() == 0 || HalfFiles::all().of(path)) continue;       // (its own half one, from before)
+        if (there.size() > files.file_size(i)) return path;
+        const std::int64_t begin = files.file_offset(i), first = (begin + length - 1) / length, last = (begin + there.size()) / length;   // the pieces that lie in it
+        QFile f(path);
+        int looked = 0;
+        bool own = false;
+        if (ti.info_hashes().has_v1() && last > first && f.open(QIODevice::ReadOnly)) {
+            const std::int64_t step = qMax<std::int64_t>(1, (last - first) / 64);
+            for (std::int64_t p = first; p < last && looked < 12 && !own; p += step) {
+                if (!f.seek(p * length - begin)) break;
+                const QByteArray piece = f.read(length);
+                if (piece.size() != length) break;
+                if (piece.count('\0') == piece.size()) continue;                                   // (a hole: not loaded yet)
+                ++looked;
+                const lt::sha1_hash is = ti.hash_for_piece(lt::piece_index_t(int(p)));
+                own = QCryptographicHash::hash(piece, QCryptographicHash::Sha1) == QByteArrayView(is.data(), is.size());
+            }
+        }
+        if (!own && (looked > 0 || there.size() != files.file_size(i))) return path;
+    }
+    return {};
+}
+QString inTheWayText(const QString& path)
+{
+    return QStringLiteral("There is another file named %1 in %2 already, and the download would write over it. Rename that file, or choose another folder in Save To.")
+        .arg(QFileInfo(path).fileName(), QDir::toNativeSeparators(QFileInfo(path).path()));
+}
+
 QString addParams(lt::session& s, lt::add_torrent_params atp, const QString& folder)
 {
     const lt::sha1_hash best = atp.ti ? atp.ti->info_hashes().get_best() : atp.info_hashes.get_best();
     if (s.find_torrent(best).is_valid()) return TorrentEngine::hasItAlready();
     if (!QDir().mkpath(folder)) return QStringLiteral("The folder %1 can't be created. Choose another one in Save To.").arg(QDir::toNativeSeparators(folder));
+    if (atp.ti) {
+        if (const QString path = inTheWay(*atp.ti, folder); !path.isEmpty()) return inTheWayText(path);
+    }
     atp.save_path = QDir::toNativeSeparators(folder).toStdString();
     lt::error_code ec;
     s.add_torrent(std::move(atp), ec);
@@ -582,7 +626,15 @@ void BuiltinTorrents::drain()
             if (at->error) emit trouble(QStringLiteral("A torrent couldn't be added: %1").arg(text(at->error.message())));
             else at->handle.save_resume_data(lt::torrent_handle::save_info_dict);
         } else if (const auto* m = lt::alert_cast<lt::metadata_received_alert>(a)) {
-            m->handle.save_resume_data(lt::torrent_handle::save_info_dict);   // a magnet link's details arrived
+            // A magnet link's details arrived: only now its files are known.
+            const std::shared_ptr<const lt::torrent_info> info = m->handle.torrent_file();
+            if (const QString path = info ? inTheWay(*info, QDir::fromNativeSeparators(text(m->handle.status(lt::torrent_handle::query_save_path).save_path))) : QString(); !path.isEmpty()) {
+                m->handle.unset_flags(lt::torrent_flags::auto_managed);
+                m->handle.pause();
+                emit trouble(QStringLiteral("%1 is paused. There is another file named %2 in its folder, and the download would write over it. Rename that file, then resume the torrent.")
+                                 .arg(text(info->name()), QFileInfo(path).fileName()));
+            }
+            m->handle.save_resume_data(lt::torrent_handle::save_info_dict);
         } else if (const auto* f = lt::alert_cast<lt::torrent_finished_alert>(a)) {
             f->handle.save_resume_data(lt::torrent_handle::save_info_dict);
         } else if (const auto* ea = lt::alert_cast<lt::external_ip_alert>(a)) {

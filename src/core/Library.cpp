@@ -1,6 +1,7 @@
 #include "Library.h"
 
 #include "CheckTimes.h"
+#include "KeptFile.h"
 #include "Naming.h"
 #include "Nfo.h"
 #include "SyncDisk.h"
@@ -505,9 +506,7 @@ Channel Channel::fromJson(const QJsonObject& o, const ChannelOptions& defaults)
 QList<Channel> loadChannels(const QString& path, const ChannelOptions& defaults)
 {
     QList<Channel> out;
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return out;
-    const QJsonObject root = QJsonDocument::fromJson(f.readAll()).object();
+    const QJsonObject root = kept::read(path);
     for (const QJsonValue& v : root.value(QLatin1String("channels")).toArray()) {
         Channel c = Channel::fromJson(v.toObject(), defaults);
         if (!c.id.isEmpty()) out << c;
@@ -522,10 +521,8 @@ bool saveChannels(const QString& path, const QList<Channel>& channels)
     QJsonObject root;
     root[QLatin1String("version")] = 1;
     root[QLatin1String("channels")] = list;
-    QSaveFile f(path);
-    if (!f.open(QIODevice::WriteOnly)) return false;
-    f.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    return f.commit();
+    QString why;                                                    // (the page says it)
+    return kept::write(path, QJsonDocument(root).toJson(QJsonDocument::Indented), &why);
 }
 
 qint64 estimateBytes(int seconds, const QString& quality)

@@ -112,13 +112,22 @@ QList<Result> preview(const QStringList& names, const Rule& rule, const QStringL
         out << r;
     }
     // Clashes: two new names alike, or a new name that's another file's in the folder (nothing is ever replaced).
-    const QSet<QString> staying(others.begin(), others.end());
-    QHash<QString, int> seen;
-    for (const Result& r : std::as_const(out)) ++seen[r.newName];
-    for (Result& r : out) {
-        if (!r.problem.isEmpty() || r.newName == r.oldName) continue;
-        if (seen.value(r.newName) > 1) r.problem = QStringLiteral("Two files would get this name.");
-        else if (staying.contains(r.newName) && !names.contains(r.newName)) r.problem = QStringLiteral("Another file in the folder has this name.");
+    // One that is refused keeps its old name, which may be the one another would get: until nothing changes any more.
+    QSet<QString> staying(others.begin(), others.end());
+    for (const QString& n : names) staying.remove(n);
+    for (bool again = true; again;) {
+        again = false;
+        QHash<QString, int> seen;
+        for (const Result& r : std::as_const(out)) {
+            if (r.problem.isEmpty()) ++seen[r.newName];
+            else staying.insert(r.oldName);
+        }
+        for (Result& r : out) {
+            if (!r.problem.isEmpty() || r.newName == r.oldName) continue;
+            if (seen.value(r.newName) > 1) r.problem = QStringLiteral("Two files would get this name.");
+            else if (staying.contains(r.newName)) r.problem = QStringLiteral("Another file in the folder has this name.");
+            again = again || !r.problem.isEmpty();
+        }
     }
     return out;
 }
