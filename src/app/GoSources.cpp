@@ -36,6 +36,7 @@
 #include "core/Guide.h"
 
 #include <QAction>
+#include <QCoreApplication>
 #include <QActionGroup>
 #include <QComboBox>
 #include <QFileInfo>
@@ -161,6 +162,8 @@ void GoWindow::commandsIn(QMenu* menu, const QStringList& where, const QString& 
 void GoWindow::settings(QList<GoEntry>& to) const
 {
     YouTubePage* has = w.m_youtube;                                  // (it opens the Settings window)
+    // (Jellyfin has Settings of its own. Whoever types the word means these.)
+    to << E{.group = E::Pages, .id = q("settings"), .title = q("Settings"), .detail = QCoreApplication::applicationName(), .also = q("options preferences"), .icon = q("sliders"), .likely = 25, .chief = true, .run = [has] { has->openSettings(0, {}); }};
     const QList<SettingsDialog::Option> all = SettingsDialog::options(w.m_s);
     for (const SettingsDialog::Option& o : all) {
         E e{.group = E::Settings, .icon = q("sliders")};
@@ -209,12 +212,17 @@ void YouTubePage::goEntries(QList<GoEntry>& to) const
     auto* self = const_cast<YouTubePage*>(this);
     for (const auto& c : m_channels) {
         const int fresh = c->toDownload();
-        QString detail = core::fmt::countOf(c->videos.size(), q("video"), q("videos"));
+        // (only the kinds it includes, as its line in Channels counts them)
+        const auto all = std::count_if(c->videos.cbegin(), c->videos.cend(), [&c](const core::Video& v) { return c->options.includes(v.kind); });
+        QString detail = core::fmt::countOf(all, q("video"), q("videos"));
         if (fresh > 0) detail += QStringLiteral(", %1 new").arg(core::fmt::count(fresh));
         to << E{.group = E::Channels, .id = q("channel/") + c->id, .title = c->name, .detail = detail, .also = c->handle, .icon = q("youtube"), .run = [self, id = c->id] {
                     for (int i = 0; i < int(self->m_channels.size()); ++i)
                         if (self->m_channels[size_t(i)]->id == id) return self->selectChannel(i);
                 }};
+        for (const core::Video& v : c->videos)
+            if (c->options.includes(v.kind))
+                to << E{.group = E::Videos, .id = q("video/") + v.id, .title = v.title, .detail = c->name, .icon = q("video"), .run = [self, channel = c->id, id = v.id] { self->goToVideo(channel, id); }};
     }
 }
 
@@ -275,6 +283,11 @@ void DockerPage::goEntries(QList<GoEntry>& to) const
                     self->tab(Containers)->choose(id);
                     self->tab(Containers)->list()->setFocus();
                 }};
+}
+
+QString JellyfinPage::goMissing() const
+{
+    return m_c->state() == JellyfinClient::Ready || !m_goFilms.isEmpty() ? QString() : q("Films and shows are found once Packrat is signed in on the Jellyfin page.");
 }
 
 void JellyfinPage::goEntries(QList<GoEntry>& to) const
@@ -370,7 +383,7 @@ void OverviewPage::goEntries(QList<GoEntry>& to) const
 {
     auto* self = const_cast<OverviewPage*>(this);
     to << E{.group = E::Pages, .id = q("tab/overview/dashboard"), .title = q("Dashboard"), .detail = title(), .also = title(), .icon = q("overview"), .run = [self] { self->showTab(DashboardTab); }};
-    to << E{.group = E::Pages, .id = q("tab/overview/health"), .title = q("Health and Alerts"), .detail = title(), .also = title() + q(" smart drives rules quiet hours"), .icon = q("bell"), .run = [self] { self->showTab(HealthTab); }};
+    to << E{.group = E::Pages, .id = q("tab/overview/health"), .title = q("Health and Alerts"), .detail = title(), .also = title() + q(" smart drives rules quiet hours"), .icon = q("alert"), .run = [self] { self->showTab(HealthTab); }};
 }
 
 void VpnPage::goEntries(QList<GoEntry>& to) const

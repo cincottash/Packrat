@@ -146,7 +146,8 @@ public:
         QFont bf = o.font;
         bf.setBold(true);
         const QFontMetrics bfm(bf);
-        const int badgeW = badge.isEmpty() ? 0 : bfm.horizontalAdvance(badge) + 16;
+        const bool sign = badge == QStringLiteral("✓");       // (drawn: a letter of another font stood in it)
+        const int badgeW = badge.isEmpty() ? 0 : (sign ? 13 : bfm.horizontalAdvance(badge)) + 16;
         const QRect textR = r.adjusted(10, 6, -(12 + badgeW), -6);
         p->setFont(bf);
         p->setPen(text);
@@ -175,7 +176,8 @@ public:
             p->drawRoundedRect(b, b.height() / 2.0, b.height() / 2.0);
             p->setFont(bf);
             p->setPen(fg);
-            p->drawText(b, Qt::AlignCenter, badge);
+            if (sign) icons::paint(p, QStringLiteral("check"), QRectF(b.center().x() - 6, b.center().y() - 6, 13, 13), fg);
+            else p->drawText(b, Qt::AlignCenter, badge);
             Q_UNUSED(tone);
         }
         p->restore();
@@ -1123,6 +1125,27 @@ void YouTubePage::selectChannel(int index)
     showChannel();
 }
 
+void YouTubePage::goToVideo(const QString& channel, const QString& id)
+{
+    for (int i = 0; i < int(m_channels.size()); ++i)
+        if (m_channels[size_t(i)]->id == channel) selectChannel(i);
+    for (const bool all : {false, true}) {
+        if (all) {                                         // the search or the Uploaded box leaves it out
+            m_search->clear();
+            m_rangeCombo->setCurrentIndex(0);
+        }
+        for (int r = 0; r < m_filter->rowCount(); ++r) {
+            const Video* v = m_model->videoAt(m_filter->mapToSource(m_filter->index(r, 0)).row());
+            if (!v || v->id != id) continue;
+            m_table->selectionModel()->setCurrentIndex(m_filter->index(r, 0), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+            m_table->scrollTo(m_filter->index(r, 0), QAbstractItemView::PositionAtCenter);
+            m_table->setFocus();
+            return;
+        }
+    }
+    tell(QStringLiteral("It isn't in the list any more."), QStringLiteral("warn"));
+}
+
 void YouTubePage::refreshChannelList()
 {
     if (!m_channelList) return;
@@ -1864,6 +1887,7 @@ void YouTubePage::channelMenu(const QPoint& pos)
         checkChannels({i});
     });
     menus::setAvailable(check, !m_checking.contains(c->id), QStringLiteral("This channel is being checked."));
+    m.addAction(QStringLiteral("Automatic Checks of Channels…"), this, &YouTubePage::openChecks);
     m.addSeparator();
     const QString why = whyNoFolder(c);
     QAction* folder = m.addAction(QStringLiteral("Open Channel Folder"), this, [this, c] {
@@ -1884,6 +1908,7 @@ void YouTubePage::channelMenu(const QPoint& pos)
     // The Tools menu's own command (its Delete key shown, and changeable with a right-click).
     m.addAction(m_removeAct);
     menus::setAvailable(m_removeAct, m_queue->state() == core::DownloadQueue::State::Idle, QStringLiteral("Stop the download first."));
+    menus::giveIcons(&m);
     m.exec(m_channelList->viewport()->mapToGlobal(pos));
     menus::setAvailable(m_removeAct, true, QString());
 }
@@ -2061,6 +2086,7 @@ void YouTubePage::videoMenu(const QPoint& pos)
         openFolder(f.isEmpty() ? QString() : QFileInfo(f).absolutePath());
     });
     menus::setAvailable(show, first->status == Status::Done && !first->file.isEmpty(), QStringLiteral("Not downloaded yet."));
+    menus::giveIcons(&m);
     m.exec(m_table->viewport()->mapToGlobal(pos));
     m_copyLinksAct->setText(QStringLiteral("&Copy Video Links"));
 }

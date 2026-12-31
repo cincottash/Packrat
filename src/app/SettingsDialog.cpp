@@ -812,7 +812,7 @@ QWidget* SettingsDialog::notificationsPage()
     auto* page = new QWidget;
     auto* v = new QVBoxLayout(page);
     v->setSpacing(10);
-    v->addWidget(heading(QStringLiteral("WHAT IS TOLD")));
+    v->addWidget(heading(QStringLiteral("NOTIFY ABOUT")));
     auto* form = new Rows;
     const auto say = [this] {
         changed();
@@ -873,7 +873,7 @@ QWidget* SettingsDialog::notificationsPage()
     const auto tellWhat = [what, can](bool on) {
         what->setText(!can ? QStringLiteral("This desktop has no place for icons beside the clock, so closing the window quits Packrat. It asks first when a job isn't finished.")
                       : on ? QStringLiteral("On: closing the window leaves its icon beside the clock, and everything that runs goes on. Quit is in the icon's menu and in the File menu.")
-                           : QStringLiteral("Off: closing the window quits Packrat, as it does now. It still asks first when a job isn't finished."));
+                           : QStringLiteral("Off: closing the window quits Packrat. It still asks first when a job isn't finished."));
     };
     tellWhat(m_s.keepRunning);
     connect(keep, &QCheckBox::toggled, this, [this, say, tellWhat](bool on) {

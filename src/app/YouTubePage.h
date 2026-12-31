@@ -80,6 +80,7 @@ public:
     QList<core::Channel> channels() const;
     void setChannels(const QList<core::Channel>& channels);
     void selectChannel(int index);
+    void goToVideo(const QString& channel, const QString& id);
     void startDownload();
     void hoverRowForShots(int row) { showPreview(row); placePreview(row); }
     void openSettings(int page = 0, const QString& option = {});   // the Settings window, at this page (and option)

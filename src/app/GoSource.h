@@ -18,7 +18,7 @@
 
 struct GoEntry {
     // In the order they are shown; the headings are in GoBox.cpp.
-    enum Group { Pages, Commands, Servers, Containers, Films, Staging, Torrents, Folders, Channels, Settings, Guide, GroupCount };
+    enum Group { Pages, Commands, Servers, Containers, Films, Staging, Torrents, Folders, Channels, Videos, Settings, Guide, GroupCount };
     Group group = Pages;
     QString id;                         // always the same for the same thing: what was used last is kept by it
     QString title;                      // "Charade (1963)"
@@ -39,6 +39,7 @@ public:
     virtual ~GoSource() = default;
     // Asked each time the box opens: only what is there already, nothing that takes time.
     virtual void goEntries(QList<GoEntry>& to) const = 0;
+    virtual QString goMissing() const { return {}; }      // what it could offer and can't now, in a sentence: said when nothing is found
     // The box was opened: what isn't there yet can be asked for quietly, and goChanged() told when it has come.
     virtual void goOpened() {}
     std::function<void()> goChanged;    // the box's; empty while it is closed

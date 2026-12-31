@@ -396,6 +396,7 @@ QString GoBox::heading(int group)
     case GoEntry::Torrents: return QStringLiteral("TORRENTS");
     case GoEntry::Folders: return QStringLiteral("FOLDERS");
     case GoEntry::Channels: return QStringLiteral("CHANNELS");
+    case GoEntry::Videos: return QStringLiteral("YOUTUBE VIDEOS");
     case GoEntry::Settings: return QStringLiteral("SETTINGS");
     case GoEntry::Guide: return QStringLiteral("GUIDE");
     default: return QString();
@@ -600,6 +601,8 @@ void GoBox::showKeys()
         l->setEnabled(!on);
     };
     const bool runs = at >= 0 && e.whyNot.isEmpty();
+    const bool none = m_list->model->rowCount() == 0;
+    for (QLabel* l : {m_up, m_down, m_choose}) faint(l, none);
     faint(m_enter, !runs);
     faint(m_does, !runs);
     faint(m_ctrlEnter, !runs || !e.inFiles);
@@ -780,6 +783,9 @@ void GoBox::paintEvent(QPaintEvent*)
     icons::paint(&p, QStringLiteral("search"), QRectF(m_panel.left() + kSide, m_panel.top() + kTop / 2 - 8, 18, 18), c.muted);
     if (m_list->model->rowCount() == 0) {
         p.setPen(c.muted);
-        p.drawText(m_list->geometry(), Qt::AlignCenter, kSaysNothing());
+        QStringList says{kSaysNothing()};
+        for (const Source& s : std::as_const(m_sources))
+            if (const QString more = s.source->goMissing(); !more.isEmpty()) says << more;
+        p.drawText(m_list->geometry().adjusted(20, 0, -20, 0), Qt::AlignCenter | Qt::TextWordWrap, says.join(QLatin1Char('\n')));
     }
 }
