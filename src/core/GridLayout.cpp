@@ -13,10 +13,11 @@ bool free(const Layout& placed, const Cell& c)
 
 void inside(Cell& c, int columns)
 {
+    const int fine = columns > 24 ? 10 : 1;   // a grid whose cells are a few pixels
     c.w = qBound(1, c.w, columns);
-    c.h = qBound(1, c.h, 40);
+    c.h = qBound(1, c.h, 40 * fine);
     c.x = qBound(0, c.x, columns - c.w);
-    c.y = qBound(0, c.y, 400);
+    c.y = qBound(0, c.y, 400 * fine);
 }
 
 // From the top left, as they are read.

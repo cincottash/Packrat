@@ -29,7 +29,7 @@ class SidePanels;
 class DashGrid : public QWidget {
     Q_OBJECT
 public:
-    static constexpr int kColumns = 12;
+    static constexpr int kColumns = 12;                  // (setFine(): more)
     static constexpr int kGap = 12;
 
     struct Kind {
@@ -49,6 +49,8 @@ public:
         std::function<void()> opens = {};                // the page it is about: a click on its title, and the first line of its menu
         QString page = {};                               // ... "Tailscale"
         int low = 0;                                     // its rows at the start in a narrow window, where the next card is below it; 0: as in a wide one
+        bool folds = false;                              // "Hide" is always there, beside its padlock
+        std::function<QWidget*()> beside = {};           // what stands beside its title (a line of text)
     };
 
     DashGrid(Settings& s, const QString& key, QWidget* parent = nullptr);
@@ -56,6 +58,9 @@ public:
     void add(const Kind& k);
     void setWidens(bool on) { m_widens = on; }               // in a wide window the rows may get higher too, up to half as much again
     void setRowHeights(double least, double most, int folded = 1);   // of small cards; folded: how many rows a folded card has
+    // Before the first add(): so many columns, whose cells are a few pixels (the cards then have any size), and half of them
+    // below that width. The edges between the cards can be dragged: what one side gets the other one gives.
+    void setFine(int columns, int narrow);
     void start();                                        // after the last add(): the kept layout, or the usual one
 
     const QList<Kind>& kinds() const { return m_kinds; }
@@ -106,6 +111,19 @@ protected:
     void resizeEvent(QResizeEvent* e) override;
     void hideEvent(QHideEvent* e) override;
     void paintEvent(QPaintEvent* e) override;
+    void mousePressEvent(QMouseEvent* e) override;
+    void mouseMoveEvent(QMouseEvent* e) override;
+    void mouseReleaseEvent(QMouseEvent* e) override;
+    void leaveEvent(QEvent* e) override;
+
+public:
+    struct Edge {                                        // between cards that lie side by side, or over each other
+        bool upright = false;
+        QStringList before, after;                       // at its left (over it), at its right (below it)
+        QRect rect;                                      // the gap
+        bool operator==(const Edge&) const = default;
+    };
+    QList<Edge> edges() const;                           // the ones that can be dragged now
 
 private:
     struct Card {
@@ -115,6 +133,7 @@ private:
         CardGrip* grip = nullptr;
         QToolButton *more = nullptr, *show = nullptr, *link = nullptr;
         QAbstractButton* lock = nullptr;
+        QWidget* beside = nullptr;
     };
     struct Step {                                        // all there is of this grid in the settings
         std::map<QString, QStringList> boards;
@@ -162,7 +181,11 @@ private:
     QHash<QString, Card> m_cards;
     core::grid::Layout m_layout;                         // as kept: a folded card with its own height
     core::grid::Layout m_now;                            // as shown
+    int m_all = kColumns, m_narrow = 820;                // columns; below that width half as many
     int m_columns = kColumns;
+    bool m_edges = false;
+    Edge m_edge;                                         // under the pointer, or dragged
+    bool m_edgeHeld = false;
     bool m_widens = false;
     double m_rowHeight = 52, m_rowLeast = 44, m_rowMost = 104;
     int m_foldedRows = 1;
