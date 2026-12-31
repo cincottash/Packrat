@@ -412,9 +412,10 @@ void LibraryCheckPage::stopIgnoring(const Findings& l)
     if (l.isEmpty()) return;
     QStringList ids;
     for (const Finding& f : l) ids << f.id;
+    const QSet<QString> these(ids.cbegin(), ids.cend());
     QList<Ignored> were;
     for (const Ignored& i : m_checker->ignored())
-        if (ids.contains(i.id)) were << i;
+        if (these.contains(i.id)) were << i;
     m_checker->stopIgnoring(ids);
     offerUndo(q("Stop Ignoring"), [this, were] {
         m_undo = {};

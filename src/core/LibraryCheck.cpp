@@ -22,6 +22,33 @@ bool isYear(QStringView t) { return t.size() == 4 && (t.startsWith(QLatin1String
 QStringView nameOf(const QString& path) { return QStringView(path).mid(path.lastIndexOf(QLatin1Char('/')) + 1); }
 QString parentOf(const QString& path) { return path.left(qMax(qsizetype(0), path.lastIndexOf(QLatin1Char('/')))); }
 
+// Names in the order people expect ("Season 2" before "Season 10", as core::naturalCompare has it), as a key that is made
+// once: comparing 100,000 names piece by piece takes seconds. A number gets its length in front of it.
+QString orderKey(const QString& name)
+{
+    const auto digit = [](QChar c) { return c >= QLatin1Char('0') && c <= QLatin1Char('9'); };
+    QString key;
+    key.reserve(name.size() + 4);
+    for (qsizetype i = 0; i < name.size();) {
+        const QChar c = name.at(i);
+        if (digit(c)) {
+            while (i < name.size() && name.at(i) == QLatin1Char('0')) ++i;
+            qsizetype end = i;
+            while (end < name.size() && digit(name.at(end))) ++end;
+            const qsizetype length = end - i;
+            key += QChar(u'0' + char16_t(qMin(length, qsizetype(9))));
+            if (length >= 9) key += QChar(char16_t(qMin(length, qsizetype(255))));
+            key += QStringView(name).mid(i, length);
+            i = end;
+            continue;
+        }
+        const QString parts = c.unicode() < 0x80 ? QString() : c.decomposition();
+        key += (parts.isEmpty() ? c : parts.at(0)).toCaseFolded();
+        ++i;
+    }
+    return key;
+}
+
 // The ending in small letters, without its dot; empty: none ("Film (1968)", ".hidden").
 QString ending(QStringView name)
 {
@@ -323,11 +350,29 @@ public:
         if (!stopped() && m_in.hasFiles) leftOver();
         if (!stopped() && m_in.hasMedia) streams();
         if (stopped()) return {};
-        std::stable_sort(m_found.begin(), m_found.end(), [](const Finding& a, const Finding& b) { return a.kind < b.kind; });
-        return m_found;
+        // find and Jellyfin have an order of their own: here by name, the way people count ("half 9" before "half 10").
+        QList<Order> order;
+        order.reserve(m_found.size());
+        for (qsizetype i = 0; i < m_found.size(); ++i) order << Order{m_found.at(i).kind, orderKey(m_found.at(i).name), i};
+        std::sort(order.begin(), order.end(), [this](const Order& a, const Order& b) {
+            if (a.kind != b.kind) return a.kind < b.kind;
+            if (const int c = a.key.compare(b.key); c != 0) return c < 0;
+            const Finding &x = m_found.at(a.at), &y = m_found.at(b.at);
+            if (const int c = orderKey(x.what).compare(orderKey(y.what)); c != 0) return c < 0;
+            return x.path != y.path ? x.path < y.path : a.at < b.at;
+        });
+        QList<Finding> sorted;
+        sorted.reserve(order.size());
+        for (const Order& o : std::as_const(order)) sorted << std::move(m_found[o.at]);
+        return sorted;
     }
 
 private:
+    struct Order {
+        Kind kind;
+        QString key;
+        qsizetype at;
+    };
     bool stopped() const { return m_in.stop && m_in.stop->load(); }
     const File& file(int i) const { return m_in.listing.files.at(i); }
 

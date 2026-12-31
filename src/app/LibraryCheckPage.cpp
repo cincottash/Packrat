@@ -352,7 +352,7 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
         } else if (!text.isEmpty() && !m_quiet) {
             fail(text);
         } else if (!ok && text.isEmpty()) {
-            tell(q("The check was stopped. What the last one found is still shown."));
+            tell(m_checker->isChecked() ? q("The check was stopped. What the last one found is still shown.") : q("The check was stopped."));
         }
         m_quiet = false;
         showAll();
@@ -796,7 +796,7 @@ void LibraryCheckPage::showTop()
         if (r.files && r.media) extra << core::fmt::countOf(r.fileCount, q("file"), q("files"));
         extra += r.notes;
     } else if (server()) {
-        parts << (m_error.isEmpty() ? q("not checked yet") : m_error);
+        parts << (checking ? q("nothing is changed") : m_error.isEmpty() ? q("not checked yet") : m_error);
     }
     if (m_checker->isChecked() && !on && !m_error.isEmpty()) extra << m_error;
     m_facts->setParts(parts, extra);
@@ -845,7 +845,7 @@ void LibraryCheckPage::showBottom()
     m_second->hide();
     m_main->show();
     const auto button = [this](QPushButton* b, const QString& words, const QString& no, const QString& tip = {}) {
-        if (!no.isEmpty() && b->hasFocus() && list()) list()->table()->setFocus();   // (Qt would give it to the drop-down above the list)
+        if (!no.isEmpty() && list() && window()->focusWidget() == b) list()->table()->setFocus();   // (Qt would give it to the drop-down above the list)
         b->setText(words);
         b->setEnabled(no.isEmpty());
         b->setToolTip(no.isEmpty() ? tip : no);

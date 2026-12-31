@@ -11,6 +11,7 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QSaveFile>
+#include <QThread>
 #include <QThreadPool>
 
 using namespace core::check;
@@ -46,7 +47,13 @@ QString LibraryChecker::lost(const QString& server) { return QStringLiteral("The
 
 LibraryChecker::LibraryChecker(Settings& s, SshConnection* conn, QObject* parent) : QObject(parent), m_s(s), m_conn(conn) {}
 
-LibraryChecker::~LibraryChecker() { *m_stop = true; }
+static QThreadPool& writer();
+
+LibraryChecker::~LibraryChecker()
+{
+    *m_stop = true;
+    writer().waitForDone();                                              // what was ignored a moment ago isn't lost
+}
 
 void LibraryChecker::setJellyfin(JellyfinClient* c)
 {
@@ -76,10 +83,19 @@ void LibraryChecker::setJellyfin(JellyfinClient* c)
 
 QString LibraryChecker::file() { return appdata::folder().isEmpty() ? QString() : QDir(appdata::folder()).filePath(QStringLiteral("library_check.json")); }
 
+// Thousands of findings are written beside the window, not by it; one after the other, so the newest is the last.
+static QThreadPool& writer()
+{
+    static QThreadPool pool;
+    pool.setMaxThreadCount(1);
+    return pool;
+}
+
 void LibraryChecker::load()
 {
     if (m_loaded) return;
     m_loaded = true;
+    writer().waitForDone();
     QFile f(file());
     if (file().isEmpty() || !f.open(QIODevice::ReadOnly)) return;
     for (const QJsonValue& v : QJsonDocument::fromJson(f.readAll()).object().value(q("servers")).toArray()) {
@@ -97,20 +113,19 @@ void LibraryChecker::keep()
     m_all.insert(m_server.name, {m_report, m_ignored});
     const QString to = file();
     if (to.isEmpty()) return;
-    // (Thousands of findings are written beside the window, not by it; one after the other, so the newest is the last.)
-    static QThreadPool pool;
-    pool.setMaxThreadCount(1);
-    pool.start([to, all = m_all] {
+    writer().start([to, all = m_all] {
         QJsonArray servers;
         for (auto it = all.cbegin(); it != all.cend(); ++it) {
             QJsonArray ignored;
             for (const Ignored& i : it->ignored) ignored << i.toJson();
             servers << QJsonObject{{q("server"), it.key()}, {q("last"), it->report.toJson()}, {q("ignored"), ignored}};
         }
-        QSaveFile f(to);
-        if (!f.open(QIODevice::WriteOnly)) return;
-        f.write(QJsonDocument(QJsonObject{{q("servers"), servers}}).toJson(QJsonDocument::Compact));
-        f.commit();
+        const QByteArray text = QJsonDocument(QJsonObject{{q("servers"), servers}}).toJson(QJsonDocument::Compact);
+        for (int i = 0; i < 5; ++i) {                                    // (Windows refuses it while a virus scanner has the old file open)
+            QSaveFile f(to);
+            if (f.open(QIODevice::WriteOnly) && f.write(text) == text.size() && f.commit()) return;
+            QThread::msleep(100);
+        }
     });
 }
 
@@ -185,7 +200,8 @@ void LibraryChecker::ignoreAgain(const QList<Ignored>& l)
 
 void LibraryChecker::stopIgnoring(const QStringList& ids)
 {
-    m_ignored.removeIf([&ids](const Ignored& i) { return ids.contains(i.id); });
+    const QSet<QString> these(ids.cbegin(), ids.cend());
+    m_ignored.removeIf([&these](const Ignored& i) { return these.contains(i.id); });
     keep();
     emit changed();
 }
