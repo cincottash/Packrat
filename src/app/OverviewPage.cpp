@@ -754,7 +754,7 @@ void OverviewPage::showCards()
     }
     if (m_updateNumber) {
         const int n = m_facts.updates;
-        m_updateNumber->setNumber(n < 0 ? QStringLiteral("Unknown") : n == 0 ? QStringLiteral("None") : core::fmt::count(n), n > 0 ? (n == 1 ? QStringLiteral("update waiting") : QStringLiteral("updates waiting")) : n == 0 ? QStringLiteral("It's up to date.") : QStringLiteral("This system doesn't say."));
+        m_updateNumber->setNumber(n < 0 ? QStringLiteral("Unknown") : n == 0 ? QStringLiteral("None") : core::fmt::count(n), n > 0 ? (n == 1 ? QStringLiteral("update waiting") : QStringLiteral("updates waiting")) : n == 0 ? QStringLiteral("It's up to date.") : QStringLiteral("This system doesn't say."), n < 0 ? q("muted") : QString());
         QList<Row> l;
         if (m_facts.securityUpdates > 0) l << Row{.name = q("For Security"), .text = core::fmt::count(m_facts.securityUpdates)};
         if (m_facts.restartNeeded) l << Row{.name = q("Restart"), .text = q("Needed"), .tone = q("warn")};

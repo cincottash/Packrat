@@ -406,7 +406,7 @@ QList<Group> Index::find(const QString& typed, int most, int alone, int only) co
         for (size_t i = 0; i < n; ++i) {
             const Row& r = m_rows[size_t(l[i].name)];
             Hit h{l[i].name, l[i].fit, {}};
-            best = std::max(best, h.fit);
+            best = std::max(best, r.likely < 0 ? std::min(h.fit, int(Inside)) : h.fit);
             // Its letters, now that it is one of the few that are shown.
             const Text title{m_text.data() + r.title, m_starts.data() + r.title, r.titleSize};
             QList<int> on;

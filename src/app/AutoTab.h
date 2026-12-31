@@ -96,6 +96,7 @@ private:
     LineList* m_feeds = nullptr;
     pagetable::EmptyText *m_noFeeds = nullptr, *m_noRules = nullptr, *m_noEntries = nullptr;
     QComboBox* m_every = nullptr;
+    QPushButton* m_addFeed = nullptr;
     LineList* m_rules = nullptr;
     QComboBox* m_perDay = nullptr;
     TwoHalves* m_form = nullptr;

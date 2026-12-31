@@ -132,9 +132,10 @@ void AutoTab::buildFeeds()
     m_every->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_every->setMinimumContentsLength(9);
     m_every->setMinimumWidth(m_every->fontMetrics().horizontalAdvance(everyText(30)) + 42);
-    m_every->setMaximumWidth(190);
+    m_every->setMaximumWidth(210);
     auto* add = new QPushButton(QStringLiteral("Add Feed…"));
     add->setObjectName(QStringLiteral("addFeed"));
+    m_addFeed = add;
     add->setToolTip(QStringLiteral("Adds an RSS or Atom feed with torrents. What is in it is shown first."));
     row->addWidget(add);                                    // (as under RULES: the button, then how often)
     row->addStretch(0);
@@ -168,6 +169,9 @@ void AutoTab::buildRules()
     m_perDay->setMinimumContentsLength(9);
     m_perDay->setMaximumWidth(210);
     row->addWidget(add);
+    // Its drop-down begins where the one under FEEDS does.
+    const int wide = add->fontMetrics().horizontalAdvance(m_addFeed->text()) + 60;
+    for (QPushButton* b2 : {m_addFeed, add}) b2->setMinimumWidth(wide);
     row->addStretch(0);
     row->addWidget(m_perDay, 1);
     b->addLayout(row);

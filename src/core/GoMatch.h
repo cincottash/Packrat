@@ -28,7 +28,8 @@ struct Name {
     QString title;            // what is shown; the letters that fit are marked in it
     QString also;             // other words it is found by; never shown
     QString detail;           // shown beside it: a further word may be from here ("refresh docker")
-    int likely = 0;           // 0 to 99: used lately, or on the page shown; decides between two that fit alike
+    int likely = 0;           // 0 to 99: used lately, or on the page shown; decides between two that fit alike.
+                              // -1: one of many (a theme): its group doesn't come first because of it
     bool off = false;         // can't be used now: after those that can
     bool chief = false;        // one that is meant more often than the others of its group: counts as if it fitted one step better
 };

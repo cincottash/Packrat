@@ -1081,7 +1081,7 @@ void BackupPage::restored(const Restored& r, qsizetype asked)
     }
     QString text = q("Restored: %1.").arg(fmt::countOf(done, q("file"), q("files")));
     if (!r.started.isEmpty()) text += q(" Started again: %1.").arg(r.started.join(q(", ")));
-    if (r.kept.size() == 1) text += q(" The old one is beside it as %1.").arg(r.kept.first().section(QLatin1Char('/'), -1));
+    if (r.kept.size() == 1) text += q(" The old one is beside it as %1.").arg(r.kept.first().section(QLatin1Char('/'), -1).replace(QLatin1Char('-'), QChar(0x2011)));   // (its name isn't broken at a hyphen)
     else if (r.kept.size() > 1) text += q(" The old ones with passwords are beside them, named “before-restore”.");
     // What was replaced can be taken back from the backup made just before. (One that was gone stays: nothing is deleted.)
     QStringList replaced;
