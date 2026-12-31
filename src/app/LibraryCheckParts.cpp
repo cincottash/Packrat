@@ -25,6 +25,8 @@
 #include <QStyledItemDelegate>
 #include <QVBoxLayout>
 
+#include <utility>
+
 using namespace core::check;
 
 namespace librarycheck {
@@ -324,9 +326,10 @@ CardText::CardText()
 
 void CardText::setRows(const QList<Row>& rows)
 {
-    if (rows == m_rows && m_names.isEmpty() && !wordWrap()) return;
+    if (rows == m_rows && m_names.isEmpty() && m_note.isEmpty() && !wordWrap()) return;
     m_rows = rows;
     m_names.clear();
+    m_note.clear();
     setWordWrap(false);
     fit();
 }
@@ -339,8 +342,19 @@ void CardText::setNames(const QStringList& names, qsizetype all, bool underRows)
     if (!wordWrap()) fit();
 }
 
+void CardText::setNote(const QString& text)
+{
+    m_rows.clear();
+    m_names.clear();
+    m_note = text;
+    setWordWrap(false);
+    fit();
+    updateGeometry();
+}
+
 QSize CardText::minimumSizeHint() const
 {
+    if (!m_note.isEmpty()) return {40, 0};
     return {40, wordWrap() ? QLabel::minimumSizeHint().height() : int(qMax(qsizetype(1), m_rows.size())) * fontMetrics().lineSpacing()};
 }
 
@@ -348,6 +362,7 @@ void CardText::setSentence(const QString& text)
 {
     m_rows.clear();
     m_names.clear();
+    m_note.clear();
     setWordWrap(true);
     setToolTip({});
     if (this->text() != text) setText(text);
@@ -365,6 +380,16 @@ void CardText::fit()
     const QFontMetrics fm = fontMetrics();
     QList<Row> rows = m_rows;
     const qsizetype room = height() / fm.lineSpacing();
+    if (!m_note.isEmpty()) {
+        QString line;
+        for (const QString& word : m_note.split(QLatin1Char(' '))) {
+            const QString longer = line.isEmpty() ? word : line + QLatin1Char(' ') + word;
+            if (!line.isEmpty() && fm.horizontalAdvance(longer) > width() - 2) rows << Row{std::exchange(line, word), {}};
+            else line = longer;
+        }
+        rows << Row{line, {}};
+        if (rows.size() > room) rows.clear();
+    }
     if (room >= 9 && m_names.size() > 2) {                               // (at its usual size a card says it in two lines)
         if (m_under) rows << Row{};
         else rows.clear();

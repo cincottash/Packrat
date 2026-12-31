@@ -224,6 +224,14 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         if (*window) (*window)->showPage(QStringLiteral("server"));
         server->showFileOf(name, path);
     });
+    QObject::connect(checks, &LibraryCheckPage::torrentsWanted, torrents, [torrents, window](const QString& words) {
+        if (*window) (*window)->showPage(QStringLiteral("torrents"));
+        torrents->fillSearch(words);
+    });
+    QObject::connect(checks, &LibraryCheckPage::pluginsWanted, jellyfin, [jellyfin, window] {
+        if (*window) (*window)->showPage(QStringLiteral("jellyfin"));
+        jellyfin->go(QStringLiteral("plugins"));
+    });
     QObject::connect(checks, &LibraryCheckPage::itemWanted, jellyfin, [jellyfin, window](const core::jelly::Item& item) {
         if (*window) (*window)->showPage(QStringLiteral("jellyfin"));
         jellyfin->open(item);
@@ -568,7 +576,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("vpn-tab"), QStringLiteral("With --screenshot --page vpn: vpn, locations, speed, protection, account or settings."), QStringLiteral("id"), QStringLiteral("vpn")});
     cli.addOption({QStringLiteral("vpn-state"), QStringLiteral("With --screenshot --page vpn: on, off, signin or missing."), QStringLiteral("state"), QStringLiteral("on")});
     cli.addOption({QStringLiteral("jellyfin"), QStringLiteral("With --screenshot --page jellyfin: home, library/movies, search/keaton, item/The General, users ... or sign-in."), QStringLiteral("place"), QStringLiteral("home")});
-    cli.addOption({QStringLiteral("check"), QStringLiteral("With --screenshot --page librarycheck: names, facts, episodes, twice, leftover, subtitles, heavy, ignored, compare, rename or trash."), QStringLiteral("place")});
+    cli.addOption({QStringLiteral("check"), QStringLiteral("With --screenshot --page librarycheck: names, facts, episodes, twice, leftover, subtitles, heavy, ignored, compare, rename, trash, convert, convertall, converting, findsubtitles or findall."), QStringLiteral("place")});
     cli.addOption({QStringLiteral("sync"), QStringLiteral("With --screenshot --page transfer: Sync Folders with made-up pairs, or its Compare window (pairs, compare)."), QStringLiteral("what")});
     cli.addOption({QStringLiteral("docker-tab"), QStringLiteral("With --screenshot: the Docker page's tab (0: Containers ... 4: Networks)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("space-tab"), QStringLiteral("With --screenshot: What Takes Up Space's tab (0: Tree View, 1: File View)."), QStringLiteral("number")});

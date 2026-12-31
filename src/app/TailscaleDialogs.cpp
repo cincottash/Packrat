@@ -157,7 +157,7 @@ AskDialog::AskDialog(const QString& title, const QString& okText, QWidget* paren
     m_error->hide();
     v->addWidget(m_error);
     // What goes on is said beside the buttons: there is always room, and the window keeps its size.
-    auto* foot = new QHBoxLayout;
+    auto* foot = m_foot = new QHBoxLayout;
     foot->setSpacing(12);
     m_doing = new QLabel;
     m_doing->setObjectName(QStringLiteral("muted"));
@@ -185,6 +185,7 @@ QLabel* AskDialog::say(const QString& text, bool muted)
 {
     QLabel* l = words(text, muted);
     m_body->addWidget(l);
+    if (isVisible()) l->show();   // in an open window the layout would do that a moment later, and its size be worked out without it
     return l;
 }
 

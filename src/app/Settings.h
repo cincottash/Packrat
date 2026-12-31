@@ -168,6 +168,7 @@ struct Settings {
     bool checkForeignOnly = false;       // ... only where the sound is in another language
     QString checkWhen = QStringLiteral("hand");              // hand, day, week
     int checkKeep = 0;                   // which of a film's two files is chosen first (core::check::Keep)
+    int checkLoad = 1;                   // how hard the server may work to convert a film (core::convert::Load)
 
     // What Takes Up Space (its own page)
     QString spaceServer;                 // by name; empty: the Files page's

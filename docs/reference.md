@@ -33,7 +33,7 @@ Chosen at the first start; **File ▸ Change App Data Folder** moves it.
 
 ## On your server
 
-Only for a command put [on a schedule](server.md#commands-on-a-schedule), under your own user:
+For a command put [on a schedule](server.md#commands-on-a-schedule), under your own user:
 
 | What | Where |
 |---|---|
@@ -43,6 +43,10 @@ Only for a command put [on a schedule](server.md#commands-on-a-schedule), under 
 | The last five crontabs as they were before a change | `~/.local/share/packrat/crontab-before` |
 
 Without any command on a schedule the folder can be deleted.
+
+While and after [Convert…](library-check.md#converting-a-film) in Library Check is used,
+`~/.cache/packrat/convert` (`$XDG_CACHE_HOME` if it's set) has what is being converted, how far it is and how it ended. What
+is done is taken out after a week, the next time Packrat connects.
 
 ## Passwords and keys
 

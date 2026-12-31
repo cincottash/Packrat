@@ -120,6 +120,7 @@ public:
     // The Search card: qBittorrent's search plugins (through qBittorrent when it's the engine and connected, else run
     // here with Python), and a result added to the engine in use.
     void search(const QString& query);
+    void fillSearch(const QString& words);  // only written into the field, with the keyboard in it: nothing is searched yet
     void stopSearch();
     void addSearchResult(int row);
     SearchModel* searchModel() const { return m_searchModel; }

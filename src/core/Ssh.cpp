@@ -1186,8 +1186,9 @@ bool SshSession::readStart(const QString& remote, qint64 maxBytes, QByteArray* d
     return true;
 }
 
-bool SshSession::writeNew(const QString& remote, const QByteArray& data, QString* error)
+bool SshSession::writeNew(const QString& remote, const QByteArray& data, QString* error, bool* made)
 {
+    if (made) *made = false;
     if (!mayChange(error)) return false;
     LIBSSH2_SFTP* s = sftp(error);
     if (!s) return false;
@@ -1197,6 +1198,7 @@ bool SshSession::writeNew(const QString& remote, const QByteArray& data, QString
         if (error) *error = sftpError(s, m_session);
         return false;
     }
+    if (made) *made = true;
     const char* p = data.constData();
     qsizetype left = data.size();
     bool ok = true;

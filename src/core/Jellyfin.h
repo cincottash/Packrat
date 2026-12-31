@@ -25,6 +25,7 @@ struct Stream {
     QString codec, language, title, range;    // "hevc", "eng", "SDR"
     int width = 0, height = 0, channels = 0, bits = 0;
     qint64 bitRate = 0;
+    double frames = 0;                        // pictures a second
     bool text = false;                        // a subtitle that isn't pictures
     bool external = false, forced = false, first = false;
     int index = -1;                           // Jellyfin's number for it: the file's own streams first

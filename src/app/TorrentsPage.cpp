@@ -952,6 +952,14 @@ void TorrentsPage::search(const QString& query)
     updateSearchText();   // (a search that can't start has ended already)
 }
 
+void TorrentsPage::fillSearch(const QString& words)
+{
+    m_query->setText(words);
+    m_query->setFocus();
+    m_query->end(false);
+    if (!m_searcher->running()) updateSearchText();       // (nothing in red from an earlier search)
+}
+
 void TorrentsPage::stopSearch() { m_searcher->stop(); }
 
 void TorrentsPage::showSearchSampleForScreenshot()

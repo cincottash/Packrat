@@ -127,8 +127,9 @@ public:
     // The first maxBytes of a file, into memory (the preview pane's pictures and text).
     bool readStart(const QString& remote, qint64 maxBytes, QByteArray* data, QString* error);
     // A new small file with these bytes, only the owner may read or write it (the config editor's; see ConfigFiles.h).
-    // A file that's there already is never written over: it fails.
-    bool writeNew(const QString& remote, const QByteArray& data, QString* error);
+    // A file that's there already is never written over: it fails. *made: the file is this call's own, also if it
+    // broke off half-way (only then may it be taken away again).
+    bool writeNew(const QString& remote, const QByteArray& data, QString* error, bool* made = nullptr);
 
     // The interactive terminal: a shell on a pseudo-terminal of this size. Reads and writes don't block.
     bool openShell(int cols, int rows, QString* error);

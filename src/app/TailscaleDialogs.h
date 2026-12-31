@@ -10,6 +10,7 @@
 #include <QPointer>
 
 class QFormLayout;
+class QHBoxLayout;
 class QLabel;
 class QPushButton;
 class QVBoxLayout;
@@ -34,6 +35,7 @@ public:
     void setReady(bool ready, const QString& why = QString());        // may OK be pressed; why not, as its tooltip
     void hint(const QString& text);                                   // what is wrong with what was typed, in red under it; empty: nothing
     QPushButton* okButton() const { return m_ok; }
+    QHBoxLayout* foot() const { return m_foot; }                      // the row of the buttons, for something at its left
 
 public slots:
     void accept() override;
@@ -49,6 +51,7 @@ private:
     void showBusy(bool on);
     void showProblem(const QString& text);
     QVBoxLayout* m_body;
+    QHBoxLayout* m_foot;
     QLabel *m_doing, *m_error;
     QLabel* under(QVBoxLayout* v, QWidget* field, const QString& hint, int lines);
     QLabel* m_under = nullptr;                                        // the line of the first field

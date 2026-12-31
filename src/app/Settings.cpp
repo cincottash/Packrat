@@ -143,6 +143,7 @@ void fields(Settings& s, F&& f)
     f("check_foreign_only", s.checkForeignOnly);
     f("check_when", s.checkWhen);
     f("check_keep", s.checkKeep);
+    f("check_load", s.checkLoad);
     f("docker_connects", s.dockerConnects);
     f("docker_stacks", s.dockerStacks);
     f("space_server", s.spaceServer);

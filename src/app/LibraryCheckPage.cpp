@@ -1,35 +1,55 @@
 #include "LibraryCheckPage.h"
 
 #include "AppData.h"
+#include "ConvertJobs.h"
 #include "Dashboard.h"
 #include "DashParts.h"
 #include "FileIcons.h"
 #include "FilesChrome.h"
+#include "Jobs.h"
+#include "LibraryCheckConvert.h"
 #include "LibraryCheckParts.h"
 #include "LibraryCheckSample.h"
-#include "Jobs.h"
+#include "LibraryCheckSubtitles.h"
 #include "MenuHelp.h"
 #include "Notice.h"
 #include "PathCombo.h"
+#include "Player.h"
 #include "ReadOnly.h"
 #include "ServerDialog.h"
 #include "SshConnection.h"
 #include "WrapRow.h"
 #include "core/Format.h"
 
+#include <QAction>
 #include <QApplication>
+#include <QColor>
+#include <QComboBox>
+#include <QDateTime>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
+#include <QItemSelectionModel>
+#include <QJsonArray>
+#include <QKeySequence>
 #include <QLabel>
+#include <QLocale>
 #include <QMenu>
+#include <QPalette>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QSet>
+#include <QShowEvent>
+#include <QSignalBlocker>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
+
+#include <algorithm>
+#include <optional>
+#include <utility>
 
 using namespace core::check;
 using namespace librarycheck;
@@ -47,8 +67,6 @@ void setTone(QWidget* l, const QString& tone, const QString& name)
     l->style()->polish(l);
 }
 
-const char* const kLanguages[] = {"English", "German", "French", "Spanish", "Italian", "Portuguese", "Dutch", "Polish", "Chinese", "Japanese",
-                                  "Arabic", "Czech", "Danish", "Finnish", "Greek", "Hebrew", "Hindi", "Hungarian", "Korean", "Norwegian", "Romanian", "Russian", "Swedish", "Turkish", "Ukrainian"};
 constexpr int kUsualLanguages = 10;            // the other ones are in a menu of their own
 
 // "today at 9:14 AM", "yesterday at 9:14 AM", "on Dec 6"
@@ -96,8 +114,21 @@ const char* mainWords(Kind k)
     case Kind::Facts: return "Look Up Again…";
     case Kind::Twice: return "Compare…";
     case Kind::LeftOver: return "Move to Trash…";
-    default: return nullptr;                   // (Search Torrents, Find Subtitles and Convert come here)
+    case Kind::Episodes: return "Search Torrents…";
+    case Kind::Subtitles: return "Find Subtitles…";
+    case Kind::Heavy: return "Convert…";
     }
+    return nullptr;
+}
+
+// Converting doesn't help there: pictures don't become text.
+bool onlyPictures(const Finding& f) { return f.kind == Kind::Heavy && f.what.startsWith(QLatin1String("Subtitles")); }
+
+QString torrentsNote(const Finding& f)
+{
+    const QList<int> gone = numbersIn(f.missing);
+    return gone.size() == 1 ? QStringLiteral("Opens the Torrents page with “%1” filled in. Nothing is downloaded by itself.").arg(searchWords(f, gone.first()))
+                            : q("Opens the Torrents page with the name of the chosen episode filled in. Nothing is downloaded by itself.");
 }
 
 // Nothing of a kind was found: said as something good.
@@ -117,7 +148,7 @@ QString fineText(Kind k)
 
 }  // namespace
 
-LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_conn(new SshConnection(this)), m_checker(new LibraryChecker(s, m_conn, this))
+LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_conn(new SshConnection(this)), m_checker(new LibraryChecker(s, m_conn, this)), m_converts(new ConvertJobs(m_conn, this))
 {
     m_saveTimer.setSingleShot(true);
     m_saveTimer.setInterval(400);
@@ -213,6 +244,17 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
     connect(m_bannerButton, &QPushButton::clicked, this, [this] {
         if (m_bannerDoes == QLatin1String("connect")) connectNow(false);
         else emit pageWanted(m_bannerDoes);
+    });
+
+    m_strip = new ConvertStrip(*m_converts);
+    b->addWidget(m_strip);
+    connect(m_strip, &ConvertStrip::wentAway, this, &LibraryCheckPage::showBanner);
+    connect(m_strip, &ConvertStrip::problem, this, [this](const QString& text) { fail(text); });
+    connect(m_strip, &ConvertStrip::stopWanted, this, &LibraryCheckPage::askStop);
+    connect(m_strip, &ConvertStrip::whyWanted, this, [this](const QList<core::convert::State>& l) {
+        QList<Line> lines;
+        for (const core::convert::State& x : l) lines << Line{x.job.title, {}, {}, core::convert::failText(x), {}, x.job.path + QLatin1Char('\n') + core::convert::failText(x)};
+        (new ListDialog(ListDialog::Stayed, q("Not Converted"), q("Close"), q("These files are as they were."), lines, {}, m_s, this))->open();
     });
 
     m_notice = new Notice;
@@ -381,11 +423,31 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
         m_quiet = false;
         showAll();
     });
-    connect(&ReadOnly::all(), &ReadOnly::changed, this, [this] { showAll(); });
+    connect(m_converts, &ConvertJobs::changed, this, [this] {
+        QStringList taken;
+        const core::convert::State* now = m_converts->current();
+        for (const core::convert::State& x : m_converts->jobs())
+            if (!x.over()) taken << (x.step == core::convert::Step::Ready ? QStringLiteral("=") : &x == now ? QStringLiteral("+") : QStringLiteral("-")) + x.job.path;
+        if (taken != m_taken) {                                          // (not at every look: the list is filled anew)
+            m_taken = taken;
+            fillList();
+            showCard(int(Kind::Heavy));
+            showBottom();
+        }
+        emit statusChanged();
+    });
+    connect(m_converts, &ConvertJobs::ended, this, &LibraryCheckPage::convertsEnded);
+    m_checker->setConverting([this](const QStringList& paths) { return m_converts->whyHeld(paths); });
+    connect(&ReadOnly::all(), &ReadOnly::changed, this, [this] {
+        m_strip->refresh();
+        showAll();
+    });
     ReadOnly::all().addWork(this, [this](const QString& name) {
         const LibraryChecker::Work w = m_checker->work();
-        const bool changes = w == LibraryChecker::Trashing || w == LibraryChecker::Restoring || w == LibraryChecker::Renaming || w == LibraryChecker::RenamingBack;
-        return changes && m_checker->server() == name ? m_checker->doing() : QString();
+        const bool changes = w == LibraryChecker::Trashing || w == LibraryChecker::Restoring || w == LibraryChecker::Renaming || w == LibraryChecker::RenamingBack || w == LibraryChecker::Fetching;
+        if (changes && m_checker->server() == name) return m_checker->doing();
+        const core::convert::State* x = m_converts->server() == name ? m_converts->current() : nullptr;
+        return x ? QStringLiteral("Converting %1").arg(x->job.title) : QString();
     });
     connect(&SignIns::all(), &SignIns::worked, this, [this](const QString& name) {
         if (!server() || server()->name != name || !m_asksSecret || m_connecting || m_sample) return;
@@ -406,6 +468,9 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
 LibraryCheckPage::~LibraryCheckPage()
 {
     m_checker->disconnect(this);
+    m_converts->disconnect(this);
+    m_converts->disconnect(m_strip);
+    m_converts->close();
     m_checker->stop();
     m_conn->stop();
     m_conn->cut();
@@ -415,6 +480,7 @@ void LibraryCheckPage::setJellyfin(JellyfinClient* c)
 {
     m_jelly = c;
     m_checker->setJellyfin(c);
+    m_converts->setJellyfin(c);
     m_compare->setJellyfin(c);
     if (!c) return;
     connect(c, &JellyfinClient::stateChanged, this, [this] {
@@ -436,6 +502,25 @@ void LibraryCheckPage::addCard(int list, const QRect& usual)
         c.text = new CardText;
         l->addWidget(c.number);
         l->addSpacing(2);
+        if (list == int(Kind::Episodes)) {
+            c.one = new QWidget;
+            auto* h = new QHBoxLayout(c.one);
+            h->setContentsMargins(0, 2, 0, 0);
+            h->setSpacing(10);
+            c.icon = new QLabel;
+            c.name = new ElideLabel;
+            c.name->setObjectName(q("value"));
+            c.about = new ElideLabel;
+            c.about->setObjectName(q("muted"));
+            auto* two = new QVBoxLayout;
+            two->setSpacing(1);
+            two->addWidget(c.name);
+            two->addWidget(c.about);
+            h->addWidget(c.icon);
+            h->addLayout(two, 1);
+            l->addWidget(c.one);
+            l->addSpacing(4);
+        }
         l->addWidget(c.text, 1);
         auto* row = new WrapRow(8);
         const char* words = list == kIgnored ? nullptr : mainWords(Kind(list));
@@ -481,9 +566,9 @@ void LibraryCheckPage::addChoices(const QRect& usual)
         auto* menu = new menus::StayOpenMenu;
         auto* others = new menus::StayOpenMenu(menu);
         others->setTitle(q("More Languages"));
-        for (const char* name : kLanguages) {
-            const bool ticked = m_s.checkLanguages.contains(q(name));
-            QAction* a = (ticked || m_languageTicks.size() < kUsualLanguages ? menu : others)->addAction(q(name));
+        for (const QString& name : core::subtitles::languages()) {
+            const bool ticked = m_s.checkLanguages.contains(name);
+            QAction* a = (ticked || m_languageTicks.size() < kUsualLanguages ? menu : others)->addAction(name);
             a->setCheckable(true);
             a->setChecked(ticked);
             m_languageTicks << a;
@@ -572,10 +657,11 @@ void LibraryCheckPage::showCard(int list)
     c.show->setEnabled(!l.isEmpty());
     c.show->setToolTip(l.isEmpty() ? why : QString());
     if (c.main) {
-        const QString no = !l.isEmpty() && k != Kind::Twice ? whyNot() : why;     // (two files can be compared everywhere)
+        const QString no = !l.isEmpty() && k != Kind::Twice && k != Kind::Episodes ? whyNot() : why;     // (two files can be compared everywhere)
         c.main->setEnabled(no.isEmpty());
         c.main->setToolTip(no);
     }
+    if (c.one) c.one->setVisible(looked && !l.isEmpty());
     if (!checked) {
         set(QStringLiteral("–"), q("not checked yet"));
         return c.text->setSentence(cardAbout(k));
@@ -621,10 +707,11 @@ void LibraryCheckPage::showCard(int list)
         break;
     case Kind::Episodes: {
         set(big, QStringLiteral("%1 in %2").arg(things(list, n), core::fmt::countOf(l.size(), q("season"), q("seasons"))));
-        QList<Row> rows{{QStringLiteral("%1, %2: %3").arg(l.first().name, l.first().what, l.first().missing), {}}};
-        if (l.size() == 2) rows << Row{QStringLiteral("%1, %2: %3").arg(l.at(1).name, l.at(1).what, l.at(1).missing), {}};
-        else if (l.size() > 2) rows << Row{more(l.size() - 1, q(" season"), q(" seasons")), {}};
-        c.text->setRows(rows);
+        c.icon->setPixmap(icons::pixmap(q("tv"), dash::tone(QApplication::palette(), q("muted")), 24, devicePixelRatioF()));
+        c.name->setText(gapText(l.first()));
+        c.about->setText(aroundText(l.first()));
+        c.main->setToolTip(torrentsNote(l.first()));
+        c.text->setNote(torrentsNote(l.first()));
         break;
     }
     case Kind::Twice:
@@ -669,6 +756,11 @@ void LibraryCheckPage::showCard(int list)
 void LibraryCheckPage::cardMain(int list)
 {
     if (Kind(list) == Kind::Twice) return openCompare();
+    if (Kind(list) == Kind::Episodes) {
+        const Findings l = m_checker->found(Kind::Episodes);
+        if (!l.isEmpty()) searchTorrents(l.first(), m_card.value(list).main);
+        return;
+    }
     openList(list);
     doMain();
 }
@@ -732,6 +824,11 @@ void LibraryCheckPage::fillList()
         none = q("Nothing Is Ignored\nIgnore in a list puts something here.");
     } else {
         rows = m_checker->found(Kind(m_list));
+        for (Finding& f : rows) {
+            if (f.path.isEmpty() || !m_converts->isTaken(f.path)) continue;
+            f.cannot = m_converts->whyHeld({f.path});
+            f.what = m_taken.contains(QLatin1Char('+') + f.path) ? q("Is Being Converted") : m_taken.contains(QLatin1Char('=') + f.path) ? q("Waits to Be Exchanged") : q("Waits to Be Converted");
+        }
         none = !m_checker->isChecked() ? q("Nothing Has Been Checked Yet\nGo back and press Check Now.") : q("Nothing Left Here\n") + fineText(Kind(m_list));
     }
     l->setRows(rows, none);
@@ -742,6 +839,7 @@ void LibraryCheckPage::showPlace()
     m_stack->setCurrentIndex(m_place == Cards ? 0 : m_place == List ? 1 : 2);
     m_way->setVisible(m_place != Cards);
     m_top->setVisible(m_place != Compare);            // two files beside each other need the room
+    m_strip->setShown(m_place != Compare);
     if (m_place == Compare && m_servers->parentWidget() != m_way) m_wayRow->addWidget(m_servers);
     if (m_place != Compare && m_servers->parentWidget() != m_top) m_topRow->addWidget(m_servers);
     if (m_place != Cards) m_wayText->setText(listTitle(m_place == Compare ? int(Kind::Twice) : m_list));
@@ -929,7 +1027,7 @@ void LibraryCheckPage::showBottom()
                 break;
             }
             case Kind::Facts: {
-                const QString no = !none.isEmpty() ? none : !locked.isEmpty() ? locked : !m_jelly || m_jelly->state() != JellyfinClient::Ready ? q("Sign in on the Jellyfin page first.") : !m_jelly->isAdmin() ? q("Only an administrator of Jellyfin can do that.") : QString();
+                const QString no = !none.isEmpty() ? none : !locked.isEmpty() ? locked : !noJellyfin().isEmpty() ? noJellyfin() : !m_jelly->isAdmin() ? q("Only an administrator of Jellyfin can do that.") : QString();
                 button(m_main, n > 0 ? QStringLiteral("Look Up %1 Again…").arg(count) : q("Look Up Again…"), no, q("Asks Jellyfin what they are, and shows it first."));
                 break;
             }
@@ -940,9 +1038,23 @@ void LibraryCheckPage::showBottom()
                 button(m_main, n > 0 ? QStringLiteral("Move %1 to Trash…").arg(count) : q("Move to Trash…"), change, q("Shows every one of them first. They can be put back from the Trash."));
                 break;
             case Kind::Episodes:
+                button(m_main, q("Search Torrents…"), n == 0 ? none : n > 1 ? q("Choose one season alone.") : QString(), n == 1 ? torrentsNote(l.first()) : QString());
+                button(m_files, q("Show in Files"), n == 0 ? none : n > 1 ? q("Choose one of them alone.") : l.first().path.isEmpty() ? q("Only Jellyfin knows where it is.") : QString(), q("Opens its folder on the Files page."));
+                if (n == 1) text = torrentsNote(l.first());
+                break;
+            case Kind::Heavy: {
+                button(m_files, q("Show in Files"), n > 1 ? q("Choose one of them alone.") : n == 0 ? none : l.first().path.isEmpty() ? q("Only Jellyfin knows where it is.") : QString(), q("Opens its folder on the Files page."));
+                if (n > 0 && std::all_of(l.cbegin(), l.cend(), onlyPictures)) {
+                    button(m_main, n > 1 ? QStringLiteral("Find Subtitles for %1…").arg(count) : q("Find Subtitles…"), !change.isEmpty() ? change : noSearch(), q("Their subtitles are pictures, which can't be converted. With others as text beside them, every device can show them."));
+                    break;
+                }
+                const int can = int(std::count_if(l.cbegin(), l.cend(), [](const Finding& f) { return f.cannot.isEmpty() && !f.path.isEmpty(); }));
+                button(m_main, can > 1 ? QStringLiteral("Convert %1…").arg(core::fmt::count(can)) : q("Convert…"), !change.isEmpty() ? change : can > 0 ? QString() : l.first().path.isEmpty() ? q("Only Jellyfin knows where it is.") : l.first().cannot,
+                       q("Shows the file as it is now and as it will be, and how long it takes."));
+                break;
+            }
             case Kind::Subtitles:
-            case Kind::Heavy:
-                m_main->hide();
+                button(m_main, n > 1 ? QStringLiteral("Find Subtitles for %1…").arg(count) : q("Find Subtitles…"), !change.isEmpty() ? change : noSearch(), q("Shows what Jellyfin's search finds. Nothing is downloaded before you say so."));
                 button(m_files, q("Show in Files"), n == 0 ? none : n > 1 ? q("Choose one of them alone.") : l.first().path.isEmpty() ? q("Only Jellyfin knows where it is.") : QString(), q("Opens its folder on the Files page."));
                 break;
             }
@@ -985,8 +1097,10 @@ QString LibraryCheckPage::statusText() const
     case LibraryChecker::RenamingBack: return QStringLiteral("● Renaming");
     case LibraryChecker::Searching:
     case LibraryChecker::LookingUp: return QStringLiteral("● Looking Up");
+    case LibraryChecker::Fetching: return QStringLiteral("● Getting Subtitles");
     case LibraryChecker::Idle: break;
     }
+    if (m_converts->active() > 0) return QStringLiteral("● Converting");
     if (!m_checker->isChecked()) return QStringLiteral("● Not Checked Yet");
     const int n = m_checker->attention();
     return n == 0 ? QStringLiteral("● All Fine") : n == 1 ? QStringLiteral("● 1 Needs Attention") : QStringLiteral("● %1 Need Attention").arg(core::fmt::count(n));
@@ -994,14 +1108,16 @@ QString LibraryCheckPage::statusText() const
 
 QString LibraryCheckPage::statusTone() const
 {
-    if (m_connecting || m_checker->isBusy()) return q("busy");
+    if (m_connecting || m_checker->isBusy() || m_converts->active() > 0) return q("busy");
     return !m_checker->isChecked() ? q("idle") : m_checker->attention() > 0 ? q("warn") : q("ok");
 }
 
 QList<Page::Doing> LibraryCheckPage::doing() const
 {
-    if (!m_checker->isBusy()) return {};
-    return {Doing{title(), m_checker->doing(), m_checker->share(), 0}};
+    QList<Doing> l;
+    if (m_checker->isBusy()) l << Doing{title(), m_checker->doing(), m_checker->share(), 0};
+    if (const core::convert::State* x = m_converts->current()) l << Doing{q("Convert"), x->job.title, x->share(), 0};
+    return l;
 }
 
 void LibraryCheckPage::log(const QString& text, bool detailed)
@@ -1017,6 +1133,8 @@ void LibraryCheckPage::applyLook()
     const QColor ink = QApplication::palette().color(QPalette::ButtonText);
     m_back->setIcon(icons::icon(q("back"), ink, 16));
     m_compare->refresh();
+    showCard(int(Kind::Episodes));                                        // (its picture)
+    m_strip->refresh();
     for (FindingsList* l : std::as_const(m_lists)) l->table()->viewport()->update();
 }
 
@@ -1054,6 +1172,7 @@ std::optional<Page::Unfinished> LibraryCheckPage::unfinished()
     case LibraryChecker::Restoring: return Unfinished{q("Quit while files are being put back?"), q("What isn't back yet stays in the Trash."), q("Quit Anyway")};
     case LibraryChecker::Renaming:
     case LibraryChecker::RenamingBack: return Unfinished{q("Stop renaming and quit?"), q("Files that have their new name keep it. The other ones stay as they are.")};
+    case LibraryChecker::Fetching: return Unfinished{q("Stop getting subtitles and quit?"), q("What was saved stays beside the films.")};
     default: return std::nullopt;
     }
 }
@@ -1127,6 +1246,7 @@ void LibraryCheckPage::connected(bool ok, const QString& error, const core::SshP
         m_error = wasCancelled(error) || m_asksSecret || m_firstTime ? QString() : error;
     }
     m_connectedHere = ok;
+    if (ok) m_converts->open(p.name);                     // what goes on there since the last time
     if (ok && (!m_s.checkConnects || m_s.checkServer != p.name)) {
         m_s.checkConnects = true;
         m_s.checkServer = p.name;
@@ -1144,6 +1264,7 @@ void LibraryCheckPage::disconnectNow()
     m_firstTime = m_asksSecret = m_connectedHere = false;
     m_error.clear();
     m_checker->stop();
+    m_converts->close();                                  // (it goes on there)
     m_conn->stop();
     m_conn->close();
     if (m_s.checkConnects) {
@@ -1235,6 +1356,30 @@ void LibraryCheckPage::showSampleForScreenshot(const QString& place)
     if (place == QLatin1String("rename")) {
         openList(int(Kind::Names));
         showRenames(m_lists.value(int(Kind::Names))->model()->ticked(), librarychecksample::files());
+    }
+    m_converts->show(m_checker->server(), place == QLatin1String("converting") ? librarychecksample::conversions() : QList<core::convert::State>());
+    if (place == QLatin1String("convert") || place == QLatin1String("convertall")) {
+        openList(int(Kind::Heavy));
+        Findings l;
+        QList<core::convert::Probe> probes;
+        for (const Finding& f : m_checker->found(Kind::Heavy))
+            if (place == QLatin1String("convertall") || f.name == QLatin1String("House on Haunted Hill")) {
+                l << f;
+                probes << librarychecksample::probe(f);
+            }
+        auto* d = new ConvertDialog(*m_converts, nullptr, m_s, l, this);
+        d->showSample(librarychecksample::host(), probes, 2.1);
+        d->open();
+    }
+    if (place == QLatin1String("findsubtitles") || place == QLatin1String("findall")) {
+        openList(int(Kind::Subtitles));
+        const Findings all = m_checker->found(Kind::Subtitles);
+        const Findings l = all.first(qMin(all.size(), place == QLatin1String("findall") ? qsizetype(4) : qsizetype(1)));
+        auto* d = new SubtitlesDialog(*m_checker, m_s, l, this);
+        QList<QJsonArray> hits;
+        for (const Finding& f : l) hits << librarychecksample::subtitles(f);
+        d->showSample(hits, 23.976);
+        d->open();
     }
     if (place == QLatin1String("trash")) {
         openList(int(Kind::LeftOver));

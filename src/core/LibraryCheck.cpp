@@ -4,12 +4,17 @@
 #include "Ssh.h"
 #include "Unfinished.h"
 
+#include <QByteArrayView>
+#include <QDateTime>
+#include <QHash>
 #include <QJsonArray>
+#include <QJsonValue>
 #include <QRegularExpression>
 
 #include <algorithm>
 #include <map>
 #include <optional>
+#include <utility>
 
 namespace core::check {
 
@@ -18,6 +23,9 @@ namespace {
 QString q(const char* s) { return QString::fromLatin1(s); }
 
 bool isYear(QStringView t) { return t.size() == 4 && (t.startsWith(QLatin1String("19")) || t.startsWith(QLatin1String("20"))) && t.at(2).isDigit() && t.at(3).isDigit(); }
+
+// "No English, German or French"
+QString missingText(const QStringList& l) { return l.size() == 1 ? QStringLiteral("No %1").arg(l.first()) : QStringLiteral("No %1 or %2").arg(l.mid(0, l.size() - 1).join(q(", ")), l.last()); }
 
 QStringView nameOf(const QString& path) { return QStringView(path).mid(path.lastIndexOf(QLatin1Char('/')) + 1); }
 QString parentOf(const QString& path) { return path.left(qMax(qsizetype(0), path.lastIndexOf(QLatin1Char('/')))); }
@@ -673,6 +681,7 @@ private:
                 f.itemType = s.item.isEmpty() ? QString() : q("Series");
                 f.count = int(gone.size());
                 f.missing = numbersText(gone);
+                f.last = most;
                 f.why = QStringLiteral("Season %1 has %2, up to episode %3.").arg(number).arg(fmt::countOf(n.there.size(), q("episode"), q("episodes"))).arg(most);
                 Finding inside = f;
                 inside.path += q("/-");                    // the folder shown is the show's own
@@ -956,7 +965,7 @@ private:
             if (none.isEmpty() || (m_in.onlyForeign && heard)) continue;
             Finding f = of(Kind::Subtitles, m);
             f.size = m.versions.first().size > 0 ? m.versions.first().size : -1;
-            f.what = none.size() == 1 ? QStringLiteral("No %1").arg(none.first()) : QStringLiteral("No %1 or %2").arg(none.mid(0, none.size() - 1).join(q(", ")), none.last());
+            f.what = missingText(none);
             QStringList has(subtitles.cbegin(), subtitles.cend());
             has.sort();
             f.why = has.isEmpty() ? q("It has no subtitles at all.") : QStringLiteral("It has subtitles in %1.").arg(has.join(q(", ")));
@@ -1251,6 +1260,69 @@ QString numbersText(QList<int> n)
     return l.join(q(", ")) + q(" and ") + last;
 }
 
+QList<int> numbersIn(const QString& text)
+{
+    QList<int> l;
+    static const QRegularExpression re(q("(\\d+)(?: to (\\d+))?"));
+    for (auto i = re.globalMatch(text); i.hasNext();) {
+        const auto m = i.next();
+        const int from = m.captured(1).toInt(), to = m.captured(2).isEmpty() ? from : m.captured(2).toInt();
+        for (int n = from; n <= to && l.size() < 10000; ++n) l << n;
+    }
+    return l;
+}
+
+QString gapText(const Finding& f)
+{
+    return QStringLiteral("%1, %2, %3 %4").arg(f.name, f.what, numbersIn(f.missing).size() == 1 ? q("Episode") : q("Episodes"), f.missing);
+}
+
+QString aroundText(const Finding& f)
+{
+    const QList<int> gone = numbersIn(f.missing);
+    if (gone.size() != 1 || f.last <= 0) return f.why.endsWith(QLatin1Char('.')) ? f.why.chopped(1) : f.why;
+    const int e = gone.first(), before = e - 1 >= 1 && e - 1 <= f.last ? e - 1 : 0, after = e + 1 <= f.last ? e + 1 : 0;
+    if (before && after) return QStringLiteral("Episodes %1 and %2 are there, this one isn't").arg(before).arg(after);
+    if (before || after) return QStringLiteral("Episode %1 is there, this one isn't").arg(qMax(before, after));
+    return QStringLiteral("The season goes up to episode %1, this one isn't there").arg(f.last);
+}
+
+QString searchWords(const Finding& f, int episode)
+{
+    // As such files are named: small letters without signs. "Grey's Anatomy (2005)": "greys anatomy".
+    QStringView title = f.name;
+    titleYear(title, &title);
+    QString plain;
+    for (const QChar c : title.toString().normalized(QString::NormalizationForm_D)) {
+        if (c.category() == QChar::Mark_NonSpacing || c == QLatin1Char('\'') || c == QChar(0x2019) || c == QLatin1Char('.')) continue;
+        if (c == QLatin1Char('&')) plain += q(" and ");
+        else plain += c.isLetterOrNumber() ? c.toLower() : QLatin1Char(' ');
+    }
+    const int season = f.what.section(QLatin1Char(' '), 1).toInt();
+    plain = plain.normalized(QString::NormalizationForm_C).simplified() + QStringLiteral(" s%1").arg(season, 2, 10, QLatin1Char('0'));
+    return episode > 0 ? plain + QStringLiteral("e%1").arg(episode, 2, 10, QLatin1Char('0')) : plain;
+}
+
+bool playsVideo(const jelly::Stream& v) { return easyVideo(v); }
+bool playsSound(const QString& codec) { return easySound(codec); }
+
+QStringList languagesOf(const Finding& f)
+{
+    if (f.kind != Kind::Subtitles || !f.what.startsWith(q("No "))) return {};
+    QString s = f.what.mid(3);
+    return s.replace(q(" or "), q(", ")).split(q(", "), Qt::SkipEmptyParts);
+}
+
+Finding without(const Finding& f, const QString& language)
+{
+    Finding r = f;
+    QStringList l = languagesOf(f);
+    l.removeAll(language);
+    r.what = l.isEmpty() ? QString() : missingText(l);
+    r.why = QStringLiteral("It has subtitles in %1.").arg(language);
+    return r;
+}
+
 QString heavyText(const Version& v)
 {
     if (const jelly::Stream* s = v.video(); s && !s->codec.isEmpty() && !easyVideo(*s)) {
@@ -1264,7 +1336,7 @@ QString heavyText(const Version& v)
     for (const jelly::Stream& s : v.streams) {
         if (s.type != QLatin1String("Audio")) continue;
         sound = true;
-        if (easySound(s.codec)) easy = true;              // another one that plays: Jellyfin takes that one
+        if (playsSound(s.codec)) easy = true;              // another one that plays: Jellyfin takes that one
         else if (!hard) hard = &s;
     }
     if (sound && !easy && hard) {
@@ -1648,6 +1720,7 @@ QJsonObject Finding::toJson() const
     text("type", itemType);
     text("cannot", cannot);
     text("missing", missing);
+    if (last > 0) o[q("last")] = last;
     if (!poster.isNull()) o.insert(q("poster"), QJsonObject{{q("item"), poster.item}, {q("kind"), poster.kind}, {q("tag"), poster.tag}});
     if (year > 0) o.insert(q("year"), year);
     if (isDir) o.insert(q("dir"), true);
@@ -1683,6 +1756,7 @@ Finding Finding::fromJson(const QJsonObject& o)
     f.itemType = o.value(q("type")).toString();
     f.cannot = o.value(q("cannot")).toString();
     f.missing = o.value(q("missing")).toString();
+    f.last = o.value(q("last")).toInt();
     const QJsonObject picture = o.value(q("poster")).toObject();
     f.poster = {picture.value(q("item")).toString(), picture.value(q("kind")).toString(), picture.value(q("tag")).toString()};
     f.year = o.value(q("year")).toInt();

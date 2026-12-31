@@ -355,7 +355,9 @@ QString trashCommand(const QStringList& paths, bool copying)
         "LC_ALL=C; export LC_ALL; k_copying=%1; k_left=; k_i=; k_f=; k_home=\"$HOME/.local/share/Trash\"; k_all=$(k_mounts); k_nl='\n'; "
         // the .trashinfo of an item that didn't come
         "k_drop() { [ -z \"$k_i\" ] || [ -e \"$k_f\" ] || [ -L \"$k_f\" ] || rm -f -- \"$k_i\"; k_i=; }; "
-        "trap 'k_clean; k_drop; exit 143' TERM INT HUP; "
+        // stopped just after an item came there: it is said, or Undo would leave that one behind
+        "k_late() { [ -z \"$k_i\" ] || [ -e \"$k_p\" ] || [ -L \"$k_p\" ] || { [ ! -e \"$k_f\" ] && [ ! -L \"$k_f\" ]; } || printf 'MOVED\\t%s\\t%s\\t%s\\n' \"$n\" \"$k_t\" \"$k_p\"; }; "
+        "trap 'k_clean; k_late; k_drop; exit 143' TERM INT HUP; "
         "k_enc() { printf '%s' \"$1\" | od -An -v -tx1 | awk 'BEGIN { for (i = 33; i < 127; ++i) c[sprintf(\"%02x\", i)] = sprintf(\"%c\", i) } "
         "{ for (i = 1; i <= NF; ++i) printf \"%s\", (($i in c) && c[$i] ~ /[A-Za-z0-9._~\\/-]/ ? c[$i] : \"%\" toupper($i)) }'; }; "
         // A Trash at a drive's top is only used if it is this user's (or the drive's owner's: drives without owners, as
@@ -410,6 +412,7 @@ Trashed parseTrashed(const QString& output)
             i.name = line.section(QLatin1Char('\t'), 1, 1);
             i.trashDir = line.section(QLatin1Char('\t'), 2, 2);
             i.originalPath = line.section(QLatin1Char('\t'), 3);
+            if (!t.moved.isEmpty() && t.moved.last().name == i.name && t.moved.last().trashDir == i.trashDir) continue;   // (stopped right after it was said)
             t.moved << i;
         } else if (line.startsWith(QLatin1String("NOTRASH\t"))) {
             t.stayed << line.section(QLatin1Char('\t'), 2);
