@@ -174,7 +174,6 @@ VpnPage::VpnPage(Settings& s, QWidget* parent)
     m_menu->addAction(q("&Add a VPN…"), this, [this] { addVpn(); });
     m_menu->addSeparator();
     m_menu->addAction(q("C&ustomize Cards"), this, [this] { if (m_customize->isEnabled()) m_customize->click(); });
-    m_menu->addAction(q("Reset &Layout"), this, [this] { board()->grid()->reset(); });
     connect(m_menu, &QMenu::aboutToShow, this, [this] {
         const QList<QAction*> a = m_menu->actions();
         const VpnClient* c = client(chosen());
@@ -199,7 +198,6 @@ VpnPage::VpnPage(Settings& s, QWidget* parent)
         const QString none = QStringLiteral("There are no cards here until %1 is installed.").arg(name);
         a.at(7)->setText(on ? q("Done C&ustomizing") : q("C&ustomize Cards"));
         menus::setAvailable(a.at(7), any, none);
-        menus::setAvailable(a.at(8), any && (!cards || !cards->grid()->isUsual()), !any ? none : q("The cards are as they were at the start."));
     });
     menus::releaseOnHide(m_menu);
 

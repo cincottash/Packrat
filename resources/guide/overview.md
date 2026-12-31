@@ -18,8 +18,8 @@ Click **Customize**. The list at the right has every card: tick the ones you wan
 ### Put them in place
 Drag a card by its top, where the pointer turns into a hand. Pull its lower right corner to make it larger or smaller. The others make room.
 ### Lock them
-The padlock on a card keeps it where it is. **Lock Cards** at the top locks them all. **Reset Layout** beside it puts every card back in its first place; **Undo** brings yours back.
-tip: **Reset Layout** puts the page back to how it was at the start.
+The padlock on a card keeps it where it is. **Lock Cards** at the top locks them all.
+tip: **Reset Layout**, beside Lock Cards on every page with cards, puts the page back to how it was at the start. **Undo** brings yours back.
 
 ## What Some Cards Need
 **Temperature** and **Graphics** show what the server itself can tell. Without a sensor or a driver for it, they say so.

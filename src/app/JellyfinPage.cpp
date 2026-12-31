@@ -617,10 +617,6 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_menu->addSeparator();
     m_menu->addAction(q("&Open in Browser"), this, [this] { if (m_c->isSignedIn()) m_browser->click(); });
     m_menu->addAction(q("C&ustomize Cards"), this, [this] { if (shown()) m_customize->click(); });
-    m_menu->addAction(q("Reset &Layout"), this, [this] {
-        DashGrid* g = shown() ? shown()->board()->grid() : m_signIn->board()->grid();
-        if (!g->isLocked()) g->reset();
-    });
     m_menu->addSeparator();
     m_menu->addAction(q("&Scan All Libraries"), this, &JellyfinPage::scanAll);
     m_menu->addSeparator();
@@ -629,7 +625,6 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
         const QList<QAction*> a = m_menu->actions();
         const JellyPlace* p = shown();
         const QString in = q("Sign in first.");
-        const DashGrid* g = p ? p->board()->grid() : m_signIn->board()->grid();
         menus::setAvailable(a.at(0), m_c->isSignedIn(), in);
         menus::setAvailable(a.at(2), canGoBack(), q("This is where you began."));
         menus::setAvailable(a.at(3), canGoForward(), q("There is nothing to go forward to."));
@@ -638,9 +633,8 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
         menus::setAvailable(a.at(7), m_c->isSignedIn(), in);
         menus::setAvailable(a.at(8), p, in);
         a.at(8)->setText(p && p->board()->customizing() ? q("Done C&ustomizing") : q("C&ustomize Cards"));
-        menus::setAvailable(a.at(9), !g->isUsual() && !g->isLocked(), g->isLocked() ? q("The cards are locked: Lock Cards is on, at the top right.") : q("The cards are as they were at the start."));
-        menus::setAvailable(a.at(11), m_c->state() == P::Ready && m_c->isAdmin(), m_c->state() == P::Ready ? q("Only administrators can do that.") : in);
-        menus::setAvailable(a.at(13), m_c->isSignedIn(), q("Nobody is signed in."));
+        menus::setAvailable(a.at(10), m_c->state() == P::Ready && m_c->isAdmin(), m_c->state() == P::Ready ? q("Only administrators can do that.") : in);
+        menus::setAvailable(a.at(12), m_c->isSignedIn(), q("Nobody is signed in."));
     });
     menus::releaseOnHide(m_menu);
 
@@ -1185,11 +1179,6 @@ QMenu* JellyfinPage::moreMenu()
     jellyparts::add(m, q("Restart &Jellyfin…"), admin, [this] { askRestart(); });
     jellyparts::add(m, q("Shut &Down Jellyfin…"), admin, [this, ask] {
         ask(q("Shut Down Jellyfin"), q("Nobody can watch until Jellyfin is started again on the server itself. In Docker it starts again by itself when its restart policy says so."), q("Shut Down"), [this](P::Done done) { m_c->shutDown(done); });
-    });
-    m->addSeparator();
-    const JellyPlace* p = shown();
-    jellyparts::add(m, q("Reset &Layout"), !p ? q("There are no cards right now.") : p->board()->grid()->isLocked() ? q("The cards are locked: Lock Cards is on, at the top right.") : p->board()->grid()->isUsual() ? q("The cards are as they were at the start.") : QString(), [this] {
-        if (JellyPlace* now = shown()) now->board()->grid()->reset();
     });
     m->addSeparator();
     m->addAction(q("Sign &Out"), this, &JellyfinPage::signOut);

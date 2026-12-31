@@ -742,8 +742,10 @@ Cards::Kept Cards::kept() const
         if (!isOpen(it.key())) k.folded << it.key();
         if (isCardLocked(it.key())) k.locked << it.key();
     }
-    if (m_leftOrder) k.left = *m_leftOrder;
-    if (m_rightOrder) k.right = *m_rightOrder;
+    if (m_mover) {
+        k.left = m_mover->order(QStringLiteral("left"));
+        k.right = m_mover->order(QStringLiteral("right"));
+    }
     k.side = m_s.panelWidth(m_page, 0);
     k.main = m_s.panelWidth(m_page + QStringLiteral("/right"), 0);
     return k;
@@ -753,8 +755,9 @@ void Cards::take(const Kept& k)
 {
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) setCardLocked(it.key(), false, false);   // (a locked one stays where it is)
     if (m_mover) m_mover->applyOrders({{QStringLiteral("left"), k.left}, {QStringLiteral("right"), k.right}});
-    if (m_leftOrder) *m_leftOrder = k.left;
-    if (m_rightOrder) *m_rightOrder = k.right;
+    const bool usual = k.left == m_usualLeft && k.right == m_usualRight;     // (that isn't written down)
+    if (m_leftOrder) *m_leftOrder = usual ? QStringList() : k.left;
+    if (m_rightOrder) *m_rightOrder = usual ? QStringList() : k.right;
     for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) {
         setOpen(it.key(), !k.folded.contains(it.key()), false);
         setCardLocked(it.key(), k.locked.contains(it.key()), false);
