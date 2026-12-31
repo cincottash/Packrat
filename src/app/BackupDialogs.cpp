@@ -364,7 +364,7 @@ std::optional<NewPassword> newPassword(QWidget* parent, bool another)
     QFormLayout* f = d.form();
     auto *one = new QLineEdit, *two = new QLineEdit;
     for (QLineEdit* e : {one, two}) e->setEchoMode(QLineEdit::Password);
-    const QString least = q("At least 8 letters. A few words are easy to remember and hard to guess.");
+    const QString least = q("At least 8 characters. A few words are easy to remember and hard to guess.");
     QLabel* under = d.row(f, q("Password"), one, least);
     QLabel* again = d.row(f, q("Repeat"), two);
     auto* keep = new QCheckBox(q("Keep It in %1").arg(secrets::where()));
@@ -375,9 +375,9 @@ std::optional<NewPassword> newPassword(QWidget* parent, bool another)
     const auto check = [&] {
         const QString a = one->text(), b = two->text();
         const bool small = a.size() < 8, other = a != b;
-        AskDialog::setHint(under, !a.isEmpty() && small && !b.isEmpty() ? q("That is too short: at least 8 letters.") : least, !a.isEmpty() && small && !b.isEmpty());
+        AskDialog::setHint(under, !a.isEmpty() && small && !b.isEmpty() ? q("That is too short: at least 8 characters.") : least, !a.isEmpty() && small && !b.isEmpty());
         AskDialog::setHint(again, !b.isEmpty() && other && !a.startsWith(b) ? q("The two aren't the same.") : QString(), !b.isEmpty() && other && !a.startsWith(b));
-        d.setReady(!small && !other, small ? q("Type a password of at least 8 letters first.") : b.isEmpty() ? q("Type it a second time first.") : q("The two aren't the same."));
+        d.setReady(!small && !other, small ? q("Type a password of at least 8 characters first.") : b.isEmpty() ? q("Type it a second time first.") : q("The two aren't the same."));
     };
     QObject::connect(one, &QLineEdit::textChanged, &d, check);
     QObject::connect(two, &QLineEdit::textChanged, &d, check);

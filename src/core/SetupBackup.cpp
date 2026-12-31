@@ -604,6 +604,14 @@ bool isDue(const When& w, const QDateTime& since, const QDateTime& last, const Q
 
 // ---- One against another ----
 
+QString Against::chosenText() const
+{
+    QStringList l;
+    if (more) l << fmt::countOf(more, q("more file"), q("more files"));
+    if (fewer) l << fmt::countOf(fewer, q("file fewer"), q("files fewer"));
+    return l.join(q(", "));
+}
+
 QString Against::text() const
 {
     QStringList l;
@@ -611,7 +619,9 @@ QString Against::text() const
     if (added) l << q("%1 new").arg(fmt::count(added));
     if (gone) l << q("%1 gone").arg(fmt::count(gone));
     if (unknown) l << q("%1 can't be read").arg(fmt::count(unknown));
-    if (l.isEmpty()) return same ? q("Nothing changed") : q("No files to compare");
+    const QString chosen = chosenText();
+    if (l.isEmpty()) return (same ? q("Nothing changed") : q("No files to compare")) + (chosen.isEmpty() ? QString() : q(", ") + chosen);
+    if (!chosen.isEmpty()) l << chosen;
     if (same) l << q("%1 the same").arg(fmt::count(same));
     return l.join(q(", "));
 }
@@ -619,8 +629,9 @@ QString Against::text() const
 QString Against::shortText() const
 {
     const int kinds = (changed > 0) + (added > 0) + (gone > 0) + (unknown > 0);
-    if (kinds == 0) return q("Nothing changed");
-    if (kinds == 1) {
+    const QString chosen = chosenText();
+    if (kinds == 0) return q("Nothing changed") + (chosen.isEmpty() ? QString() : q(", ") + chosen);
+    if (kinds == 1 && chosen.isEmpty()) {
         const int n = changed + added + gone + unknown;
         return fmt::countOf(n, q("file"), q("files")) + (changed ? q(" changed") : added ? q(" new") : gone ? q(" gone") : q(" not readable"));
     }
@@ -629,6 +640,7 @@ QString Against::shortText() const
     if (gone) l << q("%1 gone").arg(fmt::count(gone));
     if (changed) l << q("%1 changed").arg(fmt::count(changed));
     if (unknown) l << q("%1 not readable").arg(fmt::count(unknown));
+    if (!chosen.isEmpty()) l << chosen;
     return l.join(q(", "));
 }
 
@@ -660,11 +672,16 @@ Against compare(const Manifest& then, const Manifest& now)
         } else if (now.parts.contains(f.part) && (!then.extra.contains(f.path) || now.extra.contains(f.path))) {
             p.state = State::Gone;
             gone << p;
+        } else if (now.parts.contains(f.part)) {
+            ++a.fewer;                                       // it isn't asked for any more
         }
     }
     for (const File& f : now.files) {
         if (!counts(f) || before.contains(f.path) || !then.parts.contains(f.part) || missedIn(then, f)) continue;
-        if (now.extra.contains(f.path) && !then.extra.contains(f.path)) continue;
+        if (now.extra.contains(f.path) && !then.extra.contains(f.path)) {
+            ++a.more;
+            continue;
+        }
         Pair p;
         p.now = f;
         p.state = State::New;

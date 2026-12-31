@@ -101,7 +101,7 @@ void PartRow::paintEvent(QPaintEvent*)
     const QFontMetrics fm(font()), sm(small());
     const int top = (height() - fm.height() - sm.height()) / 2;
     const QPalette::ColorGroup group = isEnabled() ? QPalette::Active : QPalette::Disabled;
-    QColor ink = palette().color(group, QPalette::WindowText), quiet = m_look ? dash::tone(palette(), q("warn")) : palette().color(QPalette::PlaceholderText);
+    QColor ink = palette().color(group, QPalette::WindowText), quiet = m_look ? dash::tone(palette(), q("warn")) : palette().color(QPalette::Active, QPalette::PlaceholderText);    // (the reason is read when it is grey)
     p.setPen(ink);
     p.setFont(font());
     const QString name = fm.elidedText(text(), Qt::ElideRight, room);
@@ -124,7 +124,7 @@ void ToneCell::paintCell(QPainter* p, const QStyleOptionViewItem& o, const QMode
     if (icon.isEmpty() && tone.isEmpty()) return HoverDelegate::paintCell(p, o, i);
     QStyleOptionViewItem opt(o);
     initStyleOption(&opt, i);
-    const QColor ink = dash::tone(o.palette, tone);
+    const QColor ink = onChosen(dash::tone(o.palette, tone), o.state & QStyle::State_Selected);
     if (icon.isEmpty()) {
         for (const QPalette::ColorRole role : {QPalette::Text, QPalette::HighlightedText})
             for (const QPalette::ColorGroup g : {QPalette::Active, QPalette::Inactive}) opt.palette.setColor(g, role, ink);

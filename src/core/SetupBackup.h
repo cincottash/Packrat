@@ -154,8 +154,10 @@ struct Pair {
 struct Against {
     QList<Pair> files;                                       // what's different, the changed ones first; then the same ones
     int changed = 0, added = 0, gone = 0, same = 0, unknown = 0;
+    int more = 0, fewer = 0;                                 // files that were chosen for one of them only: no change on the server
     bool nothing() const { return changed + added + gone + unknown == 0; }
     QString text() const;                                    // "2 changed, 1 new, 1 gone, 38 the same"
+    QString chosenText() const;                              // "1 more file", "2 files fewer"
     QString shortText() const;                               // "2 files changed", "1 new, 4 changed", "Nothing changed"
 };
 // Only the server's own files, and only what both were asked for: a part that was added later isn't "new".
