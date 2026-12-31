@@ -455,7 +455,7 @@ void GoBox::gather()
     m_index.clear();
     m_index.reserve(int(m_entries.size()));
     for (const GoEntry& e : std::as_const(m_entries))
-        m_index.add({e.group, e.title, e.also, e.detail, std::max(e.likely, lately.value(e.id)), !e.whyNot.isEmpty(), e.chief});
+        m_index.add({e.group, e.title, e.also, e.detail, std::max(e.likely, lately.value(e.id, -1)), !e.whyNot.isEmpty(), e.chief});
 }
 
 void GoBox::open()

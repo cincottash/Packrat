@@ -305,7 +305,7 @@ int Index::add(const Name& n)
     r.letters |= put(spelled.isEmpty() ? n.also : n.also + QLatin1Char(' ') + spelled, &r.also, &r.alsoSize);
     r.more = put(n.detail, &r.detail, &r.detailSize);
     r.group = n.group;
-    r.likely = std::clamp(n.likely, 0, 99);
+    r.likely = std::clamp(n.likely, -1, 99);
     r.off = n.off;
     r.chief = n.chief;
     m_rows.push_back(r);
@@ -374,7 +374,7 @@ QList<Group> Index::find(const QString& typed, int most, int alone, int only) co
         s.score = s.score * 16 + (r.off ? std::max(0, fit - 1) : r.chief && fit >= Inside ? std::min(int(Whole), fit + 1) : fit);
         s.score = s.score * 2 + (r.off ? 0 : 1);
         s.score = s.score * 512 + std::min(511, sum * 8 / int(words.size()) + (r.chief && fit < Whole ? 8 : 0));
-        s.score = s.score * 100 + r.likely;
+        s.score = s.score * 100 + std::max(0, r.likely);
         s.score = s.score * 512 + (511 - std::min<int>(511, r.titleSize));   // the shorter name is the likelier one
         found[g].push_back(s);
         if (fit >= Inside) ++good;
