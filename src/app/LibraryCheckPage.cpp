@@ -506,7 +506,7 @@ void LibraryCheckPage::addCard(int list, const QRect& usual)
         if (list == int(Kind::Episodes)) {
             c.one = new QWidget;
             auto* h = new QHBoxLayout(c.one);
-            h->setContentsMargins(0, 2, 0, 0);
+            h->setContentsMargins(0, 2, 0, 4);
             h->setSpacing(10);
             c.icon = new QLabel;
             c.name = new ElideLabel;
@@ -520,7 +520,6 @@ void LibraryCheckPage::addCard(int list, const QRect& usual)
             h->addWidget(c.icon);
             h->addLayout(two, 1);
             l->addWidget(c.one);
-            l->addSpacing(4);
         }
         l->addWidget(c.text, 1);
         auto* row = new WrapRow(8);
@@ -692,7 +691,9 @@ void LibraryCheckPage::showCard(int list)
     const auto pairs = [&] {
         if (names.size() < 3) return QList<Row>{{names.join(q(", ")), {}}};
         if (names.size() <= 4 && k == Kind::Twice) return QList<Row>{{names.mid(0, 2).join(q(", ")), {}}, {names.mid(2).join(q(", ")), {}}};
-        return QList<Row>{{names.mid(0, 2).join(q(", ")), {}}, {more(names.size() - 2, {}, {}), {}}};
+        // (counted as titles above: the episodes of a show are one name here)
+        const bool fewer = names.size() < l.size();
+        return QList<Row>{{names.mid(0, 2).join(q(", ")), {}}, {more(names.size() - 2, fewer ? q(" film or show") : QString(), fewer ? q(" films and shows") : QString()), {}}};
     };
     const QString big = core::fmt::count(n);
     qint64 size = 0;
@@ -1021,6 +1022,8 @@ void LibraryCheckPage::showBottom()
         } else {
             const QString change = !none.isEmpty() ? none : locked;
             button(m_second, q("Ignore"), none.isEmpty() && busy ? locked : none, n == 1 ? q("It isn't counted and not offered any more. Ignored has it.") : QStringLiteral("These %1 aren't counted and not offered any more. Ignored has them.").arg(count));
+            if (Kind(m_list) != Kind::Twice)
+                button(m_files, q("Show in Files"), n == 0 ? none : n > 1 ? q("Choose one of them alone.") : l.first().path.isEmpty() ? q("Only Jellyfin knows where it is.") : QString(), q("Opens its folder on the Files page."));
             switch (Kind(m_list)) {
             case Kind::Names: {
                 const int can = int(std::count_if(l.cbegin(), l.cend(), [](const Finding& f) { return !newName(f).isEmpty(); }));
@@ -1040,11 +1043,9 @@ void LibraryCheckPage::showBottom()
                 break;
             case Kind::Episodes:
                 button(m_main, q("Search Torrents…"), n == 0 ? none : n > 1 ? q("Choose one season alone.") : QString(), n == 1 ? torrentsNote(l.first()) : QString());
-                button(m_files, q("Show in Files"), n == 0 ? none : n > 1 ? q("Choose one of them alone.") : l.first().path.isEmpty() ? q("Only Jellyfin knows where it is.") : QString(), q("Opens its folder on the Files page."));
                 if (n == 1) text = torrentsNote(l.first());
                 break;
             case Kind::Heavy: {
-                button(m_files, q("Show in Files"), n > 1 ? q("Choose one of them alone.") : n == 0 ? none : l.first().path.isEmpty() ? q("Only Jellyfin knows where it is.") : QString(), q("Opens its folder on the Files page."));
                 if (n > 0 && std::all_of(l.cbegin(), l.cend(), onlyPictures)) {
                     button(m_main, n > 1 ? QStringLiteral("Find Subtitles for %1…").arg(count) : q("Find Subtitles…"), !change.isEmpty() ? change : noSearch(), q("Their subtitles are pictures, which can't be converted. With others as text beside them, every device can show them."));
                     break;
@@ -1056,7 +1057,6 @@ void LibraryCheckPage::showBottom()
             }
             case Kind::Subtitles:
                 button(m_main, n > 1 ? QStringLiteral("Find Subtitles for %1…").arg(count) : q("Find Subtitles…"), !change.isEmpty() ? change : noSearch(), q("Shows what Jellyfin's search finds. Nothing is downloaded before you say so."));
-                button(m_files, q("Show in Files"), n == 0 ? none : n > 1 ? q("Choose one of them alone.") : l.first().path.isEmpty() ? q("Only Jellyfin knows where it is.") : QString(), q("Opens its folder on the Files page."));
                 break;
             }
         }

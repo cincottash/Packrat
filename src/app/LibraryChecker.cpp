@@ -907,9 +907,35 @@ void LibraryChecker::tellJellyfin()
     if (m_jelly && m_jelly->state() == JellyfinClient::Ready && m_jelly->isAdmin()) m_jelly->change("POST", q("/Library/Refresh"), {}, {}, {}, {});
 }
 
-void LibraryChecker::converted(const QString& path, const QString& now)
+void LibraryChecker::converted(const QString& path, const QString& now, qint64 size)
 {
     m_report.findings.removeIf([&path](const Finding& f) { return f.kind == Kind::Heavy && f.path == path; });
+    // What the other lists know of this file is the old one's: one of them says which file of a film goes to the Trash.
+    for (Finding& f : m_report.findings) {
+        if (f.path == path && f.size > 0 && size > 0) f.size = size;
+        for (Version& v : f.versions) {
+            if (v.path() != path || v.paths.size() != 1) continue;
+            m_before.insert(now, v);
+            if (size > 0) {
+                v.size = size;
+                v.bitRate = v.ticks > 0 ? qint64(double(size) * 8 / (double(v.ticks) / 1e7)) : 0;
+            }
+            v.container = now.endsWith(QLatin1String(".mkv"), Qt::CaseInsensitive) ? q("mkv") : q("mp4");
+            for (core::jelly::Stream& s : v.streams) {
+                if (s.type == QLatin1String("Video") && !playsVideo(s)) {
+                    s.codec = q("h264");
+                    s.bits = 8;
+                    s.range = q("SDR");
+                    s.bitRate = 0;
+                } else if (s.type == QLatin1String("Audio") && !playsSound(s.codec)) {
+                    s.codec = q("aac");
+                    s.channels = qMin(s.channels, 6);
+                    s.bitRate = 0;
+                }
+            }
+        }
+        if (f.kind == Kind::Twice) f.size = couldGo(f.versions, Keep::Better);
+    }
     if (now != path) renamed({Move{path, now}});
     keep();
     emit changed();
@@ -918,6 +944,18 @@ void LibraryChecker::converted(const QString& path, const QString& now)
 
 void LibraryChecker::unconverted(const Finding& f, const QString& now)
 {
+    if (m_before.contains(now)) {
+        const Version was = m_before.take(now);
+        for (Finding& x : m_report.findings) {
+            if (x.path == now && x.size > 0 && was.size > 0) x.size = was.size;
+            for (Version& v : x.versions) {
+                if (v.path() != now) continue;
+                v = was;
+                v.paths = {now};                                  // (renamed() gives it its old one)
+            }
+            if (x.kind == Kind::Twice) x.size = couldGo(x.versions, Keep::Better);
+        }
+    }
     if (now != f.path) renamed({Move{now, f.path}});
     if (!f.path.isEmpty() && !f.id.isEmpty() && std::none_of(m_report.findings.cbegin(), m_report.findings.cend(), [&f](const Finding& x) { return x.id == f.id; })) m_report.findings << f;
     keep();

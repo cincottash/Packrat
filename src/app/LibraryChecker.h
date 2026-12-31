@@ -101,7 +101,7 @@ public:
     void withFiles(const QStringList& roots, std::function<void(bool ok, const QString& error, const QList<core::check::File>& files)> then);   // a fresh list of them
     void rename(const core::check::Plan& p, bool scan, Then then);
     void renameBack(const Outcome& o, Then then);
-    void converted(const QString& path, const QString& now);           // this file plays as it is now, and has this name
+    void converted(const QString& path, const QString& now, qint64 size = -1);   // this file plays as it is now, and has this name
     void unconverted(const core::check::Finding& f, const QString& now);   // Undo: the old one is back
     void findMatches(const QList<core::check::Finding>& l, std::function<void(const QList<Lookup>&, const QString& error)> then);   // asks only
     void lookUp(const QList<Lookup>& l, Then then);
@@ -158,6 +158,7 @@ private:
     QPointer<JellyfinClient> m_jelly;
     core::SshProfile m_server;
     core::check::Report m_report;
+    QHash<QString, core::check::Version> m_before;                     // converted ones, by their new path, as they were: for Undo
     QList<core::check::Ignored> m_ignored;
     QHash<QString, Kept> m_all;                                        // of every server
     bool m_loaded = false, m_sample = false;

@@ -134,7 +134,10 @@ void RenameInList::follow()
     const int wide = qMin(most, m_line->fontMetrics().horizontalAdvance(m_line->text()) + 32);   // (its edges, and what a label keeps beside its words)
     const int tall = m_line->heightForWidth(wide);
     QRect l(r.left(), r.bottom() + 4, wide, tall > 0 ? tall : m_line->sizeHint().height());
-    if (l.bottom() > at.viewport->height() - 2 && r.top() - 4 - l.height() >= 0) l.moveBottom(r.top() - 4);
+    // In a list it lies on the middle of the next row, so that nothing of that row's name looks out from under it.
+    const int away = at.under ? 0 : qMax(0, at.name.center().y() + at.name.height() - l.center().y());
+    if (l.bottom() + away > at.viewport->height() - 2 && r.top() - 4 - away - l.height() >= 0) l.moveBottom(r.top() - 4 - away);
+    else l.translate(0, away);
     if (l.right() > at.viewport->width() - 4) l.moveRight(at.viewport->width() - 4);
     m_line->setGeometry(l);
     m_line->raise();

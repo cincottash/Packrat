@@ -363,9 +363,10 @@ void SubtitlesDialog::needPlugin()
     JellyfinClient* j = m_c.jellyfin();
     const bool admin = j && j->isAdmin();
     if (admin) {
-        say(q("1.  Install one on the Jellyfin page, under Plugins. “Open Subtitles” is the usual one.\n"
-              "2.  Restart Jellyfin.\n"
-              "3.  Open the plugin's settings in Jellyfin and type in the name and the password of an account at opensubtitles.com. It is free."));
+        // (a table: a step's second line starts under its first one, not under its number)
+        const QString row = q("<tr><td>%1.&nbsp;&nbsp;</td><td>%2</td></tr>");
+        say(q("<table cellspacing='0' cellpadding='1'>") + row.arg(1).arg(q("Install one on the Jellyfin page, under Plugins. “Open Subtitles” is the usual one.")) + row.arg(2).arg(q("Restart Jellyfin."))
+            + row.arg(3).arg(q("Open the plugin's settings in Jellyfin and type in the name and the password of an account at opensubtitles.com. It is free.")) + q("</table>"));
         say(q("After that, Find Subtitles works here."), true);
         okButton()->setText(q("Show Plugins"));
         setReady(true);

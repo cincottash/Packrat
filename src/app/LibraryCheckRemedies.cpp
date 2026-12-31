@@ -421,9 +421,9 @@ void LibraryCheckPage::lookUp(const Findings& all)
             lines << line;
         }
         const qsizetype n = can.size();
-        auto* d = new ListDialog(ListDialog::Matches, n == 1 ? q("Look Up 1 Title Again?") : QStringLiteral("Look Up %1 Titles Again?").arg(core::fmt::count(n)), n == 1 ? q("Look Up 1 Title") : QStringLiteral("Look Up %1 Titles").arg(core::fmt::count(n)),
-                                 q("This is what Jellyfin found. It fetches the pictures and texts for these titles; the films themselves stay as they are."), lines,
-                                 n == found.size() ? q("only Jellyfin's pictures and texts change") : QStringLiteral("%1 of %2 can be looked up  ·  only Jellyfin's pictures and texts change").arg(core::fmt::count(n), core::fmt::count(found.size())), m_s, this);
+        auto* d = new ListDialog(ListDialog::Matches, n == 0 ? q("Look Up Again?") : n == 1 ? q("Look Up 1 Title Again?") : QStringLiteral("Look Up %1 Titles Again?").arg(core::fmt::count(n)), n == 0 ? q("Look Up") : n == 1 ? q("Look Up 1 Title") : QStringLiteral("Look Up %1 Titles").arg(core::fmt::count(n)),
+                                 n == 0 ? q("Jellyfin found none of them. A better name for the file helps most: Rename in the file's menu, or Choose Match.") : q("This is what Jellyfin found. It fetches the pictures and texts for these titles; the films themselves stay as they are."), lines,
+                                 n == 0 ? QString() : n == found.size() ? q("only Jellyfin's pictures and texts change") : QStringLiteral("%1 of %2 can be looked up  ·  only Jellyfin's pictures and texts change").arg(core::fmt::count(n), core::fmt::count(found.size())), m_s, this);
         d->setReady(n > 0, q("Jellyfin found none of them."));
         connect(d, &QDialog::accepted, this, [this, can] {
             m_checker->lookUp(can, [this](const LibraryChecker::Outcome& o) {
@@ -573,7 +573,7 @@ void LibraryCheckPage::convertsEnded(const QList<core::convert::State>& all, boo
         if (s.step == Step::Done) done << s;
         if (s.step == Step::Stopped) stopped << s.job.id;
     }
-    for (const State& s : std::as_const(done)) m_checker->converted(s.job.path, s.job.next);
+    for (const State& s : std::as_const(done)) m_checker->converted(s.job.path, s.job.next, s.newSize);
     if (!stopped.isEmpty()) {
         m_converts->forget(stopped);
         if (done.isEmpty() && !away) tell(q("Stopped. The film is as it was."));
