@@ -24,6 +24,7 @@
 #include <QMenu>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QStackedWidget>
 #include <QStyle>
 #include <QToolButton>
@@ -836,6 +837,18 @@ void LibraryCheckPage::showBottom()
     const bool busy = m_checker->isBusy();
     const QString locked = whyNot();
     QString text, tone;
+    // The keyboard stays with its button, or goes to the list when that went grey or away (Qt would give it to the drop-down
+    // above the list).
+    QWidget* had = window()->focusWidget();
+    if (had != m_stop && had != m_files && had != m_second && had != m_main) had = nullptr;
+    const auto keyboard = qScopeGuard([this, had] {
+        const auto can = [](const QWidget* w) { return !w->isHidden() && w->isEnabled(); };
+        if (!had) return;
+        if (can(had)) had->setFocus();
+        else if (list()) list()->table()->setFocus();
+        else if (can(m_main)) m_main->setFocus();
+        else if (can(m_stop)) m_stop->setFocus();
+    });
     m_stop->setVisible(busy);
     m_stop->setEnabled(m_checker->doing() != QStringLiteral("Stopping…") && m_checker->work() != LibraryChecker::Restoring && m_checker->work() != LibraryChecker::RenamingBack);
     m_stop->setToolTip(m_stop->isEnabled() ? q("Stops after what is being done right now. What is done stays done.") : q("It ends by itself in a moment."));
@@ -845,8 +858,7 @@ void LibraryCheckPage::showBottom()
     m_files->hide();
     m_second->hide();
     m_main->show();
-    const auto button = [this](QPushButton* b, const QString& words, const QString& no, const QString& tip = {}) {
-        if (!no.isEmpty() && list() && window()->focusWidget() == b) list()->table()->setFocus();   // (Qt would give it to the drop-down above the list)
+    const auto button = [](QPushButton* b, const QString& words, const QString& no, const QString& tip = {}) {
         b->setText(words);
         b->setEnabled(no.isEmpty());
         b->setToolTip(no.isEmpty() ? tip : no);
