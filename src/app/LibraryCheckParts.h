@@ -14,6 +14,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QLabel>
+#include <QWheelEvent>
 
 class CardTitle;
 class Dashboard;
