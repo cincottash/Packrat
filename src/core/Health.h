@@ -140,7 +140,8 @@ public:
     void slept();                               // the PC slept, or had no network: what wasn't long enough yet begins again
     void drop(const QString& source, End how, const QDateTime& now);     // nobody looks there any more
     void rename(const QString& from, const QString& to);                  // a server got another name
-    bool hide(const QString& key);
+    bool hide(const QString& key, bool on = true);                        // false: it was so already
+    int hidden() const;
 
     QList<Alert> open() const;                  // not the hidden ones; the worst first, then the newest
     const Alert* find(const QString& key) const;

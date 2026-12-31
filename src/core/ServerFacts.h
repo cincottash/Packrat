@@ -4,6 +4,7 @@
 // drives, sensors and network cards are the ones it has when it's asked, so a new drive is there the next time.
 #pragma once
 
+#include <QDateTime>
 #include <QHash>
 #include <QList>
 #include <QString>
@@ -59,6 +60,7 @@ struct Facts {
     int updates = -1, securityUpdates = -1;     // -1: this system doesn't say
     bool restartNeeded = false;
     QStringList failedServices;
+    QHash<QString, QDateTime> failedSince;       // where the server says it
     QList<Person> people;
     double internet = -1;                       // the server's way to the internet: milliseconds; -1: no answer
     bool internetAsked = false;                 // it has a ping program

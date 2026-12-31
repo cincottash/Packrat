@@ -321,6 +321,7 @@ QList<Finding> findings(const QString& server, const Look& l, const Memory& m, c
                 if (c.failed()) text += QStringLiteral(" with error %1").arg(c.code);
                 if (const qint64 ran = c.started.isValid() && c.finished.isValid() ? c.started.secsTo(c.finished) : -1; ran >= 60) text += QStringLiteral(", it ran for %1 before").arg(spanText(ran));
             }
+            text += QLatin1Char('.');
             Finding f = make(Kind::Container, server, c.name, QStringLiteral("Container %1 stopped").arg(quoted(c.name)), QStringLiteral("Container %1 stopped").arg(quoted(c.name)), text);
             f.since = finished;
             f.err = true;
@@ -331,6 +332,8 @@ QList<Finding> findings(const QString& server, const Look& l, const Memory& m, c
     if (r.of(Kind::Service).on)
         for (const QString& s : l.facts.failedServices) {
             Finding f = make(Kind::Service, server, s, QStringLiteral("Service %1 failed").arg(quoted(s)), QStringLiteral("Service %1 failed").arg(quoted(s)), QStringLiteral("It doesn't run now. Its log says why."));
+            f.since = l.facts.failedSince.value(s);
+            if (f.since.isValid()) f.text = QStringLiteral("{when}. Its log says why.");
             f.err = true;
             all << f;
         }
@@ -573,13 +576,15 @@ void Book::rename(const QString& from, const QString& to)
     }
 }
 
-bool Book::hide(const QString& key)
+bool Book::hide(const QString& key, bool on)
 {
     const auto it = m_open.find(key);
-    if (it == m_open.end() || it->hidden) return false;
-    it->hidden = true;
+    if (it == m_open.end() || it->hidden == on) return false;
+    it->hidden = on;
     return true;
 }
+
+int Book::hidden() const { return int(std::count_if(m_open.cbegin(), m_open.cend(), [](const Alert& a) { return a.hidden; })); }
 
 QList<Alert> Book::open() const
 {

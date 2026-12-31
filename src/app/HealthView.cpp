@@ -106,7 +106,7 @@ protected:
         initStyleOption(&opt, i);
         opt.text.clear();
         o.widget->style()->drawControl(QStyle::CE_ItemViewItem, &opt, p, o.widget);
-        const QColor ink = (o.state & QStyle::State_Selected) && tone == QLatin1String("text") ? o.palette.color(QPalette::HighlightedText) : dash::tone(o.palette, tone);
+        const QColor ink = (o.state & QStyle::State_Selected) && tone == QLatin1String("text") ? o.palette.color(QPalette::HighlightedText) : onChosen(dash::tone(o.palette, tone), o.state & QStyle::State_Selected);
         const bool right = Qt::Alignment(i.data(Qt::TextAlignmentRole).toInt()) & Qt::AlignRight;
         QRect r = o.rect.adjusted(10, 0, right ? -12 : -8, 0);
         p->save();
@@ -176,6 +176,13 @@ public:
         for (const Row& r : std::as_const(m_rows)) {
             if (auto* c = qobject_cast<QComboBox*>(r.tell))
                 for (int i = 0; i < c->count(); ++i) c->setItemText(i, QString::fromLatin1(narrow ? kShort[i] : kBoth[i]));
+            // One under the other they are as wide as their words: none is cut in the middle of a letter.
+            for (QWidget* w : {r.when, r.tell})
+                if (auto* c = qobject_cast<QComboBox*>(w)) {
+                    int words = 0;
+                    for (int i = 0; i < c->count(); ++i) words = qMax(words, c->fontMetrics().horizontalAdvance(c->itemText(i)));
+                    c->setMinimumWidth(narrow ? words + 44 : 96);
+                }
             ++at;
             if (narrow) {
                 m_grid->addWidget(r.head, at, 0, 1, 2);
@@ -661,6 +668,7 @@ void HealthView::fillNow()
                       : open.isEmpty() ? QStringLiteral("%1 things are watched").arg(things)
                                        : QStringLiteral("%1 of %2 watched things need attention").arg(open.size()).arg(qMax(things, int(open.size()))));
     if (open.size() == 1) m_nowSub->setText(m_nowSub->text().replace(QStringLiteral("things need"), QStringLiteral("things needs")));
+    if (const int n = al->book().hidden(); n > 0 && !m_nowSub->text().isEmpty()) m_nowSub->setText(m_nowSub->text() + QStringLiteral(", %1 hidden").arg(n));
 }
 
 QMenu* HealthView::alertMenu(const QString& key)
@@ -680,7 +688,8 @@ QMenu* HealthView::alertMenu(const QString& key)
         m_page->tell(QStringLiteral("Copied."), QStringLiteral("ok"));
     });
     QAction* hide = m->addAction(QStringLiteral("Hide Until It Happens Again"), this, [this, key] {
-        if (Alerts::it()->hide(key)) m_page->tell(QStringLiteral("Hidden. The history still has it."), QStringLiteral("ok"));
+        if (Alerts::it()->hide(key))
+            m_page->tell(QStringLiteral("Hidden until it happens again."), QStringLiteral("ok"), QStringLiteral("Undo"), [key] { Alerts::it()->hide(key, false); });
     });
     hide->setToolTip(QStringLiteral("It isn't counted any more. If it gets worse, or comes back after it was over, it is told again."));
     menus::giveIcons(m);
@@ -859,7 +868,7 @@ void HealthView::fillDrives()
     }
     refill(m_drives, m_driveModel, rows);
     const QString empty = !al->isOn() || al->watchedServers() == 0 ? QStringLiteral("No drives are looked at.")
-                          : onlyVirtual ? QStringLiteral("This server has virtual disks: the real drives are looked at where it runs.")
+                          : onlyVirtual ? QStringLiteral("This server has virtual disks. Their health can't be read here.")
                           : any ? QStringLiteral("The server didn't name any drive.") : QStringLiteral("Read once a day. The first time comes with the next look.");
     m_noDrives->show(empty, rows.isEmpty());
     const int lines = qBound(1, int(rows.size()), 6);
@@ -1058,9 +1067,11 @@ QMenu* HealthView::historyMenu(const QList<qint64>& numbers)
     m->setToolTipsVisible(true);
     QStringList lines;
     bool over = false, anyOver = false;
+    QStringList hidden;                                       // the chosen ones that were hidden
     for (const hl::Entry& e : Alerts::it()->book().history()) {
         anyOver = anyOver || e.end != hl::End::Open;
         if (!numbers.contains(e.number)) continue;
+        if (const hl::Alert* a = e.end == hl::End::Open ? Alerts::it()->book().find(e.key) : nullptr; a && a->hidden) hidden << e.key;
         over = over || e.end != hl::End::Open;
         lines << QStringList{hl::whenText(e.began, Alerts::it()->now()), namedText(e.server, e.title), hl::endText(e)}.join(QLatin1Char('\t'));
     }
@@ -1069,6 +1080,10 @@ QMenu* HealthView::historyMenu(const QList<qint64>& numbers)
         QApplication::clipboard()->setText(lines.join(QLatin1Char('\n')));
         m_page->tell(QStringLiteral("Copied."), QStringLiteral("ok"));
     }), !lines.isEmpty(), none);
+    if (!hidden.isEmpty())
+        m->addAction(QStringLiteral("Show Again Above"), this, [hidden] {
+            for (const QString& k : hidden) Alerts::it()->hide(k, false);
+        })->setToolTip(QStringLiteral("It was hidden until it happens again. It is counted again, and stands in the list of what needs attention."));
     menus::setAvailable(m->addAction(QStringLiteral("Remove from List"), this, [numbers] {
         for (const qint64 n : numbers) Alerts::it()->removeFromHistory(n);
     }), over, lines.isEmpty() ? none : QStringLiteral("It is still so: it stays until it's over."));
@@ -1191,7 +1206,7 @@ void HealthView::fillRules()
         r.when->setCurrentIndex(qMax(0, r.when->findData(now.value)));
         r.tell->setCurrentIndex(r.tell->findData(now.notify));
         r.on->setEnabled(why.isEmpty());
-        const QString shown = why.toHtmlEscaped() + (i.kind == hl::Kind::SignIns && !why.isEmpty() ? QStringLiteral(" <a href=\"health\">Show&nbsp;Me&nbsp;How</a>") : QString());
+        const QString shown = why.toHtmlEscaped() + (i.kind == hl::Kind::SignIns && !why.isEmpty() ? QStringLiteral(" <a href=\"health\" style=\"color:%1; text-decoration:none\">Show&nbsp;Me&nbsp;How</a>").arg(dash::tone(QApplication::palette(), QStringLiteral("accent")).name()) : QString());
         if (r.why->text() != shown) {
             r.why->setText(shown);
             r.why->setVisible(!why.isEmpty());

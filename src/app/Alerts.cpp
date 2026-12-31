@@ -658,7 +658,8 @@ QString Alerts::ruleWhy(hl::Kind k) const
     switch (k) {
     case hl::Kind::DriveFails:
         if (none([](const Server* s) { return !s->drives.ok || std::any_of(s->drives.disks.cbegin(), s->drives.disks.cend(), [](const sm::Disk& d) { return d.known(); }); }))
-            return QStringLiteral("The drives can't be read yet. The Drives card says why.");
+            return std::all_of(l.cbegin(), l.cend(), [](const Server* s) { return s->drives.way == sm::Way::None; }) ? QStringLiteral("This server has virtual disks. Their health can't be read here.")
+                                                                                                                     : QStringLiteral("The drives can't be read yet. The Drives card says why.");
         break;
     case hl::Kind::Container:
         if (none([](const Server* s) { return s->look.facts.docker; }))
@@ -695,9 +696,9 @@ int Alerts::watchedThings() const
     return n;
 }
 
-bool Alerts::hide(const QString& key)
+bool Alerts::hide(const QString& key, bool on)
 {
-    if (!m_book.hide(key)) return false;
+    if (!m_book.hide(key, on)) return false;
     m_untold.removeAll(key);
     touch();
     return true;

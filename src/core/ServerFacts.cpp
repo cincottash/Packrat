@@ -20,7 +20,8 @@ const char kDf[] =
 const char kLsblk[] = "echo '@@lsblk'; lsblk -Pb -o NAME,KNAME,PKNAME,TYPE,SIZE,ROTA,TRAN,MODEL 2>/dev/null; ";
 const char kSystem[] = "echo '@@system'; ( . /etc/os-release 2>/dev/null; echo \"n:$PRETTY_NAME\" ); echo \"k:$(uname -r)\"; echo \"m:$(uname -m)\"; echo \"h:$(uname -n)\"; ";
 const char kUpdates[] = "echo '@@updates'; cat /var/lib/update-notifier/updates-available 2>/dev/null; ";
-const char kFailed[] = "echo '@@failed'; systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}'; ";
+const char kFailed[] = "echo '@@failed'; systemctl --failed --no-legend --plain 2>/dev/null | awk '{print $1}' | while read -r u; do "
+                       "echo \"$u $(systemctl show -p StateChangeTimestamp --value --timestamp=unix \"$u\" 2>/dev/null)\"; done; ";
 const char kDocker[] =
     "echo '@@docker'; command -v docker >/dev/null 2>&1 && { $t docker ps -a --format '{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Image}}' 2>/dev/null && echo '#answers' || echo '#denied'; }; ";
 // (Not drivetemp's sensors: asking a hard disk for its temperature can keep it from going to sleep.)
@@ -354,9 +355,12 @@ Facts parseFacts(const QString& output)
     }
     f.restartNeeded = s.value(QStringLiteral("restart")).value(0).trimmed() == QLatin1String("yes");
     for (const QString& l : s.value(QStringLiteral("failed"))) {
-        QString n = l.trimmed();
+        QString n = l.trimmed().section(QLatin1Char(' '), 0, 0);              // "nginx.service @1798707383"; older systems don't say when
         if (n.endsWith(QLatin1String(".service"))) n.chop(8);
-        if (!n.isEmpty()) f.failedServices << n;
+        if (n.isEmpty()) continue;
+        f.failedServices << n;
+        const QString at = l.section(QLatin1Char('@'), -1).trimmed();
+        if (const qint64 s = l.contains(QLatin1String(" @")) ? at.toLongLong() : 0; s > 0) f.failedSince.insert(n, QDateTime::fromSecsSinceEpoch(s));
     }
     for (const QString& l : s.value(QStringLiteral("who"))) {   // sam  pts/0  2026-12-29 10:12 (192.168.1.5)
         const QStringList w = words(l);

@@ -85,7 +85,7 @@ public:
     int watchedThings() const;                                     // "11": servers, drives, containers ...
     QList<core::health::Alert> open() const { return m_book.open(); }
     const core::health::Book& book() const { return m_book; }
-    bool hide(const QString& key);
+    bool hide(const QString& key, bool on = true);
     bool removeFromHistory(qint64 number);
     void clearHistory();
     core::health::Rules rules() const;
