@@ -12,6 +12,7 @@ AppPage {
     title: c.name || ""
     subtitle: c.image || ""
     needsServer: !docker.sample
+    showsLock: true
     // Removed, or made again under another id meanwhile.
     onCChanged: if (!c.name && StackView.status === StackView.Active) win.goBack()
     function more() { win.openDockerSheet(c.name, c.image, "container", c.id) }
@@ -32,7 +33,7 @@ AppPage {
             width: parent.width
             height: Math.max(meterName.implicitHeight, meterValue.implicitHeight)
             Muted { id: meterName; text: name }
-            Words { id: meterValue; anchors { right: parent.right; left: meterName.right; leftMargin: 12 } horizontalAlignment: Text.AlignRight; text: value; wrapMode: Text.Wrap }
+            Words { id: meterValue; anchors { right: parent.right; left: meterName.right; leftMargin: 12 } horizontalAlignment: Text.AlignRight; text: Theme.whole(value); wrapMode: Text.Wrap }
         }
         Rectangle {
             width: parent.width
@@ -73,14 +74,15 @@ AppPage {
             PillButton { visible: !!page.c.web; primary: true; iconName: "open"; text: "Open Web Page"; onClicked: page.act("web") }
             PillButton {
                 primary: !page.c.alive && !page.c.web
+                whyNot: App.server.readOnly
                 enabled: !page.busy
                 text: page.c.paused ? "Resume" : page.c.alive ? "Stop" : "Start"
                 onClicked: page.act(page.c.paused ? "resume" : page.c.alive ? "stop" : "start")
             }
-            PillButton { visible: !!page.c.alive; enabled: !page.busy; text: "Restart"; onClicked: page.act("restart") }
+            PillButton { visible: !!page.c.alive; enabled: !page.busy; whyNot: App.server.readOnly; text: "Restart"; onClicked: page.act("restart") }
             PillButton { text: "Log"; iconName: "log"; onClicked: page.act("log") }
             PillButton { visible: !!page.c.running; text: "Console Inside"; iconName: "console"; onClicked: page.act("inside") }
-            PillButton { visible: !page.c.whyNotUpdate; enabled: !page.busy; text: "Update"; iconName: "down"; onClicked: page.act("update") }
+            PillButton { visible: !page.c.whyNotUpdate; enabled: !page.busy; whyNot: App.server.readOnly; text: "Update"; iconName: "down"; onClicked: page.act("update") }
         }
         Card {
             width: parent.width

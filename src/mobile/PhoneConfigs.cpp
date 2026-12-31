@@ -12,6 +12,7 @@ PhoneConfigs::PhoneConfigs(PhoneStore& store, PhoneServer& server, std::function
     : QObject(parent), m_store(store), m_server(server), m_ask(std::move(ask))
 {
     connect(&store, &PhoneStore::configsChanged, this, &PhoneConfigs::listChanged);
+    connect(&store, &PhoneStore::serversChanged, this, &PhoneConfigs::fileChanged);   // Read Only may have been switched
     connect(&store, &PhoneStore::currentChanged, this, [this] {
         ++m_round;
         m_all.clear();
@@ -69,7 +70,7 @@ void PhoneConfigs::look()
     m_server.run<QByteArray>([pins](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(config::findCommand(pins), &out, nullptr, nullptr, &e);
+        s.look(config::findCommand(pins), &out, nullptr, nullptr, &e);
         return out;
     }, [this, round](QByteArray out) {
         if (round != m_round) return;
@@ -161,7 +162,7 @@ void PhoneConfigs::close()
 
 void PhoneConfigs::save(const QString& text)
 {
-    if (m_saving || !m_file.writable) return;
+    if (m_saving || !m_file.writable || !m_server.mayChange()) return;
     if (!m_server.isOn()) {
         emit said(QStringLiteral("Not connected: nothing was saved. What you typed is still here."));
         return;
@@ -215,7 +216,7 @@ void PhoneConfigs::saveNow(const QString& text, bool force)
 
 void PhoneConfigs::undoSave()
 {
-    if (m_saving || m_file.path.isEmpty()) return;
+    if (m_saving || m_file.path.isEmpty() || !m_server.mayChange()) return;
     m_ask(Question{QStringLiteral("Undo the Last Save?"),
                    QStringLiteral("%1 becomes what it was before the last save. The version there now is kept, so this can be undone the same way.").arg(name()), {}, {},
                    {QStringLiteral("Undo Last Save"), QStringLiteral("Cancel")}},
@@ -261,8 +262,9 @@ void PhoneConfigs::offerToApply(const QString& otherwise)
                        {}, {}, {QStringLiteral("Apply Now"), QStringLiteral("Later")}},
               [this, path](int button, const QString&) {
                   if (button != 0) return;
-                  if (m_apply && m_apply(path)) return;
+                  if (!m_server.mayChange() || (m_apply && m_apply(path))) return;
                   emit said(QStringLiteral("Applying…"));
+                  m_starting = true;
                   m_server.run<QString>([path](core::SshSession& s) {
                       QByteArray out;
                       QString error;
@@ -270,6 +272,7 @@ void PhoneConfigs::offerToApply(const QString& otherwise)
                       if (!s.exec(care::composeApplyCommand(path), &out, nullptr, &code, &error)) return error;
                       return code == 0 ? QString() : QString::fromUtf8(out).trimmed().right(600);
                   }, [this](QString error) {
+                      m_starting = false;
                       if (error.isEmpty()) emit said(QStringLiteral("Applied: Docker runs the new settings."));
                       else m_ask(Question{QStringLiteral("Docker Didn't Apply It"), error, {}, {}, {QStringLiteral("Close")}}, {});
                   });
@@ -279,7 +282,7 @@ void PhoneConfigs::offerToApply(const QString& otherwise)
     m_server.run<QByteArray>([](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(care::servicesCommand(), &out, nullptr, nullptr, &e);
+        s.look(care::servicesCommand(), &out, nullptr, nullptr, &e);
         return out;
     }, [this, path, otherwise](QByteArray out) {
         const care::Service sv = care::serviceForFile(path, care::parseServices(QString::fromUtf8(out)));
@@ -290,8 +293,9 @@ void PhoneConfigs::offerToApply(const QString& otherwise)
         m_ask(Question{QStringLiteral("Saved. Restart %1?").arg(sv.title()), QStringLiteral("%1 uses the new settings after a restart. It's off for a moment.").arg(sv.title()), {}, {},
                        {QStringLiteral("Restart Now"), QStringLiteral("Later")}},
               [this, sv](int button, const QString&) {
-                  if (button != 0) return;
+                  if (button != 0 || !m_server.mayChange()) return;
                   emit said(QStringLiteral("Restarting %1…").arg(sv.title()));
+                  m_starting = true;
                   m_server.run<QString>([sv](core::SshSession& s) {
                       QByteArray out, err;
                       QString error;
@@ -299,6 +303,7 @@ void PhoneConfigs::offerToApply(const QString& otherwise)
                       if (!s.exec(care::actionCommand(sv, care::Action::Restart), &out, &err, &code, &error)) return error;
                       return code == 0 ? QString() : care::actionError(sv, QString::fromUtf8(err));
                   }, [this, sv](QString error) {
+                      m_starting = false;
                       emit said(error.isEmpty() ? QStringLiteral("%1 was restarted.").arg(sv.title()) : error);
                   });
               });

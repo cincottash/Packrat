@@ -8,6 +8,7 @@ AppPage {
     title: "Console"
     subtitle: App.server.offline && session.state !== "open" ? "This phone has no network" : ({ connecting: "Connecting…", open: App.server.name, ended: "The session ended", closed: App.server.name })[session.state] || ""
     needsServer: session.state === "closed"
+    showsLock: false                          // it says more, over the terminal
 
     onShown: {
         App.setConsoleShown(true)
@@ -68,8 +69,17 @@ AppPage {
         else if (what === "type") { for (const k of more) session.key(k); session.key("enter") }
     }
 
+    LockLine {
+        id: lockLine
+        width: parent.width
+        visible: App.server.readOnly.length > 0 && !page.tight
+        height: visible ? implicitHeight : 0
+        border.width: 0
+        text: "Read Only doesn't cover what you type here."
+        Rectangle { anchors { left: parent.left; right: parent.right; bottom: parent.bottom } height: 1; color: Theme.lockEdge }
+    }
     Rectangle {
-        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: endBar.top }
+        anchors { left: parent.left; right: parent.right; top: lockLine.bottom; bottom: endBar.top }
         color: Theme.c.log_bg
         TerminalItem {
             id: term

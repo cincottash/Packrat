@@ -34,8 +34,9 @@ public:
     QString name() const { return m_file.path.section(QLatin1Char('/'), -1); }
     bool opening() const { return m_opening; }
     bool saving() const { return m_saving; }
-    bool writable() const { return m_file.writable; }
-    bool canUndoSave() const { return m_hasOlder && m_file.writable; }
+    bool writable() const { return m_file.writable && m_server.readOnly().isEmpty(); }
+    bool canUndoSave() const { return m_hasOlder && writable(); }
+    bool changing() const { return m_saving || m_starting; }         // something on the server, at the moment
     bool pinnedFile() const { return m_store.pinnedConfigs(m_store.current()).contains(m_file.path); }
 
     Q_INVOKABLE void look();                                         // through the server's usual places
@@ -72,5 +73,6 @@ private:
     bool m_loading = false, m_looked = false;
     core::config::OpenFile m_file;
     bool m_opening = false, m_saving = false, m_hasOlder = false;
+    bool m_starting = false;                                         // what uses the saved file is being started again
     int m_round = 0;
 };

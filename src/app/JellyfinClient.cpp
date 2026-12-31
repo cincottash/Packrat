@@ -95,6 +95,8 @@ QByteArray JellyfinClient::header(bool withToken) const
     return h.toUtf8();
 }
 
+QStringList JellyfinClient::headers() const { return {q("Authorization: ") + QString::fromUtf8(header(true))}; }
+
 QNetworkRequest JellyfinClient::request(const QString& address, const QString& path, const Query& query, bool withToken, int timeoutMs) const
 {
     QUrl u(address + path);

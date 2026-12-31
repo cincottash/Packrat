@@ -9,6 +9,7 @@
 
 namespace {
 constexpr int kPauses[] = {5000, 15000, 60000};   // before the second, the third and the last try to connect again
+constexpr int kKeepPauses[] = {2000, 5000, 10000, 20000, 30000};   // while a transfer waits: the last one again and again
 constexpr int kGoneMs = 2500;
 const QString kNoNetwork = QStringLiteral("This phone has no network.");
 }
@@ -73,6 +74,19 @@ void PhoneServer::setBusy(int d)
     const bool was = busy();
     m_busy += d;
     if (busy() != was) emit busyChanged();
+}
+
+QString PhoneServer::readOnly() const
+{
+    const core::SshProfile p = profile();
+    return p.readOnly ? core::SshSession::readOnlyText(p.name) : QString();
+}
+
+bool PhoneServer::mayChange()
+{
+    const QString why = readOnly();
+    if (!why.isEmpty()) emit said(why);
+    return why.isEmpty();
 }
 
 core::SshProfile PhoneServer::signInProfile() const
@@ -165,7 +179,7 @@ void PhoneServer::opened(const SshConnection::Opened& o, const QString& password
         m_noAnswer = false;
         m_tried = 0;
         setState(State::On);
-        if (!password.isEmpty()) addKey();
+        if (!password.isEmpty() && readOnly().isEmpty()) addKey();
         if (std::exchange(m_failed, false) && again) emit said(QStringLiteral("Connected again."));   // (not when nobody saw it break)
         refreshStatus();
         emit connected();
@@ -184,13 +198,23 @@ void PhoneServer::opened(const SshConnection::Opened& o, const QString& password
               });
         return;
     }
+    if (o.refused && !readOnly().isEmpty()) {   // the password would only be for adding the key
+        m_again = false;
+        return setState(State::Failed, QStringLiteral("%1 doesn't know this phone's key, and Read Only allows no new one on the server. Turn Read Only off in the "
+                                                      "server's settings first.").arg(m_store.current()));
+    }
     if (o.refused && tries < 4) {
         askPassword(password.isEmpty() ? QString() : QStringLiteral("The server refused that password."), tries + 1);
         return;
     }
     m_noAnswer = !o.refused && o.hostKey == HostKey::Known;
-    if (m_again && m_noAnswer && m_tried < int(std::size(kPauses))) m_retry.start(kPauses[m_tried++]);
-    else m_again = false;
+    if (m_noAnswer && m_keep) m_again = true;
+    if (m_again && m_noAnswer && (m_keep || m_tried < int(std::size(kPauses)))) {
+        m_retry.start(m_keep ? kKeepPauses[qMin(m_tried, int(std::size(kKeepPauses)) - 1)] : kPauses[m_tried]);
+        ++m_tried;
+    } else {
+        m_again = false;
+    }
     setState(State::Failed, o.error);
 }
 
@@ -242,6 +266,18 @@ void PhoneServer::fromTheStart()
     attempt(QString(), false, 0);
 }
 
+void PhoneServer::keepTrying(bool on)
+{
+    if (on == m_keep) return;
+    m_keep = on;
+    if (!on || m_state != State::Failed || !m_noAnswer) return;
+    // Given up already, or the next try is a minute away.
+    m_again = true;
+    m_tried = 0;
+    if (!m_offline && (!m_retry.isActive() || m_retry.remainingTime() > kKeepPauses[0])) m_retry.start(kKeepPauses[0]);
+    emit changed();
+}
+
 void PhoneServer::networkIs(bool there)
 {
     if (there != m_offline) return;
@@ -273,7 +309,7 @@ void PhoneServer::look()
     run<bool>([](core::SshSession& s) {
         QByteArray out;
         QString e;
-        return s.exec(QStringLiteral("true"), &out, nullptr, nullptr, &e);
+        return s.look(QStringLiteral("true"), &out, nullptr, nullptr, &e);
     }, [this, round = m_round](bool ok) {
         if (round != m_round) return;   // found broken: it's being opened again
         m_check.stop();
@@ -341,7 +377,7 @@ void PhoneServer::refreshStatus()
     run<Answer>([media](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(core::facts::drivesCommand() + QStringLiteral("; echo '@@status'; ") + core::care::statusCommand(media), &out, nullptr, nullptr, &e);
+        s.look(core::facts::drivesCommand() + QStringLiteral("; echo '@@status'; ") + core::care::statusCommand(media), &out, nullptr, nullptr, &e);
         const QString all = QString::fromUtf8(out);
         return Answer{core::care::parseStatus(all), core::facts::parseDrives(all)};
     }, [this, media](Answer a) {

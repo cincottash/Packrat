@@ -24,6 +24,7 @@ QScrollArea* scrolled(QWidget* w);
 class Rows : public QWidget {
     Q_OBJECT
 public:
+    int rowHeight() const;                   // of a line, in a card as high as this one
     enum Look {
         Facts,       // Kernel     7.0.0-31
         Bars,        // Media_10  Hard Disk, 10 TB      2.6 TB free of 9.1 TB, and a bar under it
@@ -63,8 +64,7 @@ protected:
     bool event(QEvent* e) override;
 
 private:
-    int least() const;                       // a row's height in a low card; rowHeight(): in this one
-    int rowHeight() const;
+    int least() const;                       // rowHeight() in a low card
     int shown() const;                       // how many of them are drawn
     int rowAt(int y) const;
     QFont strong() const;

@@ -80,6 +80,7 @@ public:
     bool isLooking() const { return m_looking > 0; }
     static bool looksAround();
     QString token() const { return m_token; }                      // for a player that can't sign in itself
+    QStringList headers() const;                                   // the sign-in, for the player that is part of this program
 
     // What the server says, by parts: changed(part) when it's there or didn't come
     void load(Part p);

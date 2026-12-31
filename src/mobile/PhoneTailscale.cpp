@@ -515,7 +515,7 @@ void PhoneTailscale::test()
     m_server.run<QByteArray>([ip = m.ip](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(core::care::tailscalePingCommand(ip), &out, nullptr, nullptr, &e);
+        s.look(core::care::tailscalePingCommand(ip), &out, nullptr, nullptr, &e);
         return out;
     }, [this, m, round, server = m_server.name()](QByteArray out) {
         if (round != m_testRound) return;

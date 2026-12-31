@@ -49,7 +49,7 @@ void PhoneServices::refresh()
     m_server.run<QByteArray>([](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(care::servicesCommand(), &out, nullptr, nullptr, &e);
+        s.look(care::servicesCommand(), &out, nullptr, nullptr, &e);
         return out;
     }, [this, round](QByteArray out) {
         if (round != m_round) return;
@@ -72,7 +72,7 @@ void PhoneServices::refresh()
 
 void PhoneServices::act(int row, const QString& what)
 {
-    if (row < 0 || row >= m_list.size() || !m_working.isEmpty()) return;
+    if (row < 0 || row >= m_list.size() || !m_working.isEmpty() || !m_server.mayChange()) return;
     const care::Service s = m_list.at(row);
     if (what == QLatin1String("start")) return actNow(s, care::Action::Start);
     const bool stop = what == QLatin1String("stop");
@@ -130,7 +130,7 @@ void PhoneServices::refreshLog()
     m_server.run<QByteArray>([s](core::SshSession& ssh) {
         QByteArray out;
         QString e;
-        ssh.exec(care::logCommand(s, 300), &out, nullptr, nullptr, &e);
+        ssh.look(care::logCommand(s, 300), &out, nullptr, nullptr, &e);
         return out;
     }, [this, s](QByteArray out) {
         if (s.name != m_logOf.name) return;

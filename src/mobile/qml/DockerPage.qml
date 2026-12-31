@@ -10,6 +10,7 @@ AppPage {
     title: "Docker"
     subtitle: docker.summary || App.server.name
     needsServer: !docker.sample
+    showsLock: true
     covered: doing.visible ? doing.height : 0
     onShown: docker.look()
     Component.onCompleted: docker.search = ""
@@ -128,7 +129,7 @@ AppPage {
         visible: page.docker.problem.length > 0
         Words { width: parent.width; wrapMode: Text.Wrap; color: Theme.warn; text: page.docker.problem }
     }
-    component NewButton: PillButton { property string what; iconName: "plus"; onClicked: page.docker.act("page", "", what) }
+    component NewButton: PillButton { property string what; iconName: "plus"; whyNot: App.server.readOnly; onClicked: page.docker.act("page", "", what) }
 
     // Images, volumes and networks: rows in one card, each with its sheet.
     component Things: Card {

@@ -11,6 +11,7 @@ AppPage {
     subtitle: s.folder || ""
     elidePath: true
     needsServer: !docker.sample
+    showsLock: true
     onSChanged: if (!s.name && StackView.status === StackView.Active) win.goBack()
     function act(what) { docker.act("stack", s.name, what) }
     function more() { win.openDockerSheet(s.name, s.folder, "stack", s.name) }
@@ -42,10 +43,10 @@ AppPage {
         Flow {
             width: parent.width
             spacing: 10
-            PillButton { primary: !page.s.running; enabled: !page.busy && !page.s.whyNot; text: page.s.running ? "Stop" : "Start"; onClicked: page.act(page.s.running ? "stop" : "start") }
-            PillButton { visible: !page.s.down; enabled: !page.busy && !page.s.whyNot; text: "Restart"; onClicked: page.act("restart") }
-            PillButton { visible: !!page.s.file; enabled: !page.busy && !page.s.whyNot; text: "Update"; iconName: "down"; onClicked: page.act("update") }
-            PillButton { visible: !!page.s.file; text: "Edit File"; iconName: "edit"; onClicked: page.act("edit") }
+            PillButton { primary: !page.s.running; enabled: !page.busy && !page.s.whyNot; whyNot: App.server.readOnly; text: page.s.running ? "Stop" : "Start"; onClicked: page.act(page.s.running ? "stop" : "start") }
+            PillButton { visible: !page.s.down; enabled: !page.busy && !page.s.whyNot; whyNot: App.server.readOnly; text: "Restart"; onClicked: page.act("restart") }
+            PillButton { visible: !!page.s.file; enabled: !page.busy && !page.s.whyNot; whyNot: App.server.readOnly; text: "Update"; iconName: "down"; onClicked: page.act("update") }
+            PillButton { visible: !!page.s.file; text: App.server.readOnly ? "View File" : "Edit File"; iconName: App.server.readOnly ? "eye" : "edit"; onClicked: page.act("edit") }
             PillButton { visible: !page.s.down; enabled: !page.s.whyNot; text: "Log"; iconName: "log"; onClicked: page.act("log") }
         }
         Card {

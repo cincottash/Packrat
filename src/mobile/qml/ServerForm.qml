@@ -65,8 +65,31 @@ AppPage {
 
     readonly property int plain: Qt.ImhNoPredictiveText | Qt.ImhNoAutoUppercase
 
+    // Its Read Only switch counts at once, without Save: what protects the server doesn't wait for a button further down.
+    readonly property bool locked: old.length > 0 && App.servers.some(s => s.name === old && s.readOnly)
+
     Scroller {
         gap: 14
+        Card {
+            width: parent.width
+            padding: 0
+            visible: page.old.length > 0
+            Toggle {
+                width: parent.width
+                iconName: "lock"
+                iconColor: Theme.warn
+                text: "Read Only"
+                info: page.locked ? "Nothing on this server can be changed from this phone." : "Then nothing on this server can be changed from this phone."
+                on: page.locked
+                onToggledTo: (on) => App.setReadOnly(page.old, on)
+            }
+        }
+        Muted {
+            width: parent.width
+            visible: page.old.length > 0
+            wrapMode: Text.Wrap
+            text: "Looking, opening and downloading work as usual. The PC app has a switch of its own."
+        }
         PillButton {
             visible: !page.old && !page.fromCode
             iconName: "scan"
@@ -100,7 +123,10 @@ AppPage {
             echo: TextInput.Password
             hints: page.plain | Qt.ImhSensitiveData
             enterKey: Qt.EnterKeyDone
-            info: page.old ? "Only for a server that doesn't have this phone's key yet. It's used once and isn't kept."
+            enabled: !page.locked
+            opacity: enabled ? 1 : 0.45
+            info: page.locked ? "Only for adding this phone's key to the server, which Read Only doesn't allow."
+                : page.old ? "Only for a server that doesn't have this phone's key yet. It's used once and isn't kept."
                            : "Used once, to add this phone's key to the server. It isn't kept."
             onAccepted: page.save()
         }

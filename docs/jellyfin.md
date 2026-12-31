@@ -24,8 +24,30 @@ The password goes only to your server. Packrat keeps the sign-in, not the passwo
 | **A title** | Its picture, plot, cast, versions and episodes |
 | **Favorites** | What you marked as one |
 
-**Play** opens the file in VLC (or mpv) on this computer, plays it on a device where Jellyfin is open, or opens it in the
-browser. VLC gets the file as it is, so Jellyfin doesn't learn how far you watched.
+## Playing
+
+**Play** plays the film on the page, with the sound and subtitles, the chapters and the next episodes in cards beside it.
+Jellyfin learns how far you watched, so you can go on there on any device.
+
+| To do this | Do that |
+|---|---|
+| Pause, or go on | Click the picture, or Space |
+| 10 seconds back, 30 seconds on | Left, Right |
+| Louder, quieter, no sound | Up, Down, M |
+| Fill the screen, and leave it | Double-click or F; Esc |
+| Keep watching beside other pages | Open one: the film goes on in the corner. Drag it anywhere; a click brings you back |
+
+A film comes as it is on the server. When your line is too slow for that, choose a lower **Quality**: the server then converts
+it while you watch.
+
+The first film fetches the player, [mpv](https://mpv.io), once: 50 MB from this project's own releases, checked before it is
+used. On Linux the system's `libmpv` is used.
+
+The arrow beside **Play** opens a film once in VLC, in the browser, or on a device where Jellyfin is open. **Settings ▸
+Playing** changes what **Play** always does. VLC gets the file as it is, so Jellyfin doesn't learn how far you watched.
+
+The same player opens the films and songs in **Files**, straight from the server, and the downloads in **Staging** (right-click
+one and choose **Play**).
 
 ## The admin panel
 

@@ -33,6 +33,7 @@ public:
     static Answer execute(core::SshSession& s, const QString& command, const std::function<bool()>& tick = {}, QByteArray* sofar = nullptr);
     bool connected() const { return bool(m_look); }
     const core::SshProfile& profile() const { return m_profile; }
+    QString locked() const;                                // the server is read only: why nothing can be changed there; empty: it can
     QString address() const { return m_route.host; }       // the one it's reached at now: for its web pages
     bool throughTailscale() const { return m_route.tailscale; }
 
@@ -69,6 +70,8 @@ public:
     void change(const QString& key, const QString& doing, const QString& command, Done done);
     // Asks something and changes nothing. There is always an answer, also when the connection is gone.
     void ask(const QString& command, Reply reply);
+    // Reads the lists once more, and then says so (also when the server didn't answer).
+    void lookAgain(std::function<void()> then) { whenSeen(std::move(then)); }
     void stopChange();                                     // ends the running command, unless it would leave something half done
     void rest();                                           // the extra connections nothing runs on end; they open again when needed
 

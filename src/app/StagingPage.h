@@ -6,6 +6,7 @@
 #pragma once
 
 #include "Page.h"
+#include "Player.h"
 #include "Settings.h"
 #include "core/Staging.h"
 
@@ -105,6 +106,8 @@ public:
 
     QString key() const override { return QStringLiteral("staging"); }
     QString title() const override { return QStringLiteral("Staging"); }
+    void setPlayer(Player* p) override { m_player = p; }
+    void play(const QString& path);                       // a video of the list: here, or in VLC (Settings > Playing)
     QMenu* toolsMenu() override { return m_menu; }
     QString badge() const override;
     QString statusText() const override;
@@ -209,6 +212,7 @@ private:
     void saveSettingsSoon();
 
     Settings& m_s;
+    QPointer<Player> m_player;                            // the window's
     QString m_imdbDir;
     StagingModel* m_model = nullptr;
     StagingFilter* m_filter = nullptr;

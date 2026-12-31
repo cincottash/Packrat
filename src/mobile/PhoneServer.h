@@ -41,6 +41,7 @@ class PhoneServer : public QObject {
     Q_PROPERTY(QVariantMap status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool statusOld READ statusOld NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(QString readOnly READ readOnly NOTIFY changed)        // Read Only is on: why nothing there can be changed; otherwise nothing
 public:
     enum class State { None, Off, Connecting, On, Failed };
 
@@ -62,6 +63,11 @@ public:
     bool busy() const { return m_busy > 0; }
     QString homeFolder() const { return m_home; }
     core::SshProfile profile() const { return m_store.server(m_store.current()); }
+
+    // Read Only: the connection itself refuses every change (core/Ssh.h). This is asked first, before a question or a choice
+    // that would lead nowhere: false says why at once.
+    QString readOnly() const;
+    bool mayChange();
 
     // The profile ready to sign in with (this phone's key in it), for a second connection: the console's, a transfer's.
     core::SshProfile signInProfile() const;
@@ -95,6 +101,7 @@ public:
     void connectWith(const QString& name, const QString& password);  // a server just added
     void appActive(bool active);                                     // the app came to the front, or went away
     void reconnect();                                                // the way to the server was changed
+    void keepTrying(bool on);                                        // a transfer waits for it: tried until it's there, at most 30 s apart
     void networkIs(bool there);                                      // the phone lost its network, or has one again
     void networkChanged();                                           // another one: from the Wi-Fi to the mobile network, say
     void look();                                                     // whether the connection still works; if not, it's opened again
@@ -130,6 +137,7 @@ private:
     int m_round = 0;                  // counts connections: an answer that belongs to an earlier one is left alone
     int m_busy = 0;
     bool m_again = false;             // connecting again by itself after the connection broke
+    bool m_keep = false;              // ...for as long as it takes
     bool m_failed = false;            // that it isn't connected was on the screen
     bool m_noAnswer = false;          // it failed because nothing answered, not because the server refused
     bool m_offline = false;

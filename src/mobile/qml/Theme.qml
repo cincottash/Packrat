@@ -19,6 +19,8 @@ QtObject {
     readonly property color okBg: c.ok_bg
     readonly property color warn: c.warn
     readonly property color warnBg: c.warn_bg
+    readonly property color lockBg: App.dark ? Qt.tint(card, Qt.alpha(warn, 0.11)) : warnBg     // Read Only, as in the PC app
+    readonly property color lockEdge: Qt.tint(card, Qt.alpha(warn, App.dark ? 0.5 : 0.7))
     readonly property color err: c.err
     readonly property color errBg: c.err_bg
     readonly property color errText: c.err_text                             // on a red button
@@ -47,6 +49,9 @@ QtObject {
     readonly property int body: sp(15)
     readonly property int medium: sp(16)
     readonly property int title: sp(19)
+
+    // A number and its unit stay on one line: "126 MB", "2 GB in".
+    function whole(text) { return String(text ?? "").replace(/(\d) (?=([KMGTP]i?)?B\b)/g, "$1\u00a0") }
 
     readonly property int touch: 48           // the smallest comfortable touch target
     readonly property int radius: 12

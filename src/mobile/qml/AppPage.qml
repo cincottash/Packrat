@@ -17,6 +17,7 @@ Rectangle {
     property string backText: "Back"
     property bool showBack: true
     property bool needsServer: false
+    property bool showsLock: needsServer      // Read Only is on for the server: it's always in view, and a tap goes to its switch
     default property alias content: body.data
     property alias actions: actionRow.data
     property real covered: 0                  // the height of the buttons over the page's bottom: messages stay above them
@@ -60,7 +61,7 @@ Rectangle {
         }
         Column {
             id: words
-            anchors { left: backButton.right; leftMargin: screen.showBack ? 4 : Theme.margin; right: actionRow.left; rightMargin: 4; verticalCenter: parent.verticalCenter }
+            anchors { left: backButton.right; leftMargin: screen.showBack ? 4 : Theme.margin; right: lock.left; rightMargin: 4; verticalCenter: parent.verticalCenter }
             Words {
                 width: parent.width
                 text: screen.title
@@ -87,6 +88,27 @@ Rectangle {
             text: screen.titleDoes
             onClicked: screen.titleClicked()
             background: Rectangle { radius: 14; color: parent.pressed ? Qt.alpha(Theme.text, 0.08) : "transparent" }
+        }
+        AbstractButton {
+            id: lock
+            anchors { right: actionRow.left; verticalCenter: parent.verticalCenter }
+            visible: screen.showsLock && App.server.readOnly.length > 0
+            width: visible ? Math.max(pill.implicitWidth + 8, 40) : 0
+            height: Math.max(Theme.touch, pill.implicitHeight)
+            focusPolicy: Qt.NoFocus
+            text: "Read Only"
+            Accessible.description: App.server.readOnly
+            onClicked: screen.win.go("ServerForm", { old: App.server.name })
+            background: Item {}
+            contentItem: Item {
+                LockPill {
+                    id: pill
+                    anchors.centerIn: parent
+                    // The title comes first, and what stands under it.
+                    words: bar.width - backButton.width - actionRow.width - screen.edgeGap - whole - 20 >= Theme.sp(screen.subtitle.length > 0 ? 150 : 120)
+                    opacity: lock.pressed ? 0.6 : 1
+                }
+            }
         }
         Row {
             id: actionRow

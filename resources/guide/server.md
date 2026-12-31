@@ -24,8 +24,13 @@ done: connected
 ### Choose the media folder
 Click the server's name on the Files page, choose **Edit…**, and set **Media Folder** to where Jellyfin's films and shows are. **Transfer** sends new ones there.
 done: media-folder
+### Protect the server, if you like
+In the same window, turn on **Read Only**. Packrat can then look at this server and copy from it, but can't change or delete anything on it. It works at once, and the padlock beside the server's name shows that it's on.
+note: What you type into the Console yourself isn't covered, and neither is what you change in Jellyfin.
 
 ## If It Doesn't Work
+### Everything that changes something is grey
+**Read Only** is on for this server. Click the server's name on the Files page and click **Read Only** to turn it off.
 ### I don't know the server's address
 On the server, type `hostname -I`. The first number is the one to use. Your router's list of devices shows it too.
 ### It says the server refused the sign-in

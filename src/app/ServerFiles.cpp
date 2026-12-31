@@ -232,7 +232,7 @@ static QString noRoom(const QString& mount, qint64 needed, qint64 free)
 void ServerPage::copySelection(bool cut)
 {
     const QList<RemoteEntry> sel = selectedEntries();
-    if (sel.isEmpty() || m_view == View::Trash) return;
+    if (sel.isEmpty() || m_view == View::Trash || (cut && refused())) return;
     m_clip = Clip();
     m_clip.cut = cut;
     m_clip.server = currentProfile() ? currentProfile()->name : QString();
@@ -242,6 +242,8 @@ void ServerPage::copySelection(bool cut)
     }
     m_model->setCut(cut ? QSet<QString>(m_clip.paths.cbegin(), m_clip.paths.cend()) : QSet<QString>());
     updateButtons();   // Paste works now
+    if (!lockedWhy().isEmpty())
+        return tell(QStringLiteral("Copied %1. It can be pasted on this server once Read Only is off; Download saves it on this PC.").arg(named(m_clip.paths)), QStringLiteral("ok"));
     tell(cut ? QStringLiteral("Cut %1. Ctrl+V in another folder moves %2 there.").arg(named(m_clip.paths), sel.size() == 1 ? QStringLiteral("it") : QStringLiteral("them"))
              : QStringLiteral("Copied %1. Paste %2 with Ctrl+V in another folder.").arg(named(m_clip.paths), sel.size() == 1 ? QStringLiteral("it") : QStringLiteral("them")),
          QStringLiteral("ok"));
@@ -249,6 +251,7 @@ void ServerPage::copySelection(bool cut)
 
 void ServerPage::paste(const QString& intoFolder)
 {
+    if (refused()) return;
     if (m_clip.paths.isEmpty() || m_view == View::Trash) return;
     if (currentProfile() && m_clip.server != currentProfile()->name) {
         tell(QStringLiteral("What was cut or copied is on %1. Open that server to paste it.").arg(m_clip.server), QStringLiteral("warn"));
@@ -266,6 +269,7 @@ void ServerPage::paste(const QString& intoFolder)
 
 void ServerPage::duplicateSelection()
 {
+    if (refused()) return;
     const QList<RemoteEntry> sel = selectedEntries();
     if (sel.isEmpty() || m_view == View::Trash) return;
     QStringList paths;
@@ -291,7 +295,7 @@ void ServerPage::lookBefore(const QStringList& sources, const QString& destFolde
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(remote::sameDriveCommand(sources, destFolder), &out, nullptr, &code, &err);
+        s.look(remote::sameDriveCommand(sources, destFolder), &out, nullptr, &code, &err);
         b.sameDrive = remote::parseRoom(QString::fromUtf8(out)).sameDrive;
         b.small = sources.size() <= 200;
         for (const QString& p : sources) {
@@ -322,6 +326,7 @@ QList<ServerPage::Conflict> ServerPage::askConflicts(const QList<Clash>& clashes
 
 void ServerPage::transferItems(const QStringList& sources, const QString& destFolder, bool move, std::function<void()> begun)
 {
+    if (refused()) return;
     if (sources.isEmpty() || destFolder.isEmpty() || !m_conn->isOpen()) return;
     for (const QString& s : sources) {
         // Never a folder into itself (or into one of its own folders).
@@ -410,7 +415,7 @@ void ServerPage::transferItems(const QStringList& sources, const QString& destFo
                 QByteArray out;
                 int code = 0;
                 QString err;
-                s.exec(remote::roomCommand(from, destFolder), &out, nullptr, &code, &err);
+                s.look(remote::roomCommand(from, destFolder), &out, nullptr, &code, &err);
                 const remote::Room r = remote::parseRoom(QString::fromUtf8(out));
                 *total = qMax<qint64>(0, r.bytes);
                 // (What is replaced makes room, how much isn't looked up: then the drive itself says when it is full.)
@@ -484,6 +489,7 @@ QString ServerPage::localStart(const QString& last) const
 
 void ServerPage::uploadFiles()
 {
+    if (refused()) return;
     if (!m_conn->isOpen() || m_view != View::Folder) return;
     const QString to = m_path;   // (as it is now: the page goes on while the dialog is open)
     const QStringList files = QFileDialog::getOpenFileNames(this, QStringLiteral("Upload Files to %1").arg(to), localStart(m_s.filesUploadFrom),
@@ -496,6 +502,7 @@ void ServerPage::uploadFiles()
 
 void ServerPage::uploadFolder()
 {
+    if (refused()) return;
     if (!m_conn->isOpen() || m_view != View::Folder) return;
     const QString to = m_path;
     const QString folder = QFileDialog::getExistingDirectory(this, QStringLiteral("Upload a Folder to %1").arg(to), localStart(m_s.filesUploadFrom),
@@ -508,6 +515,7 @@ void ServerPage::uploadFolder()
 
 void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destFolder)
 {
+    if (refused()) return;
     if (localPaths.isEmpty() || !m_conn->isOpen()) return;
     const Picked was = picked();
     lookBefore({}, destFolder, [this, localPaths, destFolder, was](const Before& b) {
@@ -595,7 +603,7 @@ void ServerPage::uploadLocal(const QStringList& localPaths, const QString& destF
             QByteArray df;
             int none = 0;
             QString no;
-            s.exec(remote::freeRoomCommand(destFolder), &df, nullptr, &none, &no);
+            s.look(remote::freeRoomCommand(destFolder), &df, nullptr, &none, &no);
             if (const remote::Room room = remote::parseRoom(QString::fromUtf8(df)); over.isEmpty() && room.free >= 0 && total > room.free) {
                 r.why = noRoom(room.mount, total, room.free);
                 return r;
@@ -731,7 +739,7 @@ void ServerPage::downloadTo(const QStringList& remotes, const QSet<QString>& dir
             QByteArray out, said;
             int code = 0;
             QString err;
-            if (!s.exec(QStringLiteral("cd -- %1 && find . -mindepth 1 -printf '%y\\t%s\\t%P\\0'").arg(core::shellQuote(rp)), &out, &said, &code, &err, [&c] { return c.stopped(); }) || code != 0) {
+            if (!s.look(QStringLiteral("cd -- %1 && find . -mindepth 1 -printf '%y\\t%s\\t%P\\0'").arg(core::shellQuote(rp)), &out, &said, &code, &err, [&c] { return c.stopped(); }) || code != 0) {
                 if (c.stopped()) break;
                 r.errors << QStringLiteral("%1 couldn't be read whole: %2").arg(baseName(rp), plainWhy(!err.isEmpty() ? err : QString::fromUtf8(said).trimmed().section(QLatin1Char('\n'), -1)));
             }
@@ -818,11 +826,13 @@ QStringList ServerPage::downloadForDrag(const QStringList& paths, const QSet<QSt
 
 void ServerPage::trashSelection()
 {
+    if (refused()) return;
     trashPaths(chosenPaths());
 }
 
 void ServerPage::trashPaths(const QStringList& paths)
 {
+    if (refused()) return;
     if (paths.isEmpty() || !m_conn->isOpen() || heldBack(paths, true)) return;
     const Picked was = picked();
     Job job;
@@ -889,7 +899,7 @@ void ServerPage::askTrashCopy(const Job& job, const QStringList& stayed, const Q
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(remote::stoppable(remote::roomCommand(stayed, home, true)), &out, nullptr, &code, &err, [&c] { return c.stopped(); });
+        s.look(remote::stoppable(remote::roomCommand(stayed, home, true)), &out, nullptr, &code, &err, [&c] { return c.stopped(); });
         return Size{remote::parseRoom(QString::fromUtf8(out)), c.stopped()};
     }, [this, job, stayed, what, home, none, drive, done](const Size& s) {
         // (A moment later: this job is over then, and the bar doesn't show it behind the question.)
@@ -928,7 +938,7 @@ void ServerPage::askTrashCopy(const Job& job, const QStringList& stayed, const Q
                 QByteArray out;
                 int code = 0;
                 QString err;
-                session.exec(remote::roomCommand(stayed, home), &out, nullptr, &code, &err);
+                session.look(remote::roomCommand(stayed, home), &out, nullptr, &code, &err);
                 const remote::Room now = remote::parseRoom(QString::fromUtf8(out));
                 *total = qMax<qint64>(0, now.bytes);
                 return now.enough() ? QString() : noRoom(now.mount, now.needed, now.free);
@@ -940,6 +950,7 @@ void ServerPage::askTrashCopy(const Job& job, const QStringList& stayed, const Q
 
 void ServerPage::deleteSelectedForever()
 {
+    if (refused()) return;
     const QList<RemoteEntry> sel = selectedEntries();
     if (sel.isEmpty() || !m_conn->isOpen()) return;
     // What goes, now: the page goes on while the question is open, and may show another folder at its end.
@@ -985,7 +996,7 @@ void ServerPage::deleteSelectedForever()
                 // Never into another drive that is mounted in the folder. Not known: nothing is deleted.
                 QByteArray out;
                 int code = -1;
-                const bool looked = s.exec(remote::mountedInCommand(p), &out, nullptr, &code, nullptr) && code == 0;
+                const bool looked = s.look(remote::mountedInCommand(p), &out, nullptr, &code, nullptr) && code == 0;
                 const QStringList drives = remote::parseMountedIn(QString::fromUtf8(out));
                 if (!looked) err = QStringLiteral("The app couldn't look whether another drive is mounted in it.");
                 else if (!drives.isEmpty()) err = QStringLiteral("The drive %1 is mounted in it.").arg(drives.first());
@@ -1025,6 +1036,7 @@ QStringList ServerPage::trashFiles(const QList<remote::TrashItem>& list)
 
 void ServerPage::deleteFromTrash(const QList<remote::TrashItem>& list)
 {
+    if (refused()) return;
     if (list.isEmpty() || !m_conn->isOpen() || heldBack(trashFiles(list), true)) return;
     QStringList names;
     for (const remote::TrashItem& t : list) names << t.originalPath;
@@ -1044,7 +1056,7 @@ void ServerPage::deleteFromTrash(const QList<remote::TrashItem>& list)
     });
 }
 
-void ServerPage::openTrash(const QString& from)
+void ServerPage::openTrash(const QString& from, core::FolderHistory::Step step)
 {
     if (!m_conn->isOpen()) return;
     const int seq = ++m_listSeq;   // a folder still being read isn't shown any more
@@ -1054,10 +1066,12 @@ void ServerPage::openTrash(const QString& from)
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(remote::trashListCommand(), &out, nullptr, &code, &err);
+        s.look(remote::trashListCommand(), &out, nullptr, &code, &err);
         return QString::fromUtf8(out);
-    }, [this, seq, from](const QString& out) {
-        if (seq == m_listSeq) showTrash(remote::parseTrashList(out), from);
+    }, [this, seq, from, step](const QString& out) {
+        if (seq != m_listSeq) return;
+        if (m_view != View::Trash && from.isEmpty()) m_history.arrived(m_path, kTrashPlace, step);
+        showTrash(remote::parseTrashList(out), from);
     });
 }
 
@@ -1070,7 +1084,7 @@ void ServerPage::countTrash()
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(remote::trashCountCommand(), &out, nullptr, &code, &err);
+        s.look(remote::trashCountCommand(), &out, nullptr, &code, &err);
         return QString::fromUtf8(out);
     }, [self = QPointer<ServerPage>(this)](const QString& out) {
         if (!self || !self->m_conn->isOpen()) return;
@@ -1142,6 +1156,7 @@ QList<remote::TrashItem> ServerPage::selectedTrash() const
 
 void ServerPage::restoreSelection()
 {
+    if (refused()) return;
     const QList<remote::TrashItem> t = selectedTrash();
     if (t.isEmpty() || !m_conn->isOpen()) return;
     QStringList back, folders;
@@ -1178,6 +1193,7 @@ void ServerPage::restoreSelection()
 // From Places: its items are looked up first, so the question says how many go.
 void ServerPage::emptyTrashFromPlaces()
 {
+    if (refused()) return;
     if (m_view == View::Trash) {
         emptyTrash();
         return;
@@ -1193,6 +1209,7 @@ void ServerPage::emptyTrashFromPlaces()
 
 void ServerPage::emptyTrash()
 {
+    if (refused()) return;
     const QList<remote::TrashItem> all = m_trashItems;   // those the question names, no other
     if (all.isEmpty()) return;
     if (!asks::sure(this, {all.size() == 1 ? QStringLiteral("Delete %1, the item in the Trash, for good?").arg(baseName(all.first().originalPath)) : QStringLiteral("Delete all %1 in the Trash for good?").arg(items(all.size())),
@@ -1208,6 +1225,7 @@ QString ServerPage::undoText() const { return m_undo.isEmpty() ? QString() : m_u
 
 void ServerPage::undo()
 {
+    if (refused()) return;
     if (m_undo.isEmpty()) {
         tell(QStringLiteral("There is nothing to undo."));
         return;
@@ -1279,6 +1297,7 @@ void ServerPage::undo()
 
 void ServerPage::renameSelection()
 {
+    if (refused()) return;
     const QList<RemoteEntry> sel = selectedEntries();
     if (sel.isEmpty() || !m_conn->isOpen() || m_view == View::Trash || heldBack(chosenPaths(), true)) return;
     const Picked was = picked();
@@ -1375,6 +1394,7 @@ std::function<QString(const QString&)> ServerPage::takenHere(const QString& fold
 
 void ServerPage::newFolder()
 {
+    if (refused()) return;
     if (!m_conn->isOpen() || m_view != View::Folder) return;
     QStringList names;
     for (const RemoteEntry& e : m_model->entries()) names << e.name;
@@ -1407,6 +1427,7 @@ void ServerPage::newFolder()
 
 void ServerPage::newTextFile()
 {
+    if (refused()) return;
     if (!m_conn->isOpen() || m_view != View::Folder) return;
     QStringList names;
     for (const RemoteEntry& e : m_model->entries()) names << e.name;
@@ -1468,12 +1489,13 @@ void ServerPage::showProperties()
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(remote::propsCommand(paths), &out, nullptr, &code, &err);
+        s.look(remote::propsCommand(paths), &out, nullptr, &code, &err);
         return QString::fromUtf8(out);
     }, [dlg](const QString& out) {
         if (dlg) dlg->setProps(remote::parseProps(out));
     });
     // The changes are made while the window is open: what the server says against them is read where they were asked for.
+    d.setReadOnly(lockedWhy());
     if (!inTrash)
         d.onSave([this, dlg, paths] {
             const remote::Rights rights = dlg->rights();
@@ -1513,6 +1535,7 @@ void ServerPage::showProperties()
 
 void ServerPage::compressSelection(remote::ArchiveKind kind)
 {
+    if (refused()) return;
     const QList<RemoteEntry> sel = selectedEntries();
     if (sel.isEmpty() || !m_conn->isOpen() || m_view == View::Trash || heldBack(chosenPaths(), false)) return;
     QStringList names, taken;
@@ -1548,6 +1571,7 @@ void ServerPage::compressSelection(remote::ArchiveKind kind)
 
 void ServerPage::extractSelection(bool intoOwnFolder)
 {
+    if (refused()) return;
     const QList<RemoteEntry> sel = selectedEntries();
     if (!m_conn->isOpen() || m_view == View::Trash) return;
     QStringList taken;
@@ -1623,7 +1647,7 @@ void ServerPage::searchBelow(const QString& text, const QString& in, bool again)
     m_searchJob = m_jobs->add<R>(j, [cmd = remote::stoppable(remote::searchCommand(folder, text, m_s.serverShowHidden, kMostFound))](core::SshSession& s, const FileJobs::Control& c) {
         R r;
         QByteArray o, e;
-        s.exec(cmd, &o, &e, &r.code, &r.why, [&c] { return c.stopped(); });
+        s.look(cmd, &o, &e, &r.code, &r.why, [&c] { return c.stopped(); });
         r.out = QString::fromUtf8(o);
         r.stopped = c.stopped();
         return r;
@@ -1802,21 +1826,21 @@ void ServerPage::loadPreview()
         QByteArray out;
         int code = 0;
         QString err;
-        s.exec(remote::detailsCommand(path), &out, nullptr, &code, &err, stale);
+        s.look(remote::detailsCommand(path), &out, nullptr, &code, &err, stale);
         p.about = remote::parseDetails(QString::fromUtf8(out));
         if (stale()) return p;
         if (e.isDir) p.listed = s.list(path, &p.inside, &err);
         else if (text) s.readStart(path, 64 * 1024, &p.text, &err);
         else if (kind == files::Kind::Video || kind == files::Kind::Music)
             // ffprobe when the server has it (Jellyfin's own is in its container: not reachable from here).
-            s.exec(QStringLiteral("command -v ffprobe >/dev/null 2>&1 && timeout 20 ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height "
+            s.look(QStringLiteral("command -v ffprobe >/dev/null 2>&1 && timeout 20 ffprobe -v error -show_entries format=duration:stream=codec_type,codec_name,width,height "
                                   "-of default=nw=1 -- %1").arg(core::shellQuote(path)), &p.media, nullptr, &code, &err, stale);
         return p;
     }, [self, seq, e, path, line = QPointer<SshConnection>(line), now](const P& p) {
         if (!self || seq != self->m_previewSeq) return;   // another item was chosen meanwhile
         RemotePreview* pane = self->m_preview;
         if (!p.about.owner.isEmpty())
-            pane->addFacts({qMakePair(QStringLiteral("Owner"), p.about.owner + (p.about.writable ? QStringLiteral(", can be changed") : QStringLiteral(", can't be changed by you")))});
+            pane->addFacts({qMakePair(QStringLiteral("Owner"), p.about.owner + (!self->lockedWhy().isEmpty() ? QString() : p.about.writable ? QStringLiteral(", can be changed") : QStringLiteral(", can't be changed by you")))});
         if (!p.text.isEmpty() && !p.text.contains('\0')) pane->setText(QString::fromUtf8(p.text));
         if (!p.media.isEmpty()) {
             const files::MediaFacts m = files::parseMedia(QString::fromUtf8(p.media));
@@ -1856,7 +1880,7 @@ void ServerPage::loadPreview()
             QByteArray out;
             int code = 0;
             QString err;
-            s.exec(remote::stoppable(remote::folderSizeCommand(path, 15)), &out, nullptr, &code, &err, [now, seq] { return now->load() != seq; });
+            s.look(remote::stoppable(remote::folderSizeCommand(path, 15)), &out, nullptr, &code, &err, [now, seq] { return now->load() != seq; });
             return QString::fromUtf8(out);
         }, [self, seq](const QString& out) {
             qint64 bytes = 0;
@@ -2180,7 +2204,8 @@ void ServerPage::placesMenu(const QPoint& pos)
     const QString folder = d == QLatin1String("home:") ? m_home : d;
     if (folder.startsWith(QLatin1Char('/'))) m.add(QStringLiteral("tab"), QStringLiteral("Open in New Tab"), [this, folder] { newTab(folder, true); });
     if (d == QLatin1String("trash:"))
-        menus::setAvailable(m.add(QStringLiteral("trash"), QStringLiteral("Empty Trash…"), [this] { emptyTrashFromPlaces(); }, {}, true), m_trashCount != 0, QStringLiteral("The Trash is empty."));
+        menus::setAvailable(m.add(QStringLiteral("trash"), QStringLiteral("Empty Trash…"), [this] { emptyTrashFromPlaces(); }, {}, true), m_trashCount != 0 && lockedWhy().isEmpty(),
+                            lockedWhy().isEmpty() ? QStringLiteral("The Trash is empty.") : lockedWhy());
     if (p->pinned.contains(d)) m.add(QStringLiteral("pin"), QStringLiteral("Unpin from Places"), [this, d] { pinFolder(d, false); });
     else if (d.startsWith(QLatin1Char('/')) && d != QLatin1String("/")) m.add(QStringLiteral("pin"), QStringLiteral("Pin to Places"), [this, d] { pinFolder(d, true); });
     if (!drive && p->recent.contains(d) && !p->pinned.contains(d))
@@ -2238,7 +2263,7 @@ void ServerPage::lookAtDrives()
     m_conn->run<QString>([](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(core::facts::drivesCommand(), &out, nullptr, nullptr, &e);
+        s.look(core::facts::drivesCommand(), &out, nullptr, nullptr, &e);
         return QString::fromUtf8(out);
     }, [this, server = m_conn->profile().name](const QString& out) {
         if (!m_conn->isOpen() || m_conn->profile().name != server) return;

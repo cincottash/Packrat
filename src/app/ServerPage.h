@@ -13,6 +13,7 @@
 
 #include "FileViews.h"
 #include "Page.h"
+#include "Player.h"
 #include "Settings.h"
 #include "core/FolderHistory.h"
 #include "core/RemoteOps.h"
@@ -66,6 +67,7 @@ public:
     // Folders dropped on the free space or a heading: pinned (as in Dolphin's Places).
     std::function<void(const QStringList& folders)> onPin;
     std::function<void()> onNotTrash;                         // files of this PC held over the Trash for a moment, or dropped there
+    std::function<bool()> takesDrops;                         // false: folders can be pinned, but nothing moved or copied to a place
 
 protected:
     void mousePressEvent(QMouseEvent* e) override;            // a right-click opens the menu and chooses nothing
@@ -91,6 +93,7 @@ public:
 
     QString key() const override { return QStringLiteral("server"); }
     QString title() const override { return QStringLiteral("Files"); }
+    void setPlayer(Player* p) override { m_player = p; }
     QMenu* toolsMenu() override { return m_menu; }
     QString statusText() const override;
     QString statusTone() const override;
@@ -115,6 +118,7 @@ public:
     // tab's folder: no step of the history), Again (what is shown, read again in the background: what is chosen, typed
     // or scrolled to stays, and so does the keyboard).
     enum class Nav { Go, Back, Forward, Same, Again };
+    static inline const QString kTrashPlace = QStringLiteral("trash:");   // the Trash among the folders gone through
     void openFolder(const QString& path, Nav nav = Nav::Go);
     QString folder() const { return m_path; }
     bool isConnected() const;
@@ -148,7 +152,8 @@ public:
     void duplicateSelection();                                // Ctrl+D
     void trashSelection();                                    // Delete
     void deleteSelectedForever();                             // Shift+Delete (asks first)
-    void openTrash(const QString& from = {});                 // from: the folder Back goes to ("": the one shown now)
+    // from: the folder Back goes to ("": the one shown now, and the Trash becomes a stop on the way, as a folder is)
+    void openTrash(const QString& from = {}, core::FolderHistory::Step step = core::FolderHistory::Step::Go);
     void restoreSelection();                                  // in the Trash
     void emptyTrash();                                        // asks first
     void undo();                                              // Ctrl+Z
@@ -344,10 +349,14 @@ private:
     QString folderAt(QAbstractItemView* view, const QPoint& viewportPos) const;   // of a folder's row or a place ("": none)
     void countTrash();
     void emptyTrashFromPlaces();
+    QString lockedWhy() const;                                // the server is read only: why nothing can be changed; empty: it can
+    bool refused();                                           // said, and true, when it is
+    void setReadOnly(bool on);                                // of the server shown; asks before it's turned off
     QList<core::remote::TrashItem> selectedTrash() const;
     core::SshProfile* editableProfile();
 
     Settings& m_s;
+    QPointer<Player> m_player;                            // the window's: films of the server
     SshConnection* m_conn = nullptr;
     Thumbs* m_thumbs = nullptr;
     QMenu* m_menu = nullptr;
@@ -490,6 +499,7 @@ private:
     QAction* m_previewAct = nullptr;
     QAction* m_commandRowAct = nullptr;
     QAction* m_undoAct = nullptr;
+    QAction* m_lockAct = nullptr;
     QList<QAction*> m_viewActs;                               // in the order of fileviews::all()
     QList<QAction*> m_fileActions;                            // need a connection (and no job running)
     QTimer m_saveTimer;

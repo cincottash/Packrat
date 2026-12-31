@@ -264,6 +264,7 @@ QToolButton#fileTool[arrow="true"] { padding-right: 24px; }
 QToolButton#crumb[arrow="true"] { color: @muted; padding: 3px 1px; }
 QToolButton#fileTool:disabled { color: @muted; }
 QToolButton#fileTool[danger="true"] { color: @err; }
+QToolButton#fileTool[danger="true"]:disabled { color: @muted; }
 QToolButton#primary { background: @accent; color: @accent_text; border: none; border-radius: 7px; font-weight: 600; padding: 7px 14px; }
 QToolButton#primary:hover { background: @accent_hover; }
 QToolButton#primary[popupMode="1"] { padding-right: 32px; }
@@ -298,6 +299,7 @@ QScrollBar:vertical { width: 12px; background: transparent; border: none; margin
 QScrollBar:horizontal { height: 12px; background: transparent; border: none; margin: 0; }
 QScrollBar::handle { background: @scroll; border-radius: 3px; margin: 3px; }
 QScrollBar::handle:vertical { min-height: 36px; }
+QScrollBar::handle:disabled { background: transparent; }
 QScrollBar::handle:horizontal { min-width: 36px; }
 QScrollBar::handle:hover, QScrollBar::handle:pressed { background: @muted; }
 QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; border: none; background: none; }
@@ -372,8 +374,8 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     s.replace(QStringLiteral("@family"), QApplication::font().family());
     s.replace(QStringLiteral("@size"), QString::number(QApplication::font().pointSizeF()));
     const bool darkTheme = !isLight(t.c("bg"));
-    s.replace(QStringLiteral("@open"), isLight(t.c("accent_text")) ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));
-    s.replace(QStringLiteral("@menuarrow"), isLight(t.c("accent_text")) ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
+    s.replace(QStringLiteral("@open"), isLight(t.c("accent_text")) ? QStringLiteral(":/right_white.svg") : QStringLiteral(":/right_black.svg"));   // on the accent, as strong as the text there
+    s.replace(QStringLiteral("@menuarrow"), isLight(t.c("accent_text")) ? QStringLiteral(":/down_white.svg") : QStringLiteral(":/down_black.svg"));
     s.replace(QStringLiteral("@down"), darkTheme ? QStringLiteral(":/down_light.svg") : QStringLiteral(":/down_dark.svg"));
     s.replace(QStringLiteral("@left"), darkTheme ? QStringLiteral(":/left_light.svg") : QStringLiteral(":/left_dark.svg"));
     s.replace(QStringLiteral("@right"), darkTheme ? QStringLiteral(":/right_light.svg") : QStringLiteral(":/right_dark.svg"));

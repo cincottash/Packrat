@@ -64,7 +64,7 @@ AppPage {
                             anchors { left: box.right; leftMargin: 14; right: parent.right; rightMargin: Theme.margin; verticalCenter: parent.verticalCenter }
                             spacing: 2
                             Words { width: parent.width; text: row.modelData.text; elide: Text.ElideMiddle }
-                            Muted { width: parent.width; text: row.modelData.info; wrapMode: Text.Wrap }
+                            Muted { width: parent.width; text: Theme.whole(row.modelData.info); wrapMode: Text.Wrap }
                             Muted { width: parent.width; visible: text.length > 0; text: row.modelData.note; wrapMode: Text.Wrap }
                         }
                     }
@@ -76,6 +76,7 @@ AppPage {
             danger: true
             visible: page.docker.leftovers.length > 0
             enabled: page.docker.ticked.length > 0
+            whyNot: App.server.readOnly
             text: page.docker.ticked ? "Remove " + page.docker.ticked : "Remove"
             onClicked: page.docker.clean()
         }

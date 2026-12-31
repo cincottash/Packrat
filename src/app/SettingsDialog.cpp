@@ -184,6 +184,7 @@ SettingsDialog::SettingsDialog(Settings& s, bool sample, std::function<void()> o
     m_tabs->addTab(libraryPage(), QStringLiteral("Library"));
     m_tabs->addTab(newChannelsPage(), QStringLiteral("New Channels"));
     m_tabs->addTab(downloadsPage(), QStringLiteral("Downloads"));
+    m_tabs->addTab(playingPage(), QStringLiteral("Playing"));
     m_tabs->addTab(jellyfinPage(), QStringLiteral("Jellyfin Server"));
     m_tabs->addTab(signInPage(), QStringLiteral("YouTube Sign-In"));
     m_tabs->addTab(toolsPage(), QStringLiteral("Download Tools"));
@@ -215,7 +216,7 @@ SettingsDialog::SettingsDialog(Settings& s, bool sample, std::function<void()> o
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     bottom->addWidget(buttons);
     lay->addLayout(bottom);
-    resize(860, 560);   // the seven pages' names in one row
+    resize(940, 560);   // the eight pages' names in one row
 }
 
 void SettingsDialog::showPage(Page p) { m_tabs->setCurrentIndex(int(p)); }
@@ -280,7 +281,7 @@ void SettingsDialog::rebuildPages()
     const QSignalBlocker block(m_tabs);
     using Builder = QWidget* (SettingsDialog::*)();
     const QList<Builder> builders = {&SettingsDialog::libraryPage, &SettingsDialog::newChannelsPage, &SettingsDialog::downloadsPage,
-                                     &SettingsDialog::jellyfinPage, &SettingsDialog::signInPage};
+                                     &SettingsDialog::playingPage, &SettingsDialog::jellyfinPage, &SettingsDialog::signInPage};
     for (int i = 0; i < builders.size(); ++i) {
         QWidget* old = m_tabs->widget(i);
         const QString title = m_tabs->tabText(i);
@@ -503,6 +504,56 @@ QWidget* SettingsDialog::downloadsPage()
     v->addWidget(note(QStringLiteral("To check while the app is closed, Windows' Task Scheduler can run "
                                      "Packrat.exe --update-all: it checks every channel, downloads what's chosen and "
                                      "quits, with no window. Its log is update-all.log in the app data folder.")));
+    v->addStretch();
+    return page;
+}
+
+QWidget* SettingsDialog::playingPage()
+{
+    auto* page = new QWidget;
+    auto* v = new QVBoxLayout(page);
+    v->setSpacing(10);
+    v->addWidget(heading(QStringLiteral("PLAYING FILMS AND MUSIC")));
+    auto* form = new Rows;
+    auto* in = new QComboBox;
+    in->setObjectName(QStringLiteral("playVideosIn"));
+    in->addItem(QStringLiteral(APP_NAME), QString());
+    in->addItem(QStringLiteral("VLC"), QStringLiteral("vlc"));
+    in->addItem(QStringLiteral("Browser"), QStringLiteral("browser"));
+    in->setCurrentIndex(qMax(0, in->findData(m_s.playVideosIn)));
+    form->add(QStringLiteral("Play Videos In"), in, Rows::kShort);
+    auto* about = note(QString());
+    form->under(about);
+    const auto say = [about](const QString& where) {
+        about->setText(where == QLatin1String("vlc")       ? QStringLiteral("Films on the server that aren't in Jellyfin still play in Packrat: VLC can't reach them. Jellyfin doesn't learn how far you watched.")
+                       : where == QLatin1String("browser") ? QStringLiteral("Opens Jellyfin's page of the film. Files play in Packrat.")
+                                                           : QStringLiteral("The arrow beside each Play button plays something elsewhere for once."));
+    };
+    say(m_s.playVideosIn);
+    connect(in, &QComboBox::currentIndexChanged, this, [this, in, say] {
+        m_s.playVideosIn = in->currentData().toString();
+        say(m_s.playVideosIn);
+        changed();
+    });
+    auto* size = new QComboBox;
+    size->setObjectName(QStringLiteral("subtitleSize"));
+    for (const auto& [percent, text] : {std::pair{75, "Small"}, {100, "Medium"}, {130, "Large"}, {170, "Very Large"}}) size->addItem(QString::fromLatin1(text), percent);
+    size->setCurrentIndex(qMax(0, size->findData(m_s.playerTextSize)));
+    connect(size, &QComboBox::currentIndexChanged, this, [this, size] {
+        m_s.playerTextSize = size->currentData().toInt();
+        changed();
+    });
+    form->add(QStringLiteral("Size of Subtitles"), size, Rows::kShort);
+    v->addLayout(form);
+    v->addSpacing(8);
+    v->addWidget(heading(QStringLiteral("THE PLAYER")));
+#ifdef Q_OS_WIN
+    const bool there = m_tools && QFileInfo::exists(QDir(m_tools->folder()).filePath(QStringLiteral("player/libmpv-2.dll")));
+    v->addWidget(note(there ? QStringLiteral("Packrat plays with mpv, a free player. It's here: 125 MB in the folder tools, player.")
+                            : QStringLiteral("Packrat plays with mpv, a free player. It's fetched the first time you play something: 50 MB, only once.")));
+#else
+    v->addWidget(note(QStringLiteral("Packrat plays with mpv, a free player: the one of your system (libmpv).")));
+#endif
     v->addStretch();
     return page;
 }

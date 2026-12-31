@@ -26,6 +26,8 @@ AppPage {
                         Words { width: parent.width - stateText.width - 10; text: card.modelData.name; font.pixelSize: Theme.medium; font.weight: Font.DemiBold; elide: Text.ElideRight }
                         Muted { width: parent.width; visible: text.length > 0; text: card.modelData.home; elide: Text.ElideMiddle }
                         Muted { width: parent.width; visible: text.length > 0; text: card.modelData.tailscale; elide: Text.ElideMiddle }
+                        Item { width: 1; height: 6; visible: card.modelData.readOnly }
+                        LockPill { visible: card.modelData.readOnly }
                     }
                     Words {
                         id: stateText

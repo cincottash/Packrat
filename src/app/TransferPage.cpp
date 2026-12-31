@@ -1,6 +1,7 @@
 #include "TransferPage.h"
 
 #include "ActivityLog.h"
+#include "ReadOnly.h"
 #include "AppData.h"
 #include "Asks.h"
 #include "Cards.h"
@@ -153,6 +154,11 @@ TransferPage::TransferPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     m_cards->setup(qobject_cast<QVBoxLayout*>(m_leftScroll->widget()->layout()), m_leftScroll->widget(), m_leftScroll, {kTransfer},
                    &m_s.transferLeftCards, qobject_cast<QVBoxLayout*>(right->layout()), right, {kFiles, kProgress, kActivity},
                    &m_s.transferRightCards, {kFiles, kActivity});
+    connect(&ReadOnly::all(), &ReadOnly::changed, this, &TransferPage::updateButtons);
+    ReadOnly::all().addWork(this, [this](const QString& name) {
+        const core::SshProfile* p = server();
+        return m_running && !m_dryRun && m_toServer->isChecked() && p && p->name == name ? QStringLiteral("files are being sent to it") : QString();
+    });
     serversChanged();
     listFiles();
     updateButtons();
@@ -584,6 +590,7 @@ void TransferPage::serversChanged()
     m_onServer->setVisible(any);
     m_onServerName->setVisible(any);
     m_addServer->setVisible(!any);
+    ReadOnly::mark(m_serverCombo);
     const int i = m_serverCombo->findData(m_s.transferServer);
     m_serverCombo->setCurrentIndex(qMax(0, i));
     m_s.transferServer = m_serverCombo->currentData().toString();
@@ -1038,13 +1045,16 @@ void TransferPage::updateButtons()
     for (QWidget* w : std::as_const(m_fields)) w->setEnabled(!m_running);
     for (QRadioButton* b : {m_toServer, m_toFolder}) b->setToolTip(m_running ? QStringLiteral("Wait for the transfer to end, or stop it.") : QString());
     m_method->setEnabled(!m_running && m_toServer->isChecked());
-    m_startBtn->setEnabled(!m_running && why.isEmpty());
+    // (Preview only asks the server, so it goes on.)
+    const core::SshProfile* p = toServer ? server() : nullptr;
+    const QString locked = p ? ReadOnly::why(p->name) : QString();
+    m_startBtn->setEnabled(!m_running && why.isEmpty() && locked.isEmpty());
     m_previewBtn->setEnabled(!m_running && why.isEmpty() && withRsync());
     m_previewBtn->setToolTip(withRsync() ? QStringLiteral("Asks rsync what it would send, without sending anything.") : QStringLiteral("Preview works with rsync."));
     m_refreshBtn->setEnabled(!m_running);
     m_stopBtn->setEnabled(m_running);
-    m_startBtn->setToolTip(m_running ? QStringLiteral("Files are being sent.") : why.isEmpty() ? QStringLiteral("Sends the files.") : why);
-    m_note->setText(at == At::Page ? why : QString());
+    m_startBtn->setToolTip(m_running ? QStringLiteral("Files are being sent.") : !why.isEmpty() ? why : !locked.isEmpty() ? locked : QStringLiteral("Sends the files."));
+    m_note->setText(at == At::Page && !why.isEmpty() ? why : why.isEmpty() ? locked : QString());
     m_progressPages->setCurrentIndex(m_running ? 1 : 0);
     m_idleTitle->setText(m_current->text());
     const int fresh = waiting();
@@ -1056,11 +1066,12 @@ void TransferPage::updateButtons()
 
 void TransferPage::start(bool dryRun, bool ask)
 {
-    if (m_running || !m_startBtn->isEnabled()) return;
+    if (m_running || !(m_startBtn->isEnabled() || (dryRun && m_previewBtn->isEnabled()))) return;
     const bool toServer = m_toServer->isChecked();
     const core::SshProfile* p = server();
     markHalves();                                              // (a download may have begun or ended since the list was read)
     QString why = problem(true);                               // the disks may have changed since the buttons were set
+    if (why.isEmpty() && toServer && !dryRun && p) why = ReadOnly::why(p->name);
     if (why.isEmpty() && !toServer && !dryRun) {               // room for it, before anything is sent
         qint64 needs = 0;
         for (int i = 0; i < m_fileModel->rowCount(); ++i) {
@@ -1314,7 +1325,7 @@ void TransferPage::startSftp()
                 int code = -1;
                 QString why;
                 qint64 free = -1, all = -1;
-                if (!s.exec(core::remote::freeSpaceCommand(at), &said, &bad, &code, &why)) return -1;
+                if (!s.look(core::remote::freeSpaceCommand(at), &said, &bad, &code, &why)) return -1;
                 return core::remote::parseFreeSpace(QString::fromUtf8(said), &free, &all) ? free : -1;
             };
             const auto noRoom = [](qint64 needs, qint64 free) {

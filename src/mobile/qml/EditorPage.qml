@@ -12,9 +12,11 @@ AppPage {
     title: configs.name || "File"
     titleIsFile: true
     readonly property string place: onServer ? configs.path.replace(/\/[^\/]*$/, "") || "/" : configs.path     // the folder: the name stands above it
-    subtitle: configs.opening ? "Opening…" : configs.saving ? "Saving…" : dirty ? "Not saved" : configs.writable ? place : "Read only: " + place
+    subtitle: configs.opening ? "Opening…" : configs.saving ? "Saving…" : dirty ? "Not saved" : configs.writable || locked ? place : "Read only: " + place
+    readonly property bool locked: onServer && App.server.readOnly.length > 0
     elidePath: !dirty && !configs.opening && !configs.saving
     needsServer: !configs.path
+    showsLock: onServer
     edgeGap: configs.writable ? 12 : 4
 
     function backClicked() { if (!handleBack()) win.goBack() }
@@ -30,7 +32,7 @@ AppPage {
         id: leaving
         property bool then: false
         onAnswered: (button) => {
-            if (button === 0) { then = true; page.save() }
+            if (button === 0) { then = !page.locked; page.save() }     // (with Read Only it's said why it isn't saved)
             else if (button === 1) { page.dirty = false; page.configs.close(); page.win.goBack() }
         }
     }
@@ -90,7 +92,7 @@ AppPage {
             onServer ? null : { text: "How Rules Are Written", icon: "info", run: () => Qt.openUrlExternally("https://tailscale.com/kb/1337/policy-syntax") },
             !onServer || !App.docker.knows(configs.path) ? null : { text: "Check", info: "Docker looks for mistakes; nothing changes", icon: "select", off: configs.saving, run: () => App.docker.check(configs.path, edit.text) },
             !onServer ? null : { text: configs.pinnedFile ? "Unpin From Config Files" : "Pin to Config Files", icon: "bookmark", run: () => configs.togglePin(configs.path) },
-            !onServer ? null : { text: "Undo the Last Save", info: "Brings the version before it back", icon: "undo", off: !configs.canUndoSave || configs.saving, run: () => configs.undoSave() }
+            !onServer ? null : { text: "Undo the Last Save", info: "Brings the version before it back", icon: "undo", off: !configs.canUndoSave || configs.saving, locked: page.locked, run: () => configs.undoSave() }
         ])
     }
     function preview(what) {

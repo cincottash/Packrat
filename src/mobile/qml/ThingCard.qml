@@ -34,7 +34,7 @@ AbstractButton {
             }
             Muted { width: parent.width; visible: text.length > 0; text: one.info; elide: Text.ElideMiddle }
             Muted { width: parent.width; visible: text.length > 0; text: one.state_; color: one.ink; wrapMode: Text.Wrap }
-            Muted { width: parent.width; visible: text.length > 0; text: one.more; wrapMode: Text.Wrap }
+            Muted { width: parent.width; visible: text.length > 0; text: Theme.whole(one.more); wrapMode: Text.Wrap }
         }
         Icon { id: arrow; anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } width: 20; height: 20; name: "next"; color: Theme.muted }
     }

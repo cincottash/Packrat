@@ -17,6 +17,7 @@
 
 #include <QMargins>
 #include <QQueue>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
 
 class QQmlEngine;
@@ -139,6 +140,8 @@ public:
     Q_INVOKABLE QString saveServer(const QVariantMap& f, const QString& old);
     Q_INVOKABLE QVariantMap serverFields(const QString& name) const;
     Q_INVOKABLE void removeServer(const QString& name);
+    // Its Read Only switch. Off asks first; on is refused while something is being changed there. (servers() says how it is.)
+    Q_INVOKABLE void setReadOnly(const QString& name, bool on);
     Q_INVOKABLE void scan();
     Q_INVOKABLE void copyKey();
     Q_INVOKABLE void setConsoleShown(bool on);
@@ -187,6 +190,7 @@ private:
     int m_keyboard = 0;
     double m_fontScale = 1;
     bool m_locked = false, m_unlocking = false, m_begun = false, m_consoleShown = false;
+    QTimer m_noNetwork;                                       // looks whether there is one again
     qint64 m_away = 0;
     QString m_waitingLink;                                              // came while the app was locked
     struct Asked {

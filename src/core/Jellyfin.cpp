@@ -102,6 +102,29 @@ bool Item::plays() const
                        || type == QLatin1String("Audio") || type == QLatin1String("Trailer") || type == QLatin1String("Recording") || type == QLatin1String("AudioBook"));
 }
 
+Stream parseStream(const QJsonObject& s)
+{
+    Stream one;
+    one.type = str(s, "Type");
+    one.codec = str(s, "Codec").toLower();
+    one.language = str(s, "Language").toLower();
+    one.title = str(s, "Title");
+    one.range = str(s, "VideoRangeType");
+    if (one.range.isEmpty() || one.range == QLatin1String("Unknown")) one.range = str(s, "VideoRange");
+    one.width = num(s, "Width");
+    one.height = num(s, "Height");
+    one.channels = num(s, "Channels");
+    one.bits = num(s, "BitDepth");
+    one.bitRate = big(s, "BitRate");
+    one.text = yes(s, "IsTextSubtitleStream");
+    one.external = yes(s, "IsExternal");
+    one.forced = yes(s, "IsForced");
+    one.first = yes(s, "IsDefault");
+    one.index = s.value(QLatin1String("Index")).toInt(-1);
+    one.address = str(s, "DeliveryUrl");
+    return one;
+}
+
 Item parseItem(const QJsonObject& o)
 {
     Item i;
@@ -165,24 +188,7 @@ Item parseItem(const QJsonObject& o)
         if (i.path.isEmpty()) i.path = str(s, "Path");
     }
     for (const QJsonValue& v : std::as_const(streams)) {
-        const QJsonObject s = v.toObject();
-        Stream one;
-        one.type = str(s, "Type");
-        one.codec = str(s, "Codec").toLower();
-        one.language = str(s, "Language").toLower();
-        one.title = str(s, "Title");
-        one.range = str(s, "VideoRangeType");
-        if (one.range.isEmpty() || one.range == QLatin1String("Unknown")) one.range = str(s, "VideoRange");
-        one.width = num(s, "Width");
-        one.height = num(s, "Height");
-        one.channels = num(s, "Channels");
-        one.bits = num(s, "BitDepth");
-        one.bitRate = big(s, "BitRate");
-        one.text = yes(s, "IsTextSubtitleStream");
-        one.external = yes(s, "IsExternal");
-        one.forced = yes(s, "IsForced");
-        one.first = yes(s, "IsDefault");
-        i.streams << one;
+        i.streams << parseStream(v.toObject());
     }
 
     // Its pictures: a poster, and a wide one. What it has none of itself is its series' or album's.

@@ -68,6 +68,12 @@ QScrollArea* scrollArea(QWidget* in)
     a->setFrameShape(QFrame::NoFrame);
     a->setWidgetResizable(true);
     a->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    // The scroll bar's room is there without the bar too, so the page doesn't move aside when it gets longer or shorter.
+    // With nothing to scroll the bar is off, and then it can't be seen.
+    a->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    QScrollBar* bar = a->verticalScrollBar();
+    bar->setEnabled(false);
+    QObject::connect(bar, &QScrollBar::rangeChanged, bar, [bar](int least, int most) { bar->setEnabled(most > least); });
     in->setObjectName(QStringLiteral("guideIn"));
     a->setWidget(in);
     return a;

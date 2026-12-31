@@ -6,9 +6,12 @@ AbstractButton {
     id: b
     property string iconName
     property color ink: Theme.text
+    property string whyNot                    // as in PillButton
     implicitHeight: Math.max(62, words.implicitHeight + 20)
     focusPolicy: Qt.NoFocus
-    opacity: enabled ? 1 : 0.35
+    opacity: enabled && !whyNot ? 1 : 0.35
+    Accessible.description: whyNot
+    MouseArea { anchors.fill: parent; z: 1; visible: b.whyNot.length > 0; onClicked: b.ApplicationWindow.window.say(b.whyNot) }
     background: Rectangle {
         radius: 18
         color: b.pressed ? Qt.alpha(Theme.text, 0.12) : "transparent"

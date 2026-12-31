@@ -96,13 +96,14 @@ ApplicationWindow {
     function openTailscaleSheet(title, info, kind, id) { openThing(App.tailscale, title, info, kind, id) }
     function openDockerSheet(title, info, kind, id) { openThing(App.docker, title, info, kind, id) }
     function openThing(part, title, info, kind, id) {
-        const all = part.actions(kind, id)
+        const lock = App.server.readOnly
+        const all = part.actions(kind, id).map(a => Object.assign({}, a, { locked: a.off && lock.length > 0 && a.info === lock }))
         // The same reason under every line is said once, at the top.
         const why = {}
-        for (const a of all) if (a.off) why[a.info] = (why[a.info] || 0) + 1
+        for (const a of all) if (a.off && !a.locked) why[a.info] = (why[a.info] || 0) + 1
         const often = Object.keys(why).find(w => why[w] > 2) || ""
         openSheet(title, often || info, all.map(a => ({
-            text: a.text, icon: a.icon, info: !a.off ? a.note || "" : a.info !== often ? a.info : "", wraps: true, off: !!a.off, danger: !!a.danger, checked: !!a.checked,
+            text: a.text, icon: a.icon, info: !a.off || a.locked ? a.note || "" : a.info !== often ? a.info : "", wraps: true, off: !!a.off, locked: a.locked, danger: !!a.danger, checked: !!a.checked,
             run: () => part.act(kind, id, a.key)
         })))
     }
@@ -214,12 +215,13 @@ ApplicationWindow {
     function showScreen(name) {
         const pages = {
             files: "FilesPage", configs: "ConfigsPage", editor: "EditorPage", console: "ConsolePage", network: "NetworkPage", services: "ServicesPage",
-            log: "LogPage", servers: "ServersPage", addserver: "ServerForm", settings: "SettingsPage", themes: "ThemesPage",
+            log: "LogPage", servers: "ServersPage", addserver: "ServerForm", server: "ServerForm", settings: "SettingsPage", themes: "ThemesPage",
             tailscale: "TailscalePage", tsmachine: "TailscaleMachine", tskey: "TailscaleKey",
             guide: "GuidePage", article: "GuideArticle", topic: "GuideTopic",
             docker: "DockerPage", container: "DockerContainer", stack: "DockerStack", variables: "DockerVariables", clean: "DockerClean"
         }
         const part = name.split(":")
+        if (part[0] === "lock" || part[0] === "unlock") { App.setReadOnly(App.server.name, part[0] === "lock"); return true }
         sheet.close()
         if (part[0] !== "same") stack.pop(null, StackView.Immediate)
         if (part[0] === "services" || part[0] === "log") App.services.refresh()
@@ -227,7 +229,7 @@ ApplicationWindow {
         if (part[0] === "tsmachine") App.tailscale.openMachine(part[1])
         if (part[0] === "container" || part[0] === "variables") App.docker.openContainer(part[1])
         if (part[0] === "stack") App.docker.openStack(part[1])
-        const how = part[0] === "article" ? { article: part[1], part: part[2] || "" } : part[0] === "topic" ? { topic: App.guide.topics[parseInt(part[1])] } : {}
+        const how = part[0] === "article" ? { article: part[1], part: part[2] || "" } : part[0] === "topic" ? { topic: App.guide.topics[parseInt(part[1])] } : part[0] === "server" ? { old: App.server.name } : {}
         if (pages[part[0]]) stack.push(Qt.resolvedUrl(pages[part[0]] + ".qml"), how, StackView.Immediate)
         else if (part[0] !== "home" && part[0] !== "same" && part[0] !== "question") return false
         if (part[0] === "question") question.ask({ title: "Restart Jellyfin?", text: "Whoever is watching something now is interrupted for a moment.", buttons: ["Restart", "Cancel"] })

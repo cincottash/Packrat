@@ -17,9 +17,12 @@ Hold your finger on one item, then tap the others. The bar at the bottom downloa
 Choose them and tap **Download**. They go to the phone's Download folder, under Packrat. Whole folders work too.
 tip: Films are large. On mobile data, Packrat asks before it downloads more than 1 GB.
 ## Put Files on the Server
-Open the folder they belong in, tap the plus and choose **Upload Files From This Phone**.
+Open the folder they belong in, tap the plus and choose **Upload Files From This Phone**. When the network goes away, the upload waits and goes on by itself, also after Android has closed the app: open Packrat again.
 ## Delete
 Off at first, so that nothing is lost by a wrong tap. **Settings**, **Allow Deleting From This Phone** turns it on. Deleted items go to the server's Trash. Each drive has its own; an item on a drive that can't have one stays where it is, and the phone says so.
+## Only Look
+**Read Only** in the server's settings keeps this phone from changing anything there. You can still open, search and download.
+open: servers
 
 ## Next Steps
 - config-files

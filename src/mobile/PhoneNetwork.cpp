@@ -211,7 +211,7 @@ void PhoneNetwork::lookAtServer()
     m_server.run<QByteArray>([](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(core::care::tailscaleCommand(), &out, nullptr, nullptr, &e);
+        s.look(core::care::tailscaleCommand(), &out, nullptr, nullptr, &e);
         return out;
     }, [this](QByteArray out) {
         m_serverName.clear();
@@ -288,7 +288,7 @@ void PhoneNetwork::duckPublicAddress(std::function<void(const QString&)> then)
     m_server.run<QByteArray>([](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(core::care::publicAddressCommand(), &out, nullptr, nullptr, &e);
+        s.look(core::care::publicAddressCommand(), &out, nullptr, nullptr, &e);
         return out;
     }, [then](QByteArray out) {
         const QHostAddress a(QString::fromLatin1(out.trimmed()));

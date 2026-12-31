@@ -36,6 +36,19 @@ QVariantMap line(const char* key, const QString& text, const char* icon, const Q
             {QStringLiteral("danger"), danger}};
 }
 
+// These change nothing on the server, so they stay with Read Only. What isn't named here doesn't.
+bool onlyLooks(const QString& kind, const QString& key)
+{
+    static const QHash<QString, QStringList> all{
+        {QStringLiteral("container"), {QStringLiteral("web"), QStringLiteral("log"), QStringLiteral("inside"), QStringLiteral("variables"), QStringLiteral("copy")}},
+        {QStringLiteral("stack"), {QStringLiteral("edit"), QStringLiteral("log"), QStringLiteral("console"), QStringLiteral("copy")}},
+        {QStringLiteral("image"), {QStringLiteral("copy")}},
+        {QStringLiteral("volume"), {QStringLiteral("copy"), QStringLiteral("folder")}},
+        {QStringLiteral("network"), {QStringLiteral("copy")}},
+        {QStringLiteral("page"), {QStringLiteral("stopChange"), QStringLiteral("updates"), QStringLiteral("measure")}}};
+    return kind == QLatin1String("web") || all.value(kind).contains(key);
+}
+
 }  // namespace
 
 PhoneDocker::PhoneDocker(PhoneStore& store, PhoneServer& server, PhoneConsole& console, std::function<void(const Question&, Answer)> ask, QObject* parent)
@@ -177,7 +190,7 @@ void PhoneDocker::fillLists()
         QVariantList tags;
         if (s.needsAttention) tags << chip(QStringLiteral("Needs Attention"), QStringLiteral("warn"));
         if (s.newer != Newer::No) tags << chip(QStringLiteral("Update Available"), QStringLiteral("info"));
-        l << QVariantMap{{id, s.name}, {name, s.name}, {info, s.services.isEmpty() ? s.folder : names(s.services)}, {state, stackText(s)},
+        l << QVariantMap{{id, s.name}, {name, s.name}, {info, s.services.isEmpty() ? s.folder : names(s.services)}, {state, stackText(s, h)},
                          {tone, s.needsAttention ? QStringLiteral("warn") : !s.running ? QStringLiteral("idle") : s.running == s.total ? QStringLiteral("ok") : QStringLiteral("warn")}, {labels, tags}};
     }
     if (put(&m_stacks, l)) emit stacksChanged();
@@ -258,7 +271,7 @@ void PhoneDocker::fillOpen()
             members << QVariantMap{{QStringLiteral("id"), c->id}, {QStringLiteral("name"), c->name}, {QStringLiteral("state"), stateText(*c)}, {QStringLiteral("tone"), stateTone(*c)}};
         QStringList files;
         for (const QString& f : s->files) files << (f.startsWith(s->folder + QLatin1Char('/')) ? f.mid(s->folder.size() + 1) : f);
-        now = {{QStringLiteral("name"), s->name},       {QStringLiteral("state"), stackText(*s)},  {QStringLiteral("running"), s->running > 0},
+        now = {{QStringLiteral("name"), s->name},       {QStringLiteral("state"), stackText(*s, h)},  {QStringLiteral("running"), s->running > 0},
                {QStringLiteral("down"), s->down()},     {QStringLiteral("folder"), s->folder},     {QStringLiteral("file"), s->file()},
                {QStringLiteral("files"), names(files)}, {QStringLiteral("members"), members},      {QStringLiteral("update"), s->newer != Newer::No},
                {QStringLiteral("attention"), s->needsAttention}, {QStringLiteral("whyNot"), h.cli.compose.isEmpty() ? kNoCompose : QString()}};
@@ -313,6 +326,7 @@ void PhoneDocker::copy(const QString& text)
 
 QString PhoneDocker::whyNotRemoving() const
 {
+    if (const QString locked = m_server.readOnly(); !locked.isEmpty()) return locked;
     return m_store.on(QStringLiteral("allow_delete"), false) ? QString() : QStringLiteral("First turn on Allow Deleting From This Phone in the app's Settings.");
 }
 
@@ -430,11 +444,28 @@ QVariantList PhoneDocker::actions(const QString& kind, const QString& id) const
         l << line("measure", QStringLiteral("Measure the Volumes"), "drive", !not_.isEmpty() ? not_ : m_d.measuring() ? QStringLiteral("It's being measured.") : QString(), QStringLiteral("With a lot of files that takes a while"));
         l << line("clean", QStringLiteral("Clean Up…"), "trash", not_.isEmpty() ? whyNotRemoving() : not_, QStringLiteral("Choose what goes: stopped containers, unused images"));
     }
+    if (const QString locked = m_server.readOnly(); !locked.isEmpty())
+        for (QVariant& v : l) {
+            QVariantMap one = v.toMap();
+            const QString key = one.value(QStringLiteral("key")).toString();
+            if (key == QLatin1String("edit")) {
+                one.insert(QStringLiteral("text"), QStringLiteral("View File"));
+                one.insert(QStringLiteral("icon"), QStringLiteral("eye"));
+            }
+            if (onlyLooks(kind, key)) {
+                v = one;
+                continue;
+            }
+            one.insert(QStringLiteral("off"), true);
+            one.insert(QStringLiteral("info"), locked);
+            v = one;
+        }
     return l;
 }
 
 void PhoneDocker::act(const QString& kind, const QString& id, const QString& key)
 {
+    if (!onlyLooks(kind, key) && !m_server.mayChange()) return;
     const Host& h = m_d.host();
     if (kind == QLatin1String("page")) return actPage(key);
     if (kind == QLatin1String("container") || kind == QLatin1String("web") || kind == QLatin1String("policy")) {

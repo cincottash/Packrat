@@ -21,7 +21,7 @@ class Tools;
 class SettingsDialog : public QDialog {
     Q_OBJECT
 public:
-    enum Page { LibraryPage, NewChannelsPage, DownloadsPage, JellyfinPage, SignInPage, ToolsPage, ShortcutsPage };
+    enum Page { LibraryPage, NewChannelsPage, DownloadsPage, PlayingPage, JellyfinPage, SignInPage, ToolsPage, ShortcutsPage };
     // tools and net may be nullptr (the sample engine, pictures): their buttons are then disabled. shortcuts: the
     // menu commands' keys (nullptr: the Keyboard Shortcuts page says they're changed in the main window).
     SettingsDialog(Settings& s, bool sample, std::function<void()> changed, Tools* tools, Net* net, QWidget* parent = nullptr,
@@ -40,6 +40,7 @@ private:
     QWidget* libraryPage();
     QWidget* newChannelsPage();
     QWidget* downloadsPage();
+    QWidget* playingPage();
     QWidget* jellyfinPage();
     QWidget* signInPage();
     QWidget* toolsPage();

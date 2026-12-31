@@ -10,11 +10,11 @@ namespace {
 // Size, time of the last change and inode, as one word: "2431-1766200000-131099".
 QString stampCommand(const QString& path) { return QStringLiteral("stat -L -c '%s-%Y-%i' -- ") + shellQuote(path); }
 
-bool run(SshSession& s, const QString& command, QString* out, int* code, QString* error)
+bool run(SshSession& s, const QString& command, QString* out, int* code, QString* error, bool looks = false)
 {
     QByteArray o, e;
     int c = -1;
-    if (!s.exec(command, &o, &e, &c, error)) return false;
+    if (!(looks ? s.look(command, &o, &e, &c, error) : s.exec(command, &o, &e, &c, error))) return false;
     if (out) *out = QString::fromUtf8(o);
     if (code) *code = c;
     if (c != 0 && error) *error = QString::fromUtf8(e).trimmed();
@@ -145,7 +145,7 @@ bool open(SshSession& s, const QString& path, OpenFile* f, QString* error)
     QString out;
     int code = 0;
     // The stamp before the text: a change in between is then noticed when saving.
-    if (!run(s, stampCommand(path) + QStringLiteral("; [ -w %1 ] && echo w || echo r").arg(shellQuote(path)), &out, &code, error)) return false;
+    if (!run(s, stampCommand(path) + QStringLiteral("; [ -w %1 ] && echo w || echo r").arg(shellQuote(path)), &out, &code, error, true)) return false;
     const QStringList lines = out.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
     f->path = path;
     f->stamp = lines.value(0).trimmed();

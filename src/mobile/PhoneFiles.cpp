@@ -49,6 +49,7 @@ QString pictureFolder(const PhoneStore& store)
 }
 
 QString items(int n) { return core::fmt::countOf(n, QStringLiteral("item"), QStringLiteral("items")); }
+QString whatIn(const UnfinishedUpload& u) { return u.files.size() == 1 ? u.files.first().name : items(int(u.files.size())); }
 
 // What a command of RemoteOps couldn't do: the names in its FAIL lines, and a sentence about them.
 QStringList failedOnes(const QString& output)
@@ -90,6 +91,7 @@ struct Source {
     QString path, name;                                       // path: a file's, or Android's content:// address
     qint64 size = 0, changed = 0;
     bool goesOn = false;                                      // it can be read from its middle (a cloud's file can't)
+    QString trouble;                                          // why it can't be read
 };
 Source sourceOf(const QUrl& u)
 {
@@ -103,6 +105,8 @@ Source sourceOf(const QUrl& u)
     if (in.open(QIODevice::ReadOnly)) {
         f.size = qMax<qint64>(0, in.size());
         f.goesOn = f.size > 1 && !in.isSequential() && in.seek(1);
+    } else {
+        f.trouble = in.errorString();
     }
     return f;
 }
@@ -153,6 +157,7 @@ PhoneFiles::PhoneFiles(PhoneStore& store, PhoneServer& server, std::function<voi
     m_thumbs.setLimits(80, 120);
     connect(&m_thumbs, &Thumbs::arrived, this, &PhoneFiles::pictureArrived);
     connect(&server, &PhoneServer::connected, this, [this] {
+        goOnUploading();
         if (m_folder.isEmpty()) return;   // the Files screen wasn't open yet
         startPictures();
         lookForPictures();
@@ -160,15 +165,13 @@ PhoneFiles::PhoneFiles(PhoneStore& store, PhoneServer& server, std::function<voi
     });
     connect(&server, &PhoneServer::changed, this, [this] {
         if (!m_server.isOn()) m_thumbs.stop();
-        // No network: a transfer ends now, not when its connection has waited long enough.
-        if (m_server.offline() && m_server.state() == PhoneServer::State::Failed && !m_work.isEmpty() && m_side) m_side->cut();
-        if (m_waiting && m_server.state() != PhoneServer::State::Connecting) {
-            const std::function<void()> begin = std::exchange(m_waiting, nullptr);
-            setWork(QString());
-            if (m_server.isOn()) begin();
-            else setEnded(m_server.offline() || m_server.error().isEmpty() ? notConnected() : m_server.error());
-        }
+        lockTurned();
+        connectionChanged();
         emit placeTextChanged();
+    });
+    m_next.setSingleShot(true);
+    connect(&m_next, &QTimer::timeout, this, [this] {
+        if (m_now && m_resting && m_server.isOn() && !m_server.offline()) run();
     });
     connect(&server, &PhoneServer::disconnected, this, &PhoneFiles::stopWork);
     connect(&server, &PhoneServer::drivesChanged, this, [this] {
@@ -181,8 +184,14 @@ PhoneFiles::PhoneFiles(PhoneStore& store, PhoneServer& server, std::function<voi
     // Another server: its own folders.
     connect(&store, &PhoneStore::currentChanged, this, [this] {
         cancelSearch();
-        *m_stop = true;   // a transfer with the server before: it ends with its connection (m_side), and says nothing any more
-        m_waiting = nullptr;
+        // A transfer with the server before: it ends with its connection (m_side), and says nothing any more. An upload goes
+        // on when that server is used again.
+        *m_stop = true;
+        if (m_now && m_resting && m_now->left) m_now->left();
+        m_now = nullptr;
+        m_resting = m_wasOn = false;
+        m_next.stop();
+        m_server.keepTrying(false);
         setEnded(QString());
         if (!m_work.isEmpty()) setWork(QString());
         ++m_round;
@@ -212,6 +221,7 @@ PhoneFiles::PhoneFiles(PhoneStore& store, PhoneServer& server, std::function<voi
 PhoneFiles::~PhoneFiles()
 {
     *m_stop = true;
+    if (m_now && m_resting && m_now->left) m_now->left();
     if (m_finding) *m_finding = true;
 }
 
@@ -374,6 +384,8 @@ void PhoneFiles::load(const QString& path, How how)
         if (round != m_round) return;
         m_loading = false;
         m_error = l.error.isEmpty() ? QString() : QStringLiteral("%1 can't be opened: %2").arg(path, l.error);   // which folder
+        const bool noMedia = l.error == QLatin1String("No such file or folder.") && path == m_server.profile().mediaFolder;
+        if (noMedia) m_error = QStringLiteral("The media folder %1 isn't on the server. Another one can be set under Servers, Edit.").arg(path);
         if (l.error.isEmpty()) {
             const bool other = path != m_folder;
             if (other) {
@@ -405,7 +417,7 @@ void PhoneFiles::load(const QString& path, How how)
             emit placesChanged();
             lookForSpace();
         } else if (path != m_folder && !m_folder.isEmpty()) {
-            emit said(QStringLiteral("%1 can't be opened: %2").arg(path.section(QLatin1Char('/'), -1), l.error));
+            emit said(noMedia ? m_error : QStringLiteral("%1 can't be opened: %2").arg(path.section(QLatin1Char('/'), -1), l.error));
             m_error.clear();
         }
         emit loadingChanged();
@@ -450,7 +462,7 @@ void PhoneFiles::lookForSpace()
     c->run<QString>([folder = m_folder](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(remote::freeSpaceCommand(folder), &out, nullptr, nullptr, &e);
+        s.look(remote::freeSpaceCommand(folder), &out, nullptr, nullptr, &e);
         return QString::fromUtf8(out);
     }, [self = QPointer<PhoneFiles>(this), folder = m_folder](const QString& out) {
         qint64 free = -1, total = 0;
@@ -493,7 +505,7 @@ void PhoneFiles::weighChosen()
         c->run<QString>([path = i.path](core::SshSession& s) {
             QByteArray out;
             QString e;
-            s.exec(remote::folderSizeCommand(path, 5), &out, nullptr, nullptr, &e);
+            s.look(remote::folderSizeCommand(path, 5), &out, nullptr, nullptr, &e);
             return QString::fromUtf8(out);
         }, [self = QPointer<PhoneFiles>(this), path = i.path](const QString& out) {
             qint64 bytes = 0;
@@ -614,7 +626,7 @@ void PhoneFiles::searchBelow()
         Out o;
         QByteArray err;
         int code = 0;
-        if (!*stop && s.exec(remote::stoppable(remote::searchCommand(folder, text, hidden, kLimit)), &o.out, &err, &code, &o.error, [stop] { return stop->load(); }) && code != 0 && o.out.isEmpty())
+        if (!*stop && s.look(remote::stoppable(remote::searchCommand(folder, text, hidden, kLimit)), &o.out, &err, &code, &o.error, [stop] { return stop->load(); }) && code != 0 && o.out.isEmpty())
             o.error = QStringLiteral("The search didn't work: %1").arg(QString::fromUtf8(err).trimmed().section(QLatin1Char('\n'), 0, 0));
         return o;
     }, [this, folder, text, round](Out o) {
@@ -737,6 +749,7 @@ void PhoneFiles::setWork(const QString& text, double progress, const QString& in
     m_work = text;
     m_progress = progress;
     m_workInfo = info;
+    m_waiting.clear();
     emit workChanged();
 }
 
@@ -759,7 +772,7 @@ void PhoneFiles::job(const QString& text, const QString& command, const QString&
         return;
     }
     // On the transfers' connection too: a big copy on the server takes long, and the folders go on answering.
-    transfer(text, [command](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
+    change(text, [command](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
         QByteArray out, err;
         int code = -1;
         QString error;
@@ -776,64 +789,191 @@ void PhoneFiles::job(const QString& text, const QString& command, const QString&
     });
 }
 
-void PhoneFiles::transfer(const QString& text, std::function<QString(core::SshSession&, std::shared_ptr<std::atomic_bool>)> work, const QString& done,
-                          std::function<void()> then, const QString& info)
+void PhoneFiles::change(const QString& text, std::function<QString(core::SshSession&, std::shared_ptr<std::atomic_bool>)> work, const QString& done,
+                        std::function<void()> then)
 {
+    if (!m_server.mayChange()) return;
+    auto t = std::make_shared<Transfer>();
+    t->changes = true;
+    t->text = text;
+    t->done = done;
+    t->work = [work](core::SshSession& s, Transfer& t) { return work(s, t.stop); };
+    t->then = std::move(then);
+    begin(t);
+}
+
+void PhoneFiles::begin(Work t)
+{
+    auto notBegun = qScopeGuard([&t] { if (t->over) t->over(); });
     if (!m_work.isEmpty()) {
         emit said(QStringLiteral("Something is still running. Wait for it, or stop it."));
         return;
     }
     setEnded(QString());
-    if (m_server.state() == PhoneServer::State::Connecting) {
-        // Android closes the app's connections while its own file chooser is in front: what was chosen waits for the new one.
-        setWork(text, -1, QStringLiteral("Connecting…"));
-        m_waiting = [this, text, work, done, then, info] { transfer(text, work, done, then, info); };
-        return;
-    }
-    if (!m_server.isOn()) {
+    // Android closes the app's connections while its own file chooser is in front: what was chosen waits for the new one.
+    const bool waits = m_server.state() == PhoneServer::State::Connecting || (t->goesOn && !m_server.isOn() && m_server.tryingAgain());
+    if (!m_server.isOn() && !waits) {
         emit said(notConnected());
         return;
     }
-    setWork(text, -1, info);
-    m_stop = std::make_shared<std::atomic_bool>(false);
-    auto stop = m_stop;
+    m_now = t;
+    m_stop = t->stop;
+    m_soFar.clear();
+    m_about.clear();
+    setWork(t->text, -1, t->info);
+    notBegun.dismiss();
+    if (waits) rest();
+    else run();
+}
+
+void PhoneFiles::run()
+{
+    const Work t = m_now;
+    m_resting = false;
+    m_next.stop();
+    t->begun = true;
+    t->movedBefore = t->moved;
+    if (m_waiting.isEmpty()) setWork(m_work, m_progress, t->info);   // (after a break it's still said to wait until there is a connection)
     if (!m_side) m_side = std::make_unique<SshConnection>();
     // The same way as the main connection: its address answers now.
     core::SshProfile p = m_server.signInProfile();
     if (m_server.throughTailscale()) p.host.clear();
     const QString hosts = knownHostsFile();
-    m_side->run<QString>([work, stop, p, hosts](core::SshSession& s) {
+    struct End {
+        QString error;
+        bool cut, connected = true;
+    };
+    QPointer<PhoneFiles> self(this);
+    m_side->run<End>([t, p, hosts, self](core::SshSession& s) {
         QString error;
         QByteArray out;
-        if (!s.isConnected() || !s.exec(QStringLiteral("true"), &out, nullptr, nullptr, &error)) {
+        if (!s.isConnected() || s.lost() || !s.look(QStringLiteral("true"), &out, nullptr, nullptr, &error)) {
             s.disconnect();   // (one that was cut takes no new connection before)
-            if (!s.connect(p, QString(), hosts, false, &error)) return error;
+            auto key = core::SshSession::HostKey::Known;
+            if (!s.connect(p, QString(), hosts, false, &error, &key)) return End{error, !s.refused() && key == core::SshSession::HostKey::Known, false};
         }
-        return work(s, stop);
-    }, [this, stop, done, then](QString error) {
-        const bool underWay = m_progress > 0 || !m_server.isOn();
-        setWork(QString());
-        if (error.isEmpty() && then) return then();
-        // Broken off by itself, maybe with the phone in a pocket: that stays on the screen.
-        if (!error.isEmpty() && !*stop && underWay) setEnded(error);
-        else emit said(error.isEmpty() ? done : error);
-        refresh();
+        QMetaObject::invokeMethod(qApp, [self, t] {
+            if (self && self->m_now == t && !self->m_waiting.isEmpty()) self->setWork(self->m_work, self->m_progress, self->m_soFar.isEmpty() ? t->info : self->m_soFar);
+        }, Qt::QueuedConnection);
+        error = t->work(s, *t);
+        return End{error, !error.isEmpty() && s.lost()};
+    }, [this, t](End e) {
+        if (t != m_now) return;   // another server is in use by now
+        if (*t->stop && !e.connected) {   // stopped while it was being connected again: `work` didn't run to say so
+            m_resting = true;
+            return finish(QStringLiteral("Stopped."));
+        }
+        // Without a network a file in a cloud can't be read either: what is wrong shows when there is one again.
+        if (!e.error.isEmpty() && t->goesOn && !*t->stop && (e.cut || m_server.offline())) rest();
+        else finish(e.error);
     });
+}
+
+void PhoneFiles::rest()
+{
+    constexpr int kPauses[] = {1000, 2000, 5000, 10000, 20000, 30000};
+    const Work t = m_now;
+    m_resting = true;
+    if (t->moved != t->movedBefore) t->tries = 0;
+    showWait();
+    if (!t->goesOn) return;
+    m_server.keepTrying(true);
+    if (!m_server.isOn()) return connectionChanged();   // (the server may have refused it meanwhile)
+    // Only this connection broke, or it's the first to notice: the other one is looked at.
+    m_next.start(kPauses[qMin(t->tries++, int(std::size(kPauses)) - 1)]);
+    m_server.look();
+}
+
+void PhoneFiles::showWait()
+{
+    const QString wait = m_server.offline() ? QStringLiteral("Waiting for the network…") : m_now->begun ? QStringLiteral("Waiting for the connection…") : QString();
+    const QString info = wait.isEmpty() ? QStringLiteral("Connecting…")
+                       : m_soFar.isEmpty() ? m_about : m_about.isEmpty() ? m_soFar : m_soFar + QStringLiteral(", ") + m_about;
+    if (wait == m_waiting && info == m_workInfo) return;
+    m_waiting = wait;
+    m_workInfo = info;
+    emit workChanged();
+}
+
+// The server's connection, or the phone's network, came or went.
+void PhoneFiles::connectionChanged()
+{
+    const bool on = m_server.isOn(), offline = m_server.offline();
+    const bool nowOn = on && !std::exchange(m_wasOn, on), backAgain = !offline && std::exchange(m_wasOffline, offline);
+    const Work t = m_now;
+    if (!t) {
+        if (nowOn && m_side) m_side->cut();   // it broke as well, most likely: the next transfer doesn't try it for half a minute first
+        return;
+    }
+    if (!m_resting) {
+        if (offline && t->goesOn && !*t->stop) showWait();   // (said at once; if the network was gone for a moment only, it just goes on)
+        // No network: it's cut now, not when its connection has waited long enough.
+        if (offline && m_server.state() == PhoneServer::State::Failed && m_side) return m_side->cut();
+        // The server had to be connected anew. If nothing gets through here either, this one is as dead.
+        if (nowOn && t->goesOn)
+            QTimer::singleShot(4000, this, [this, t, moved = t->moved.load()] {
+                if (t == m_now && !m_resting && t->moved == moved && m_side) m_side->cut();
+            });
+        return;
+    }
+    if (on) {
+        if (offline) return showWait();
+        if (nowOn || backAgain) t->tries = 0;
+        if (nowOn || backAgain || !m_next.isActive()) return run();
+    } else if (m_server.state() != PhoneServer::State::Connecting && !(t->goesOn && m_server.tryingAgain())) {
+        return finish(m_server.offline() || m_server.error().isEmpty() ? notConnected() : m_server.error());
+    }
+    showWait();
+}
+
+void PhoneFiles::finish(const QString& error)
+{
+    const Work t = std::exchange(m_now, nullptr);
+    const bool underWay = m_progress > 0 || t->moved > 0 || !m_server.isOn();
+    const QString left = std::exchange(m_resting, false) && t->left ? t->left() : QString();
+    m_next.stop();
+    m_server.keepTrying(false);
+    setWork(QString());
+    if (t->over) t->over();
+    if (error.isEmpty() && t->then) {
+        t->then();
+        return goOnUploading();
+    }
+    const QString why = left.isEmpty() ? error : error + QLatin1Char(' ') + left;
+    // Broken off by itself, maybe with the phone in a pocket: that stays on the screen.
+    if (!error.isEmpty() && !*t->stop && underWay) setEnded(why);
+    else emit said(error.isEmpty() ? t->done : why);
+    refresh();
+    goOnUploading();
 }
 
 void PhoneFiles::stopWork()
 {
-    if (m_work.isEmpty()) return;
-    if (m_waiting) {
-        m_waiting = nullptr;
-        return setWork(QString());
+    const Work t = m_now;
+    if (!t || *t->stop) return;
+    *t->stop = true;
+    if (m_resting) {
+        if (t->begun) return finish(QStringLiteral("Stopped."));
+        // Nothing of it was sent yet
+        m_now = nullptr;
+        m_resting = false;
+        m_next.stop();
+        m_server.keepTrying(false);
+        setWork(QString());
+        if (t->over) t->over();
+        return;
     }
-    *m_stop = true;
-    setWork(QStringLiteral("Stopping…"), m_progress, m_workInfo);
+    setWork(QStringLiteral("Stopping…"), m_progress, m_soFar);
+    // A connection that hangs doesn't hold it up. (What the server does by itself is stopped there, and takes its time.)
+    if (t->goesOn)
+        QTimer::singleShot(3000, this, [this, t] {
+            if (t == m_now && m_side) m_side->cut();
+        });
 }
 
 void PhoneFiles::copy(bool cut)
 {
+    if (!m_server.mayChange()) return;
     m_clip.clear();
     m_clipDirs.clear();
     for (const Item& i : chosen()) {
@@ -860,7 +1000,7 @@ void PhoneFiles::forgetClipboard()
 
 void PhoneFiles::paste()
 {
-    if (m_clip.isEmpty() || searching()) return;
+    if (m_clip.isEmpty() || searching() || !m_server.mayChange()) return;
     QStringList taken;
     for (const Item& i : std::as_const(m_all)) taken << i.entry.name;
     QList<QPair<QString, QString>> pairs;
@@ -890,6 +1030,7 @@ void PhoneFiles::paste()
 
 void PhoneFiles::duplicate()
 {
+    if (!m_server.mayChange()) return;
     QStringList taken;
     for (const Item& i : std::as_const(m_all)) taken << i.entry.name;
     QList<QPair<QString, QString>> pairs;
@@ -904,6 +1045,7 @@ void PhoneFiles::duplicate()
 
 void PhoneFiles::askName(const Naming& n, const QString& typed, const QString& trouble)
 {
+    if (!m_server.mayChange()) return;
     QStringList there;
     if (n.folder == m_folder && !searching())
         for (const Item& i : std::as_const(m_all)) there << i.entry.name;
@@ -942,7 +1084,7 @@ void PhoneFiles::trash()
 {
     const QList<Item> l = chosen();
     // Off in Settings (the default): there's no Delete on the screen, and nothing else gets through here either.
-    if (l.isEmpty() || !m_store.on(QStringLiteral("allow_delete"), false)) return;
+    if (l.isEmpty() || !m_store.on(QStringLiteral("allow_delete"), false) || !m_server.mayChange()) return;
     const QString what = l.size() == 1 ? l.first().entry.name : items(int(l.size()));
     QStringList paths;
     for (const Item& i : l) paths << i.path;
@@ -966,7 +1108,7 @@ void PhoneFiles::moveToTrash(const QStringList& paths)
         QString why;
     };
     auto o = std::make_shared<Outcome>();
-    transfer(QStringLiteral("Moving to the Trash…"), [paths, o](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
+    change(QStringLiteral("Moving to the Trash…"), [paths, o](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
         QByteArray out, err;
         int code = -1;
         QString error;
@@ -1028,7 +1170,7 @@ void PhoneFiles::properties()
     m_server.run<QByteArray>([paths](core::SshSession& s) {
         QByteArray out;
         QString e;
-        s.exec(remote::propsCommand(paths), &out, nullptr, nullptr, &e);
+        s.look(remote::propsCommand(paths), &out, nullptr, nullptr, &e);
         return out;
     }, [this, paths, folder](QByteArray out) {
         const QList<remote::Props> all = remote::parseProps(QString::fromUtf8(out));
@@ -1098,10 +1240,12 @@ void PhoneFiles::newFile()
 // How far a transfer is: said four times a second, from the transfer's thread.
 class PhoneFiles::Meter {
 public:
-    Meter(QPointer<PhoneFiles> files, std::shared_ptr<std::atomic_bool> stop, qint64 all) : m_files(files), m_stop(std::move(stop)), m_all(all) { m_clock.start(); }
-    void start(qint64 done) { m_seen = {{m_clock.elapsed(), done}}; }   // so much was there before: it says nothing about the speed
+    Meter(QPointer<PhoneFiles> files, Transfer& t, qint64 all) : m_files(files), m_transfer(t), m_all(all) { m_clock.start(); }
+    // So much was there before: it says nothing about the speed. about: the file, for the time it waits.
+    void start(qint64 done, const QString& about) { m_seen = {{m_clock.elapsed(), done}}, m_about = about; }
     void at(const QString& text, qint64 done, bool now = false)
     {
+        if (!now) ++m_transfer.moved;
         const qint64 ms = m_clock.elapsed();
         if (!now && m_told >= 0 && ms - m_told < 250) return;
         m_told = ms;
@@ -1113,91 +1257,228 @@ public:
             m_left = QStringLiteral(", %1 left").arg(core::fmt::timeLeft(qMax<qint64>(1, (m_all - done) * (ms - m_seen.first().first) / (done - m_seen.first().second) / 1000)));
         }
         const double part = m_all > 0 ? qMin(1.0, double(done) / double(m_all)) : -1;
-        const QString info = m_all > 0 ? partOf(qMin(done, m_all), m_all) + (done < m_all ? m_left : QString()) : core::fmt::size(done);
-        QMetaObject::invokeMethod(qApp, [files = m_files, stop = m_stop, text, part, info] {
-            if (files && !*stop && !files->m_work.isEmpty()) files->setWork(text, part, info);
+        const QString soFar = m_all > 0 ? partOf(qMin(done, m_all), m_all) : core::fmt::size(done);
+        const QString info = done < m_all ? soFar + m_left : soFar;
+        QMetaObject::invokeMethod(qApp, [files = m_files, stop = m_transfer.stop, text, part, info, soFar, about = m_about] {
+            if (!files || *stop || files->m_work.isEmpty()) return;
+            files->m_soFar = soFar;
+            files->m_about = about;
+            files->setWork(text, part, info);
         }, Qt::QueuedConnection);
     }
 
 private:
     QPointer<PhoneFiles> m_files;
-    std::shared_ptr<std::atomic_bool> m_stop;
+    Transfer& m_transfer;
     qint64 m_all, m_told = -1, m_leftSaid = 0;
     QElapsedTimer m_clock;
     QList<QPair<qint64, qint64>> m_seen;                      // when, how many bytes
-    QString m_left;
+    QString m_left, m_about;
 };
 
 void PhoneFiles::upload(const QList<QUrl>& files)
 {
-    if (files.isEmpty()) return;
-    const QString folder = m_folder;
+    if (files.isEmpty() || !m_server.mayChange()) return;
+    UnfinishedUpload u;
+    u.server = m_store.current();
+    u.folder = m_folder;
+    for (const QUrl& f : files) u.files << UnfinishedUpload::File{f.toString(QUrl::FullyEncoded), nameOf(f), -1};
+    u.id = m_store.rememberUpload(u);
+    send(u, false);
+}
+
+void PhoneFiles::goOnUploading()
+{
+    if (!m_work.isEmpty() || !m_server.isOn()) return;
+    const UnfinishedUpload u = m_store.unfinishedUpload();
+    if (!u.id) return;
+    if (const QString why = m_server.readOnly(); !why.isEmpty()) {
+        // Said once; the Files screen shows it for as long as it's so.
+        if (std::exchange(m_heldSaid, u.id) != u.id) emit said(QStringLiteral("The upload of %1 waits: %2").arg(whatIn(u), why));
+        return;
+    }
+    emit said(QStringLiteral("The upload of %1 goes on.").arg(whatIn(u)));
+    send(u, true);
+}
+
+void PhoneFiles::lockTurned()
+{
+    const QString name = m_server.name();
+    const bool on = !m_server.readOnly().isEmpty(), same = name == std::exchange(m_lockOf, name), turned = on != std::exchange(m_locked, on);
+    if (same && turned && on && m_now && m_now->changes && m_resting) {
+        // An upload that waited for the connection is put aside, not given up: it's still in the store. (A download goes on.)
+        *m_now->stop = true;
+        m_heldSaid = m_store.unfinishedUpload().id;   // what is said about the lock is enough
+        m_now = nullptr;
+        m_resting = false;
+        m_next.stop();
+        m_server.keepTrying(false);
+        setWork(QString());
+    }
+    if (same && turned && !on) goOnUploading();
+    showHeld();
+}
+
+void PhoneFiles::showHeld()
+{
+    const UnfinishedUpload u = m_locked ? m_store.unfinishedUpload() : UnfinishedUpload();
+    const QString now = u.id ? QStringLiteral("The upload of %1 waits").arg(whatIn(u)) : QString();
+    if (now == m_held) return;
+    m_held = now;
+    emit heldChanged();
+}
+
+void PhoneFiles::giveUpHeld()
+{
+    if (m_held.isEmpty()) return;
+    m_store.forgetUpload(m_store.unfinishedUpload().id);
+    showHeld();
+    emit said(QStringLiteral("Stopped."));
+}
+
+void PhoneFiles::send(const UnfinishedUpload& u, bool again)
+{
+    // Where it is. After a cut the work below begins again with it: what is whole on the server isn't sent a second time.
+    struct File {
+        Source source;                                        // as it was when it was chosen
+        QUrl from;
+        QString address, part, as;                            // its names on the server, before and after it's whole
+    };
+    struct State {
+        QList<File> files;
+        qint64 all = 0, before = 0, arrived = 0;              // before: the files that are whole. arrived: of the one under way
+        int n = 0;
+        bool looked = false;
+    };
+    auto st = std::make_shared<State>();
+    for (const UnfinishedUpload::File& f : u.files) {
+        File x;
+        x.from = QUrl(f.address);
+        x.address = f.address;
+        x.source.name = f.name.isEmpty() ? QStringLiteral("Upload") : f.name;
+        x.source.size = f.size;
+        st->files << x;
+    }
+    const int count = int(st->files.size());
+    const QString what = whatIn(u);
+    auto t = std::make_shared<Transfer>();
+    t->changes = true;
+    t->text = QStringLiteral("Uploading %1").arg(what);
+    t->info = QStringLiteral("–");
+    t->done = count == 1 && !again ? QStringLiteral("Uploaded.") : QStringLiteral("Uploaded %1.").arg(what);
+    t->goesOn = true;
+    t->over = [this, id = u.id] { m_store.forgetUpload(id); };
+    t->left = [st, count] {
+        if (st->n >= count || st->arrived <= 0) return QString();
+        const File& f = st->files.at(st->n);
+        if (!f.source.goesOn) return QStringLiteral("The part that arrived is a hidden file here: %1").arg(f.part);
+        return QStringLiteral("%1%2 are there; sending it again goes on from there.").arg(count == 1 ? QString() : f.source.name + QStringLiteral(": "), partOf(st->arrived, f.source.size));
+    };
     QPointer<PhoneFiles> self(this);
-    transfer(files.size() == 1 ? QStringLiteral("Uploading %1").arg(nameOf(files.first())) : QStringLiteral("Uploading %1").arg(items(int(files.size()))),
-             [files, folder, self](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
+    t->work = [st, count, again, folder = u.folder, id = u.id, self, left = t->left](core::SshSession& s, Transfer& t) -> QString {
         QString error;
+        // Asked each time: after a cut only the server knows how much arrived.
         QList<core::RemoteEntry> there;
-        if (!s.list(folder, &there, &error)) return error;
+        if (!s.list(folder, &there, &error)) return QStringLiteral("%1 can't be opened: %2").arg(folder, error);
         QStringList taken;
         for (const core::RemoteEntry& e : std::as_const(there)) taken << e.name;
-        QList<Source> sources;
-        qint64 all = 0, before = 0;
-        for (const QUrl& u : files) {
-            sources << sourceOf(u);
-            all += sources.last().size;
+        const auto entry = [&there](const QString& name) {
+            const auto e = std::find_if(there.cbegin(), there.cend(), [&name](const core::RemoteEntry& r) { return r.name == name && !r.isDir; });
+            return e == there.cend() ? nullptr : &*e;
+        };
+        const int begun = st->n;
+        const bool first = !std::exchange(st->looked, true);
+        if (first) {
+            QList<qint64> sizes;
+            for (File& f : st->files) {
+                Source now = sourceOf(f.from);
+                now.name = f.source.name;
+                if (f.source.size >= 0) now.size = f.source.size;   // of an earlier run: if it's another one now, that's said below
+                f.source = now;
+                st->all += now.size;
+                sizes << now.size;
+            }
+            QMetaObject::invokeMethod(qApp, [self, id, sizes] {
+                if (self) self->m_store.setUploadSizes(id, sizes);
+            }, Qt::QueuedConnection);
         }
-        Meter meter(self, stop, all);
-        for (int n = 0; n < sources.size(); ++n) {
-            const Source& f = sources.at(n);
-            const QString text = sources.size() == 1 ? QStringLiteral("Uploading %1").arg(f.name)
-                                                     : QStringLiteral("Uploading %1, %2 of %3").arg(f.name).arg(n + 1).arg(sources.size());
+        Meter meter(self, t, st->all);
+        for (; st->n < count; ++st->n) {
+            File& f = st->files[st->n];
+            st->arrived = 0;
+            const QString& name = f.source.name;
+            const QString text = count == 1 ? QStringLiteral("Uploading %1").arg(name) : QStringLiteral("Uploading %1, %2 of %3").arg(name).arg(st->n + 1).arg(count);
+            const Source now = sourceOf(f.from);
+            if (!now.trouble.isEmpty())
+                return again || !first || st->n > begun ? QStringLiteral("%1 can't be read any more, so the upload ended. (%2)").arg(name, now.trouble)
+                                                        : QStringLiteral("%1 can't be read: %2").arg(name, now.trouble);
+            if (now.size != f.source.size || now.changed != f.source.changed)
+                return QStringLiteral("%1 was changed on the phone meanwhile, so the upload ended. Send it again.").arg(name);
             // Under a hidden name until it's whole. The half of an earlier try is gone on from, but only when it is the
             // start of this very file.
-            const QString half = halfName(f);
-            QString part = half;
+            const QString half = halfName(f.source);
+            const bool own = !f.part.isEmpty() || again;      // the half is this upload's own
+            QString part = f.part.isEmpty() ? half : f.part;
             qint64 had = 0;
             for (int i = 2; taken.contains(part); ++i) {
-                const auto e = std::find_if(there.cbegin(), there.cend(), [&part](const core::RemoteEntry& r) { return r.name == part; });
-                if (e != there.cend() && !e->isDir && isStartOf(s, core::joinRemote(folder, part), e->size, f)) {
+                const core::RemoteEntry* e = entry(part);
+                if (e && isStartOf(s, core::joinRemote(folder, part), e->size, f.source)) {
                     had = e->size;
+                    break;
+                }
+                if (s.lost()) return QStringLiteral("The connection was cut.");
+                if (e && own && (part == f.part || part == half)) {   // nothing goes on from it: from the start again
+                    if (!s.removeFile(core::joinRemote(folder, part), &error)) return error;
                     break;
                 }
                 part = QStringLiteral("%1-%2").arg(half).arg(i);
             }
+            f.part = part;
             const QString path = core::joinRemote(folder, part);
-            qint64 arrived = had;
-            meter.start(before + had);
-            meter.at(text, before + had, true);
-            const bool ok = s.upload(f.path, path, [&](qint64 done, qint64) {
-                arrived = done;
-                meter.at(text, before + done);
-                return !*stop;
-            }, &error);
-            if (!ok) {
-                const bool lost = s.lost();
-                const QString why = *stop ? QStringLiteral("Stopped.") : lost ? QStringLiteral("The connection was cut.") : error;
-                if (!lost && (arrived <= 0 || !f.goesOn)) {   // its own half, which nothing could go on from
-                    s.removeFile(path, nullptr);
-                    return why;
+            // Cut just as it got its real name: then it's whole, and only the answer was lost.
+            const auto wholeAs = [&](const QString& as) {
+                const core::RemoteEntry* e = as.isEmpty() || had > 0 ? nullptr : entry(as);
+                return e && e->size == f.source.size && (as == f.as || isStartOf(s, core::joinRemote(folder, as), e->size, f.source));
+            };
+            if (!wholeAs(f.as) && !(again && wholeAs(name))) {
+                if (s.lost()) return QStringLiteral("The connection was cut.");
+                st->arrived = had;
+                meter.start(st->before + had, name);
+                meter.at(text, st->before + had, true);
+                const bool ok = s.upload(f.source.path, path, [&](qint64 done, qint64) {
+                    st->arrived = done;
+                    meter.at(text, st->before + done);
+                    return !*t.stop;
+                }, &error);
+                if (!ok) {
+                    const bool lost = s.lost();
+                    const QString why = *t.stop ? QStringLiteral("Stopped.") : lost ? QStringLiteral("The connection was cut.") : error;
+                    if (lost && !*t.stop) return why;         // it waits, and goes on
+                    if (!lost && (st->arrived <= 0 || !f.source.goesOn)) {   // its own half, which nothing could go on from
+                        s.removeFile(path, nullptr);
+                        return why;
+                    }
+                    return QStringList{why, left()}.join(QLatin1Char(' ')).trimmed();
                 }
-                if (arrived <= 0) return why;
-                if (!f.goesOn) return why + QStringLiteral(" The part that arrived is a hidden file here: %1").arg(part);
-                return QStringLiteral("%1 %2%3 are there; sending it again goes on from there.")
-                    .arg(why, sources.size() == 1 ? QString() : f.name + QStringLiteral(": "), partOf(arrived, f.size));
+                f.as = taken.contains(name) ? remote::freeName(name, taken, false, false) : name;   // never over what's there
+                if (!s.rename(path, core::joinRemote(folder, f.as), &error)) return error;
+                taken << f.as;
             }
-            QString name = f.name;
-            if (taken.contains(name)) name = remote::freeName(name, taken, false, false);   // never over what's there
-            if (!s.rename(path, core::joinRemote(folder, name), &error)) return error;
-            taken << name;
-            before += f.size;
+            st->before += f.source.size;
+            QMetaObject::invokeMethod(qApp, [self, id, address = f.address] {
+                if (self) self->m_store.uploadedFile(id, address);
+            }, Qt::QueuedConnection);
         }
         return {};
-    }, files.size() == 1 ? QStringLiteral("Uploaded.") : QStringLiteral("Uploaded %1.").arg(items(int(files.size()))), {}, QStringLiteral("–"));
+    };
+    begin(t);
 }
 
 struct PhoneFiles::Wanted {
     struct File {
         QString path, folder, name;                           // folder: below the phone's own, "" or "Charade (1963)/Extras"
+        qint64 size = 0;
+        QDateTime modified;
     };
     QList<File> files;
     qint64 bytes = 0;
@@ -1212,8 +1493,13 @@ void PhoneFiles::download()
     w->what = l.size() == 1 ? l.first().entry.name : items(int(l.size()));
     clearSelection();
     // First what there is, with everything in the folders: how much it is decides whether it's asked about.
-    transfer(QStringLiteral("Looking at %1").arg(w->what), [l, w](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
+    auto t = std::make_shared<Transfer>();
+    t->text = QStringLiteral("Looking at %1").arg(w->what);
+    t->goesOn = true;
+    t->work = [l, w](core::SshSession& s, Transfer& t) -> QString {
         constexpr int kMostFiles = 5000;
+        w->files.clear();                                     // (after a cut: from the start, it doesn't take long)
+        w->bytes = 0;
         QList<QPair<QString, QString>> folders;               // on the server, on the phone
         QStringList taken;
         for (const Item& i : l) {
@@ -1223,10 +1509,10 @@ void PhoneFiles::download()
             const auto there = [&](const QString& n) { return taken.contains(n, Qt::CaseInsensitive) || saved_files::hasFolder(n); };
             for (QStringList tried{as}; i.entry.isDir && there(as); tried << as) as = remote::freeName(i.entry.name, tried, true, false);
             if (i.entry.isDir) taken << as, folders << qMakePair(i.path, as);
-            else w->files << Wanted::File{i.path, {}, i.entry.name}, w->bytes += i.entry.size;
+            else w->files << Wanted::File{i.path, {}, i.entry.name, i.entry.size, i.entry.modified}, w->bytes += i.entry.size;
         }
         while (!folders.isEmpty()) {
-            if (*stop) return QStringLiteral("Stopped.");
+            if (*t.stop) return QStringLiteral("Stopped.");
             const auto [path, as] = folders.takeFirst();
             QList<core::RemoteEntry> inside;
             QString error;
@@ -1234,13 +1520,14 @@ void PhoneFiles::download()
             for (const core::RemoteEntry& e : std::as_const(inside)) {
                 if (e.name == QLatin1String(".") || e.name == QLatin1String("..")) continue;
                 const QString p = core::joinRemote(path, e.name);
-                if (!e.isDir) w->files << Wanted::File{p, as, e.name}, w->bytes += e.size;
+                if (!e.isDir) w->files << Wanted::File{p, as, e.name, e.size, e.modified}, w->bytes += e.size;
                 else if (!e.isLink) folders << qMakePair(p, as + QLatin1Char('/') + e.name);   // (a link may lead back up)
             }
             if (w->files.size() > kMostFiles) return QStringLiteral("That's more than %1 files: too many for one download.").arg(core::fmt::count(kMostFiles));
         }
         return {};
-    }, {}, [this, w] {
+    };
+    t->then = [this, w] {
         if (*m_stop) {   // pressed as the looking ended
             emit said(QStringLiteral("Stopped."));
             return;
@@ -1262,48 +1549,98 @@ void PhoneFiles::download()
               [this, w](int button, const QString&) {
                   if (button == 0) fetch(w);
               });
-    });
+    };
+    begin(t);
 }
+
+namespace {
+// A file of the server on its way into one of the phone's. It stays open when the connection is cut, and goes on then.
+struct Coming {
+    QFile out;
+    qint64 got = 0;
+};
+// What went wrong, or nothing. at: so much is there.
+QString receive(core::SshSession& s, const QString& path, Coming& c, const std::atomic_bool& stop, const std::function<void(qint64)>& at)
+{
+    QString error;
+    const auto notWritten = [&c] { return QStringLiteral("The phone couldn't write it: %1").arg(c.out.errorString()); };
+    const bool ok = s.read(path, c.got, [&](const char* bytes, qint64 n) {
+        if (stop) return false;
+        if (c.out.write(bytes, n) != n) {
+            error = notWritten();
+            return false;
+        }
+        c.got += n;
+        at(c.got);
+        return true;
+    }, &error);
+    if (ok && !c.out.flush()) return notWritten();
+    return ok ? QString() : stop ? QStringLiteral("Stopped.") : error.isEmpty() ? QStringLiteral("It couldn't be read.") : error;
+}
+// Whether the file on the server is still the one that a part of came.
+bool stillThatOne(core::SshSession& s, const QString& path, qint64 size, const QDateTime& modified)
+{
+    core::RemoteEntry e;
+    return s.stat(path, &e, nullptr) && e.size == size && e.modified == modified;
+}
+}  // namespace
 
 void PhoneFiles::fetch(std::shared_ptr<Wanted> w)
 {
-    const QString text = QStringLiteral("Downloading %1").arg(w->what);
+    struct State {
+        std::unique_ptr<Coming> file;                         // the one under way
+        QString made;
+        qint64 before = 0;                                    // in the files that are whole
+        int n = 0;
+    };
+    auto st = std::make_shared<State>();
+    auto t = std::make_shared<Transfer>();
+    t->text = QStringLiteral("Downloading %1").arg(w->what);
+    t->info = QStringLiteral("–");
+    t->goesOn = true;
+    const auto drop = [st] {
+        if (!st->file) return;
+        st->file.reset();
+        saved_files::remove(st->made);   // its half
+    };
+    t->left = [st, drop] {
+        drop();
+        return st->n ? QStringLiteral("What was whole by then is in the phone's Download folder.") : QString();
+    };
     QPointer<PhoneFiles> self(this);
-    transfer(text, [w, self, text](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
-        qint64 done = 0;
-        int whole = 0;
-        Meter meter(self, stop, w->bytes);
-        meter.start(0);
-        meter.at(text, 0, true);
-        for (const Wanted::File& f : std::as_const(w->files)) {
-            QString error, made;
-            QFile out;
-            if (!saved_files::create(&out, f.folder, f.name, &made, &error)) return error;
-            bool ok = s.read(f.path, 0, [&](const char* bytes, qint64 n) {
-                if (*stop) return false;
-                if (out.write(bytes, n) != n) {
-                    error = QStringLiteral("The phone couldn't write it: %1").arg(out.errorString());
-                    return false;
+    t->work = [w, st, self, drop, left = t->left, text = t->text](core::SshSession& s, Transfer& t) -> QString {
+        Meter meter(self, t, w->bytes);
+        meter.start(st->before + (st->file ? st->file->got : 0), w->what);
+        meter.at(text, st->before + (st->file ? st->file->got : 0), true);
+        for (; st->n < w->files.size(); ++st->n) {
+            const Wanted::File& f = w->files.at(st->n);
+            QString error;
+            if (st->file && !stillThatOne(s, f.path, f.size, f.modified)) {
+                if (s.lost() && !*t.stop) return QStringLiteral("The connection was cut.");
+                drop();
+            }
+            if (!st->file) {
+                st->file = std::make_unique<Coming>();
+                if (!saved_files::create(&st->file->out, f.folder, f.name, &st->made, &error)) {
+                    st->file.reset();
+                    return error;
                 }
-                done += n;
-                meter.at(text, done);
-                return true;
-            }, &error);
-            if (ok && !out.flush()) {
-                error = QStringLiteral("The phone couldn't write it: %1").arg(out.errorString());
-                ok = false;
             }
-            out.close();
-            if (!ok) {
-                saved_files::remove(made);   // its half
-                const QString kept = whole ? QStringLiteral(" What was whole by then is in the phone's Download folder.") : QString();
-                return (*stop ? QStringLiteral("Stopped.") : QStringLiteral("%1: %2").arg(f.name, error)) + kept;
+            error = receive(s, f.path, *st->file, *t.stop, [&](qint64 got) { meter.at(text, st->before + got); });
+            if (!error.isEmpty()) {
+                if (s.lost() && !*t.stop) return error;       // it waits, and goes on
+                return QStringList{*t.stop ? error : QStringLiteral("%1: %2").arg(f.name, error), left()}.join(QLatin1Char(' ')).trimmed();
             }
-            saved_files::finish(made);
-            ++whole;
+            st->before += st->file->got;
+            st->file.reset();
+            saved_files::finish(st->made);
         }
         return {};
-    }, {}, [this, w] { emit said(QStringLiteral("In the phone's Download folder, under Packrat: %1").arg(w->what)); }, QStringLiteral("–"));
+    };
+    t->then = [this, w] {
+        emit said(QStringLiteral("In the phone's Download folder, under Packrat: %1").arg(w->what));
+    };
+    begin(t);
 }
 
 void PhoneFiles::saveToPhone(const QUrl& to)
@@ -1318,41 +1655,48 @@ void PhoneFiles::saveToPhone(const QUrl& to)
         emit said(QStringLiteral("There's no room for it: %1, and this phone has %2 free.").arg(core::fmt::size(item.entry.size), core::fmt::size(free)));
         return;
     }
-    const QString text = QStringLiteral("Saving %1").arg(item.entry.name);
-    QPointer<PhoneFiles> self(this);
-    transfer(text, [item, target, self, text](core::SshSession& s, std::shared_ptr<std::atomic_bool> stop) -> QString {
-        QString error;
+    struct State {
+        std::unique_ptr<Coming> file;
         core::RemoteEntry info;
-        if (!s.stat(item.path, &info, &error)) return error;
-        QFile out(target);
-        if (!out.open(QIODevice::WriteOnly | QIODevice::Truncate)) return QStringLiteral("The phone couldn't write it: %1").arg(out.errorString());
-        qint64 done = 0;
-        Meter meter(self, stop, info.size);
-        meter.start(0);
-        meter.at(text, 0, true);
-        bool ok = s.read(item.path, 0, [&](const char* bytes, qint64 n) {
-            if (*stop) return false;
-            if (out.write(bytes, n) != n) {
-                error = QStringLiteral("The phone couldn't write it: %1").arg(out.errorString());
-                return false;
+    };
+    auto st = std::make_shared<State>();
+    auto t = std::make_shared<Transfer>();
+    t->text = QStringLiteral("Saving %1").arg(item.entry.name);
+    t->info = QStringLiteral("–");
+    t->done = QStringLiteral("Saved on the phone: %1").arg(nameOf(to));   // the name it really has: Android gives another one when there is a file of that name
+    t->goesOn = true;
+    // Its half goes, so it's never taken for the whole file.
+    t->left = [st] {
+        if (!st->file) return QString();
+        st->file->out.close();
+        const bool gone = st->file->out.remove();
+        st->file.reset();
+        return gone ? QString() : QStringLiteral("A part of it is still there: delete it.");
+    };
+    QPointer<PhoneFiles> self(this);
+    t->work = [item, target, st, self, left = t->left, text = t->text](core::SshSession& s, Transfer& t) -> QString {
+        QString error;
+        if (!st->file || !stillThatOne(s, item.path, st->info.size, st->info.modified)) {
+            if (!s.stat(item.path, &st->info, &error)) return s.lost() && !*t.stop ? error : QStringList{error, left()}.join(QLatin1Char(' ')).trimmed();
+            st->file = std::make_unique<Coming>();
+            st->file->out.setFileName(target);
+            if (!st->file->out.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                error = QStringLiteral("The phone couldn't write it: %1").arg(st->file->out.errorString());
+                st->file.reset();
+                return error;
             }
-            done += n;
-            meter.at(text, done);
-            return true;
-        }, &error);
-        if (ok && !out.flush()) {
-            error = QStringLiteral("The phone couldn't write it: %1").arg(out.errorString());
-            ok = false;
         }
-        out.close();
-        if (ok && done < info.size) {
-            error = QStringLiteral("Only a part of it came.");
-            ok = false;
+        Meter meter(self, t, st->info.size);
+        meter.start(st->file->got, item.entry.name);
+        meter.at(text, st->file->got, true);
+        error = receive(s, item.path, *st->file, *t.stop, [&](qint64 got) { meter.at(text, got); });
+        if (error.isEmpty() && st->file->got < st->info.size) error = QStringLiteral("Only a part of it came.");
+        if (error.isEmpty()) {
+            st->file.reset();
+            return {};
         }
-        if (ok) return {};
-        // Its half goes, so it's never taken for the whole file.
-        const QString half = out.remove() ? QString() : QStringLiteral(" A part of it is still there: delete it.");
-        return (*stop ? QStringLiteral("Stopped.") : error) + half;
-    // The name it really has: Android gives another one when there is a file of that name.
-    }, QStringLiteral("Saved on the phone: %1").arg(nameOf(to)), {}, QStringLiteral("–"));
+        if (s.lost() && !*t.stop) return error;               // it waits, and goes on
+        return QStringList{error, left()}.join(QLatin1Char(' ')).trimmed();
+    };
+    begin(t);
 }

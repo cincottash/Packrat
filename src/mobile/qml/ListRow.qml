@@ -46,7 +46,7 @@ AbstractButton {
             }
             spacing: 2
             Words { width: parent.width; text: row.text; elide: row.elideMiddle ? Text.ElideMiddle : Text.ElideRight; wrapMode: row.elideMiddle ? Text.NoWrap : Text.Wrap; maximumLineCount: row.elideMiddle ? 1 : 2 }
-            Muted { width: parent.width; text: row.info; elide: Text.ElideRight; visible: text.length > 0; maximumLineCount: 2; wrapMode: Text.Wrap }
+            Muted { width: parent.width; text: Theme.whole(row.info); elide: Text.ElideRight; visible: text.length > 0; maximumLineCount: 2; wrapMode: Text.Wrap }
             Muted { width: parent.width; text: row.state_; color: row.stateColor; elide: Text.ElideRight; visible: text.length > 0 }
         }
         Row {

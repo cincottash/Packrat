@@ -113,7 +113,8 @@ int Rows::rowHeight() const
 {
     if (m_rows.isEmpty()) return least();
     const int most = least() + (m_look == Bars ? 19 : 9);
-    return m_whole ? most : qBound(least(), height() / int(m_rows.size()), most);
+    // In a high card (a large window) the lines stand further apart, so that it doesn't look empty below them.
+    return m_whole ? most : qBound(least(), height() / int(m_rows.size()), int(most * qBound(1.0, height() / 170.0, 1.6)));
 }
 
 int Rows::shown() const { return m_whole ? qBound(1, height() / qMax(1, rowHeight()), qMax(1, int(m_rows.size()))) : int(m_rows.size()); }
@@ -293,7 +294,7 @@ void Rows::mouseMoveEvent(QMouseEvent* e)
     }
     if (opens) setCursor(Qt::PointingHandCursor);
     else unsetCursor();
-    if (!(e->buttons() & Qt::LeftButton) || m_pressed == -1) e->ignore();   // (the card is dragged by its empty parts)
+    if (!(e->buttons() & Qt::LeftButton) || m_pressed == -1) e->ignore();   // (a click there is the card's)
 }
 
 void Rows::mousePressEvent(QMouseEvent* e)

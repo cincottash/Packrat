@@ -1,6 +1,7 @@
 #include "OverviewPage.h"
 
 #include "AppData.h"
+#include "ReadOnly.h"
 #include "DashParts.h"
 #include "Dashboard.h"
 #include "MenuHelp.h"
@@ -50,7 +51,7 @@ QString ask(core::SshSession& s, const QString& command)
 {
     QByteArray out;
     QString e;
-    s.exec(command, &out, nullptr, nullptr, &e);
+    s.look(command, &out, nullptr, nullptr, &e);
     return QString::fromUtf8(out);
 }
 
@@ -155,6 +156,7 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     b->addWidget(m_notice, 1);
 
     m_board = new Dashboard(s, QStringLiteral("overview"));
+    m_board->grid()->setWidens(true);
     m_board->grid()->setRowHeights(64, 96);   // two rows hold four lines: in a small window the page scrolls, not each card
     addCards();
     m_board->start();
@@ -349,6 +351,7 @@ void OverviewPage::serversChanged()
     const QSignalBlocker quiet(m_servers);
     m_servers->clear();
     for (const core::SshProfile& p : m_s.servers) m_servers->addItem(p.name, p.name);
+    ReadOnly::mark(m_servers);
     const core::SshProfile* p = server();
     if (p) m_servers->setCurrentIndex(m_servers->findData(p->name));
     if (m_connectedHere && !m_sample && (!p || p->name != m_conn->profile().name)) disconnectNow();

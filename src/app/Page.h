@@ -11,6 +11,7 @@
 #include <optional>
 #include <utility>
 
+class Player;
 class QMenu;
 
 class Page : public QWidget {
@@ -37,6 +38,8 @@ public:
     virtual void resetView() {}                    // its part of View > Reset View Options
     virtual void unitsChanged();                   // View > Units changed (core::fmt has them): sizes and speeds again
     virtual void focusSearch() {}
+    virtual void setPlayer(Player*) {}             // the window's: for pages with films
+    virtual void showFilm() {}                     // the film that plays is this page's: where it is seen
     virtual void takeKeyboard() {}                 // opened by a click in the sidebar or by its shortcut: what is typed goes to it
     virtual void selectAll() {}
     // What would be cut short or lost if the app closed now. Asked once for all pages together; only then stopForQuit().
@@ -66,6 +69,7 @@ public:
 signals:
     void badgeChanged();
     void statusChanged();
+    void settingsWanted(int page);                 // the Settings window, at this page of it
     void activityToggled(bool shown);              // its Activity card was folded or unfolded
 
 protected:

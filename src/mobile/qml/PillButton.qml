@@ -7,10 +7,13 @@ AbstractButton {
     property bool primary: false
     property bool danger: false
     property string iconName
+    property string whyNot                    // it can't be done now (Read Only): it's grey, and a tap says why
     implicitHeight: Math.max(Theme.touch, label.implicitHeight + 18)
     implicitWidth: Math.max(72, row.implicitWidth + 36)
     focusPolicy: Qt.NoFocus
-    opacity: enabled ? 1 : 0.45
+    opacity: enabled && !whyNot ? 1 : 0.45
+    Accessible.description: whyNot
+    MouseArea { anchors.fill: parent; z: 1; visible: b.whyNot.length > 0; onClicked: b.ApplicationWindow.window.say(b.whyNot) }
 
     readonly property color fill: danger ? Theme.err : primary ? Theme.accent : Theme.card
     readonly property color ink: danger ? Theme.errText : primary ? Theme.accentText : Theme.text

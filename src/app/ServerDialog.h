@@ -11,10 +11,15 @@
 #include <functional>
 
 class ElideLabel;
+class QFrame;
 class QComboBox;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+
+namespace vpnparts {
+class Switch;
+}
 
 class ServerDialog : public QDialog {
     Q_OBJECT
@@ -53,6 +58,12 @@ private:
     QStringList m_names;
     bool m_typed = false;
     bool m_wslKey = false;
+    void showLock();                    // the strip Read Only, and what it greys out
+    void lockMoved(bool on);            // its switch, by the user
+    QString m_lockName;                 // the server's saved name, if it is read only now
+    QFrame* m_lock = nullptr;
+    QLabel* m_padlock = nullptr;
+    vpnparts::Switch* m_readOnly = nullptr;
 };
 
 // The first-connection question: trust this server's key from now on?

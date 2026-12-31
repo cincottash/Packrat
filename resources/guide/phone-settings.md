@@ -12,6 +12,10 @@ Android cuts an app off a few seconds after you leave it. **Stay Connected in th
 tip: It uses a little battery. Tap **Disconnect** when you're done for the day.
 ## Allow Deleting
 **Allow Deleting From This Phone** is off at first. Turned on, Files can move items to the server's Trash, and Docker can remove things. Both ask each time.
+## Make Sure Nothing Gets Changed
+In the list of servers, tap **Edit** and turn on **Read Only**. This phone can then look at the server and copy from it, but can't change or delete anything on it. The padlock at the top shows that it's on; a tap on it opens the switch again.
+open: servers
+note: Your PC has a switch of its own. What you type into the Console yourself isn't covered.
 ## Colors and Text
 **Theme** has light and dark ones. The size of the text in the editor and the console has its own setting; everything else follows the phone's.
 

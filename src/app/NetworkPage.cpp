@@ -1,6 +1,8 @@
 #include "NetworkPage.h"
 
 #include "ActivityLog.h"
+#include "FilesChrome.h"
+#include "ReadOnly.h"
 #include "AppData.h"
 #include "Cards.h"
 #include "DashParts.h"
@@ -199,7 +201,11 @@ QWidget* NetworkPage::buildLeft()
         for (QMenu* old : m->findChildren<QMenu*>(Qt::FindDirectChildrenOnly)) old->deleteLater();
         if (m_s.servers.size() == 1) fillMachines(m, m_s.servers.first());
         else
-            for (const core::SshProfile& p : std::as_const(m_s.servers)) fillMachines(m->addMenu(p.name), p);
+            for (const core::SshProfile& p : std::as_const(m_s.servers)) {
+                QMenu* of = m->addMenu(p.name);
+                ReadOnly::mark(of->menuAction(), p.name);
+                fillMachines(of, p);
+            }
     });
     connect(m_tsUp, &QPushButton::clicked, this, [this] { tailscaleUpDown(true); });
     connect(m_tsDown, &QPushButton::clicked, this, [this] { tailscaleUpDown(false); });
@@ -324,7 +330,12 @@ QWidget* NetworkPage::buildRight()
             if (d.ip != ip || m_s.servers.isEmpty()) continue;
             m.addSeparator();
             const bool one = m_s.servers.size() == 1;
-            QMenu* in = one ? &m : m.addMenu(QStringLiteral("Use for Server"));
+            QMenu* in = &m;
+            if (!one) {
+                in = new PopMenu(&m);
+                in->setTitle(QStringLiteral("Use for Server"));
+                m.addMenu(in);
+            }
             for (const core::SshProfile& p : std::as_const(m_s.servers)) {
                 const bool now = p.tailscaleHost == d.ip;
                 QAction* a = in->addAction(one ? QStringLiteral("Use for %1").arg(p.name) : p.name, this, [this, now, server = p.name, d] {
@@ -333,6 +344,7 @@ QWidget* NetworkPage::buildRight()
                 });
                 a->setCheckable(true);
                 a->setChecked(now);
+                ReadOnly::mark(a, p.name);
             }
             break;
         }

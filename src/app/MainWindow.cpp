@@ -10,6 +10,7 @@
 #include "IconButton.h"
 #include "MenuHelp.h"
 #include "Page.h"
+#include "PlayerCards.h"
 #include "PanelEdge.h"
 #include "SettingsDialog.h"
 #include "Shortcuts.h"
@@ -60,7 +61,7 @@ namespace {
 
 enum SidebarRole { KeyRole = Qt::UserRole + 1, GroupRole, BadgeRole };
 
-constexpr int kSidebarLeast = 150;   // its edge dragged: at least (the page names still fit) ...
+constexpr int kSidebarLeast = 158;   // its edge dragged: at least (the page names, a count and the scroll bar still fit) ...
 constexpr int kSidebarMost = 360;    // ... and at most
 
 const QString kLockCardsTip = QStringLiteral("Every card stays where it is while this is on: none can be dragged. A card's "
@@ -143,8 +144,9 @@ public:
         bf.setBold(true);
         const QFontMetrics bfm(bf);
         const int bw = badge.isEmpty() ? 0 : bfm.horizontalAdvance(badge) + 14;
-        p->drawText(QRect(r.left() + 38, r.top(), r.width() - 46 - bw, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
-                    fm.elidedText(i.data(Qt::DisplayRole).toString(), Qt::ElideRight, r.width() - 46 - bw));
+        const int room = r.width() - 46 - (bw ? bw + 6 : 0);   // (the count keeps its distance to the name)
+        p->drawText(QRect(r.left() + 38, r.top(), room, r.height()), Qt::AlignVCenter | Qt::AlignLeft,
+                    fm.elidedText(i.data(Qt::DisplayRole).toString(), Qt::ElideRight, room));
         if (!badge.isEmpty()) {
             QRect b(0, 0, bw, bfm.height() + 2);
             b.moveCenter(QPoint(r.right() - 6 - bw / 2, r.center().y()));
@@ -274,6 +276,13 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     m_sidebarEdge->reset = [this] { setSidebarWidth(usualSidebarWidth(), true); };
     v->addWidget(body, 1);
     setCentralWidget(central);
+    m_player = new Player(m_s, this);
+    setProperty("playerRoot", QVariant::fromValue<QWidget*>(central));   // in whose corner a film goes on
+    connect(m_player, &Player::backWanted, this, &MainWindow::showFilm);
+    connect(m_player, &Player::settingsChanged, this, &MainWindow::saveSettingsSoon);
+    connect(m_player, &Player::filmChanged, this, [this] {
+        if (!m_player->film() && m_film && m_stack->currentWidget() == m_film) pageChanged();   // closed: back to the list
+    });
 
     QList<Page*> all = {m_youtube, m_staging};
     all << more;
@@ -310,6 +319,7 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
 MainWindow::~MainWindow()
 {
     qApp->removeEventFilter(this);
+    delete m_player;                                          // before the pages that show it
     for (auto it = m_effectsDefault.cbegin(); it != m_effectsDefault.cend(); ++it)
         QApplication::setEffectEnabled(Qt::UIEffect(it.key()), it.value());
 }
@@ -340,6 +350,7 @@ QWidget* MainWindow::buildHeader()
     h->addWidget(title);
     m_pageTitle = new QLabel;
     m_pageTitle->setObjectName(QStringLiteral("muted"));
+    m_pageTitle->setContentsMargins(0, 4, 0, 0);          // on the line of the larger name beside it
     h->addWidget(m_pageTitle);
     m_notKept = new QToolButton;
     m_notKept->setObjectName(QStringLiteral("link"));
@@ -411,6 +422,7 @@ QWidget* MainWindow::buildSidebar()
     }
     // The open page clicked once more: the guide goes back to its first view.
     connect(m_sidebar, &QListWidget::itemClicked, this, [this] {
+        if (m_film && m_stack->currentWidget() == m_film) pageChanged();   // from its film to the page itself
         if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->takeKeyboard();
         if (std::exchange(m_sidebarChanged, false)) return;      // this click opened it
         if (auto* g = qobject_cast<GuidePage*>(m_stack->currentWidget())) g->showHome();
@@ -427,6 +439,8 @@ void MainWindow::addPage(Page* page, QListWidgetItem* item)
     item->setToolTip(QString());
     for (Cards* c : page->findChildren<Cards*>())   // (its own, or one for each of its tabs)
         connect(c, &Cards::needChanged, this, [this] { m_fitSidebarSoon.start(); });   // not in the middle of a page's own layout
+    page->setPlayer(m_player);
+    connect(page, &Page::settingsWanted, this, [this](int at) { m_youtube->openSettings(at); });
     connect(page, &Page::badgeChanged, this, &MainWindow::updateBadges);
     connect(page, &Page::statusChanged, this, &MainWindow::updateHeader);
     connect(page, &Page::activityToggled, this, [this, page](bool shown) {
@@ -440,7 +454,33 @@ void MainWindow::addPage(Page* page, QListWidgetItem* item)
 void MainWindow::showPage(const QString& key)
 {
     for (Page* p : std::as_const(m_pages))
-        if (p->key() == key) m_sidebar->setCurrentItem(m_items.value(p));
+        if (p->key() == key && m_items.contains(p)) m_sidebar->setCurrentItem(m_items.value(p));
+    if (m_film && m_stack->currentWidget() == m_film) pageChanged();   // (it lies over the page that is chosen already)
+}
+
+void MainWindow::showFilm(const QString& key)
+{
+    showPage(key);
+    Page* of = nullptr;
+    for (Page* p : std::as_const(m_pages))
+        if (p->key() == key) of = p;
+    if (!of || !m_player->film()) return;
+    if (key == QLatin1String("jellyfin")) return of->showFilm();
+    if (!m_film) {
+        m_film = new FilmPage(m_s, *m_player);
+        m_stack->addWidget(m_film);
+        m_pages << m_film;
+        connect(m_film, &FilmPage::backWanted, this, [this] { pageChanged(); });
+        connect(m_film, &FilmPage::settingsChanged, this, &MainWindow::saveSettingsSoon);
+        m_film->setCardsLocked(m_s.lockCards);
+    }
+    m_film->setFrom(of);
+    m_stack->setCurrentWidget(m_film);
+    for (Page* p : std::as_const(m_pages))
+        if (QMenu* m = p->toolsMenu()) setShortcutsActive(m, false);   // (Delete isn't for a list that can't be seen)
+    m_lockBox->show();
+    updateHeader();
+    m_film->takeKeyboard();
 }
 
 QString MainWindow::currentPage() const
@@ -651,6 +691,7 @@ void MainWindow::buildMenus()
         m->setTitle(p->title());
         tools->addMenu(m);
         connect(m, &QMenu::triggered, this, [this, p] { showPage(p->key()); });
+        menus::giveIcons(m);
         menus::releaseOnHide(m);   // what its page greyed out while it was open works again (and its keys)
     }
 
@@ -658,7 +699,7 @@ void MainWindow::buildMenus()
     // in the window).
     QMenu* settings = mb->addMenu(QStringLiteral("&Settings"));
     const QStringList pages = {QStringLiteral("&Library…"), QStringLiteral("&New Channels…"), QStringLiteral("&Downloads…"),
-                               QStringLiteral("&Jellyfin Server…"), QStringLiteral("&YouTube Sign-In…"), QStringLiteral("Download &Tools…"),
+                               QStringLiteral("&Playing…"), QStringLiteral("&Jellyfin Server…"), QStringLiteral("&YouTube Sign-In…"), QStringLiteral("Download &Tools…"),
                                QStringLiteral("&Keyboard Shortcuts…")};
     for (int i = 0; i < pages.size(); ++i) {
         QAction* a = settings->addAction(pages.at(i), this, [this, i] { m_youtube->openSettings(i); });
@@ -1213,6 +1254,7 @@ void MainWindow::closeEvent(QCloseEvent* e)
         e->ignore();
         return;
     }
+    m_player->quit();
     for (Page* p : std::as_const(m_pages)) p->stopForQuit();
     for (Page* p : std::as_const(m_pages)) p->saveState();
     m_s.geometry = saveGeometry();

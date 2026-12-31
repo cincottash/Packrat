@@ -78,7 +78,7 @@ endif()
 
 qt_add_executable(app WIN32 ${SOURCES})
 set_target_properties(app PROPERTIES OUTPUT_NAME ${APP_NAME})
-target_include_directories(app PRIVATE src)
+target_include_directories(app PRIVATE src third_party/mpv)   # mpv: only its headers (VideoEngine.h)
 target_compile_definitions(app PRIVATE
     APP_NAME="${APP_NAME}" APP_OLD_NAME="${APP_OLD_NAME}" APP_ORG="${APP_ORG}" APP_VERSION="${APP_VERSION}")
 target_link_libraries(app PRIVATE Qt6::Widgets Qt6::Svg Qt6::Network Qt6::Sql ZLIB::ZLIB)
@@ -132,7 +132,7 @@ file(GLOB GUIDE CONFIGURE_DEPENDS resources/guide/*)   # the guide's texts (core
 qt_add_resources(app resources PREFIX "/" BASE resources FILES ${GUIDE}
     resources/check.svg resources/check_dark.svg resources/dash.svg resources/dash_dark.svg resources/icon.svg resources/icon_small.svg
     resources/down_light.svg resources/down_dark.svg resources/up_light.svg resources/up_dark.svg resources/right_light.svg resources/right_dark.svg
-    resources/left_light.svg resources/left_dark.svg
+    resources/left_light.svg resources/left_dark.svg resources/right_white.svg resources/right_black.svg resources/down_white.svg resources/down_black.svg
     resources/flags.png resources/world.txt)   # the VPN page's (both in the public domain: flagcdn.com, Natural Earth)
 
 if(WIN32)

@@ -5,6 +5,8 @@
 #include "JellyfinPlaces.h"
 #include "JellyfinPosters.h"
 
+class Player;
+class PlayerCards;
 class QComboBox;
 class QPushButton;
 class QStackedWidget;
@@ -51,6 +53,17 @@ private:
     QLabel* m_nothing = nullptr;
     QString m_nothingText;
     bool m_slow = false;                                          // the server takes its time: said
+};
+
+// The film that plays: the cards of the player (PlayerCards.h).
+class PlayerPlace : public JellyPlace {
+    Q_OBJECT
+public:
+    PlayerPlace(JellyfinClient& c, Settings& s, JellyActions& a, Player& p);
+    PlayerCards* cards() const { return m_cards; }
+
+private:
+    PlayerCards* m_cards;
 };
 
 class HomePlace : public MediaPlace {
