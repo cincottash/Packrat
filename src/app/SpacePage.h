@@ -121,6 +121,7 @@ private:
     void makeMenu();
     void connected(bool ok, const QString& error, const core::SshProfile& p);
     void withConnection(std::function<void()> then);              // now, or once it is there
+    bool waits() const { return m_connecting && (!m_quiet || m_then); }   // for the connection; not while it is only made by itself
     void lookAtDrives();
     void fillPlaces();
     void chooseFolder();
@@ -151,7 +152,7 @@ private:
     QMenu* m_menu;
     std::function<bool(const QString&)> m_inUse;
     std::function<QString(const QString&, const QStringList&)> m_held;
-    bool m_connecting = false, m_open = false, m_firstTime = false, m_asksSecret = false, m_signedIn = false, m_sample = false;
+    bool m_connecting = false, m_quiet = false, m_open = false, m_firstTime = false, m_asksSecret = false, m_signedIn = false, m_sample = false;
     QString m_error;
     std::function<void()> m_then;                                 // once it is connected
 

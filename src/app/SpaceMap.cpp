@@ -364,6 +364,11 @@ void SpaceMap::paintEvent(QPaintEvent*)
     if (same) p.drawImage(QPointF(0, 0), m_image);
     else p.drawImage(QRectF(rect()), m_image, QRectF(QPointF(0, 0), QSizeF(m_image.size())));
     if (m_map.root != m_root) return;                      // the picture of another folder, for a moment
+    if (m_map.blocks.size() < 2 && !isDrawing()) {
+        p.setPen(look().value(QStringLiteral("muted")));
+        p.drawText(rect(), Qt::AlignCenter, QStringLiteral("Nothing in here takes up space."));
+        return;
+    }
     p.scale(width() / had.width(), height() / had.height());
     p.setRenderHint(QPainter::Antialiasing);
     p.setBrush(Qt::NoBrush);

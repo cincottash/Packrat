@@ -386,7 +386,7 @@ QString scanCommand(const QStringList& folders)
     // Whether ionice may do that is only known by trying: some containers forbid it.
     return remote::stoppable(QStringLiteral("LC_ALL=C; export LC_ALL; k_n=; nice -n 19 true 2>/dev/null && k_n='nice -n 19'; "
                                             "ionice -c 3 true 2>/dev/null && k_n=\"$k_n ionice -c 3\"; "
-                                            "$k_n find %1 -xdev -printf '%s\\t%b\\t%T@\\t%y\\t%n\\t%D:%i\\t%p\\0'")
+                                            "$k_n find -H %1 -xdev -printf '%s\\t%b\\t%T@\\t%y\\t%n\\t%D:%i\\t%p\\0'")
                                  .replace(QLatin1String("%1"), from.join(QLatin1Char(' '))));
 }
 
@@ -762,7 +762,9 @@ Biggest biggest(const Tree& t, const Wanted& w, const std::atomic_bool* stop)
     out.matching = qint64(fits.size());
     const size_t most = std::min(fits.size(), size_t(std::max(w.most, 0)));
     std::partial_sort(fits.begin(), fits.begin() + qptrdiff(most), fits.end(), [&t](quint32 a, quint32 b) {
-        return t.at(a).size != t.at(b).size ? t.at(a).size > t.at(b).size : a < b;
+        if (t.at(a).size != t.at(b).size) return t.at(a).size > t.at(b).size;
+        const int c = t.rawName(a).compare(t.rawName(b));
+        return c ? c < 0 : a < b;
     });
     fits.resize(most);
     out.files = std::move(fits);

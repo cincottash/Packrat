@@ -823,7 +823,11 @@ QList<DashGrid::Edge> DashGrid::edges() const
 
 void DashGrid::mousePressEvent(QMouseEvent* e)
 {
-    if (e->button() != Qt::LeftButton || m_edge.before.isEmpty()) return QWidget::mousePressEvent(e);
+    if (e->button() != Qt::LeftButton) return QWidget::mousePressEvent(e);
+    m_edge = {};
+    for (const Edge& one : edges())
+        if (one.rect.contains(e->position().toPoint())) m_edge = one;
+    if (m_edge.before.isEmpty()) return QWidget::mousePressEvent(e);
     land();
     m_edgeHeld = true;
     m_before = m_now;

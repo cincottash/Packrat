@@ -85,6 +85,7 @@ public:
         if (text == m_text && quiet == m_quiet) return;
         m_text = text;
         m_quiet = quiet;
+        setAccessibleName(quiet.isEmpty() ? text : text.isEmpty() ? quiet : text + QStringLiteral(", ") + quiet);
         update();
     }
     QString text() const { return m_text; }
@@ -124,14 +125,22 @@ public:
     using QStyledItemDelegate::QStyledItemDelegate;
     QSize sizeHint(const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
+        if (isLine(i)) return QSize(1, 9);
         QSize s = QStyledItemDelegate::sizeHint(o, i);
         if (const QString more = i.data(kDetailRole).toString(); !more.isEmpty()) s.rwidth() += 28 + o.fontMetrics.horizontalAdvance(more);
         return s;
     }
 
 protected:
+    static bool isLine(const QModelIndex& i) { return i.data(Qt::AccessibleDescriptionRole).toString() == QLatin1String("separator"); }   // (QComboBox::insertSeparator)
     void paint(QPainter* p, const QStyleOptionViewItem& o, const QModelIndex& i) const override
     {
+        if (isLine(i)) {
+            QColor line = o.palette.color(QPalette::Text);
+            line.setAlphaF(0.16f);
+            p->fillRect(QRect(o.rect.left() + 8, o.rect.center().y(), o.rect.width() - 16, 1), line);
+            return;
+        }
         QStyledItemDelegate::paint(p, o, i);
         const QString more = i.data(kDetailRole).toString();
         if (more.isEmpty()) return;
@@ -557,7 +566,8 @@ void SpacePage::makeBoards()
         m_tickAll->setVisible(!hh->isSectionHidden(0));
         m_tickAll->setGeometry(hh->sectionViewportPosition(0) + 9, (hh->height() - box.height()) / 2, qMin(box.width(), hh->sectionSize(0) - 10), box.height());
     };
-    for (auto* hh = m_files->horizontalHeader(); auto signal : {&QHeaderView::sectionResized, &QHeaderView::sectionMoved}) connect(hh, signal, this, placeTick);
+    connect(m_files->horizontalHeader(), &QHeaderView::sectionResized, this, placeTick);
+    connect(m_files->horizontalHeader(), &QHeaderView::sectionMoved, this, placeTick);
     connect(m_files->horizontalHeader(), &QHeaderView::geometriesChanged, this, placeTick);
     connect(m_files->horizontalScrollBar(), &QScrollBar::valueChanged, this, placeTick);
     connect(m_tickAll, &QCheckBox::clicked, this, [this] { m_fileRows->tickAll(m_fileRows->ticked().size() < size_t(m_fileRows->rowCount())); });
@@ -573,7 +583,9 @@ void SpacePage::makeBoards()
 
     // The cards
     m_mapHead = new SpaceHead;
+    m_mapHead->setObjectName(QStringLiteral("spaceMapHead"));
     m_filesHead = new SpaceHead;
+    m_filesHead->setObjectName(QStringLiteral("spaceFilesHead"));
     DashGrid::Kind k{.id = QStringLiteral("folders"), .name = QStringLiteral("Folders"), .usual = QRect(0, 0, 167, 52), .least = QSize(70, 18),
                      .fill = [this](QVBoxLayout* b) { b->addWidget(m_folders); }, .tip = QStringLiteral("Every folder and file with its size, as a tree."), .folds = true};
     m_treeBoard->add(k);
@@ -701,7 +713,7 @@ void SpacePage::makeMenu()
     });
     connect(m_menu, &QMenu::aboutToShow, this, [this, scanNow, stop, folder, into, up, all, trash, cards, reset, on, off] {
         const QString none = !server() ? QStringLiteral("Add a server on the Files page first.") : QString();
-        const QString busy = m_scanning ? QStringLiteral("A scan is running.") : m_connecting ? QStringLiteral("It is being connected.") : m_moving ? m_doing + QStringLiteral(".") : QString();
+        const QString busy = m_scanning ? QStringLiteral("A scan is running.") : waits() ? QStringLiteral("It is being connected.") : m_moving ? m_doing + QStringLiteral(".") : QString();
         const QString no = none.isEmpty() ? busy : none;
         menus::setAvailable(scanNow, no.isEmpty(), no);
         menus::setAvailable(stop, m_scanning, QStringLiteral("No scan is running."));
@@ -772,6 +784,7 @@ void SpacePage::connectNow(bool quiet)
     if (!chosen || m_connecting || m_sample) return;
     const core::SshProfile p = *chosen;
     m_connecting = true;
+    m_quiet = quiet;
     m_firstTime = m_asksSecret = m_signedIn = false;
     m_error.clear();
     showAll();
@@ -790,8 +803,10 @@ void SpacePage::connectNow(bool quiet)
 void SpacePage::connected(bool ok, const QString& error, const core::SshProfile& p)
 {
     m_connecting = false;
-    const std::function<void()> then = std::exchange(m_then, {});
+    std::function<void()> then = std::exchange(m_then, {});
     const core::SshProfile* now = server();
+    if (!ok && m_quiet && then && now && now->name == p.name && (error == notTrusted() || wantsSecret(p, error)))   // Scan was pressed meanwhile: now it may ask
+        return withConnection(std::move(then));
     if (ok && (!now || now->name != p.name)) {   // another one was chosen meanwhile
         m_conn->close();
         showAll();
@@ -821,7 +836,8 @@ void SpacePage::withConnection(std::function<void()> then)
 {
     if (m_open && m_conn->isOpen()) return then();
     m_then = std::move(then);
-    connectNow();
+    if (!m_connecting) return connectNow();
+    showTop();
 }
 
 void SpacePage::lookAtDrives()
@@ -918,7 +934,7 @@ void SpacePage::chooseFolder()
 
 void SpacePage::scan()
 {
-    if (!server() || m_scanning || m_connecting || m_moving || m_sample) return;
+    if (!server() || m_scanning || waits() || m_moving || m_sample) return;
     if (!m_open || !m_conn->isOpen()) {
         m_open = false;
         return withConnection([this] { scan(); });
@@ -999,6 +1015,12 @@ void SpacePage::stopScan()
     if (!m_scanning || !m_stopScan) return;
     *m_stopScan = true;
     showTop();
+    // A server that doesn't answer any more isn't waited for: the connection is cut, and made again by the next scan.
+    QTimer::singleShot(3000, this, [this, mine = m_stopScan] {
+        if (!m_scanning || mine != m_stopScan) return;
+        m_open = false;
+        m_conn->cut();
+    });
 }
 
 void SpacePage::scanned(const Scan& r)
@@ -1149,9 +1171,9 @@ void SpacePage::findFiles()
             const bool all = w.text.trimmed().isEmpty() && w.type < 0;
             const QString files = fmt::countOf(b.matching, QStringLiteral("file"), QStringLiteral("files"));
             const qsizetype shown = qsizetype(b.files.size());
-            self->m_filesHead->set({}, shown < b.matching ? QStringLiteral("The %1 biggest of %2%3").arg(fmt::count(shown), files, all ? QString() : QStringLiteral(" that fit"))
-                                       : all ? QStringLiteral("All %1").arg(files) : b.matching == 1 ? QStringLiteral("1 file that fits") : QStringLiteral("%1 that fit").arg(files));
-            self->m_noFiles->show(all ? QStringLiteral("There are no files here.") : QStringLiteral("No File Fits\nOther words, or All File Types, may find it."), b.files.empty());
+            self->m_filesHead->set({}, shown < b.matching ? QStringLiteral("The %1 biggest of %2%3").arg(fmt::count(shown), files, all ? QString() : QStringLiteral(" that match"))
+                                       : all ? QStringLiteral("All %1").arg(files) : b.matching == 1 ? QStringLiteral("1 file matches") : QStringLiteral("%1 match").arg(files));
+            self->m_noFiles->show(all ? QStringLiteral("There are no files here.") : QStringLiteral("No File Matches\nOther words, or All File Types, may find it."), b.files.empty());
         }, Qt::QueuedConnection);
     });
 }
@@ -1524,16 +1546,16 @@ void SpacePage::showTop()
         m_scan->style()->unpolish(m_scan);
         m_scan->style()->polish(m_scan);
     }
-    m_scan->setEnabled(!stopping && !m_connecting && !m_moving);
-    m_scan->setToolTip(m_scanning ? QStringLiteral("Ends the scan. The last one stays as it is.") : m_connecting ? QStringLiteral("It is being connected.")
+    m_scan->setEnabled(!stopping && !waits() && !m_moving);
+    m_scan->setToolTip(m_scanning ? QStringLiteral("Ends the scan. The last one stays as it is.") : waits() ? QStringLiteral("It is being connected.")
                                   : QStringLiteral("Adds up every file in %1. It only reads: nothing on the server is changed.").arg(place().path == kWhole ? QStringLiteral("all drives") : place().title));
     QString age;
-    if (m_connecting) age = QStringLiteral("Connecting…");
+    if (waits()) age = QStringLiteral("Connecting…");
     else if (stopping) age = QStringLiteral("Stopping…");
     else if (m_scanning) age = QStringLiteral("%1  ·  %2").arg(fmt::countOf(*m_found, QStringLiteral("file"), QStringLiteral("files")), clockText(m_since.elapsed()));
     else if (m_tree) age = m_sample ? QStringLiteral("Scanned 3 minutes ago") : ageText(m_tree->about().when);
     m_age->setText(age);
-    m_age->setToolTip(m_tree && !m_scanning && !m_connecting && !m_sample ? QLocale::system().toString(QDateTime::fromMSecsSinceEpoch(m_tree->about().when), QLocale::ShortFormat) : QString());
+    m_age->setToolTip(m_tree && !m_scanning && !waits() && !m_sample ? QLocale::system().toString(QDateTime::fromMSecsSinceEpoch(m_tree->about().when), QLocale::ShortFormat) : QString());
     const int closed = m_tree && !m_scanning ? m_tree->about().closedCount : 0;
     m_closed->setVisible(closed > 0);
     m_closed->setText(QStringLiteral("%1 couldn't be read").arg(fmt::countOf(closed, QStringLiteral("folder"), QStringLiteral("folders"))));
@@ -1615,8 +1637,7 @@ void SpacePage::showAll()
     } else if (!m_error.isEmpty()) {
         m_notice->say(QStringLiteral("The Scan Didn't Work"), m_error, {{QStringLiteral("Scan Again"), [this] { scan(); }}}, true);
     } else {
-        m_notice->say(QStringLiteral("Not Scanned Yet"), QStringLiteral("Scan adds up every file on %1: the biggest folders, the file types and a map of all files. It only reads, nothing on the server is changed, and it takes from seconds to a few minutes.").arg(name),
-                      {{QStringLiteral("Scan"), [this] { scan(); }}});
+        m_notice->say(QStringLiteral("Not Scanned Yet"), QStringLiteral("Scan adds up every file on %1: the biggest folders, the file types and a map of all files. It only reads, nothing on the server is changed, and it takes from seconds to a few minutes.").arg(name));
     }
 }
 
