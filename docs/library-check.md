@@ -69,7 +69,7 @@ The window shows the file now and after, how long it will take and how much room
   everything. Subtitles that are pictures stay pictures: **Find Subtitles…** gets them as text.
 - **Server Load** says how much of the processor it may use. One film is converted at a time, the others wait.
 - **It keeps running** when Packrat is closed or the connection breaks. The line at the top of the page shows how far it is,
-  and is there again the next time Packrat connects. **Pause**, **Go On** and **Stop…** are beside it.
+  and is there again the next time Packrat connects. **Pause**, **Resume** and **Stop…** are beside it.
 - **The old file stays until the new one was checked**: its length, its tracks, and whether it can be read to its end. Then
   the old one goes to the server's Trash. While somebody is watching the film, that waits.
 - **Stop…**, a full drive or an error take away only the half new file. The film stays as it was.

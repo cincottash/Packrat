@@ -658,7 +658,7 @@ void ConvertStrip::refresh()
         const QString locked = ReadOnly::why(m_jobs.server());
         const bool ready = s->step == Step::Ready;
         const QString off = !locked.isEmpty() ? locked : m_jobs.isLost() ? q("The server doesn't answer at the moment.") : m_asking ? q("Something is still being done.") : QString();
-        m_pause->setText(ready ? q("Exchange Now") : s->paused ? q("Go On") : q("Pause"));
+        m_pause->setText(ready ? q("Exchange Now") : s->paused ? q("Resume") : q("Pause"));
         m_pause->setVisible(s->step == Step::Converting || (ready && (s->blind || s->watched)));
         m_pause->setEnabled(off.isEmpty());
         m_pause->setToolTip(!off.isEmpty() ? off : ready ? q("The new file takes the old one's place now. Whoever is watching the film may have to start it again.") : s->paused ? QString() : q("The server rests until it goes on. What is done so far stays."));
