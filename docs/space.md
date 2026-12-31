@@ -2,6 +2,8 @@
 
 [← Guide](README.md)
 
+![What Takes Up Space: the folders of a drive as a tree with their sizes, the file types beside it, and below them a map with a block for every file, colored by type](../.github/readme/space.png)
+
 A drive fills up, and nobody knows with what. **What Takes Up Space** (under Tools, on the PC) adds up every folder of your
 server in one go and shows it in three ways at once: as a tree with sizes, by file type, and as a map in which every file is
 a block as large as the file is.

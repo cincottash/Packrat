@@ -2,6 +2,8 @@
 
 [← Guide](README.md)
 
+![The Library Check page: a card for each kind of finding, such as names Jellyfin can't match, missing episodes and left-over files, each with its number and its remedy](../.github/readme/library-check.png)
+
 **Library Check** looks through your films and shows and lists what needs attention: names Jellyfin can't match, missing
 posters and episodes, the same film twice, and what downloads left behind. Each kind has a card of its own, with the
 remedy beside it.

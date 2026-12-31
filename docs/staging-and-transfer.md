@@ -48,6 +48,8 @@ Setting up [key sign-in](server.md#adding-a-server) also gives WSL a copy of the
 
 ## Sync Folders
 
+![Sync Folders: three pairs of folders, each on a card with its direction, its rules and when it runs](../.github/readme/sync.png)
+
 Sync Folders keeps a folder on this PC and one on a server the same, in both directions or one way. Each pair has a card
 with its folders and its rules:
 
