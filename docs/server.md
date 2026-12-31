@@ -44,6 +44,10 @@ or a quiet one with just your files. In the quiet one a bar comes up when someth
 - **Changing:** cut, copy, paste and duplicate, drag and drop onto folders, places or the path, Delete to the **Trash**
   (with **Restore**), Shift+Delete for good, **Undo** (Ctrl+Z), new folders and text files, **Compress** and
   **Extract**. Copies, uploads and downloads run in the background, with a list of them.
+- **A name that is there already:** Packrat asks. **Replace** and **Merge** move what they replace to the Trash, and
+  Undo brings it back. On a drive without a Trash the question says that it would be gone for good.
+- **What always stays:** your own home folder, the key in it and the folders of the system can't be deleted, moved or
+  renamed here. A folder that you may only empty in part isn't touched at all.
 - **Renaming** (F2): the new name is typed right in the list, without the ending chosen first. Enter keeps it, Tab keeps it
   and goes on to the next name (Shift+Tab to the one before), Esc leaves it as it was. A name that is taken is said right
   there, and nothing is ever written over. With several chosen, F2 opens a window that renames them all at once.
