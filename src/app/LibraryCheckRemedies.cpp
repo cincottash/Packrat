@@ -11,6 +11,7 @@
 #include "LibraryCheckParts.h"
 #include "LibraryCheckSubtitles.h"
 #include "MatchDialog.h"
+#include "PathCombo.h"
 #include "Player.h"
 #include "ReadOnly.h"
 #include "RemoteFilm.h"
