@@ -1,6 +1,6 @@
 # Packrat privacy policy
 
-*Last updated: December 30, 2026.*
+*Last updated: December 31, 2026.*
 
 Packrat looks after your own media server from an Android phone, and brings media home to it from a Windows or Linux
 computer. It is made by cincottash. This page says what happens to your information when you use it. In short: **the
@@ -65,8 +65,15 @@ Packrat doesn't sell or share your information with anyone.
 ## The apps for Windows and Linux
 
 They work the same way: settings, lists and logs stay in the app's folder on your computer. Passwords and tokens are kept
-in Windows Credential Manager, or on Linux in a file that only your user can read. They contact these services when you
-use the feature:
+in Windows Credential Manager, or on Linux in a file that only your user can read. Two features keep something more:
+
+- **Go to Anything** remembers the last 30 things you opened with it (pages, commands, folders, films), on your computer
+  only. It looks films up in your own Jellyfin.
+- **Saved Commands** are kept on your computer. A command that you put on a schedule is also written to your server, under
+  your own user: its lines in the server's timetable (crontab), the command, and what its last ten runs said. The
+  [reference](docs/reference.md#on-your-server) says where.
+
+The apps contact these services when you use the feature:
 
 - **YouTube**, for the channels and videos you fetch (through yt-dlp), and **SponsorBlock**, if you have sponsor segments
   marked or cut.
