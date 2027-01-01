@@ -182,7 +182,13 @@ AppPage {
                 spacing: 10
                 visible: page.state_ === "failed" || page.state_ === "off"
                 PillButton {
+                    visible: !!App.server.newKey.now
                     primary: true
+                    text: "Compare the Keys"
+                    onClicked: page.win.go("NewKeyPage")
+                }
+                PillButton {
+                    primary: !App.server.newKey.now
                     text: page.state_ === "off" ? "Connect" : "Try Again"
                     onClicked: App.server.connectNow()
                 }
@@ -231,6 +237,8 @@ AppPage {
             spacing: 12
             Repeater {
                 model: [
+                    { text: "Overview", icon: "overview", page: "OverviewPage" },
+                    { text: "Jellyfin", icon: "jellyfin", page: "JellyfinPage" },
                     { text: "Files", icon: "folder", page: "FilesPage" },
                     { text: "Config Files", icon: "text", page: "ConfigsPage" },
                     { text: "Console", icon: "console", page: "ConsolePage" },

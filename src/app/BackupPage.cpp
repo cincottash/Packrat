@@ -487,7 +487,7 @@ void BackupPage::showAll()
     m_bottomBar->setVisible(!none);
     if (none) {
         Notice::Server n;
-        n.what = q("Set-Up Backup copies the files that make a server what it is, its Docker stacks and its settings, to a folder on this PC, and shows what changed since.");
+        n.what = q("Server Config Backup copies the files that make a server what it is, its Docker stacks and its settings, to a folder on this PC, and shows what changed since.");
         n.add = [this] { emit serversWanted(); };
         n.guide = [this] { emit guideWanted(q("server")); };
         return m_notice->sayServer(n);

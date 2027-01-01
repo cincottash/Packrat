@@ -15,18 +15,18 @@ first screen.
 | **[Getting started](getting-started.md)** | The first start, the window, and the first download in four steps |
 | **[YouTube](youtube.md)** | Channels, what to include, naming, Shorts, deleted videos, new videos by themselves |
 | **[Staging and Transfer](staging-and-transfer.md)** | Jellyfin names for downloaded films and shows, sending them to the server, and folders kept the same on both sides |
-| **[Library Check](library-check.md)** | Finding wrong names, missing posters and episodes, doubles and left-over files |
+| **[Media Inspection](library-check.md)** | Finding wrong names, missing posters and episodes, doubles and left-over files |
 | **[Overview](overview.md)** | How your server is doing: a dashboard you put together yourself |
 | **[Health and Alerts](health.md)** | What needs attention: full or failing drives, stopped containers, a server that is gone |
 | **[Files and your server](server.md)** | Saved SSH servers, signing in with a key, the file manager, the console, saved commands and their schedules |
-| **[What Takes Up Space](space.md)** | The biggest folders and files of a server, by type and as a map |
-| **[Set-Up Backup](backup.md)** | The files that make a server what it is, copied to the PC, compared and put back |
+| **[Storage Analyzer](space.md)** | The biggest folders and files of a server, by type and as a map |
+| **[Server Config Backup](backup.md)** | The files that make a server what it is, copied to the PC, compared and put back |
 | **[Torrents](torrents.md)** | qBittorrent or the built-in engine, VPN only, searching torrent sites |
 | **[Automatic Downloads](automatic-downloads.md)** | Feeds and rules for new episodes and films, limits, a time for each YouTube channel |
 | **[The phone app](phone.md)** | Installing it, adding a server, files, config files, services, console |
 | **[Tailscale](tailscale.md)** | Reaching the server from anywhere: setting it up, and looking after your network |
 | **[Docker](docker.md)** | The server's containers and stacks: starting, updating, logs, compose files, cleaning up |
-| **[Jellyfin](jellyfin.md)** | Your films and shows, playing them, and the whole admin panel |
+| **[Jellyfin](jellyfin.md)** | Your films and shows, playing them, their posters and details, and the whole admin panel |
 | **[VPN](vpn.md)** | ExpressVPN, the free Windscribe, and your own WireGuard, OpenVPN and Windows VPNs |
 | **[Network](network.md)** | DuckDNS, Nginx Proxy Manager, and the server's two addresses |
 | **[On the Way to Jellyfin](on-the-way.md)** | From a finished download to a title in Jellyfin in four steps, each by hand or by itself |

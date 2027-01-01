@@ -528,6 +528,7 @@ int selfCheck()
     line("HTTPS", QSslSocket::supportsSsl(), QStringLiteral("%1, %2").arg(QSslSocket::activeBackend(), QSslSocket::sslLibraryVersionString()));
     const QList<QByteArray> formats = QImageReader::supportedImageFormats();
     line("JPEG pictures", formats.contains("jpeg"), QString());
+    line("WebP pictures", true, formats.contains("webp") ? QString() : QStringLiteral("not in this build, so one's own are shown after Save"));   // (Qt for Linux may have none)
     line("SVG pictures", formats.contains("svg") && !QIcon(QStringLiteral(":/icon.svg")).pixmap(32, 32).isNull(), QString());
     {
         QTemporaryDir tmp;
@@ -639,7 +640,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("way"), QStringLiteral("With --screenshot --page staging: On the Way to Jellyfin with made-up files, or as it is the first time (files, start)."), QStringLiteral("what")});
     cli.addOption({QStringLiteral("sync"), QStringLiteral("With --screenshot --page transfer: Sync Folders with made-up pairs, or its Compare window (pairs, compare)."), QStringLiteral("what")});
     cli.addOption({QStringLiteral("docker-tab"), QStringLiteral("With --screenshot: the Docker page's tab (0: Containers ... 4: Networks)."), QStringLiteral("number")});
-    cli.addOption({QStringLiteral("space-tab"), QStringLiteral("With --screenshot: What Takes Up Space's tab (0: Tree View, 1: File View)."), QStringLiteral("number")});
+    cli.addOption({QStringLiteral("space-tab"), QStringLiteral("With --screenshot: Storage Analyzer's tab (0: Tree View, 1: File View)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("tailscale-tab"), QStringLiteral("With --screenshot: the Tailscale page's tab (0: Machines ... 6: Settings)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("guide-article"), QStringLiteral("With --screenshot --page guide: the article shown (server, anywhere ...)."), QStringLiteral("id")});
     cli.addOption({QStringLiteral("settings-page"), QStringLiteral("With --screenshot: the Settings window at this page."), QStringLiteral("n")});

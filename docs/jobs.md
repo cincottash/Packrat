@@ -42,8 +42,8 @@ stopped. **Resume All** takes its place then.
 | **Transfer** | A transfer. **Sync Folders:** each run, and the next one that starts by itself |
 | **Files** | Uploads, downloads, copies, moves to another drive, archives. A new name or the Trash takes a moment and isn't listed |
 | **Docker** | Updating, downloading an image, cleaning up |
-| **Library Check**, **What Takes Up Space** | A check, a scan |
-| **Set-Up Backup** | A backup, a restore. When they are told is set on that page |
+| **Media Inspection**, **Storage Analyzer** | A check, a scan |
+| **Server Config Backup** | A backup, a restore. When they are told is set on that page |
 | **Tools** | Downloads of yt-dlp, ffmpeg, Deno and the video player |
 
 ## Notifications

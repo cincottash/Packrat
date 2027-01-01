@@ -1,4 +1,4 @@
-// Library Check: Find Subtitles…. What Jellyfin's own search finds for a film, the best match on top, with how well each fits
+// Media Inspection: Find Subtitles…. What Jellyfin's own search finds for a film, the best match on top, with how well each fits
 // this very file; Play With These shows the film with them right here. Nothing is saved before its button is pressed.
 #pragma once
 

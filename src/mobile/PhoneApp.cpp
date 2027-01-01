@@ -81,6 +81,8 @@ PhoneApp::PhoneApp(const QString& folder, QObject* parent)
       m_tailscale(m_store, m_server, m_network, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
       m_console(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
       m_docker(m_store, m_server, m_console, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
+      m_jellyfin(m_store, m_server, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
+      m_overview(m_store, m_server, m_services, m_docker, m_console, [this](const Question& q, Answer a) { ask(q, std::move(a)); }),
       m_guide(m_store, m_server, m_network, m_tailscale, m_docker),
       m_stay(m_store, m_server, m_files, m_console, [this](const Question& q, Answer a) { ask(q, std::move(a)); })
 {
@@ -98,6 +100,8 @@ PhoneApp::PhoneApp(const QString& folder, QObject* parent)
     connect(&m_network, &PhoneNetwork::said, this, &PhoneApp::said);
     connect(&m_tailscale, &PhoneTailscale::said, this, &PhoneApp::said);
     connect(&m_docker, &PhoneDocker::said, this, &PhoneApp::said);
+    connect(&m_overview, &PhoneOverview::said, this, &PhoneApp::said);
+    connect(&m_jellyfin, &PhoneJellyfin::said, this, &PhoneApp::said);
     connect(&m_guide, &PhoneGuide::said, this, &PhoneApp::said);
     m_configs.setApply([this](const QString& path) { return m_docker.apply(path); });
     connect(&m_console, &PhoneConsole::said, this, &PhoneApp::said);
@@ -230,6 +234,7 @@ void PhoneApp::begin()
     if (!l.isEmpty()) link(l);
     watchNetwork();
     m_network.look();
+    android_system::endAlerts();
     if (m_locked) unlock();
     else m_server.connectNow();
 }
@@ -262,12 +267,13 @@ void PhoneApp::setActive(bool active)
         if (!m_away) m_away = now;
         m_server.appActive(false);
         m_docker.rest();
+        m_jellyfin.rest();
         return;
     }
     const qint64 away = m_away ? now - m_away : 0;
     m_away = 0;
-    if (!m_begun) return;
     readTextSize();
+    if (!m_begun) return;
     applyBars();
     m_network.lookHere();
     emit settingsChanged();   // the phone's own lock may have been set up meanwhile
@@ -416,7 +422,15 @@ QVariantMap PhoneApp::serverFields(const QString& name) const
 
 QVariantMap PhoneApp::checkServer(const QVariantMap& f) const
 {
-    auto get = [&f](const char* k) { return f.value(QString::fromLatin1(k)).toString().trimmed(); };
+    core::SshProfile typed;
+    typed.host = f.value(QStringLiteral("host")).toString();
+    typed.tailscaleHost = f.value(QStringLiteral("tailscale")).toString();
+    typed.user = f.value(QStringLiteral("user")).toString().trimmed();
+    typed.takeApart();
+    auto get = [&f, &typed](const char* k) {
+        const QLatin1String key(k);
+        return key == QLatin1String("host") ? typed.host.trimmed() : key == QLatin1String("tailscale") ? typed.tailscaleHost.trimmed() : key == QLatin1String("user") ? typed.user : f.value(key).toString().trimmed();
+    };
     QVariantMap wrong;
     if (get("host").isEmpty() && get("tailscale").isEmpty()) wrong.insert(QStringLiteral("host"), QStringLiteral("Type an address: at home, in Tailscale, or both."));
     static const QRegularExpression notInOne(QStringLiteral("[\\s/@]"));
@@ -446,6 +460,7 @@ QString PhoneApp::saveServer(const QVariantMap& f, const QString& old)
     p.mediaFolder = get("media");
     while (p.mediaFolder.size() > 1 && p.mediaFolder.endsWith(QLatin1Char('/'))) p.mediaFolder.chop(1);
     p.port = get("port").isEmpty() ? 22 : get("port").toInt();
+    p.takeApart();
     if (old.isEmpty()) p.trustedKey = get("trusted");
     else if (p.host != before.host && p.tailscaleHost != before.tailscaleHost) p.trustedKey.clear();   // another machine
     if (p.through == QLatin1String("tailscale") && p.tailscaleHost.isEmpty()) p.through = QStringLiteral("auto");

@@ -1,4 +1,4 @@
-// The windows of the Set-Up Backup page: Restore…, the passwords a restore needs, the backup password, another time for the
+// The windows of the Server Config Backup page: Restore…, the passwords a restore needs, the backup password, another time for the
 // backups, and the server's files that go in as well. They only ask: what is chosen in them is done by BackupRunner.
 #pragma once
 

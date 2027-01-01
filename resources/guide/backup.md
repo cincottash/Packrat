@@ -1,5 +1,5 @@
 title: Back Up Your Server's Set-Up
-name: Set-Up Backup
+name: Server Config Backup
 info: The files that make your server what it is
 intro: Compose files, proxy hosts and settings are small, and weeks of work. Packrat copies them to this PC and shows what changed since.
 minutes: 4
@@ -11,7 +11,7 @@ for: pc
 
 ## Steps
 ### Choose what goes in
-Open **Set-Up Backup**. **What Goes In** has everything Packrat finds on the server, each with a tick. **Add Files…** takes others, such as your own scripts.
+Open **Server Config Backup**. **What Goes In** has everything Packrat finds on the server, each with a tick. **Add Files…** takes others, such as your own scripts.
 open: backup
 ### Choose the folder
 Under **Where and When**, click **Choose…** beside **Folder**.

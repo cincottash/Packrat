@@ -1,4 +1,4 @@
-// The parts of the Set-Up Backup page that are painted by themselves: what stands beside a card's title, a part of the backup
+// The parts of the Server Config Backup page that are painted by themselves: what stands beside a card's title, a part of the backup
 // with its tick, the icons and colors of its lists, and the lines that differ between two versions of a file.
 #pragma once
 

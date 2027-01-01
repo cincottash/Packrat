@@ -1,10 +1,10 @@
-# Library Check
+# Media Inspection
 
 [← Guide](README.md)
 
-![The Library Check page: a card for each kind of finding, such as names Jellyfin can't match, missing episodes and left-over files, each with its number and its remedy](../.github/readme/library-check.png)
+![The Media Inspection page: a card for each kind of finding, such as names Jellyfin can't match, missing episodes and left-over files, each with its number and its remedy](../.github/readme/library-check.png)
 
-**Library Check** looks through your films and shows and lists what needs attention: names Jellyfin can't match, missing
+**Media Inspection** looks through your films and shows and lists what needs attention: names Jellyfin can't match, missing
 posters and episodes, the same film twice, and what downloads left behind. Each kind has a card of its own, with the
 remedy beside it.
 
@@ -50,7 +50,7 @@ Every remedy shows the exact list first: each old name with its new one, each fi
 - A file that changed in the last few minutes can't be ticked: it may still be downloading.
 - Keeping one file of two only works while the kept one is really there.
 - **Rename…** takes subtitles and pictures along and never writes over a file. **Undo** gives the old names back.
-- **Undo** is in the message at the bottom, and in **Tools > Library Check** (**Ctrl+Z**) until the next check. After that
+- **Undo** is in the message at the bottom, and in **Tools > Media Inspection** (**Ctrl+Z**) until the next check. After that
   the Trash on the Files page still has what went there.
 - **Stop** ends it after what is being done right now. What is done stays done, and Undo takes it back.
 - On a server that is **Read Only** in its settings a check works, and every remedy is greyed out.

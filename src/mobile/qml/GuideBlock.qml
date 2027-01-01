@@ -6,7 +6,7 @@ Loader {
     id: root
     property var block: ({ kind: "text", text: "" })
     property bool offer: false                // instead of opening Network: take the address the server has in Tailscale
-    readonly property var pages: ({ files: "FilesPage", configs: "ConfigsPage", console: "ConsolePage", network: "NetworkPage", tailscale: "TailscalePage",
+    readonly property var pages: ({ overview: "OverviewPage", jellyfin: "JellyfinPage", files: "FilesPage", configs: "ConfigsPage", console: "ConsolePage", network: "NetworkPage", tailscale: "TailscalePage",
                                     docker: "DockerPage", settings: "SettingsPage", servers: "ServersPage", "add-server": "ServerForm" })
     sourceComponent: ({ heading: heading, part: part, text: words, bullet: bullet, have: bullet, command: command, box: box, open: button, web: button, link: link })[block.kind]
 

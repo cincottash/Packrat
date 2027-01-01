@@ -9,6 +9,7 @@
 
 #include <QAbstractScrollArea>
 #include <QApplication>
+#include <QComboBox>
 #include <QHBoxLayout>
 #include <QKeyEvent>
 #include <QLabel>
@@ -332,7 +333,7 @@ void DashGrid::make(const QString& id)
         c.more->setParent(c.head);
         c.more->setProperty("over", true);
         c.more->setFixedSize(34, 20);
-        c.head->setFixedHeight(22);
+        c.head->setFixedHeight(k->control ? 28 : 22);
     }
     c.lock = cardlock::make();
     h->addWidget(c.lock);
@@ -342,7 +343,7 @@ void DashGrid::make(const QString& id)
     b->setSpacing(6);
     if (!k->plain) {
         auto* v = new QVBoxLayout(c.frame);
-        v->setContentsMargins(14, 10, 12, 12);
+        v->setContentsMargins(14, k->control ? 7 : 10, 12, 12);   // (the titles of cards side by side are on one line)
         v->setSpacing(6);
         v->addWidget(c.head);
         v->addWidget(c.body, 1);
@@ -404,7 +405,9 @@ void DashGrid::placeDots(const QString& id)
     int right = c.head->width();
     for (const QWidget* w : QList<QWidget*>{c.lock, c.show, c.link})
         if (w && !w->isHidden()) right = qMin(right, w->x() - 4);
-    c.more->move(right - c.more->width(), 1);
+    if (kind(id)->control && c.beside && !c.beside->isHidden())
+        if (const auto* box = c.beside->findChild<QComboBox*>()) right = qMin(right, c.beside->x() + box->x() - 4);
+    c.more->move(right - c.more->width(), (c.head->height() - c.more->height()) / 2);
     c.more->raise();
 }
 
@@ -673,7 +676,7 @@ QMenu* DashGrid::menuFor(const QString& id, QWidget* parent)
 void DashGrid::shape()
 {
     if (!m_held.isEmpty()) return;
-    const int n = rows(m_now), room = view() ? view()->height() : height();
+    const int n = m_windowRows > 0 ? m_windowRows : rows(m_now), room = view() ? view()->height() : height();
     // The rows get as high as fills the window, within what looks right.
     const double fitted = n > 0 ? double(room + kGap) / n - kGap : m_rowLeast;
     const double most = m_widens ? m_rowMost * qBound(1.0, width() / 1550.0, 1.5) : m_rowMost;   // (wide cards that stay low look empty)

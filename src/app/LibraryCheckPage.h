@@ -1,4 +1,4 @@
-// Library Check: a card for each kind of thing in the media folders that needs attention, with how many there are and what
+// Media Inspection: a card for each kind of thing in the media folders that needs attention, with how many there are and what
 // can be done about them. Show opens a kind's list, Compare the two files of a film. A check only reads; everything else is
 // shown first, exactly as it will be done, and then done after a click (LibraryChecker).
 #pragma once
@@ -53,7 +53,7 @@ public:
     ~LibraryCheckPage() override;
 
     QString key() const override { return QStringLiteral("librarycheck"); }
-    QString title() const override { return QStringLiteral("Library Check"); }
+    QString title() const override { return QStringLiteral("Media Inspection"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString badge() const override;

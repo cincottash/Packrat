@@ -30,6 +30,7 @@ public:
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void act(int row, const QString& what);              // start, stop, restart
     Q_INVOKABLE void openLog(int row);
+    void openLogOf(const core::care::Service& s);                    // one that isn't in the list
     Q_INVOKABLE void refreshLog();
     Q_INVOKABLE void copyLog();
 
@@ -37,6 +38,7 @@ signals:
     void changed();
     void logChanged();
     void said(const QString& text);
+    void stopping(const QStringList& containers);                    // the user stops these now: no reason for an alert
 
 private:
     void actNow(const core::care::Service& s, core::care::Action a);

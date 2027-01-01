@@ -42,11 +42,11 @@ public:
             Jobs::it()->set(this, j);
         };
         done("s/d1", "youtube", "Orbital Workshop", "5 videos, 2.4 GB", 230);
-        done("s/d2", "librarycheck", "Library Check", "67 need attention", 190);
+        done("s/d2", "librarycheck", "Media Inspection", "67 need attention", 190);
         done("s/d3", "docker", "Updating jellyfin", "Media Server", 160);
         done("s/d4", "server", "Copying Music to Backup", "On Media Server", 120, "/srv/media/Backup/Music");
         done("s/d5", "torrents", "Nosferatu (1922)", "4.4 GB", 100);
-        done("s/d6", "space", "What Takes Up Space", "Media Drive scanned, 1,775 files", 44);
+        done("s/d6", "space", "Storage Analyzer", "Media Drive scanned, 1,775 files", 44);
         done("s/d7", "transfer", "Sherlock Jr. (1924)", "Uploaded to Movies, 5.1 GB", 30, "/srv/media/Movies/Sherlock Jr. (1924)");
         Jobs::Job f;
         f.id = QStringLiteral("s/faust");
@@ -59,7 +59,7 @@ public:
         Jobs::it()->set(this, f);
         add("s/bonanza", "transfer", "up", "Bonanza, Season 2", "%1 of 33 files to Media Server", 0.64, 102 * gb, 88 * mb, 33);
         add("s/night", "torrents", "download", "Night of the Living Dead (1968)", "Torrent", 0.23, 6 * gb, 6.2 * mb, 0);
-        add("s/space", "space", "space", "What Takes Up Space", "Scanning Media Drive", 0.41, 0, 0, 0);
+        add("s/space", "space", "space", "Storage Analyzer", "Scanning Media Drive", 0.41, 0, 0, 0);
         Jobs::Job w;
         w.id = QStringLiteral("s/copy");
         w.page = QStringLiteral("server");

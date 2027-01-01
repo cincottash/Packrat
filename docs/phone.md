@@ -2,7 +2,7 @@
 
 [← Guide](README.md)
 
-![Four screens of the phone app: Home with the server's state and eight large buttons, the Files screen with a film folder and its posters, a docker-compose.yml open in the editor, and the Docker containers with their state and load](../.github/readme/phone.png)
+![Four screens of the phone app: Home with the server's state and ten large buttons, the Files screen with a film folder and its posters, a docker-compose.yml open in the editor, and the Docker containers with their state and load](../.github/readme/phone.png)
 
 The Android app (Android 9 or newer) opens the same servers: their files, config files, services, console and network, at
 home and, through [Tailscale](network.md#away-from-home-tailscale), anywhere else.
@@ -17,10 +17,21 @@ home and, through [Tailscale](network.md#away-from-home-tailscale), anywhere els
 3. The phone makes a key of its own, asks for the server's password once to add it there, and doesn't keep the
    password. The key stays locked on the phone by Android.
 
+If the server shows another key than before, the app sends it nothing and shows both fingerprints. That is normal after the
+server was set up anew: **Trust the New Key…** asks once more, and the new key takes the old one's place at that address as
+soon as the sign-in with it has worked.
+
 A newer version installs over the one you have; its servers and settings stay.
 
 ## What it does
 
+- **Overview:** what needs attention on the server (a full or failing drive, a container that stopped, a service that failed),
+  with the buttons that help, how busy it is and how full its drives are. The rules are those of the PC's
+  [Health and Alerts](health.md), as they are at first. It asks only while the screen is open: nothing looks at your server while the app is closed.
+- **Jellyfin:** who is watching, with Pause and Stop; what is new; the libraries as posters, with search; each title's facts;
+  and **Scan the Libraries**. You sign in with your Jellyfin user name and password, or a Quick Connect code. The movies
+  themselves play in Jellyfin: **Open in Jellyfin** goes there. The phone goes to Jellyfin's address directly, so away from
+  home it needs [Tailscale](network.md#away-from-home-tailscale) or an address on the internet.
 - **Files:** a list, or pictures with the posters of your films: spread two fingers to make them larger, pinch to go back.
   Hold one item to choose several; the bar at the bottom downloads them (whole folders too, into the phone's Download
   folder), copies, moves or renames them. Upload from the phone, new folders and files, search, Properties. Every drive of

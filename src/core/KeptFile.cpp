@@ -18,7 +18,7 @@ namespace core::kept {
 
 namespace {
 
-QMutex g_lock;                                // (Library Check writes from a thread of its own)
+QMutex g_lock;                                // (Media Inspection writes from a thread of its own)
 QSet<QString> g_shut, g_unwritten;
 QStringList g_untold;
 std::function<void(const QString&)> g_teller;

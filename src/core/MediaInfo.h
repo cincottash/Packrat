@@ -1,5 +1,5 @@
 // What is inside a film or a sound file: its container, length, picture, sound tracks, subtitles and chapters, and which
-// devices play it as it is (by Library Check's rules, LibraryCheck.h). ffprobe tells it, as JSON: Jellyfin's own on the
+// devices play it as it is (by Media Inspection's rules, LibraryCheck.h). ffprobe tells it, as JSON: Jellyfin's own on the
 // server, the one that came with ffmpeg on this PC. Here is only how it is asked and how its answer is read and said:
 // no program is started and there is no network.
 #pragma once

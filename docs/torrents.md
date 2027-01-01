@@ -28,6 +28,11 @@ Two things are never touched: a file of yours that has the name of one in the to
 torrent and says which file is in the way), and files that another torrent in the list uses too, when you remove one of the
 two with its files.
 
+**Remove… ▸ Delete Its Files Too** moves the files to the Recycle Bin with the built-in engine. A torrent's folder goes as one,
+so one **Restore** brings it back; other files in that folder stay. A file that can't go there, because a player has it
+open or the drive has no Recycle Bin, stays too, and the message names it. With qBittorrent its own option decides:
+**Tools ▸ Options ▸ Advanced ▸ Torrent content removing mode**. The question says beforehand which of the two it is.
+
 **Open in Staging** takes a finished torrent's folder to the [Staging](staging-and-transfer.md#staging) page.
 
 ## Search

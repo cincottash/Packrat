@@ -121,6 +121,8 @@ QString trashCountCommand();                                      // prints how 
 QList<TrashItem> parseTrashList(const QString& output);
 // Back where it was (not over a file that's there now: the restore then fails and says so).
 QString restoreCommand(const QList<TrashItem>& items);
+// Beside what has their name now: "Film (from the Trash).mkv". Prints AS <where it was> TAB <its path now> for each.
+QString restoreBesideCommand(const QList<TrashItem>& items);
 QString deleteFromTrashCommand(const QList<TrashItem>& items);   // gone for good (Empty Trash: every item listed)
 
 // ---- Archives ----

@@ -1,5 +1,5 @@
 title: Find What's Wrong in Your Library
-name: Library Check
+name: Media Inspection
 info: Names, posters, gaps, left-over files
 intro: One click lists the films without a poster, the missing episodes, the doubles and what downloads left behind.
 minutes: 5
@@ -13,7 +13,7 @@ One of the two is enough to begin with. The page says what it couldn't look at.
 
 ## Steps
 ### Check
-Open **Library Check** and click **Check Now**. A check only reads. It changes nothing, on the server or in Jellyfin.
+Open **Media Inspection** and click **Check Now**. A check only reads. It changes nothing, on the server or in Jellyfin.
 open: librarycheck
 ### Look at a list
 Each kind has a card with its number. **Show** opens the list. Right-click a line for everything you can do with it. Make a card taller and it names more of them.
@@ -31,7 +31,7 @@ Each kind has a card with its number. **Show** opens the list. Right-click a lin
 **Search Torrents…** opens the Torrents page with the name of the episode filled in. Nothing is searched or downloaded by itself.
 ### Clear away what's left over
 Tick what may go in **Left-Over Files** and click **Move to Trash…**. Nothing is ticked before, and the list of what goes comes first.
-tip: Was it the wrong one? **Undo** puts it back. Until the next check it's in the **Tools** menu too, under **Library Check**. Later you find it in the Trash on the **Files** page.
+tip: Was it the wrong one? **Undo** puts it back. Until the next check it's in the **Tools** menu too, under **Media Inspection**. Later you find it in the Trash on the **Files** page.
 
 ## What Is Never Offered
 - A file that changed in the last few minutes: it may still be on its way.

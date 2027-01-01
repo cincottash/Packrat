@@ -21,9 +21,12 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QHash>
+#include <QRegularExpression>
 #include <QMutex>
 #include <QJsonArray>
 #include <QFileInfo>
+#include <QSaveFile>
+#include <QScopeGuard>
 #include <QStandardPaths>
 #include <QThread>
 #include <atomic>
@@ -215,6 +218,33 @@ QList<SshRoute> SshProfile::routes() const
     if (r.isEmpty() && !home.host.isEmpty()) r << home;
     if (r.isEmpty() && !tail.host.isEmpty()) r << tail;
     return r;
+}
+
+void SshProfile::takeApart()
+{
+    static const QRegularExpression command(QStringLiteral("^ssh\\s+")), scheme(QStringLiteral("^ssh://"), QRegularExpression::CaseInsensitiveOption),
+        option(QStringLiteral("(?:^|\\s)-p\\s*(\\d{1,5})(?=\\s|$)")), whole(QStringLiteral("^(?:([^\\s@:/]+)@)?(\\[[0-9a-fA-F:.]+\\]|[^\\s@:/\\[\\]]+)(?::(\\d{1,5}))?/?$"));
+    for (QString* at : {&host, &tailscaleHost}) {
+        QString s = at->trimmed();
+        int typed = 0;
+        if (command.match(s).hasMatch()) {
+            s.remove(command);
+            if (const auto m = option.match(s); m.hasMatch()) {
+                typed = m.captured(1).toInt();
+                s.remove(m.capturedStart(), m.capturedLength());
+                s = s.trimmed();
+            }
+        }
+        s.remove(scheme);
+        const auto m = whole.match(s);
+        if (!m.hasMatch()) continue;                          // (something else, an IPv6 address among them: as it was typed)
+        if (!m.captured(1).isEmpty() && !user.isEmpty() && m.captured(1) != user) continue;      // two names: which one is asked in the form
+        if (!m.captured(3).isEmpty()) typed = m.captured(3).toInt();
+        *at = m.captured(2);
+        if (at->startsWith(QLatin1Char('['))) *at = at->mid(1, at->size() - 2);
+        if (typed > 0 && typed <= 65535) port = typed;
+        if (user.isEmpty()) user = m.captured(1);
+    }
 }
 
 QJsonObject SshProfile::toJson() const
@@ -530,6 +560,61 @@ int SshSession::dial(const QList<SshRoute>& routes, int port, QString* error)
     return winner;
 }
 
+namespace {
+// A key as a known_hosts file has it (in base64), by its fingerprint.
+QString fingerprintOf(const char* key)
+{
+    const QByteArray hash = QCryptographicHash::hash(QByteArray::fromBase64(key), QCryptographicHash::Sha256);
+    return QStringLiteral("SHA256:") + QString::fromLatin1(hash.toBase64(QByteArray::OmitTrailingEquals));
+}
+// Notes the key the server showed for an address.
+void noteHostKey(LIBSSH2_KNOWNHOSTS* in, const QString& host, int port, const char* key, size_t length, int type)
+{
+    int bit = LIBSSH2_KNOWNHOST_KEY_SSHRSA;
+    switch (type) {
+    case LIBSSH2_HOSTKEY_TYPE_DSS: bit = LIBSSH2_KNOWNHOST_KEY_SSHDSS; break;
+    case LIBSSH2_HOSTKEY_TYPE_ECDSA_256: bit = LIBSSH2_KNOWNHOST_KEY_ECDSA_256; break;
+    case LIBSSH2_HOSTKEY_TYPE_ECDSA_384: bit = LIBSSH2_KNOWNHOST_KEY_ECDSA_384; break;
+    case LIBSSH2_HOSTKEY_TYPE_ECDSA_521: bit = LIBSSH2_KNOWNHOST_KEY_ECDSA_521; break;
+    case LIBSSH2_HOSTKEY_TYPE_ED25519: bit = LIBSSH2_KNOWNHOST_KEY_ED25519; break;
+    default: break;
+    }
+    const QByteArray name = (port == 22 ? host : QStringLiteral("[%1]:%2").arg(host).arg(port)).toUtf8();
+    libssh2_knownhost_addc(in, name.constData(), nullptr, key, length, nullptr, 0, LIBSSH2_KNOWNHOST_TYPE_PLAIN | LIBSSH2_KNOWNHOST_KEYENC_RAW | bit, nullptr);
+}
+}  // namespace
+
+// Only this address: the same server's other one keeps what it has (checkHostKey takes either). The file is written whole or
+// not at all, so whatever happens the old key is there until the new one is.
+bool SshSession::replaceHostKey(int port, const QString& knownHostsFile)
+{
+    size_t length = 0;
+    int type = 0;
+    const char* key = libssh2_session_hostkey(m_session, &length, &type);
+    LIBSSH2_KNOWNHOSTS* kh = key ? libssh2_knownhost_init(m_session) : nullptr;
+    if (!kh) return false;
+    const auto end = qScopeGuard([kh] { libssh2_knownhost_free(kh); });
+    // A file that can't be read whole isn't written: the other servers' keys would go.
+    if (QFileInfo::exists(knownHostsFile) && libssh2_knownhost_readfile(kh, QFile::encodeName(knownHostsFile).constData(), LIBSSH2_KNOWNHOST_FILE_OPENSSH) < 0) return false;
+    const QByteArray plain = m_route.host.toUtf8(), withPort = QStringLiteral("[%1]:%2").arg(m_route.host).arg(port).toUtf8();
+    QList<libssh2_knownhost*> old;
+    libssh2_knownhost* one = nullptr;
+    for (libssh2_knownhost* last = nullptr; libssh2_knownhost_get(kh, &one, last) == 0; last = one)
+        if (one->name && (withPort == one->name || (port == 22 && plain == one->name))) old << one;
+    for (libssh2_knownhost* o : std::as_const(old))
+        if (libssh2_knownhost_del(kh, o) != 0) return false;
+    noteHostKey(kh, m_route.host, port, key, length, type);
+    QByteArray all;
+    for (libssh2_knownhost* last = nullptr; libssh2_knownhost_get(kh, &one, last) == 0; last = one) {
+        QByteArray line(16384, Qt::Uninitialized);
+        size_t n = 0;
+        if (libssh2_knownhost_writeline(kh, one, line.data(), size_t(line.size()), &n, LIBSSH2_KNOWNHOST_FILE_OPENSSH) != 0) return false;
+        all += line.left(qsizetype(n));
+    }
+    QSaveFile f(knownHostsFile);
+    return f.open(QIODevice::WriteOnly) && f.write(all) == all.size() && f.commit();
+}
+
 SshSession::HostKey SshSession::checkHostKey(const SshProfile& p, const QString& host, const QString& knownHostsFile, bool acceptNewKey,
                                              QString* fingerprint)
 {
@@ -540,9 +625,15 @@ SshSession::HostKey SshSession::checkHostKey(const SshProfile& p, const QString&
     const QString fp = hash ? QStringLiteral("SHA256:") + QString::fromLatin1(QByteArray(hash, 32).toBase64(QByteArray::OmitTrailingEquals)) : QString();
     if (fingerprint) *fingerprint = fp;
     // What a known_hosts file says about this key for an address of the server.
-    auto lookUp = [&](LIBSSH2_KNOWNHOSTS* in, const QString& name) {
+    auto lookUp = [&](LIBSSH2_KNOWNHOSTS* in, const QString& name, libssh2_knownhost** known = nullptr) {
         return libssh2_knownhost_checkp(in, name.toUtf8().constData(), p.port, key, keyLen,
-                                        LIBSSH2_KNOWNHOST_TYPE_PLAIN | LIBSSH2_KNOWNHOST_KEYENC_RAW, nullptr);
+                                        LIBSSH2_KNOWNHOST_TYPE_PLAIN | LIBSSH2_KNOWNHOST_KEYENC_RAW, known);
+    };
+    // Another key than the known one. Changed, unless it is the very one the user has said yes to, here.
+    auto changed = [&](const QString& before) {
+        m_keyBefore = before;
+        m_replaceKey = !fp.isEmpty() && fp == p.newKey && host == p.newKeyAt;
+        return m_replaceKey ? HostKey::Known : HostKey::Changed;
     };
     // The server's other address: its key counts here too, whichever way the server is reached.
     QStringList others;
@@ -564,15 +655,20 @@ SshSession::HostKey SshSession::checkHostKey(const SshProfile& p, const QString&
             if (c == LIBSSH2_KNOWNHOST_CHECK_MISMATCH) check = c;   // the server is known, and this isn't it
         }
     if (check == LIBSSH2_KNOWNHOST_CHECK_MISMATCH) {
+        QString before;
+        for (const QString& h : QStringList{host} + others) {
+            libssh2_knownhost* known = nullptr;
+            if (before.isEmpty() && lookUp(kh, h, &known) == LIBSSH2_KNOWNHOST_CHECK_MISMATCH && known && known->key) before = fingerprintOf(known->key);
+        }
         libssh2_knownhost_free(kh);
-        return HostKey::Changed;
+        return changed(before);
     }
     if (check != LIBSSH2_KNOWNHOST_CHECK_MATCH) {
         // The fingerprint came with the server's settings (Add to Phone): this key, and no other.
         if (!p.trustedKey.isEmpty() && !acceptNewKey) {
             if (fp != p.trustedKey) {
                 libssh2_knownhost_free(kh);
-                return HostKey::Changed;
+                return changed(p.trustedKey);
             }
             acceptNewKey = true;
         }
@@ -589,18 +685,7 @@ SshSession::HostKey SshSession::checkHostKey(const SshProfile& p, const QString&
             libssh2_knownhost_free(kh);
             return HostKey::Unknown;
         }
-        int bit = LIBSSH2_KNOWNHOST_KEY_SSHRSA;
-        switch (keyType) {
-        case LIBSSH2_HOSTKEY_TYPE_DSS: bit = LIBSSH2_KNOWNHOST_KEY_SSHDSS; break;
-        case LIBSSH2_HOSTKEY_TYPE_ECDSA_256: bit = LIBSSH2_KNOWNHOST_KEY_ECDSA_256; break;
-        case LIBSSH2_HOSTKEY_TYPE_ECDSA_384: bit = LIBSSH2_KNOWNHOST_KEY_ECDSA_384; break;
-        case LIBSSH2_HOSTKEY_TYPE_ECDSA_521: bit = LIBSSH2_KNOWNHOST_KEY_ECDSA_521; break;
-        case LIBSSH2_HOSTKEY_TYPE_ED25519: bit = LIBSSH2_KNOWNHOST_KEY_ED25519; break;
-        default: break;
-        }
-        const QByteArray name = (p.port == 22 ? host : QStringLiteral("[%1]:%2").arg(host).arg(p.port)).toUtf8();
-        libssh2_knownhost_addc(kh, name.constData(), nullptr, key, keyLen, nullptr, 0,
-                               LIBSSH2_KNOWNHOST_TYPE_PLAIN | LIBSSH2_KNOWNHOST_KEYENC_RAW | bit, nullptr);
+        noteHostKey(kh, host, p.port, key, keyLen, keyType);
         QDir().mkpath(QFileInfo(knownHostsFile).absolutePath());
         libssh2_knownhost_writefile(kh, khFile.constData(), LIBSSH2_KNOWNHOST_FILE_OPENSSH);
     }
@@ -632,7 +717,8 @@ bool SshSession::connect(const SshProfile& p, const QString& secret, const QStri
                          HostKey* hostKey, QString* fingerprint)
 {
     disconnect();
-    m_refused = false;
+    m_refused = m_replaceKey = false;
+    m_keyBefore.clear();
     m_name = p.name;
     m_readOnly = lockOf(p.name, p.readOnly);
     auto fail = [&](const QString& e) {
@@ -696,10 +782,15 @@ bool SshSession::connect(const SshProfile& p, const QString& secret, const QStri
                         .arg(several ? QStringLiteral(" at ") + m_route.host : QString(), fp));
     }
 
+    // Let in: only now a new key takes the old one's place (SshProfile::newKey).
+    const auto letIn = [&] {
+        return !m_replaceKey || replaceHostKey(p.port, knownHostsFile) || fail(QStringLiteral("The server's new key couldn't be saved on this device, so the old one stays. Not connected."));
+    };
+
     // 3) Signing in.
     const QByteArray user = p.user.toUtf8();
     const char* methods = libssh2_userauth_list(m_session, user.constData(), unsigned(user.size()));
-    if (!methods && libssh2_userauth_authenticated(m_session)) return true;
+    if (!methods && libssh2_userauth_authenticated(m_session)) return letIn();
     const QString offered = methods ? QString::fromLatin1(methods) : QString();
     bool ok = false;
     if (p.auth == QLatin1String("agent")) {
@@ -744,7 +835,7 @@ bool SshSession::connect(const SshProfile& p, const QString& secret, const QStri
             ok = libssh2_userauth_publickey_fromfile_ex(m_session, user.constData(), unsigned(user.size()), nullptr, kf.constData(), nullptr) == 0;
         if (!ok) return refuse(QStringLiteral("The server didn't accept the key %1: %2").arg(QDir::toNativeSeparators(keyFile), lastError(m_session)));
     }
-    return true;
+    return letIn();
 }
 
 bool SshSession::waitSocket(int ms)

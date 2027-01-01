@@ -72,10 +72,20 @@ AppPage {
                 text: App.server.state === "connecting" ? "Connecting to " + App.server.name + "…" : App.server.error
                 color: App.server.state === "connecting" ? Theme.text : Theme.err
             }
-            PillButton {
+            Flow {
+                width: parent.width
+                spacing: 10
                 visible: App.server.state === "failed"
-                text: "Try Again"
-                onClicked: { App.server.connectNow(); page.net.measure() }
+                PillButton {
+                    visible: !!App.server.newKey.now
+                    primary: true
+                    text: "Compare the Keys"
+                    onClicked: page.win.go("NewKeyPage")
+                }
+                PillButton {
+                    text: "Try Again"
+                    onClicked: { App.server.connectNow(); page.net.measure() }
+                }
             }
         }
 

@@ -82,7 +82,7 @@ struct Show {
     QHash<int, QSet<int>> have, missing;   // season: its episodes
 };
 struct Library {
-    enum From { Nothing, Check, Server };  // Server: Jellyfin was asked. Check: only what the last Library Check found missing
+    enum From { Nothing, Check, Server };  // Server: Jellyfin was asked. Check: only what the last Media Inspection found missing
     From from = Nothing;
     QString server;             // "Media Server"
     QHash<QString, Show> shows;            // by their plain title

@@ -111,13 +111,20 @@ public:
     QJsonObject settingsOf(Part p) const { return m_config.value(p); }   // Config, Encoding, Networking, Branding
     static QByteArray pictureKinds();                              // the kinds of picture this program can open: a server is asked for no other
     static QString deviceName();                                   // this computer, as Jellyfin's lists show it
+    // On a phone it is called so there ("Android Phone"), and so in a sentence ("This phone").
+    static void setThisDevice(const QString& name, const QString& inWords);
     QString deviceId() const { return m_s.jellyfinDevice; }
 
     // Asking for something else, and changing it
     void get(const QString& path, const Query& query, Then then, int timeoutMs = 20000);
-    void send(const QByteArray& verb, const QString& path, const Query& query, const QByteArray& body, Then then, int timeoutMs = 20000);
+    void send(const QByteArray& verb, const QString& path, const Query& query, const QByteArray& body, Then then, int timeoutMs = 20000, bool aside = false);   // aside: no answer in time says nothing about the server (it waits for others itself)
     // A change: afterwards these parts are asked for again.
     void change(const QByteArray& verb, const QString& path, const Query& query, const QJsonValue& body, const QList<Part>& again, Done done);
+    // Deletes a collection; its films stay. The only thing in Jellyfin that this program ever deletes: send() refuses every other call
+    // of that kind. The collection is read anew right before (core::jelly::whyNotDelete). then: how it was, and what was in it.
+    using Deleted = std::function<void(bool ok, const QString& why, const QJsonObject& item, const QJsonArray& members)>;
+    void deleteCollection(const QString& id, Deleted then);
+    void askCollection(const QString& id, Deleted then);           // the same without deleting it: may it be?
     // Some values of one of the server's settings: the newest settings are fetched, changed and sent back.
     void changeSettings(Part p, std::function<void(QJsonObject&)> edit, Done done);
     void checkFolder(const QString& path, Done done);              // is it there on the server
@@ -137,6 +144,9 @@ public:
 
     // Pictures: at once when it was fetched before, otherwise pictureReady() when it's here. px: device pixels.
     QPixmap picture(const core::jelly::Picture& p, QSize px);
+    // The picture's file as the server has it, not made smaller: kept before another one takes its place, for Undo.
+    void pictureFile(const core::jelly::Picture& p, std::function<void(const Answer&, const QByteArray& type)> then);
+    void sendPicture(const QString& item, const QString& kind, const QByteArray& type, const QByteArray& bytes, Done done);   // type: "image/png"
 
 signals:
     void stateChanged();                                           // signed in or out, away, back
@@ -151,6 +161,7 @@ private:
     };
     QNetworkRequest request(const QString& address, const QString& path, const Query& query, bool withToken, int timeoutMs) const;
     QByteArray header(bool withToken) const;
+    void sendNow(const QByteArray& verb, const QString& path, const Query& query, const QByteArray& body, Then then, int timeoutMs, bool aside);
     Answer answerOf(QNetworkReply* r) const;
     static QString words(int status, const QByteArray& body, int error, const QString& text, const QString& address);
     void setState(State s, const QString& problem = {});

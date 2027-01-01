@@ -1,4 +1,4 @@
-// The admin half of the Jellyfin page, as Jellyfin's own admin panel has it: Dashboard, Users, Libraries, Playback, Devices,
+// The admin half of the Jellyfin page, as Jellyfin's own admin panel has it (and Watch Statistics, JellyfinStats.h): Dashboard, Users, Libraries, Playback, Devices,
 // Activity, Tasks, Plugins, Network, API Keys, Backups, Logs and Settings. Only administrators get to it.
 //
 // Whatever takes something away asks first. Nothing here deletes a media file: a library that is removed is only taken off

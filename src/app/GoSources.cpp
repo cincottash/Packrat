@@ -12,6 +12,7 @@
 #include "GuidePage.h"
 #include "JellyfinAdmin.h"
 #include "JellyfinPage.h"
+#include "JellyfinPlaces.h"
 #include "LibraryCheckPage.h"
 #include "LibraryCheckParts.h"
 #include "ListTable.h"
@@ -35,6 +36,7 @@
 #include "core/Folders.h"
 #include "core/Format.h"
 #include "core/Guide.h"
+#include "core/JellyDetails.h"
 
 #include <QAction>
 #include <QCoreApplication>
@@ -56,6 +58,8 @@
 namespace {
 
 using E = GoEntry;
+
+constexpr const char* kPictures = "poster cover backdrop logo collection own picture title overview tags";      // what is looked for and means Pictures and Details
 QString q(const char* s) { return QString::fromUtf8(s); }
 
 // A tab's name without its count: "Containers 12".
@@ -93,9 +97,9 @@ QString wordsFor(const QString& page)
         {q("staging"), q("rename sort match")},
         {q("transfer"), q("upload copy rsync")},
         {q("server"), q("file manager explorer upload trash folders")},
-        {q("librarycheck"), q("duplicates missing episodes names subtitles convert")},
-        {q("space"), q("disk space free space storage full size")},
-        {q("backup"), q("schedule scheduled restore settings")},
+        {q("librarycheck"), q("library check duplicates missing episodes names posters subtitles convert")},
+        {q("space"), q("what takes up space disk usage free space full size tree map")},
+        {q("backup"), q("set-up setup backup schedule scheduled restore settings compose")},
         {q("overview"), q("load processor memory temperature disk space free space bandwidth speed uptime reboot")},
         {q("console"), q("terminal shell ssh saved commands schedule scheduled restart reboot")},
         {q("network"), q("router ports address proxy bandwidth")},
@@ -336,6 +340,9 @@ void JellyfinPage::goEntries(QList<GoEntry>& to) const
         place(q("favorites"), q("Favorites"), q("star"));
         if (m_c->isAdmin())
             for (const jellyadmin::Entry& e : jellyadmin::entries()) place(e.id, e.name, e.icon);
+        // Of the title that is open there. (Without one the guide says how: GuidePage.)
+        if (const core::jelly::Item i = openTitle(); core::jelly::details::offered(i.type))
+            to << E{.group = E::Pages, .id = q("jellyfin/pictures"), .title = q("Pictures and Details"), .detail = i.name, .also = q(kPictures), .icon = q("picture"), .whyNot = m_do->whyNotEdit(), .likely = 30, .run = [self, i] { self->openDetails(i); }};
     }
     for (const GoFilm& f : m_goFilms) {
         E e{.group = E::Films, .id = q("film/") + f.id, .title = f.title, .detail = title(), .icon = f.show ? q("tv") : q("video")};
@@ -463,6 +470,8 @@ void GuidePage::goEntries(QList<GoEntry>& to) const
     auto* self = const_cast<GuidePage*>(this);
     for (const core::guide::Article& a : m_guide.articles)
         to << E{.group = E::Guide, .id = q("guide/") + a.id, .title = a.title, .detail = a.group, .also = q("guide help ") + a.name, .icon = q("guide"), .run = [self, id = a.id] { self->showArticle(id); }};
+    for (const auto& [article, part, also] : {std::tuple(q("jellyfin"), q("Pictures and Details"), q(kPictures))})
+        if (const core::guide::Article* a = m_guide.find(article)) to << E{.group = E::Guide, .id = q("guide/") + article + QLatin1Char('/') + part, .title = part, .detail = a->title, .also = also, .icon = q("guide"), .run = [self, article, part] { self->showArticle(article, part); }};
     for (const core::guide::Problem& p : m_guide.problems) {
         if (p.part.isEmpty()) continue;                              // (the article itself)
         const core::guide::Article* a = m_guide.find(p.article);

@@ -51,6 +51,7 @@ public:
         int low = 0;                                     // its rows at the start in a narrow window, where the next card is below it; 0: as in a wide one
         bool folds = false;                              // "Hide" is always there, beside its padlock
         std::function<QWidget*()> beside = {};           // what stands beside its title (a line of text)
+        bool control = false;                            // ... with a drop-down at its end: the title's row is as high as one
     };
 
     DashGrid(Settings& s, const QString& key, QWidget* parent = nullptr);
@@ -58,6 +59,9 @@ public:
     void add(const Kind& k);
     void setWidens(bool on) { m_widens = on; }               // in a wide window the rows may get higher too, up to half as much again
     void setRowHeights(double least, double most, int folded = 1);   // of small cards; folded: how many rows a folded card has
+    // So many rows are as high as the window, whatever the cards do: a card that is moved keeps its size, and with more rows the page
+    // gets longer. Without it all rows together fill the window, and get lower when there are more of them.
+    void setWindowRows(int n) { m_windowRows = n; }
     // Before the first add(): so many columns, whose cells are a few pixels (the cards then have any size), and half of them
     // below that width. The edges between the cards can be dragged: what one side gets the other one gives.
     void setFine(int columns, int narrow);
@@ -190,6 +194,7 @@ private:
     bool m_edgeHeld = false;
     bool m_widens = false;
     double m_rowHeight = 52, m_rowLeast = 44, m_rowMost = 104;
+    int m_windowRows = 0;
     int m_foldedRows = 1;
     bool m_locked = false, m_customizing = false, m_started = false;
     QSet<QString> m_away;

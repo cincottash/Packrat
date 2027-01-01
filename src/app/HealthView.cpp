@@ -585,7 +585,7 @@ HealthRow::What HealthView::rowOf(const hl::Alert& a)
         w.does << HealthRow::Do{q("Show Details…"), [this, f] { showDetails(f.server, f.thing); }, {}, q("What the drive says about itself."), false};
         break;
     case hl::Kind::DriveFull:
-        w.does << HealthRow::Do{q("What Takes Up Space"), [this, f] { emit spaceWanted(f.server, f.thing, sm::driveName(f.thing)); }, {}, q("Opens the page that shows it. A scan starts there with its own button."), false};
+        w.does << HealthRow::Do{q("Open Storage Analyzer"), [this, f] { emit spaceWanted(f.server, f.thing, sm::driveName(f.thing)); }, {}, q("Opens the page that shows it. A scan starts there with its own button."), false};
         break;
     case hl::Kind::Container: {
         const bool starting = m_starting == f.server + QLatin1Char('|') + f.thing;
@@ -617,7 +617,7 @@ HealthRow::What HealthView::rowOf(const hl::Alert& a)
         w.does << HealthRow::Do{q("What Helps"), [this] { emit guideWanted(QStringLiteral("health")); }, {}, q("The guide: what these are, and how to keep them out."), false};
         break;
     case hl::Kind::Backup:
-        w.does << HealthRow::Do{q("Open Set-Up Backup"), [this] { emit pageWanted(QStringLiteral("backup")); }, {}, q("The page that makes one, and says when the next one is due."), false};
+        w.does << HealthRow::Do{q("Open Server Config Backup"), [this] { emit pageWanted(QStringLiteral("backup")); }, {}, q("The page that makes one, and says when the next one is due."), false};
         break;
     }
     return w;
@@ -937,7 +937,7 @@ QMenu* HealthView::driveMenu(const QString& server, const QString& id)
         if (d.id() != id) continue;
         menus::setAvailable(m->addAction(QStringLiteral("Show Details…"), this, [this, server, id] { showDetails(server, id); }), d.known(), QStringLiteral("The drive hasn't said anything yet."), QStringLiteral("What it says about itself, each value explained."));
         if (!d.mounts.isEmpty())
-            m->addAction(QStringLiteral("What Takes Up Space"), this, [this, server, d] { emit spaceWanted(server, d.mounts.first(), sm::driveName(d.mounts.first())); });
+            m->addAction(QStringLiteral("Open Storage Analyzer"), this, [this, server, d] { emit spaceWanted(server, d.mounts.first(), sm::driveName(d.mounts.first())); });
         m->addSeparator();
         m->addAction(QStringLiteral("Copy"), this, [this, d] {
             QApplication::clipboard()->setText(sm::asText(d, sm::judge(d)));
@@ -1217,11 +1217,6 @@ void HealthView::buildRules(QVBoxLayout* v)
     connect(m_quietFrom, &QComboBox::activated, this, &HealthView::quietChanged);
     connect(m_quietTo, &QComboBox::activated, this, &HealthView::quietChanged);
     g->addWidget(quiet, 1, 1);
-    QLabel* phone = place(2, QStringLiteral("Phone App"));
-    QLabel* later = note(QStringLiteral("Comes later: the phone app can't get messages yet."));
-    phone->setEnabled(false);
-    later->setEnabled(false);
-    g->addWidget(later, 2, 1);
     v->addLayout(g);
     v->addStretch(1);
     v->addSpacing(8);

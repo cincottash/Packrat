@@ -1,4 +1,4 @@
-// Set-Up Backup (Tools): the files that make a server what it is are copied to a folder on this PC, by hand or at a set time;
+// Server Config Backup (Tools): the files that make a server what it is are copied to a folder on this PC, by hand or at a set time;
 // what changed on the server since is shown line by line; and single files can be put back. What it does is in BackupRunner;
 // this is how it looks and what it asks.
 #pragma once
@@ -45,7 +45,7 @@ public:
     explicit BackupPage(Settings& s, QWidget* parent = nullptr);
 
     QString key() const override { return QStringLiteral("backup"); }
-    QString title() const override { return QStringLiteral("Set-Up Backup"); }
+    QString title() const override { return QStringLiteral("Server Config Backup"); }
     QMenu* toolsMenu() override { return m_menu; }
     QString statusText() const override;
     QString statusTone() const override;

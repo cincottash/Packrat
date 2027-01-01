@@ -113,8 +113,12 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
         then->setObjectName(QStringLiteral("muted"));
         then->setWordWrap(true);
         lay->addWidget(then);
-        QObject::connect(none, &QCheckBox::toggled, then, [then](bool on) { then->setEnabled(!on); });
-        then->setEnabled(!none->isChecked());
+        const auto say = [then](bool nothing) {
+            then->setText(nothing ? QStringLiteral(APP_NAME " starts again and forgets its settings, lists and sign-ins when it closes. What is in the present folder stays there.")
+                                  : QStringLiteral(APP_NAME " starts again with the new folder. All that is in the present one is taken along, and stays there too."));
+        };
+        QObject::connect(none, &QCheckBox::toggled, then, say);
+        say(none->isChecked());
     }
     auto* wrong = new QLabel;
     wrong->setProperty("tone", QStringLiteral("err"));
@@ -128,6 +132,18 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
     };
     nameOk();
     QObject::connect(none, &QCheckBox::toggled, &d, nameOk);
+    // The folder it is in already is no change.
+    const auto canOk = [buttons, none, path, firstRun, current] {
+        const QString p = path->text().trimmed();
+        const bool same = !firstRun && (none->isChecked() ? current == kNone : current != kNone && !p.isEmpty() && core::sameFolder(p, current));
+        const bool empty = !none->isChecked() && p.isEmpty();
+        QPushButton* ok = buttons->button(QDialogButtonBox::Ok);
+        ok->setEnabled(!same && !empty);
+        ok->setToolTip(empty ? QStringLiteral("Choose a folder first.") : same ? QStringLiteral("That is how it is now.") : QString());
+    };
+    canOk();
+    QObject::connect(none, &QCheckBox::toggled, &d, canOk);
+    QObject::connect(path, &QLineEdit::textChanged, &d, canOk);
     lay->addWidget(buttons);
     QObject::connect(browse, &QPushButton::clicked, &d, [&] {
         const QString f = QFileDialog::getExistingDirectory(&d, QStringLiteral("Choose App Data Folder"), path->text(),

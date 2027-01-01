@@ -47,7 +47,7 @@ QStringList rsyncArgs(const Options& o)
         if (!o.identity.isEmpty() && !o.identity.contains(QLatin1Char(' '))) ssh += QStringLiteral(" -i ") + o.identity;
         a << QStringLiteral("-e") << ssh + QStringLiteral(" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15");
     }
-    if (o.dryRun) a << QStringLiteral("--dry-run");
+    if (o.dryRun) a << QStringLiteral("--dry-run") << QStringLiteral("-ii");   // (twice: also what stays as it is, so that silence never means "it is there")
     if (o.removeSent) a << QStringLiteral("--remove-source-files");
     if (o.again) a << QStringLiteral("--ignore-times");
     if (!o.replacedAs.isEmpty()) a << QStringLiteral("--backup") << QStringLiteral("--suffix=") + o.replacedAs;
@@ -125,7 +125,7 @@ int secondsOf(const QString& timeLeft)
 
 QString tellingLine(const QStringList& lines)
 {
-    for (const char* cause : {"Permission denied (publickey", "Host key verification failed", "command not found", "No space left", "Permission denied"})
+    for (const char* cause : {"REMOTE HOST IDENTIFICATION HAS CHANGED", "Permission denied (publickey", "Host key verification failed", "command not found", "No space left", "Permission denied"})
         for (const QString& l : lines)
             if (l.contains(QLatin1String(cause), Qt::CaseInsensitive)) return l;
     for (const QString& l : lines)
@@ -147,8 +147,20 @@ double speedOf(const QString& text)
 
 QString explain(int exitCode, const QString& last)
 {
-    if (last.contains(QLatin1String("Permission denied (publickey"), Qt::CaseInsensitive) ||
-        last.contains(QLatin1String("Host key verification failed"), Qt::CaseInsensitive))
+    // The key of the server itself, not of the user: a new one, or none that ssh knows yet.
+#ifdef Q_OS_WIN
+    const QString in = QStringLiteral("in WSL, "), whose = QStringLiteral("WSL's own SSH");
+#else
+    const QString in, whose = QStringLiteral("ssh on this computer");
+#endif
+    if (last.contains(QLatin1String("REMOTE HOST IDENTIFICATION HAS CHANGED"), Qt::CaseInsensitive))
+        return QStringLiteral("The server has another key than the one %1 knows, so rsync didn't connect. That is right if the server was set up anew: "
+                              "then, %2run ssh-keygen -R with the server's address, and connect once with ssh. If it wasn't, another "
+                              "computer may be answering at that address.").arg(whose, in);
+    if (last.contains(QLatin1String("Host key verification failed"), Qt::CaseInsensitive))
+        return QStringLiteral("%1 doesn't know this server's key yet, so rsync didn't connect: %2connect once with ssh and confirm the key. Built-In Copy (SFTP) "
+                              "under Method works at once: it uses the sign-in from the Files page.").arg(whose.at(0).toUpper() + whose.mid(1), in);
+    if (last.contains(QLatin1String("Permission denied (publickey"), Qt::CaseInsensitive))
 #ifdef Q_OS_WIN
         return QStringLiteral("rsync couldn't sign in to the server. It uses WSL's own SSH: a key in WSL's ~/.ssh that the "
                               "server accepts (ssh-copy-id), as when rsync is run by hand. Built-In Copy (SFTP) under Method "

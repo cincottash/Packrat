@@ -768,7 +768,7 @@ void BackupRunner::report(const QString& detail, double share)
     j.id = m_job;
     j.page = q("backup");
     j.icon = q("backup");
-    j.title = (restoring ? q("Restore on %1") : q("Set-Up Backup of %1")).arg(m_jobServer);
+    j.title = (restoring ? q("Restore on %1") : q("Server Config Backup of %1")).arg(m_jobServer);
     j.detail = detail;
     j.share = share;
     j.telling = m_s.backupTell;

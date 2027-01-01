@@ -28,6 +28,8 @@ phone: group: Config Files | text | Editing, undoing, applying
 config-files
 pc: group: Jellyfin | jellyfin | Watching, users, libraries
 jellyfin
+phone: group: Jellyfin | jellyfin | Watching, new titles, libraries
+phone-jellyfin
 pc: group: VPN | vpn | ExpressVPN, Windscribe, your own
 vpn
 group: Network | network | Tailscale, your domain
@@ -36,6 +38,7 @@ tailscale-network
 own-address
 group: Console and Services | console | Overview, alerts, commands, Docker
 overview
+phone-overview
 pc: health
 console
 docker

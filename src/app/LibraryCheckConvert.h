@@ -1,4 +1,4 @@
-// Library Check: what Convert… shows. The window with each file as it is and as it will be, how hard the server may work on it
+// Media Inspection: what Convert… shows. The window with each file as it is and as it will be, how hard the server may work on it
 // and how long that takes; and the strip above the cards with what is being converted right now.
 #pragma once
 

@@ -3,6 +3,7 @@
 #include "KeysEdit.h"
 #include "AppData.h"
 #include "Asks.h"
+#include "Bubble.h"
 #include "Cards.h"
 #include "FileDialogs.h"
 #include "FileIcons.h"
@@ -32,6 +33,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDesktopServices>
 #include <QDialog>
@@ -48,6 +50,7 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScreen>
 #include <QSlider>
@@ -55,6 +58,8 @@
 #include <QStyle>
 #include <QStyledItemDelegate>
 #include <QSvgRenderer>
+#include <QTextDocument>
+#include <QTextEdit>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -63,6 +68,7 @@
 
 #include <algorithm>
 #include <functional>
+#include <memory>
 #include <utility>
 
 namespace {
@@ -146,7 +152,7 @@ public:
         p->setPen(text);
         p->setFont(o.font);
         const QFontMetrics fm(o.font);
-        // A narrow sidebar takes its rows' gaps in first, so that "Library Check" is still whole beside its count.
+        // A narrow sidebar takes its rows' gaps in first, so that "Media Inspection" is still whole beside its count.
         const int give = qBound(0, 160 - r.width(), 8), nameAt = 38 - give;
         icons::paint(p, i.data(KeyRole).toString(), QRectF(r.left() + 13 - give * 5 / 8, r.center().y() - 7.5, 16, 16), text);
         const QString badge = i.data(BadgeRole).toString();
@@ -198,6 +204,34 @@ QString whyNoFind(const Page* page)
     return QStringLiteral("There is nothing to search here.");
 }
 
+// What Edit > Undo takes back now: what was typed where the cursor is, the page's own last step, or what its bubble offers.
+struct Undoing {
+    QString text = QStringLiteral("&Undo"), keys, whyNot;
+    std::function<void()> run;
+};
+Undoing whatToUndo(Page* page)
+{
+    const QString ctrlZ = QKeySequence(QKeySequence::Undo).toString(QKeySequence::NativeText), typing = QStringLiteral("&Undo Typing");
+    QWidget* at = QApplication::focusWidget();
+    if (auto* box = qobject_cast<QComboBox*>(at); box && box->lineEdit()) at = box->lineEdit();
+    if (auto* l = qobject_cast<QLineEdit*>(at); l && l->isUndoAvailable() && !l->isReadOnly()) return {typing, ctrlZ, {}, [l = QPointer(l)] { if (l) l->undo(); }};
+    if (auto* t = qobject_cast<QPlainTextEdit*>(at); t && t->document()->isUndoAvailable() && !t->isReadOnly()) return {typing, ctrlZ, {}, [t = QPointer(t)] { if (t) t->undo(); }};
+    if (auto* t = qobject_cast<QTextEdit*>(at); t && t->document()->isUndoAvailable() && !t->isReadOnly()) return {typing, ctrlZ, {}, [t = QPointer(t)] { if (t) t->undo(); }};
+    Undoing u;
+    if (QMenu* m = page ? page->toolsMenu() : nullptr)
+        for (QAction* a : m->actions()) {
+            if (!a->property("undo").toBool()) continue;
+            emit m->aboutToShow();                            // (it says what it would do, and why it can't, when its own menu opens)
+            u = {a->text(), a->shortcut().toString(QKeySequence::NativeText), a->isEnabled() ? QString() : a->toolTip(), [a = QPointer(a)] { if (a) a->trigger(); }};
+            emit m->aboutToHide();
+            if (u.whyNot.isEmpty()) return u;
+        }
+    if (Bubble* b = page ? Bubble::of(page) : nullptr; b && b->isVisible() && b->link()->isVisible() && b->link()->text() == QLatin1String("Undo"))
+        return {QStringLiteral("&Undo"), {}, {}, [b = QPointer(b)] { if (b) b->link()->click(); }};
+    if (u.whyNot.isEmpty()) u.whyNot = QStringLiteral("There is nothing to undo on this page.");
+    return u;
+}
+
 // The same for Select All in the List: the pages whose lists take several rows at once.
 QString whyNoSelectAll(const Page* page)
 {
@@ -226,7 +260,7 @@ struct Planned {
 const Planned kPages[] = {   // the icon of each has its key's name (FileIcons.cpp)
     {"SOURCES", "youtube", "YouTube"},    {"SOURCES", "torrents", "Torrents"}, {"LIBRARY", "staging", "Staging"},
     {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},
-    {"TOOLS", "librarycheck", "Library Check"}, {"TOOLS", "space", "What Takes Up Space"}, {"TOOLS", "backup", "Set-Up Backup"},
+    {"TOOLS", "librarycheck", "Media Inspection"}, {"TOOLS", "space", "Storage Analyzer"}, {"TOOLS", "backup", "Server Config Backup"},
     {"SYSTEM", "overview", "Overview"},   {"SYSTEM", "console", "Console"},    {"SYSTEM", "network", "Network"},
     {"SYSTEM", "vpn", "VPN"},             {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},
     {"SYSTEM", "jellyfin", "Jellyfin"},   {"SYSTEM", "guide", "Guide"},
@@ -315,7 +349,7 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     for (Page* p : std::as_const(m_pages)) p->unitsChanged();   // they were made before the units were set
     connect(m_sidebar, &QListWidget::currentRowChanged, this, [this] { pageChanged(); });
     showPage(m_s.page);
-    if (m_stack->currentIndex() < 0 && !m_pages.isEmpty()) showPage(m_pages.first()->key());
+    if (!m_sidebar->currentItem() && !m_pages.isEmpty()) showPage(m_pages.first()->key());   // (its page is one of another version)
 
     applyTheme();
     if (m_s.alwaysOnTop) setWindowFlag(Qt::WindowStaysOnTopHint, true);
@@ -451,7 +485,7 @@ QWidget* MainWindow::buildSidebar()
         it->setToolTip(QStringLiteral("%1 comes in a later build.").arg(QString::fromLatin1(p.title)));
         m_sidebar->addItem(it);
     }
-    // The open page clicked once more: the guide and Library Check go back to their first view.
+    // The open page clicked once more: the guide and Media Inspection go back to their first view.
     connect(m_sidebar, &QListWidget::itemClicked, this, [this] {
         if (m_film && m_stack->currentWidget() == m_film) pageChanged();   // from its film to the page itself
         if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->takeKeyboard();
@@ -576,6 +610,10 @@ void MainWindow::buildMenus()
     quit->setShortcut(QKeySequence(QStringLiteral("Ctrl+Q")));
 
     QMenu* edit = mb->addMenu(QStringLiteral("&Edit"));
+    // (Its keys are the page's, or the text field's: shown here, not taken.)
+    auto undoes = std::make_shared<std::function<void()>>();
+    QAction* undo = edit->addAction(QStringLiteral("&Undo"), this, [undoes] { if (*undoes) (*undoes)(); });
+    edit->addSeparator();
     QAction* find = edit->addAction(QStringLiteral("&Find"), this, [this] {
         if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->focusSearch();
     });
@@ -584,8 +622,12 @@ void MainWindow::buildMenus()
         if (auto* p = qobject_cast<Page*>(m_stack->currentWidget())) p->selectAll();
     });
     // What does nothing on the page shown is greyed out and says why.
-    connect(edit, &QMenu::aboutToShow, this, [this, find, all] {
-        const auto* p = qobject_cast<Page*>(m_stack->currentWidget());
+    connect(edit, &QMenu::aboutToShow, this, [this, undo, undoes, find, all] {
+        auto* p = qobject_cast<Page*>(m_stack->currentWidget());
+        const Undoing u = whatToUndo(p);
+        *undoes = u.run;
+        undo->setText(u.keys.isEmpty() ? u.text : u.text + QLatin1Char('\t') + u.keys);
+        menus::setAvailable(undo, u.whyNot.isEmpty(), u.whyNot);
         const QString noFind = whyNoFind(p), noAll = whyNoSelectAll(p);
         menus::setAvailable(find, noFind.isEmpty(), noFind);
         menus::setAvailable(all, noAll.isEmpty(), noAll);

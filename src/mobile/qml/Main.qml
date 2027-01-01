@@ -153,6 +153,11 @@ ApplicationWindow {
         target: App.files
         function onEndedChanged() { if (App.files.ended && !(stack.currentItem && stack.currentItem.showsEnded)) toast.say(App.files.ended) }
     }
+    // The server shows another key than before: said at once, one time. Afterwards the way there stands beside the reason.
+    Connections {
+        target: App.server
+        function onKeyChanged() { if (stack.currentItem.objectName !== "newkey") win.go("NewKeyPage") }
+    }
     Toast {
         id: toast
         z: 10
@@ -211,14 +216,21 @@ ApplicationWindow {
         function onWebWanted(address) { Qt.openUrlExternally(address) }
     }
 
+    Connections {
+        target: App.overview
+        function onPageWanted(page) { win.go(page) }
+        function onFolderWanted(path) { App.files.open(path); win.go("FilesPage") }
+    }
+
     // For the pictures main.cpp takes of each screen (--screenshot).
     function showScreen(name) {
         const pages = {
-            files: "FilesPage", configs: "ConfigsPage", editor: "EditorPage", console: "ConsolePage", network: "NetworkPage", services: "ServicesPage",
+            overview: "OverviewPage", files: "FilesPage", configs: "ConfigsPage", editor: "EditorPage", console: "ConsolePage", network: "NetworkPage", services: "ServicesPage",
             log: "LogPage", servers: "ServersPage", addserver: "ServerForm", server: "ServerForm", settings: "SettingsPage", themes: "ThemesPage",
             tailscale: "TailscalePage", tsmachine: "TailscaleMachine", tskey: "TailscaleKey",
             guide: "GuidePage", article: "GuideArticle", topic: "GuideTopic",
-            docker: "DockerPage", container: "DockerContainer", stack: "DockerStack", variables: "DockerVariables", clean: "DockerClean"
+            docker: "DockerPage", container: "DockerContainer", stack: "DockerStack", variables: "DockerVariables", clean: "DockerClean",
+            jellyfin: "JellyfinPage", jellylist: "JellyfinList", jellytitle: "JellyfinTitle", newkey: "NewKeyPage"
         }
         const part = name.split(":")
         if (part[0] === "lock" || part[0] === "unlock") { App.setReadOnly(App.server.name, part[0] === "lock"); return true }
@@ -229,7 +241,8 @@ ApplicationWindow {
         if (part[0] === "tsmachine") App.tailscale.openMachine(part[1])
         if (part[0] === "container" || part[0] === "variables") App.docker.openContainer(part[1])
         if (part[0] === "stack") App.docker.openStack(part[1])
-        const how = part[0] === "article" ? { article: part[1], part: part[2] || "" } : part[0] === "topic" ? { topic: App.guide.topics[parseInt(part[1])] } : part[0] === "server" ? { old: App.server.name } : {}
+        if (part[0] === "jellylist") part[1] === "new" ? App.jellyfin.openNew() : part[1] === "search" ? App.jellyfin.openSearch() : App.jellyfin.openLibrary(part[1])
+        const how = part[0] === "article" ? { article: part[1], part: part[2] || "" } : part[0] === "topic" ? { topic: App.guide.topics[parseInt(part[1])] } : part[0] === "server" ? { old: App.server.name } : part[0] === "jellytitle" ? { titleId: part[1] } : {}
         if (pages[part[0]]) stack.push(Qt.resolvedUrl(pages[part[0]] + ".qml"), how, StackView.Immediate)
         else if (part[0] !== "home" && part[0] !== "same" && part[0] !== "question") return false
         if (part[0] === "question") question.ask({ title: "Restart Jellyfin?", text: "Whoever is watching something now is interrupted for a moment.", buttons: ["Restart", "Cancel"] })

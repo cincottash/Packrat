@@ -97,7 +97,7 @@ signals:
     void pageWanted(const QString& key);
     void consoleWanted(const QString& command);   // typed there, not run
     void consoleOnWanted(const QString& server, const QString& command);
-    void spaceWanted(const QString& server, const QString& folder, const QString& title);     // What Takes Up Space, of this drive
+    void spaceWanted(const QString& server, const QString& folder, const QString& title);     // Storage Analyzer, of this drive
     void vpnWanted(bool on);
     void lookWanted();                        // the VPN's and Tailscale's pages look again
     void watchingWanted();                    // Jellyfin's page asks who is watching, if it's time to

@@ -233,6 +233,16 @@ void QbtClient::addFile(const QString& torrentFile, const QString& savePath, std
     finish(again(), [this, done](bool ok, const QString& e, const QByteArray& body) { added(ok, e, body, done); }, false, again);
 }
 
+void QbtClient::filesGo(std::function<void(FilesGo)> done)
+{
+    if (const int v = core::qbtMajorVersion(m_version); v > 0 && v < 5) return done(FilesGo::ForGood);   // no such option yet
+    auto again = [this] { return get(QStringLiteral("/api/v2/app/preferences")); };
+    finish(again(), [done](bool ok, const QString&, const QByteArray& body) {
+        const QString how = ok ? QJsonDocument::fromJson(body).object().value(QStringLiteral("torrent_content_remove_option")).toString() : QString();
+        done(how == QLatin1String("MoveToTrash") ? FilesGo::Bin : how == QLatin1String("Delete") ? FilesGo::ForGood : FilesGo::Unknown);
+    }, false, again);
+}
+
 void QbtClient::defaultSavePath(std::function<void(QString)> done)
 {
     auto again = [this] { return get(QStringLiteral("/api/v2/app/defaultSavePath")); };

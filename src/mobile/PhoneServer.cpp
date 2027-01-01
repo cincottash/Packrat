@@ -36,6 +36,7 @@ PhoneServer::PhoneServer(PhoneStore& store, std::function<void(const Question&, 
         setState(State::Failed, kNoNetwork);
     });
     connect(&store, &PhoneStore::currentChanged, this, [this] {
+        m_trust = {};
         if (m_store.current().isEmpty()) disconnectNow();
         else if (m_state == State::None) setState(State::Off);
         else emit changed();
@@ -63,6 +64,7 @@ QString PhoneServer::through() const
 
 void PhoneServer::setState(State s, const QString& error)
 {
+    if (s != State::Connecting && s != State::Failed) m_trust = {};   // (a password may be asked in between, or Read Only turned off)
     m_state = s;
     m_error = error;
     if (s == State::Failed) m_failed = true;
@@ -118,6 +120,27 @@ void PhoneServer::connectWith(const QString& name, const QString& password)
     attempt(password, false, 0);
 }
 
+QVariantMap PhoneServer::newKey() const
+{
+    if (m_state != State::Failed || !m_keyIsNew || m_newKey.server != m_store.current()) return {};
+    return {{QStringLiteral("address"), m_newKey.address}, {QStringLiteral("before"), m_newKey.before}, {QStringLiteral("now"), m_newKey.now},
+            {QStringLiteral("tailscale"), m_newKey.tailscale}};
+}
+
+void PhoneServer::trustNewKey()
+{
+    if (newKey().isEmpty()) return;
+    m_ask(Question{QStringLiteral("Trust the New Key?"),
+                   QStringLiteral("From now on, %1 is trusted at %2 with the key\n%3\n\nIf somebody is in between, they can read everything this phone sends there, "
+                                  "passwords too.").arg(m_newKey.server, m_newKey.address, m_newKey.now),
+                   {}, {}, {QStringLiteral("Trust and Connect"), QStringLiteral("Cancel")}, true},
+          [this, key = m_newKey, round = m_round](int button, const QString&) {
+              if (button != 0 || round != m_round || key.server != m_store.current()) return;
+              m_trust = key;
+              attempt(QString(), false, 0);
+          });
+}
+
 void PhoneServer::use(const QString& name)
 {
     if (name == m_store.current() && isOn()) return;
@@ -148,6 +171,7 @@ void PhoneServer::attempt(const QString& password, bool accept, int tries)
     ++m_round;
     m_check.stop();
     m_retry.stop();
+    m_keyIsNew = false;
     if (m_conn.busy()) m_conn.cut();   // what the old connection still waits for ends now
     if (m_offline) {                   // nothing to try: it goes on when the phone has a network
         m_noAnswer = true;
@@ -162,6 +186,10 @@ void PhoneServer::attempt(const QString& password, bool accept, int tries)
         p.keyData = key.privatePem;
     } else {
         p.auth = QStringLiteral("password");
+    }
+    if (m_trust.server == p.name) {
+        p.newKeyAt = m_trust.address;
+        p.newKey = m_trust.now;
     }
     setState(State::Connecting);
     const int round = m_round;
@@ -178,6 +206,8 @@ void PhoneServer::opened(const SshConnection::Opened& o, const QString& password
         const bool again = std::exchange(m_again, false);
         m_noAnswer = false;
         m_tried = 0;
+        if (!m_trust.server.isEmpty() && o.route.host == m_trust.address) emit said(QStringLiteral("The new key of %1 is trusted from now on.").arg(m_trust.server));
+        m_newKey = {};
         setState(State::On);
         if (!password.isEmpty() && readOnly().isEmpty()) addKey();
         if (std::exchange(m_failed, false) && again) emit said(QStringLiteral("Connected again."));   // (not when nobody saw it break)
@@ -196,6 +226,17 @@ void PhoneServer::opened(const SshConnection::Opened& o, const QString& password
                   if (button == 0) attempt(password, true, tries);
                   else setState(State::Off);
               });
+        return;
+    }
+    if (o.hostKey == HostKey::Changed) {        // nothing was sent to it, and it isn't tried again by itself
+        const NewKey now{m_store.current(), o.route.host, o.keyBefore, o.fingerprint, o.route.tailscale};
+        const bool shown = now.same(m_newKey);
+        m_newKey = now;
+        m_trust = {};
+        m_keyIsNew = true;
+        m_again = m_noAnswer = false;
+        setState(State::Failed, QStringLiteral("%1 shows another key than before. Not connected.").arg(now.server));
+        if (!shown) emit keyChanged();
         return;
     }
     if (o.refused && !readOnly().isEmpty()) {   // the password would only be for adding the key

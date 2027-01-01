@@ -115,9 +115,13 @@ else()
 endif()
 
 if(STATIC_BUILD)
-    # Only the image plugins the app uses: SVG for icons and style-sheet images, JPEG for video thumbnails.
+    # Only the image plugins the app uses: SVG for icons and style-sheet images, JPEG for video thumbnails, and WebP for
+    # one's own pictures for Jellyfin, where this Qt has it (without it, such a picture is shown after Save).
+    if(TARGET Qt6::QWebpPlugin)
+        set(WEBP_PLUGIN Qt6::QWebpPlugin)
+    endif()
     qt_import_plugins(app
-        INCLUDE_BY_TYPE imageformats Qt6::QSvgPlugin Qt6::QJpegPlugin
+        INCLUDE_BY_TYPE imageformats Qt6::QSvgPlugin Qt6::QJpegPlugin ${WEBP_PLUGIN}
         INCLUDE_BY_TYPE iconengines Qt6::QSvgIconPlugin
         INCLUDE_BY_TYPE sqldrivers Qt6::QSQLiteDriverPlugin)   # the IMDb title list (only SQLite: lessons-freereader 6.1)
     if(WIN32)

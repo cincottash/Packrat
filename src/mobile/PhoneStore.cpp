@@ -64,6 +64,9 @@ void PhoneStore::load()
         for (const UnfinishedUpload::File& f : u.files) needed << f.address;
     android_system::letGoOfFilesBut(needed);
     m_settings = o.value(QLatin1String("settings")).toObject();
+    // What the looks for alerts kept (android_system::endAlerts). Can go after 2027.
+    m_settings.remove(QStringLiteral("alerts"));
+    QFile::remove(QDir(m_folder).filePath(QStringLiteral("alerts.json")));
     if (o.contains(QLatin1String("commands"))) {
         for (const QJsonValue& v : o.value(QLatin1String("commands")).toArray())
             m_commands << SavedCommand{v[QLatin1String("name")].toString(), v[QLatin1String("command")].toString()};
@@ -141,12 +144,16 @@ QString PhoneStore::putServer(core::SshProfile p, const QString& old)
     p.keyData.clear();
     const int i = old.isEmpty() ? -1 : indexOf(old);
     if (i >= 0) {
-        if (!sameServer(m_servers.at(i), p)) forgetUploads([&old](const UnfinishedUpload& u) { return u.server == old; });   // another computer now
+        if (!sameServer(m_servers.at(i), p)) {                       // another computer now
+            forgetUploads([&old](const UnfinishedUpload& u) { return u.server == old; });
+            partsOf(old, {});
+        }
         m_servers[i] = p;
         if (old != p.name) {
             for (UnfinishedUpload& u : m_uploads)
                 if (u.server == old) u.server = p.name;
             if (m_configs.contains(old)) m_configs.insert(p.name, m_configs.take(old));
+            partsOf(old, p.name);
             if (m_current == old) m_current = p.name;
             core::SshSession::renameReadOnly(old, p.name);
         }
@@ -167,12 +174,30 @@ void PhoneStore::removeServer(const QString& name)
     if (i < 0) return;
     m_servers.removeAt(i);
     m_configs.remove(name);
+    partsOf(name, {});
     forgetUploads([&name](const UnfinishedUpload& u) { return u.server == name; });
     const bool used = m_current == name;
     if (used) m_current = m_servers.isEmpty() ? QString() : m_servers.first().name;
     save();
     emit serversChanged();
     if (used) emit currentChanged();
+}
+
+void PhoneStore::partsOf(const QString& server, const QString& now)
+{
+    for (const QString& part : {QStringLiteral("overview"), QStringLiteral("jellyfin")}) {
+        QJsonObject all = object(part);
+        const QJsonValue v = all.take(server);
+        if (v.isUndefined()) continue;
+        if (!now.isEmpty()) all.insert(now, v);
+        m_settings.insert(part, all);
+    }
+    const QString secretOf = QStringLiteral("jellyfin/") + server;
+    if (!m_secrets.contains(secretOf)) return;
+    const QString kept = now.isEmpty() ? QString() : secret(secretOf);
+    setSecret(secretOf, {});
+    m_secrets.remove(secretOf);
+    if (!kept.isEmpty()) setSecret(QStringLiteral("jellyfin/") + now, kept);
 }
 
 void PhoneStore::setCurrent(const QString& name)

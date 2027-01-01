@@ -7,7 +7,9 @@
 #include "PhoneDocker.h"
 #include "PhoneFiles.h"
 #include "PhoneGuide.h"
+#include "PhoneJellyfin.h"
 #include "PhoneNetwork.h"
+#include "PhoneOverview.h"
 #include "PhoneServer.h"
 #include "PhoneServices.h"
 #include "PhoneStay.h"
@@ -28,12 +30,14 @@ class PhoneApp : public QObject {
     QML_NAMED_ELEMENT(App)
     QML_SINGLETON
     Q_PROPERTY(PhoneServer* server READ server CONSTANT)
+    Q_PROPERTY(PhoneOverview* overview READ overview CONSTANT)
     Q_PROPERTY(PhoneFiles* files READ files CONSTANT)
     Q_PROPERTY(PhoneConfigs* configs READ configs CONSTANT)
     Q_PROPERTY(PhoneServices* services READ services CONSTANT)
     Q_PROPERTY(PhoneNetwork* network READ network CONSTANT)
     Q_PROPERTY(PhoneTailscale* tailscale READ tailscale CONSTANT)
     Q_PROPERTY(PhoneDocker* docker READ docker CONSTANT)
+    Q_PROPERTY(PhoneJellyfin* jellyfin READ jellyfin CONSTANT)
     Q_PROPERTY(PhoneConsole* console READ console CONSTANT)
     Q_PROPERTY(PhoneGuide* guide READ guide CONSTANT)
     Q_PROPERTY(ScrollShot* scrollShot READ scrollShot CONSTANT)
@@ -75,12 +79,14 @@ public:
 
     PhoneStore& store() { return m_store; }
     PhoneServer* server() { return &m_server; }
+    PhoneOverview* overview() { return &m_overview; }
     PhoneFiles* files() { return &m_files; }
     PhoneConfigs* configs() { return &m_configs; }
     PhoneServices* services() { return &m_services; }
     PhoneNetwork* network() { return &m_network; }
     PhoneTailscale* tailscale() { return &m_tailscale; }
     PhoneDocker* docker() { return &m_docker; }
+    PhoneJellyfin* jellyfin() { return &m_jellyfin; }
     ScrollShot* scrollShot() { return &m_scrollShot; }
     PhoneConsole* console() { return &m_console; }
     PhoneGuide* guide() { return &m_guide; }
@@ -177,6 +183,8 @@ private:
     PhoneTailscale m_tailscale;
     PhoneConsole m_console;
     PhoneDocker m_docker;
+    PhoneJellyfin m_jellyfin;
+    PhoneOverview m_overview;
     PhoneGuide m_guide;
     PhoneStay m_stay;
     ScrollShot m_scrollShot;

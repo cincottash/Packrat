@@ -41,12 +41,17 @@ struct SshProfile {
                                         // (Add to Phone): that key is trusted without a question, any other is refused
     QByteArray keyData;                 // the private key itself, in place of keyFile (the phone's, from Android's
                                         // key store). Only in memory: toJson() leaves it out.
+    QString newKeyAt, newKey;           // only in memory too: the user trusts this key ("SHA256:...") at this address, where
+                                        // another one is known. It takes that one's place, but only once the sign-in with it worked.
     bool readOnly = false;              // Read Only: nothing on this server is changed from here (setReadOnly below)
 
     bool isValid() const { return !routes().isEmpty() && !user.isEmpty(); }
     // The addresses to try, in order. One of them is always there when the server has any address at all.
     QList<SshRoute> routes() const;
     QString address() const { return host.isEmpty() ? tailscaleHost : host; }   // the one shown in lists
+    // Addresses typed or pasted with more in them ("sam@media:2222", "ssh -p 2222 sam@media", "ssh://media/"): the port and,
+    // if there is none yet, the user go to their own fields.
+    void takeApart();
     QJsonObject toJson() const;
     static SshProfile fromJson(const QJsonObject& o);
 };
@@ -83,6 +88,7 @@ public:
     bool isConnected() const { return m_session != nullptr; }
     const SshRoute& route() const { return m_route; }            // the address in use since connect()
     bool lost() const;                                           // the network connection broke (a call failed for that)
+    QString keyBefore() const { return m_keyBefore; }            // the fingerprint that was known, when connect() said Changed
     bool refused() const { return m_refused; }                   // connect() failed because of the password or key
     // From another thread: the network connection is cut, so a call that waits on it (a server that stopped
     // answering) fails at once instead of after the 30-second time limit. disconnect() still has to follow.
@@ -161,6 +167,7 @@ private:
     // The server's key against the known ones (and *fingerprint). acceptNewKey: an unknown one is added.
     HostKey checkHostKey(const SshProfile& p, const QString& host, const QString& knownHostsFile, bool acceptNewKey,
                          QString* fingerprint);
+    bool replaceHostKey(int port, const QString& knownHostsFile);    // the known keys of this address go, the server's own comes
 
     _LIBSSH2_SESSION* m_session = nullptr;
     _LIBSSH2_SFTP* m_sftp = nullptr;
@@ -170,6 +177,8 @@ private:
     std::atomic<bool> m_aborted{false};   // abort() was called: connect() stops trying
     SshRoute m_route;
     bool m_lost = false, m_refused = false;
+    QString m_keyBefore;
+    bool m_replaceKey = false;           // the server showed SshProfile::newKey: kept once it has let this one in
     QString m_name;                       // the server's, and whether it's read only now
     std::shared_ptr<std::atomic_bool> m_readOnly;
 };

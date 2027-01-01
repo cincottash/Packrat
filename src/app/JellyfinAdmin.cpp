@@ -3,6 +3,7 @@
 #include "DashParts.h"
 #include "Dashboard.h"
 #include "FileIcons.h"
+#include "JellyfinStats.h"
 #include "PathField.h"
 #include "MenuHelp.h"
 #include "TailscaleDialogs.h"
@@ -1879,6 +1880,11 @@ public:
         if (m_catalog) m_catalog->focusSearch();
         return m_catalog;
     }
+    void open(const QString& name) override                       // that one in the catalog
+    {
+        if (m_catalog) m_catalog->searchFor(name);
+        reveal(q("catalog"));
+    }
 
 private:
     QMenu* menuFor(const QString& id)
@@ -2318,7 +2324,7 @@ namespace jellyadmin {
 
 QList<Entry> entries()
 {
-    return {{q("dashboard"), q("Dashboard"), q("overview")}, {q("users"), q("Users"), q("person")},      {q("libraries"), q("Libraries"), q("folder")}, {q("playback"), q("Playback"), q("play")}, {q("devices"), q("Devices"), q("device")},
+    return {{q("dashboard"), q("Dashboard"), q("overview")}, {q("statistics"), q("Watch Statistics"), q("chart")}, {q("users"), q("Users"), q("person")},      {q("libraries"), q("Libraries"), q("folder")}, {q("playback"), q("Playback"), q("play")}, {q("devices"), q("Devices"), q("device")},
             {q("activity"), q("Activity"), q("activity")},   {q("tasks"), q("Tasks"), q("tasks")},       {q("plugins"), q("Plugins"), q("plug")},       {q("network"), q("Network"), q("network")}, {q("keys"), q("API Keys"), q("key")},
             {q("backups"), q("Backups"), q("save")},         {q("logs"), q("Logs"), q("text")},          {q("settings"), q("Settings"), q("settings")}};
 }
@@ -2326,6 +2332,7 @@ QList<Entry> entries()
 JellyPlace* make(const QString& id, JellyfinClient& c, Settings& s, JellyActions& a)
 {
     if (id == QLatin1String("dashboard")) return new DashboardPlace(c, s, a);
+    if (id == QLatin1String("statistics")) return new StatsPlace(c, s, a);
     if (id == QLatin1String("users")) return new UsersPlace(c, s, a);
     if (id == QLatin1String("libraries")) return new LibrariesPlace(c, s, a);
     if (id == QLatin1String("playback")) return new PlaybackPlace(c, s, a);

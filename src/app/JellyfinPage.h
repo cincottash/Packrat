@@ -106,6 +106,7 @@ public:
     JellySignIn* signIn() const { return m_signIn; }
     void go(const QString& place);                                // "home", "library/<id>", "search/<text>", "dashboard", "users/<id>"...
     void open(const core::jelly::Item& i);                        // its own page: a movie, a show, an album ...
+    void openDetails(const core::jelly::Item& i);                 // Pictures and Details of it
     void back();
     void forward();
     bool canGoBack() const { return m_at > 0; }
@@ -129,7 +130,7 @@ protected:
 private:
     struct Stop {
         QString place;
-        core::jelly::Item item;                                   // of "item" and "player"
+        core::jelly::Item item;                                   // of "item", "player" and "details"
     };
     JellyPlace* made(const QString& kind);                        // made now if it wasn't yet; null: there is none
     void to(const Stop& s);                                       // a new stop on the way
@@ -138,11 +139,20 @@ private:
     void routed(const core::jelly::Item& i);
     void showState();
     void showHead();
+    void showFoot();
     void showMenu();
     void say(const QString& text, bool problem);
     void saveSettingsSoon();
+    void saveDetails();                                           // Ctrl+S
+    void undoLast();                                              // Ctrl+Z: on Pictures and Details its own, else a collection that was deleted
+    QString undoWhat(QString* whyNot = nullptr) const;            // "Deleting Silent Nights"
+    void setGone(const QString& id);                              // a collection was deleted: its page is left, and Back never leads there
+    core::jelly::Item openTitle() const;                          // whose page, or whose Pictures and Details, is open; empty: none
     void signOut();
     void signedOut();
+    bool mayLeave();                                              // asks when Pictures and Details has changes that aren't saved
+    void chooseLibrary();                                         // in the menu: the one that is shown, or that a title was opened from
+    bool m_stays = false;                       // "Cancel" in the question whether to leave: the menu still has to mark this place
     void keepWidth();
     void scanAll();
     void askRestart();
@@ -156,6 +166,7 @@ private:
     JellyActions* m_do;
     QMenu* m_menu;
     QFrame *m_top, *m_side;
+    QPointer<QFrame> m_foot;                                      // the shown place's own row at the bottom
     QLabel *m_dot, *m_name, *m_about, *m_noticeText;
     QLineEdit* m_search;
     QPushButton *m_restart, *m_now, *m_browser, *m_customize, *m_again, *m_elsewhere;
@@ -174,6 +185,8 @@ private:
     int m_at = -1;
     QString m_homeOf, m_menuOf;                                   // the libraries Home and the menu were made for
     QTimer m_saveTimer, m_tick, m_typed;
+    std::function<void()> m_undo;                                 // of the collection that was deleted last
+    QString m_undoWhat;
     QElapsedTimer m_sessionsAsked, m_countsAsked;
     // The films and shows by name, for Go to Anything.
     struct GoFilm {
