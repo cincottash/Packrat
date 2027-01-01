@@ -6,6 +6,7 @@
 #include "GoSource.h"
 #include "Page.h"
 #include "Settings.h"
+#include "SettingsDialog.h"
 #include "core/DownloadQueue.h"
 #include "core/Engine.h"
 
@@ -58,6 +59,7 @@ public:
     void setJellyfinScan(std::function<bool(Said)> f) { m_jellyfinScan = std::move(f); }
 
     QString key() const override { return QStringLiteral("youtube"); }
+    bool leadTo(const fixes::Place& p) override;              // (FixPlaces.cpp)
     QString title() const override { return QStringLiteral("YouTube"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
@@ -84,6 +86,7 @@ public:
     void startDownload();
     void hoverRowForShots(int row) { showPreview(row); placePreview(row); }
     void openSettings(int page = 0, const QString& option = {});   // the Settings window, at this page (and option)
+    void setServerWork(const SettingsDialog::ServerWork& w) { m_serverWork = w; }   // for its Servers page
     void setShortcuts(Shortcuts* s) { m_shortcuts = s; }   // for the Settings window's Keyboard Shortcuts page
     void unitsChanged() override;
     bool isSample() const { return m_engine->isSample(); }
@@ -310,6 +313,7 @@ private:
     QAction* m_copyLinksAct = nullptr;     // the chosen videos' links (Ctrl+C in the video list)
     QActionGroup* m_afterGroup = nullptr;
     Shortcuts* m_shortcuts = nullptr;
+    SettingsDialog::ServerWork m_serverWork;
 
     Cards* m_cards = nullptr;
     QTimer m_saveTimer;

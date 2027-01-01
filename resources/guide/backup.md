@@ -17,7 +17,7 @@ open: backup
 Under **Where and When**, click **Choose…** beside **Folder**.
 ### Make the first one
 Click **Back Up Now**. It takes a few seconds, and only reads from the server.
-### Let it happen by itself
+### Let it happen automatically
 Choose a time beside **When**, such as **Every Sunday at 4:00 AM**. Packrat has to run for that, also [beside the clock](#jobs). A backup that was missed is made at the next start.
 
 ## What Changed Since
@@ -41,7 +41,7 @@ Only root may read them. Packrat reads them too if your user may use `sudo` with
 ### Jellyfin is grey
 Sign in on the [Jellyfin](#jellyfin) page as an administrator. Jellyfin 10.11 or newer makes the backup itself, on the server, so it can't be had while the server is set to **Read Only**.
 ### Older backups don't go away
-Only those that were made by themselves do, and only into the Recycle Bin. A USB drive or a network folder often has none: they stay there then, and the card says so.
+Only those that were made automatically do, and only into the Recycle Bin. A USB drive or a network folder often has none: they stay there then, and the card says so.
 
 ## Next Steps
 - docker

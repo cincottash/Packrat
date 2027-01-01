@@ -57,6 +57,15 @@ void edge(QPainter* p, const QRectF& r, const QPalette& pal)
 
 }  // namespace
 
+QString clockTip(const QDateTime& server)
+{
+    const int minutes = qAbs(server.offsetFromUtc() - QDateTime::currentDateTime().offsetFromUtc()) / 60, h = minutes / 60, m = minutes % 60;
+    QStringList l;
+    if (h) l << (h == 1 ? q("1 hour") : q("%1 hours").arg(h));
+    if (m) l << (m == 1 ? q("1 minute") : q("%1 minutes").arg(m));
+    return q("Times are on the server's clock, %1 %2 this PC's.").arg(l.join(q(" and ")), server.offsetFromUtc() > QDateTime::currentDateTime().offsetFromUtc() ? q("ahead of") : q("behind"));
+}
+
 QString hourText(int hour) { return cron::clock(hour, 0).remove(q(":00")).remove(q(".00")); }
 
 QString tookWords(qint64 seconds)
@@ -65,7 +74,7 @@ QString tookWords(qint64 seconds)
     return s.left(1).toLower() + s.mid(1);
 }
 
-QString iconOf(const QString& tone) { return tone == QLatin1String("ok") ? q("check") : tone == QLatin1String("accent") ? q("clock") : q("alert"); }
+QString iconOf(const QString& tone) { return tone == QLatin1String("ok") ? q("check") : tone == QLatin1String("accent") ? q("clock") : tone == QLatin1String("muted") ? q("stop") : q("alert"); }
 QString inkOf(const QString& tone) { return tone == QLatin1String("warn") ? q("err") : tone == QLatin1String("accent") ? q("accent") : tone; }
 
 QFrame* codeBox(QLabel** text) { return commanddialogs::codeBox(text); }
@@ -78,12 +87,13 @@ ButtonRow::ButtonRow(const QList<QPushButton*>& buttons) : m_buttons(buttons)
 
 int ButtonRow::place(int width, bool really) const
 {
+    const auto wide = [](const QPushButton* b) { return qMax(b->sizeHint().width(), b->minimumWidth()); };
     constexpr int kGap = 8;
     int all = -kGap, high = 0;
-    for (const QPushButton* b : m_buttons) all += b->sizeHint().width() + kGap, high = qMax(high, b->sizeHint().height());
+    for (const QPushButton* b : m_buttons) all += wide(b) + kGap, high = qMax(high, b->sizeHint().height());
     int x = 0, y = 0;
     for (QPushButton* b : m_buttons) {
-        const int w = qMin(b->sizeHint().width(), width);
+        const int w = qMin(wide(b), width);
         if (x > 0 && x + w > width) x = 0, y += high + kGap;
         if (b == m_buttons.last() && all <= width) x = width - w;
         if (really) b->setGeometry(x, y, w, high);
@@ -117,6 +127,7 @@ void Timeline::setLines(const QList<Line>& lines, const QDateTime& from, const Q
     m_lines = lines;
     m_from = from;
     m_now = now;
+    forget();
     if (other) updateGeometry();
     update();
 }
@@ -135,6 +146,28 @@ void Timeline::setEmptyText(const QString& text)
     update();
 }
 
+int Timeline::wholeRows(int room) const
+{
+    const int least = fontMetrics().height() + 8, head = headHeight() + 2;
+    return room >= sizeHint().height() || room < head + least ? room : head + (room - head) / least * least;
+}
+
+WholeRows::WholeRows(QWidget* area, Timeline* strip) : m_area(area), m_strip(strip)
+{
+    m_area->setParent(this);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    setMinimumHeight(m_area->minimumHeight());
+    strip->installEventFilter(this);                          // (other jobs, another text size)
+}
+
+bool WholeRows::eventFilter(QObject* o, QEvent* e)
+{
+    if (e->type() == QEvent::LayoutRequest || e->type() == QEvent::FontChange || e->type() == QEvent::Resize) place();
+    return QWidget::eventFilter(o, e);
+}
+
+void WholeRows::place() { m_area->setGeometry(0, 0, width(), m_strip->wholeRows(height())); }
+
 int Timeline::headHeight() const { return fontMetrics().height() + 10; }
 int Timeline::rowHeight() const
 {
@@ -143,6 +176,11 @@ int Timeline::rowHeight() const
     return qBound(least, (height() - headHeight() - 2) / int(m_lines.size()), least + 10);
 }
 int Timeline::namesWidth() const
+{
+    if (m_names < 0) m_names = namesWide();
+    return m_names;
+}
+int Timeline::namesWide() const
 {
     int w = 90;
     for (const Line& l : m_lines) w = qMax(w, fontMetrics().horizontalAdvance(l.name) + 26);
@@ -166,8 +204,9 @@ double Timeline::xOf(qint64 t) const
 }
 
 // Many short runs are marks with a gap between them, each for all the runs in its time.
-QList<Timeline::Mark> Timeline::marksOf(int row) const
+const QList<Timeline::Mark>& Timeline::marksOf(int row) const
 {
+    if (const auto had = m_marks.constFind(row); had != m_marks.cend()) return *had;
     const Line& l = m_lines.at(row);
     const double h = qMin(13, rowHeight() - 10), top = headHeight() + 1 + row * rowHeight() + (rowHeight() - h) / 2.0, end = width() - 2;
     constexpr double kLeast = 5, kGap = 9;
@@ -184,10 +223,21 @@ QList<Timeline::Mark> Timeline::marksOf(int row) const
         }
         marks << Mark{QRectF(x, top, qMin(w, end - x), h), t, t, 1};
     }
-    return marks;
+    return *m_marks.insert(row, marks);
 }
 
-void Timeline::paintEvent(QPaintEvent*)
+void Timeline::forget()
+{
+    m_names = -1;
+    m_marks.clear();
+}
+
+void Timeline::updateRow(int row)
+{
+    if (row >= 0) update(0, headHeight() + row * rowHeight(), width(), rowHeight() + 2);
+}
+
+void Timeline::paintEvent(QPaintEvent* e)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
@@ -239,6 +289,7 @@ void Timeline::paintEvent(QPaintEvent*)
         p.drawText(QRect(12, head, width() - 24, height() - head), int(Qt::AlignCenter | Qt::TextWordWrap), m_empty);
     }
     for (int r = 0; r < m_lines.size(); ++r) {
+        if (!e->rect().intersects(QRect(0, head + r * rh, width(), rh + 2))) continue;
         const Line& l = m_lines.at(r);
         p.setPen(l.tone == QLatin1String("err") ? dash::tone(pal, l.tone) : pal.color(QPalette::WindowText));
         p.drawText(QRect(12, head + 1 + r * rh, names - 20, rh), int(Qt::AlignLeft | Qt::AlignVCenter), fm.elidedText(l.name, Qt::ElideRight, names - 20));
@@ -277,6 +328,7 @@ QString Timeline::tipAt(const QPoint& at) const
 
 bool Timeline::event(QEvent* e)
 {
+    if (e->type() == QEvent::Resize || e->type() == QEvent::FontChange || e->type() == QEvent::StyleChange || e->type() == QEvent::LocaleChange) forget();
     if (e->type() == QEvent::ToolTip) {
         auto* h = static_cast<QHelpEvent*>(e);
         const QString tip = tipAt(h->pos());
@@ -302,14 +354,15 @@ void Timeline::mouseMoveEvent(QMouseEvent* e)
 {
     const int r = rowAt(e->position().toPoint());
     if (r == m_hover) return;
+    updateRow(m_hover);
+    updateRow(r);
+    if ((r >= 0) != (m_hover >= 0)) setCursor(r >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
     m_hover = r;
-    setCursor(r >= 0 ? Qt::PointingHandCursor : Qt::ArrowCursor);
-    update();
 }
 void Timeline::leaveEvent(QEvent*)
 {
+    updateRow(m_hover);
     m_hover = -1;
-    update();
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -4,6 +4,7 @@
 #include "Fields.h"
 #include "FileDialogs.h"
 #include "FileIcons.h"
+#include "GuideParts.h"
 #include "ListTable.h"
 #include "PageTable.h"
 #include "PathBar.h"
@@ -17,6 +18,7 @@
 #include "core/Format.h"
 #include "core/RemoteOps.h"
 
+#include <QCheckBox>
 #include <QCollator>
 #include <QDir>
 #include <QFormLayout>
@@ -24,6 +26,7 @@
 #include <QKeyEvent>
 #include <QLabel>
 #include <QListWidget>
+#include <QPainter>
 #include <QPointer>
 #include <QPushButton>
 #include <QVBoxLayout>
@@ -188,12 +191,57 @@ void ServerFolderDialog::makeFolder()
     });
 }
 
+// ---- A choice ----
+
+ChoicePanel::ChoicePanel(const QString& title, const QString& about, QWidget* parent) : QAbstractButton(parent), m_about(about)
+{
+    setText(title);
+    setCheckable(true);
+    setAutoExclusive(true);
+    setAccessibleName(title);
+    setAccessibleDescription(about);
+    setFocusPolicy(Qt::StrongFocus);
+    QSizePolicy p(QSizePolicy::Preferred, QSizePolicy::Preferred);
+    p.setHeightForWidth(true);
+    setSizePolicy(p);
+}
+
+QFont ChoicePanel::bold() const
+{
+    QFont f = font();
+    f.setBold(true);
+    return f;
+}
+
+int ChoicePanel::heightForWidth(int w) const
+{
+    return 8 + QFontMetrics(bold()).height() + 2 + fontMetrics().boundingRect(QRect(0, 0, w - 24, 1000), Qt::TextWordWrap, m_about).height() + 9;
+}
+
+void ChoicePanel::paintEvent(QPaintEvent*)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QColor accent = themed(QStringLiteral("accent")), input = themed(QStringLiteral("input")), text = themed(QStringLiteral("text")), muted = themed(QStringLiteral("muted"));
+    p.setBrush(isChecked() ? guideparts::mix(accent, input, 0.16) : underMouse() && isEnabled() ? guideparts::mix(text, input, 0.04) : input);
+    p.setPen(QPen(isChecked() || hasFocus() ? accent : themed(QStringLiteral("border")), hasFocus() ? 2 : 1));
+    const qreal in = hasFocus() ? 1 : 0.5;
+    p.drawRoundedRect(QRectF(rect()).adjusted(in, in, -in, -in), 6, 6);
+    const QRect r = rect().adjusted(12, 8, -12, -8);
+    p.setFont(bold());
+    p.setPen(isEnabled() ? text : muted);
+    p.drawText(r, Qt::AlignLeft | Qt::AlignTop, this->text());
+    p.setFont(font());
+    p.setPen(muted);
+    p.drawText(r.adjusted(0, QFontMetrics(bold()).height() + 2, 0, 4), Qt::AlignLeft | Qt::AlignTop | Qt::TextWordWrap, m_about);
+}
+
 // ---- A pair ----
 
 PairDialog::PairDialog(SyncFolders* tab, const SyncPair& from, QWidget* parent)
     : AskDialog(from.id.isEmpty() ? QStringLiteral("Add Pair") : QStringLiteral("Edit Pair"), from.id.isEmpty() ? QStringLiteral("Add Pair") : QStringLiteral("Save"), parent), m_tab(tab), m_from(from)
 {
-    if (from.id.isEmpty()) say(QStringLiteral("A folder on this PC and one on a server that are kept the same. Nothing is copied yet: Compare… shows first what would be."), true);
+    if (from.id.isEmpty()) say(QStringLiteral("A folder on this PC and one on a server. Nothing is copied yet: Compare… shows first what would be."), true);
     QFormLayout* f = form();
     const auto withButton = [this](QLineEdit* field, const QString& tip, QPushButton** button) {
         auto* w = new QWidget;
@@ -222,15 +270,25 @@ PairDialog::PairDialog(SyncFolders* tab, const SyncPair& from, QWidget* parent)
     m_folder = new PathField(from.serverFolder);
     m_folderLine = row(f, QStringLiteral("Folder on the Server"), withButton(m_folder, QStringLiteral("Chooses the folder on the server."), &m_choose));
     m_folderLine->setProperty("field", QVariant::fromValue<QObject*>(m_folder));
-    auto* d = new RuleCombo;
-    d->add(QStringLiteral("Both Ways"), int(Direction::Both), QStringLiteral("Each side gets what's new on the other"), QStringLiteral("transfer"));
-    d->add(QStringLiteral("PC to Server"), int(Direction::ToServer), QStringLiteral("Nothing changes on the PC"), QStringLiteral("forward"));
-    d->add(QStringLiteral("Server to PC"), int(Direction::ToPc), QStringLiteral("Nothing changes on the server"), QStringLiteral("back"));
-    d->choose(int(from.direction));
-    m_direction = d;
-    row(f, QStringLiteral("Direction"), d, QString(), 0);
+    auto* head = new QLabel(QStringLiteral("How to Sync"));
+    body()->addWidget(head);
+    auto* panels = new QWidget;
+    panels->setAccessibleName(head->text());
+    auto* pv = new QVBoxLayout(panels);
+    pv->setContentsMargins(0, 0, 0, 0);
+    pv->setSpacing(6);
+    for (const syncpair::HowText& t : syncpair::hows()) {
+        auto* one = new ChoicePanel(t.title, t.about);
+        pv->addWidget(one);
+        m_hows << one;
+    }
+    m_hows.at(int(syncpair::howOf(from)))->setChecked(true);
+    body()->addWidget(panels);
+    m_trash = new QCheckBox(syncpair::trashText());
+    m_trash->setChecked(from.deletions == Deletions::Trash);
+    body()->addWidget(m_trash);
     m_named = !from.name.isEmpty();
-    setMinimumWidth(600);
+    setMinimumWidth(820);                               // (each choice says what it means on one line)
     // Each name on the line of its field, not between the field and the line under it.
     for (int i = 0; i < f->rowCount(); ++i)
         if (auto* l = f->itemAt(i, QFormLayout::LabelRole) ? qobject_cast<QLabel*>(f->itemAt(i, QFormLayout::LabelRole)->widget()) : nullptr) {
@@ -241,7 +299,12 @@ PairDialog::PairDialog(SyncFolders* tab, const SyncPair& from, QWidget* parent)
     connect(m_name, &QLineEdit::textEdited, this, [this](const QString& t) { m_named = !t.trimmed().isEmpty(); });
     for (QLineEdit* e : {m_name, m_pc, m_folder}) connect(e, &QLineEdit::textChanged, this, &PairDialog::check);
     connect(m_server, &QComboBox::currentIndexChanged, this, &PairDialog::check);
-    connect(d, &QComboBox::currentIndexChanged, this, &PairDialog::check);
+    for (ChoicePanel* one : std::as_const(m_hows))
+        connect(one, &QAbstractButton::toggled, this, [this](bool on) {
+            if (!on) return;
+            m_trash->setChecked(false);                     // another choice starts without it
+            check();
+        });
     connect(choosePc, &QPushButton::clicked, this, [this] {
         const QString one = QFileDialog::getExistingDirectory(this, QStringLiteral("Folder on This PC"), QDir::fromNativeSeparators(m_pc->text()), filedialogs::options(QFileDialog::ShowDirsOnly));
         if (!one.isEmpty()) m_pc->setText(QDir::toNativeSeparators(one));
@@ -267,8 +330,16 @@ SyncPair PairDialog::pair() const
     p.pc = m_pc->text().trimmed().isEmpty() ? QString() : QDir::cleanPath(QDir::fromNativeSeparators(m_pc->text().trimmed()));
     p.server = m_server->currentData().toString();
     p.serverFolder = m_folder->text().trimmed().isEmpty() ? QString() : QDir::cleanPath(m_folder->text().trimmed());
-    p.direction = Direction(m_direction->currentData().toInt());
+    p.deletions = m_trash->isChecked() ? Deletions::Trash : Deletions::Never;
+    syncpair::give(&p, how());
     return p;
+}
+
+syncpair::How PairDialog::how() const
+{
+    for (qsizetype i = 0; i < m_hows.size(); ++i)
+        if (m_hows.at(i)->isChecked()) return syncpair::hows().at(i).how;
+    return syncpair::How::SendNew;
 }
 
 void PairDialog::check()
@@ -305,14 +376,21 @@ void PairDialog::check()
     setHint(m_nameLine, name, !name.isEmpty());
     setHint(m_pcLine, pc, !pc.isEmpty());
     setHint(m_folderLine, folder, !folder.isEmpty());
-    static_cast<RuleCombo*>(m_direction)->setAllowed(0, locked.isEmpty(), locked);
-    static_cast<RuleCombo*>(m_direction)->setAllowed(1, locked.isEmpty(), locked);
+    for (qsizetype i = 0; i < m_hows.size(); ++i) {
+        const bool can = locked.isEmpty() || syncpair::hows().at(i).how == syncpair::How::Get;
+        m_hows.at(i)->setEnabled(can);
+        m_hows.at(i)->setToolTip(can ? QString() : locked);
+    }
+    const bool fits = syncpair::canTrash(how());
+    m_trash->setEnabled(fits);
+    m_trash->setToolTip(fits ? syncpair::trashTip(how()) : QStringLiteral("Send New Files Only never deletes anything."));
     for (const QString& bad : {name, pc, folder})
         if (why.isEmpty()) why = bad;
     if (why.isEmpty() && p.pc.isEmpty()) why = QStringLiteral("Choose the folder on this PC first.");
     if (why.isEmpty() && p.server.isEmpty()) why = QStringLiteral("Choose the server first.");
     if (why.isEmpty() && p.serverFolder.isEmpty()) why = QStringLiteral("Choose the folder on the server first.");
     if (why.isEmpty() && p.name.isEmpty()) why = QStringLiteral("Type a name first.");
+    if (why.isEmpty() && !locked.isEmpty() && how() != syncpair::How::Get) why = locked + QStringLiteral(" Only Get New Files From the Server works with it.");
     setReady(why.isEmpty(), why);
 }
 

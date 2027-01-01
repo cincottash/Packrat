@@ -1,5 +1,6 @@
 #include "SchedulerPage.h"
 
+#include "CardSnap.h"
 #include "Asks.h"
 #include "CommandDialogs.h"
 #include "DashParts.h"
@@ -17,6 +18,7 @@
 #include "SchedulerDialogs.h"
 #include "SchedulerParts.h"
 #include "SchedulerSample.h"
+#include "ScrollArea.h"
 #include "ServerDialog.h"
 #include "Themes.h"
 #include "core/CronJobs.h"
@@ -67,6 +69,8 @@ QString nextText(const Row& r, const QDateTime& now)
     return r.next.isValid() ? cron::shortMoment(r.next, now) : q("Never");
 }
 
+QString runOf(const Row& r) { return r.runs.isEmpty() ? QString() : r.job.id + QLatin1Char('\t') + QString::number(r.runs.first().start); }
+
 QLabel* quiet(const QString& text)
 {
     auto* l = new QLabel(text);
@@ -83,14 +87,14 @@ SchedulerPage::SchedulerPage(Settings& s, CommandHost& host, QWidget* parent) : 
     v->setSpacing(0);
     auto* body = new QWidget;
     auto* b = new QVBoxLayout(body);
-    b->setContentsMargins(12, 12, 12, 12);
-    b->setSpacing(10);
+    gaps::page(b);
     v->addWidget(body, 1);
     makeTop(b);
     m_notice = new Notice;
     b->addWidget(m_notice, 1);
     makeBoard();
     b->addWidget(m_board, 1);
+    LineUp::with(this, {m_top});
 
     m_bottomBar = new QFrame;
     m_bottomBar->setObjectName(q("bottomBar"));
@@ -199,7 +203,7 @@ void SchedulerPage::showTop()
                     : at == Stage::Away     ? q("Not connected")
                     : at == Stage::NoCron   ? q("It has no cron, which starts the jobs")
                     : at == Stage::Refused  ? q("Its crontab can't be read")
-                                            : q("The server runs these jobs by itself, also while this PC is off");
+                                            : q("The server runs these jobs automatically, also while this PC is off");
     QString tip;
     if (at == Stage::Ready && !m_jobs->cronRuns()) {
         tone = q("warn");
@@ -246,8 +250,8 @@ void SchedulerPage::showNotice()
     n.firstTime = n.error == notTrusted();
     n.asksSecret = n.server && !n.error.isEmpty() && wantsSecret(*n.server, n.error);
     if (wasCancelled(n.error) || n.firstTime) n.error.clear();
-    n.what = at == Stage::NoServer ? q("%1 shows what a server does by itself at set times, and adds jobs of your own: checking films for damage every night, copying a folder to a second drive, tidying up.").arg(title())
-                                   : q("Connected, this shows what the server does by itself at set times. Your own jobs are added here too, and run also while this PC is off.");
+    n.what = at == Stage::NoServer ? q("%1 shows what a server does automatically at set times, and adds jobs of your own: checking films for damage every night, copying a folder to a second drive, tidying up.").arg(title())
+                                   : q("Connected, this shows what the server does automatically at set times. Your own jobs are added here too, and run also while this PC is off.");
     n.connectNow = [this] { m_jobs->look(true); };
     n.add = [this] { emit serversWanted(); };
     n.edit = [this] { emit serverEditWanted(m_jobs->name()); };
@@ -285,8 +289,8 @@ void SchedulerPage::makeBoard()
     connect(m_timeline, &schedparts::Timeline::opened, this, [this](const QString& key) { edit(key); });
 
     m_board->add({.id = q("timeline"), .name = q("The Next 24 Hours"), .usual = QRect(0, 0, 240, 36), .least = QSize(90, 16),
-                  .fill = [this](QVBoxLayout* b) { b->addWidget(dash::scrolled(m_timeline), 1); },
-                  .tip = q("When each job runs, and how long it usually takes."), .folds = true, .beside = [this] { return m_timeHead; }});
+                  .fill = [this](QVBoxLayout* b) { b->addWidget(new schedparts::WholeRows(dash::scrolled(m_timeline), m_timeline), 1); },
+                  .tip = q("When each job runs, and how long it usually takes."), .low = 22, .folds = true, .beside = [this] { return m_timeHead; }});
     m_board->add({.id = q("jobs"), .name = q("Jobs"), .usual = QRect(0, 36, 164, 66), .least = QSize(80, 24), .fill = [this](QVBoxLayout* b) { makeJobs(b); },
                   .tip = q("Every job of the server. The box switches it."), .folds = true, .beside = [this] { return m_jobsHead; }});
     m_board->add({.id = q("job"), .name = q("The Chosen Job"), .usual = QRect(164, 36, 76, 66), .least = QSize(54, 24), .fill = [this](QVBoxLayout* b) { makeJob(b); },
@@ -309,7 +313,7 @@ void SchedulerPage::makeJobs(QVBoxLayout* b)
     m_search->setAccessibleName(q("Search the Jobs"));
     m_search->setMinimumWidth(90);
     m_search->installEventFilter(this);
-    m_show = new PathCombo(14, nullptr, Qt::ElideRight);
+    m_show = new PathCombo(21, nullptr, Qt::ElideRight);
     m_show->setAccessibleName(q("Show"));
     m_show->addItem(q("Show: My Jobs"), q("mine"));
     m_show->addItem(q("Show: Packrat's Jobs"), q("packrat"));
@@ -319,12 +323,14 @@ void SchedulerPage::makeJobs(QVBoxLayout* b)
     m_show->addItem(q("Show: All Jobs"), q("all"));
     m_show->setToolTip(q("All Jobs has those of the server's system too, only to look at."));
     m_show->setCurrentIndex(qMax(0, m_show->findData(m_s.schedulerShow)));
-    m_sort = new PathCombo(13, nullptr, Qt::ElideRight);
+    m_sort = new PathCombo(14, nullptr, Qt::ElideRight);
     m_sort->setAccessibleName(q("Sort"));
     m_sort->addItem(q("Sort: Next Run"), kNext);
     m_sort->addItem(q("Sort: Last Run"), kLast);
     m_sort->addItem(q("Sort: Name"), kName);
+    m_sort->addItem(q("Sort: Runs"), kRuns);
     m_sort->addItem(q("Sort: Source"), kSource);
+    m_sort->addItem(q("Sort: On or Off"), kOn);
     bar->addWidget(m_search, 1);
     bar->addWidget(m_show);
     bar->addWidget(m_sort);
@@ -341,7 +347,7 @@ void SchedulerPage::makeJobs(QVBoxLayout* b)
     m_list->setTabKeyNavigation(false);
     ListColumns c;
     c.key = q("scheduled_jobs");
-    c.widths = {42, 260, 170, 158, 172, 78};
+    c.widths = {54, 260, 170, 158, 172, 78};
     c.fill = kName;
     c.fillMin = 190;
     c.minWidth = 40;
@@ -354,8 +360,7 @@ void SchedulerPage::makeJobs(QVBoxLayout* b)
 
     const auto sorted = [this] {
         const QSignalBlocker quiet(m_sort);
-        m_sort->setCurrentIndex(m_sort->findData(m_list->horizontalHeader()->sortIndicatorSection()));   // (-1: by another heading)
-        if (m_sort->currentIndex() < 0) m_sort->setPlaceholderText(q("Sort: Runs"));
+        m_sort->setCurrentIndex(m_sort->findData(m_list->horizontalHeader()->sortIndicatorSection()));
     };
     sorted();
     connect(m_list->horizontalHeader(), &QHeaderView::sortIndicatorChanged, this, sorted);
@@ -447,20 +452,42 @@ void SchedulerPage::makeJob(QVBoxLayout* b)
     m_run = new QPushButton(q("Run Now"));
     m_edit = new QPushButton(q("Edit…"));
     m_delete = new QPushButton(q("Delete…"));
-    v->addWidget(new schedparts::ButtonRow({m_run, m_edit, m_delete}));
+    auto* foot = new QHBoxLayout;                              // (as far to the right as what stands above it)
+    foot->setContentsMargins(0, 0, 4, 0);
+    foot->addWidget(new schedparts::ButtonRow({m_run, m_edit, m_delete}));
+    v->addLayout(foot);
     b->addWidget(m_jobNotice, 1);
     b->addWidget(m_jobBody, 1);
     connect(m_run, &QPushButton::clicked, this, [this] {
         const Row* r = m_jobs->row(m_key);
         if (r && !r->runs.isEmpty() && r->runs.first().now) {
-            m_jobs->stop(m_key, [this](const QString& problem) { if (!problem.isEmpty()) fail(problem); });
+            m_stopping = runOf(*r);
+            QTimer::singleShot(15000, this, [this, was = m_stopping] {       // it goes on all the same: once more, then
+                if (m_stopping != was) return;
+                m_stopping.clear();
+                showJob();
+            });
+            m_jobs->stop(m_key, [this, name = r->job.name](const QString& problem) {
+                if (problem.isEmpty()) return tell(q("“%1” was told to stop.").arg(name), QString());
+                m_stopping.clear();
+                showJob();
+                fail(problem);
+            });
+            showJob();
             return;
         }
         runNow(m_key);
     });
+    m_rest.setSingleShot(true);
+    m_rest.setInterval(1500);
+    connect(&m_rest, &QTimer::timeout, this, &SchedulerPage::showJob);
     connect(m_edit, &QPushButton::clicked, this, [this] { edit(m_key); });
     connect(m_delete, &QPushButton::clicked, this, [this] { remove(m_key); });
-    connect(m_runs, &schedparts::RunsView::picked, this, &SchedulerPage::showRun);
+    connect(m_runs, &schedparts::RunsView::picked, this, [this](int run) {
+        const Row* r = m_jobs->row(m_key);
+        m_picked = r && run > 0 && run < r->runs.size() ? r->runs.at(run).start : 0;      // (the newest one goes on being the newest)
+        showRun(run);
+    });
     connect(m_runs, &schedparts::RunsView::opened, this, [this](int run) { showOutput(m_key, run); });
 }
 
@@ -478,6 +505,8 @@ void SchedulerPage::makeMenu()
     QAction* away = m_menu->addAction(q("&Delete…"), this, [this] { remove(m_key); });
     m_menu->addSeparator();
     QAction* back = m_menu->addAction(q("&Undo"), this, &SchedulerPage::undo);
+    back->setShortcut(QKeySequence::Undo);
+    back->setProperty("undo", true);                           // (Edit > Undo is this one)
     m_menu->addSeparator();
     QAction* look = m_menu->addAction(q("&Look Again"), this, [this] { m_jobs->look(true); });
     QAction* cards = m_menu->addAction(q("C&ustomize Cards"), this, [this] { m_board->setCustomizing(!m_board->customizing()); });
@@ -607,7 +636,9 @@ void SchedulerPage::fillJobs()
     const bool none = m_rows->rowCount() == 0;
     m_empty->show(mine == 0 && m_search->text().isEmpty() ? q("No Job Yet\nNew Job… adds the first one, for example one that checks your films for damage every night.")
                   : !m_search->text().isEmpty()           ? q("No Job Found\nNo job here has “%1” in it.").arg(m_search->text())
-                                                          : q("Nothing Here\nNo job is like that now."), none);
+                                                          : m_show->currentData() == QVariant(q("off")) ? q("Nothing Here\nNo job is switched off.")
+                  : m_show->currentData() == QVariant(q("failed")) ? q("Nothing Here\nNo job failed on its last run.")
+                                                                  : q("Nothing Here\nPackrat has no job on this server yet."), none);
     m_filling = false;
 }
 
@@ -637,8 +668,8 @@ void SchedulerPage::showTimeline()
     m_timeline->setLines(mine + others, from, now);
     m_timeline->setChosen(m_key);
     const bool otherClock = !m_jobs->sample() && QDateTime::currentDateTime().offsetFromUtc() != now.offsetFromUtc();
-    m_timeHead->setParts({{q("Packrat's Jobs"), q("accent")}, {q("Other Jobs"), q("muted")}, {q("Failed Last Time"), q("err")}}, (otherClock ? q("from %1 on, server's clock") : q("from %1 on")).arg(schedparts::hourText(from.time().hour())));
-    m_timeHead->setToolTip(otherClock ? q("On the server's clock, which is another one than this PC's.") : QString());
+    m_timeHead->setParts({{q("Packrat's Jobs"), q("accent")}, {q("Other Jobs"), q("muted")}, {q("Failed Last Time"), q("err")}}, (otherClock ? q("From %1, Server's Clock") : q("From %1")).arg(schedparts::hourText(from.time().hour())));
+    m_timeHead->setToolTip(otherClock ? schedparts::clockTip(now) : QString());
 }
 
 QString SchedulerPage::facts(const Row& r) const
@@ -656,7 +687,7 @@ void SchedulerPage::showJob()
     m_jobBody->setVisible(r);
     m_jobNotice->setVisible(!r);
     m_timeline->setChosen(m_key);
-    m_board->grid()->setTitle(q("job"), r ? r->job.name : q("The Chosen Job"));
+    m_board->grid()->setTitle(q("job"), r ? r->job.name : q("The Chosen Job"), r != nullptr);   // (a command in capitals is another command)
     if (!r) {
         m_jobHead->setWord({});
         const QString no = m_jobs->whyNoChange();
@@ -678,23 +709,29 @@ void SchedulerPage::showJob()
     for (QWidget* w : {m_from, m_fromName}) w->setVisible(!own || r->saved);
     text(m_command, r->here ? q("Copies the files that make up the server's set-up to this PC") : !r->job.command.isEmpty() ? r->job.command : !r->job.problem.isEmpty() ? QString::fromUtf8(r->job.raw).trimmed() : q("Its file isn't on the server any more"));
     m_runs->setRuns(r->runs, m_jobs->zone(), m_jobs->now(), own ? q("It hasn't run yet.") : r->here ? q("How they went stands on the Server Config Backup page.") : r->job.isLine() ? q("Cron doesn't keep how its jobs went. Run Now keeps it.") : q("The system doesn't say here how they went."));
-    // The newest one that failed is what one wants to see first.
-    if (m_runs->property("of").toString() != m_key || m_runs->current() < 0) {
-        int at = r->runs.isEmpty() ? -1 : 0;
-        for (int i = 0; i < qMin<qsizetype>(3, r->runs.size()); ++i)
-            if (cron::resultOf(r->runs.at(i)).tone == QLatin1String("warn")) {
-                at = i;
-                break;
-            }
-        m_runs->setProperty("of", m_key);
-        m_runs->setCurrent(at);
-    }
+    // The newest one, also when another has come meanwhile; or the one that was clicked.
+    if (m_pickedOf != m_key) m_picked = 0;
+    m_pickedOf = m_key;
+    int at = r->runs.isEmpty() ? -1 : 0;
+    for (int i = 0; m_picked && i < r->runs.size(); ++i)
+        if (r->runs.at(i).start == m_picked) at = i;
+    m_runs->setCurrent(at);
     showRun(m_runs->current());
 
-    const QString noRun = runsNow ? (m_jobs->sample() ? QString() : m_jobs->whyNoChange()) : m_jobs->whyNoRun(*r), noEdit = m_jobs->whyNoEdit(*r), noDelete = m_jobs->whyNoDelete(*r);
-    m_run->setText(runsNow ? q("Stop") : q("Run Now"));
+    // Stop becomes Run Now when the run ends: a click that was meant for Stop must not start the job again.
+    const bool stopping = runsNow && m_stopping == runOf(*r);
+    if (runsNow) m_rest.stop();
+    else if (m_ran && m_runOf == m_key) m_rest.start();
+    m_ran = runsNow;
+    m_runOf = m_key;
+    const QString noRun = stopping ? q("It was told to stop.") : m_rest.isActive() && !runsNow ? q("It has just ended.") : runsNow ? (m_jobs->sample() ? QString() : m_jobs->whyNoChange()) : m_jobs->whyNoRun(*r), noEdit = m_jobs->whyNoEdit(*r), noDelete = m_jobs->whyNoDelete(*r);
+    const bool held = m_run->hasFocus();                      // greyed out for a moment, it would hand the keyboard on to Edit
+    m_run->setText(stopping ? q("Stopping…") : runsNow ? q("Stop") : q("Run Now"));
+    if (!runsNow) m_run->setMinimumWidth(m_run->sizeHint().width());   // "Stop" is as wide: its neighbours stay where they are
     m_edit->setText(r->here ? q("Open Its Page") : q("Edit…"));
     menus::setAvailable(m_run, noRun.isEmpty(), noRun);
+    if (held || m_runHeld) noRun.isEmpty() ? m_run->setFocus() : void();
+    m_runHeld = !noRun.isEmpty() && (held || m_runHeld);
     menus::setAvailable(m_edit, noEdit.isEmpty(), noEdit);
     menus::setAvailable(m_delete, noDelete.isEmpty(), noDelete);
     if (const themes::Theme* t = themes::now()) m_run->setIcon(icons::icon(runsNow ? q("stop") : q("play"), QColor(t->c(noRun.isEmpty() ? q("text") : q("muted"))), 15));
@@ -712,7 +749,7 @@ void SchedulerPage::showRun(int run)
     QStringList l = one.output.trimmed().split(QLatin1Char('\n'));
     constexpr int kMost = 8;
     if (l.size() > kMost) l = QStringList{QString(QChar(0x2026))} + l.mid(l.size() - kMost);
-    m_output->setText(!one.output.trimmed().isEmpty() ? l.join(QLatin1Char('\n')) : one.now ? q("Nothing so far") : one.left ? q("Nothing: the run before was still going on") : q("Nothing"));
+    m_output->setText(!one.output.trimmed().isEmpty() ? l.join(QLatin1Char('\n')) : one.now ? q("It is shown when the run has ended.") : one.left ? q("Nothing: the run before was still going on") : q("Nothing"));
     m_output->setToolTip(r->runs.size() > 3 || l.size() > kMost ? q("A double-click on a run shows all of it.") : QString());
 }
 
@@ -725,7 +762,7 @@ void SchedulerPage::showBottom()
                       : failed.size() > 1 ? q("%1 jobs failed on their last run: %2").arg(failed.size()).arg([&failed] { QStringList l; for (const Row* r : failed) l << r->job.name; return l.join(q(", ")); }())
                       : all               ? q("Every failed run was looked at")
                                           : q("No job failed on its last run"));
-    menus::setAvailable(m_showIt, !failed.isEmpty(), all ? q("Show: Failed Last Time has them all.") : q("There is nothing to show: no job failed on its last run."));
+    menus::setAvailable(m_showIt, !failed.isEmpty(), all ? q("Every failed run was looked at. Show: Failed Last Time lists them again.") : q("There is nothing to show: no job failed on its last run."));
 }
 
 QString SchedulerPage::listText() const
@@ -810,7 +847,7 @@ void SchedulerPage::showEvent(QShowEvent* e)
 {
     Page::showEvent(e);
     m_jobs->setSeenNow(true);
-    if (m_jobs->known() && !m_jobs->looking()) QTimer::singleShot(0, this, [this] { if (isVisible()) m_jobs->look(false); });
+    if ((m_jobs->known() || (m_jobs->server() && SshConnection::isAnyOpen(*m_jobs->server()))) && !m_jobs->looking()) QTimer::singleShot(0, this, [this] { if (isVisible()) m_jobs->look(false); });
 }
 void SchedulerPage::hideEvent(QHideEvent* e)
 {
@@ -982,6 +1019,7 @@ void SchedulerPage::remove(const QString& key)
     QString more = r->saved ? q("Its lines go out of the crontab of %1, and the server doesn't run it any more. In the Console the saved command stays.").arg(m_jobs->name())
                    : r->job.isOwn() ? q("Its lines go out of the crontab of %1, and the server doesn't run it any more.").arg(m_jobs->name())
                                     : q("Packrat didn't write this line. It goes out of the crontab of %1:\n\n%2").arg(m_jobs->name(), QString::fromUtf8(r->job.raw).trimmed());
+    if (r->job.isOwn()) more = q("%1: %2\n\n%3").arg(cron::titleWords(r->job), r->job.command.section(QLatin1Char('\n'), 0, 0).left(200), more);      // (two can have one name)
     more += q("\n\nUndo brings it back. The last five crontabs are kept on the server too, in ~/.local/share/packrat/crontab-before.");
     if (!asks::sure(this, {q("Delete “%1”?").arg(name), more, q("Delete Job"), true, q("Delete Job")})) return;
     m_gone = key;

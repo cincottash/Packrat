@@ -10,7 +10,7 @@ administrators the whole admin panel.
 ## Signing in
 
 Type the server's address (for example `http://media:8096`), your user name and your password. **Look on the Network** finds
-Jellyfin servers at home by itself. **Use Quick Connect** signs you in without a password: you type the code it shows into
+Jellyfin servers at home automatically. **Use Quick Connect** signs you in without a password: you type the code it shows into
 an app where you are signed in already.
 
 The password goes only to your server. Packrat keeps the sign-in, not the password, in the system's own password store.

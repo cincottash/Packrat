@@ -41,7 +41,7 @@ Right-click it and choose **Hide Until It Happens Again**, or change its rule.
 ### Nothing is told
 Look at **Quiet Hours**, and at **Tell** beside the rule. While the window is in front, no notification comes: you see it there.
 ### It says the server can't be looked at yet
-Packrat never asks for a password by itself. Click **Connect…** once, and it goes on.
+Packrat never asks for a password automatically. Click **Connect…** once, and it goes on.
 
 ## Next Steps
 - overview

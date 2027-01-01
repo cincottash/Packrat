@@ -20,11 +20,6 @@ way
 sync
 group: Files | folder | Views, copying, Trash, search
 files
-pc: library-check
-pc: space
-pc: storage-cleanup
-pc: scheduler
-pc: backup
 phone-files
 phone: group: Config Files | text | Editing, undoing, applying
 config-files
@@ -34,6 +29,12 @@ phone: group: Jellyfin | jellyfin | Watching, new titles, libraries
 phone-jellyfin
 pc: group: VPN | vpn | ExpressVPN, Windscribe, your own
 vpn
+pc: group: Tools | librarycheck | Inspection, storage, jobs, backup
+pc: library-check
+pc: space
+pc: storage-cleanup
+pc: scheduler
+pc: backup
 group: Network | network | Tailscale, your domain
 tailscale-key
 tailscale-network

@@ -1,5 +1,7 @@
 #include "PhoneFiles.h"
 
+#include "core/MediaFolders.h"
+
 #include "SavedFiles.h"
 #include "core/ConfigFiles.h"
 #include "core/Format.h"
@@ -307,7 +309,7 @@ QVariantList PhoneFiles::places() const
         if (!path.isEmpty()) l << QVariantMap{{QStringLiteral("name"), name}, {QStringLiteral("path"), path}, {QStringLiteral("kind"), kind}};
     };
     for (const QString& f : p.pinned) add(folderName(f), f, QStringLiteral("folder"));
-    add(folderName(p.mediaFolder), p.mediaFolder, QStringLiteral("video"));   // by its own name: it may be a whole drive
+    for (const core::MediaFolder& m : p.media()) add(core::mediafolders::title(m.path, p.mediaPaths()), m.path, QStringLiteral("video"));   // by its own name: it may be a whole drive
     // Every drive the server has now, by itself; the system's own (the folder with everything in it) comes last.
     for (const QVariant& v : m_server.drives()) {
         const QVariantMap d = v.toMap();
@@ -384,7 +386,7 @@ void PhoneFiles::load(const QString& path, How how)
         if (round != m_round) return;
         m_loading = false;
         m_error = l.error.isEmpty() ? QString() : QStringLiteral("%1 can't be opened: %2").arg(path, l.error);   // which folder
-        const bool noMedia = l.error == QLatin1String("No such file or folder.") && path == m_server.profile().mediaFolder;
+        const bool noMedia = l.error == QLatin1String("No such file or folder.") && m_server.profile().mediaPaths().contains(path);
         if (noMedia) m_error = QStringLiteral("The media folder %1 isn't on the server. Another one can be set under Servers, Edit.").arg(path);
         if (l.error.isEmpty()) {
             const bool other = path != m_folder;

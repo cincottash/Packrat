@@ -1,5 +1,6 @@
 #include "VpnPage.h"
 
+#include "CardSnap.h"
 #include "AppData.h"
 #include "Bubble.h"
 #include "Dashboard.h"
@@ -63,9 +64,9 @@ public:
             file = line(v, QStringLiteral("%1 Files").arg(files.size()), names.join(QStringLiteral(", ")), q("Add All"));
         file->setObjectName(q("primary"));
 #ifdef Q_OS_WIN
-        system = line(v, q("Set Up in Windows"), q("With an address, a name and a password, in Windows' own settings. It shows up in the list by itself."), q("Open Windows' Settings"));
+        system = line(v, q("Set Up in Windows"), q("With an address, a name and a password, in Windows' own settings. It shows up in the list automatically."), q("Open Windows' Settings"));
 #else
-        system = line(v, q("Set Up in the System"), q("In your desktop's network settings. It shows up in the list by itself."), QString());
+        system = line(v, q("Set Up in the System"), q("In your desktop's network settings. It shows up in the list automatically."), QString());
         system->hide();
 #endif
         proton = line(v, q("Proton VPN's Free Plan"), q("It has no data limit, but no torrents. Sign in on Proton's page, make a WireGuard file there, then add it here."), q("Open Proton's Page"));
@@ -110,15 +111,14 @@ VpnPage::VpnPage(Settings& s, QWidget* parent)
     connect(&m_saveTimer, &QTimer::timeout, this, [this] { m_s.save(appdata::settingsFile()); });
 
     auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(12, 12, 12, 12);
-    v->setSpacing(10);
+    gaps::page(v);
     auto* top = new QHBoxLayout;
     top->setSpacing(10);
     top->addWidget(new QLabel(q("VPN")));
     m_which = new QComboBox;
     m_which->addItem(q("ExpressVPN"), kExpress);
-    m_which->addItem(q("Windscribe (Free)"), kWindscribe);
-    m_which->addItem(q("My VPNs"), kOwn);
+    m_which->addItem(q("Windscribe"), kWindscribe);
+    m_which->addItem(q("Custom VPNs"), kOwn);
     m_which->setToolTip(q("Which VPN this page is about."));
     m_which->setAccessibleName(q("VPN"));
     top->addWidget(m_which);
@@ -185,7 +185,7 @@ VpnPage::VpnPage(Settings& s, QWidget* parent)
         QString why, notOff;
         if (c) {
             const VpnClient::State& s = c->state();
-            why = !s.installed ? QStringLiteral("%1 isn't installed on this computer.").arg(name) : !s.running ? QStringLiteral("The %1 app isn't running.").arg(name) : !s.signedIn ? q("Sign in first.") : c->isBusy() ? q("The VPN is changing right now.") : n.on ? q("Already connected.") : QString();
+            why = !s.installed ? QStringLiteral("%1 isn't installed on this computer.").arg(name) : s.starting ? QStringLiteral("%1 is starting.").arg(name) : !s.running ? QStringLiteral("The %1 app isn't running.").arg(name) : !s.signedIn ? q("Sign in first.") : c->isBusy() ? q("The VPN is changing right now.") : n.on ? q("Already connected.") : QString();
             notOff = !n.on && !c->isBusy() ? q("Not connected.") : QString();
         } else {
             why = !one ? q("Choose one in the list first.") : one->phase != Phase::Off ? q("Already connected.") : QString();
@@ -520,7 +520,7 @@ VpnPage::Now VpnPage::now() const
         n.on = s.phase == Phase::On && !s.silent;
         n.busy = c->isBusy();
         n.place = n.on && !s.hereName.isEmpty() ? s.hereName : c->placeName(s.phase == Phase::Connecting ? c->goingTo() : s.chosen);
-        n.state = !s.installed ? q("Not Installed") : !s.running ? q("Its App Isn't Running") : !s.known ? q("Checking…") : s.silent ? q("No Answer") : !s.signedIn ? q("Not Signed In") : s.phase == Phase::Connecting ? q("Connecting…") : s.phase == Phase::Disconnecting ? q("Disconnecting…")
+        n.state = !s.installed ? q("Not Installed") : s.starting ? q("Starting…") : !s.running ? q("Its App Isn't Running") : !s.known ? q("Checking…") : s.silent ? q("No Answer") : !s.signedIn ? q("Not Signed In") : s.phase == Phase::Connecting ? q("Connecting…") : s.phase == Phase::Disconnecting ? q("Disconnecting…")
                   : s.phase == Phase::Interrupted ? q("Interrupted") : n.on ? q("Protected") : q("Not Protected");
         return n;
     }
@@ -530,7 +530,7 @@ VpnPage::Now VpnPage::now() const
     n.known = !m_own->all().isEmpty();
     n.on = v && v->phase == Phase::On;
     n.busy = v && (v->phase == Phase::Connecting || v->phase == Phase::Disconnecting);
-    n.name = q("My VPNs");
+    n.name = q("Custom VPNs");
     n.place = v ? v->name : QString();
     n.state = !v ? q("Not Connected") : n.on ? q("Connected") : v->phase == Phase::Connecting ? q("Connecting…") : v->phase == Phase::Disconnecting ? q("Disconnecting…") : q("Interrupted");
     return n;

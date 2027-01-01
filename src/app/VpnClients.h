@@ -3,6 +3,7 @@
 // while its page is shown, and until a connection stands or is gone after one was asked for.
 #pragma once
 
+#include "QuietStart.h"
 #include "core/Vpn.h"
 
 #include <QElapsedTimer>
@@ -22,6 +23,7 @@ public:
         bool installed = false;              // its tool is there
         bool known = false;                  // it has answered
         bool running = true;                 // its app runs (without it the tool can't connect)
+        bool starting = false;               // ... it was started from here and hasn't answered yet
         bool signedIn = true, expired = false, signingIn = false;
         core::vpn::Phase phase = core::vpn::Phase::Off;
         QString chosen;                      // the location Connect goes to
@@ -67,7 +69,11 @@ public:
     virtual void choose(const QString& id) = 0;            // without connecting
     virtual void setLock(bool on) = 0;
     virtual void set(const QString& setting, const QString& value);
-    void startApp();                                       // and goes on with what couldn't be done without it
+    virtual QuietStart::Program program() const = 0;        // its app, and how it starts without its window
+    void startApp();                                       // in the background; then goes on with what couldn't be done without it
+    void startAndConnect();                                // ... and connects to the chosen location
+    void stopStarting() { m_start.stopWaiting(); }         // (the app itself goes on)
+    void openApp();                                        // its own window
     virtual void signIn(const QStringList& answers) = 0;   // what its tool asks for, in its order
     virtual void signOut() = 0;
     // For pictures and tests: this instead of its tool's answers; nothing is asked then.
@@ -87,6 +93,7 @@ protected:
     void question(const QStringList& args, int timeoutMs, Done done);   // likewise; it changes nothing
     void changing();                                       // before each change: questions that still wait are asked after it
     void settle(Want want);                                // after connect or disconnect: asked until it is so
+    void started(QuietStart::End end, const QString& why);
     void settled(core::vpn::Phase now);                    // each answer: is it there?
     void setError(const QString& text);
     QString said(const QString& text) const;               // what its tool wrote, after a sentence of ours; nothing: where to look
@@ -96,6 +103,7 @@ protected:
     void unanswered(const QString& text);                  // its tool was asked how it is, and didn't tell
     void answered();
     virtual void tick() { look(false); }
+    virtual void appAnswers(const QuietStart::Answer& answer) = 0;   // just started: does it answer its tool yet?
 
     State m_state;
     QList<core::vpn::Place> m_places;
@@ -110,6 +118,7 @@ protected:
     QTimer m_poll, m_soon;
     QString m_after;                                       // the location to connect to once its app runs
     int m_starts = 0;                                      // tries left until then
+    QuietStart m_start;
 
 private:
     struct Job {
@@ -137,6 +146,7 @@ public:
     QString account() const override { return QStringLiteral("https://portal.expressvpn.com"); }
     QString tool() const override { return toolPath(); }
     QString app() const override;
+    QuietStart::Program program() const override { return QuietStart::expressVpn(app()); }
     static QString toolPath();
     static void setToolPath(const QString& path);          // tests: a stand-in instead of the installed one; "-": none
 
@@ -164,6 +174,7 @@ signals:
     void speedDone();                                      // measured whole
 
 private:
+    void appAnswers(const QuietStart::Answer& answer) override;
     void ask(const QString& type, std::function<void(const QString&)> take);
     void failed(const QString& what, const QString& text, const QString& location);
     void showProtocol();
@@ -191,6 +202,7 @@ public:
     QString account() const override { return QStringLiteral("https://windscribe.com/myaccount"); }
     QString tool() const override { return toolPath(); }
     QString app() const override;
+    QuietStart::Program program() const override { return QuietStart::windscribe(app()); }
     static QString toolPath();
     static void setToolPath(const QString& path);
     static bool appRuns();                                 // asking its tool would start its app: so this is looked at first
@@ -209,5 +221,6 @@ signals:
     void codeWanted();                                     // the sign-in asks for the code of the user's other device
 
 private:
+    void appAnswers(const QuietStart::Answer& answer) override;
     QString m_to, m_city;                                  // connected to this one from here (its tool names only the city)
 };

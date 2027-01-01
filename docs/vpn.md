@@ -10,11 +10,13 @@ which one it is about:
 | Choice | What it is |
 |---|---|
 | **ExpressVPN** | The page looks and works like ExpressVPN's own app, in the colors of your theme. It needs a paid plan. |
-| **Windscribe (Free)** | The same page for a VPN with a free plan: ten countries and 10 GB each month (with a confirmed email address). |
-| **My VPNs** | Your own: WireGuard files, OpenVPN files, and the VPNs that are set up in Windows or in Linux' network settings. |
+| **Windscribe** | The same page for a VPN with a free plan: ten countries and 10 GB each month (with a confirmed email address). |
+| **Custom VPNs** | Your own: WireGuard files, OpenVPN files, and the VPNs that are set up in Windows or in Linux' network settings. |
 
 Packrat doesn't replace the VPNs' programs, it controls them: ExpressVPN, Windscribe, WireGuard and OpenVPN have to be
-installed. When one is missing, the page says so and leads to its download.
+installed. When one is missing, the page says so and leads to its download. When ExpressVPN or Windscribe isn't running,
+**Start** starts it in the background: its own window stays away, and **Account ▸ About** has a button that opens it. (On
+Linux, Windscribe's window opens as well.)
 
 ## ExpressVPN and Windscribe
 
@@ -39,6 +41,6 @@ The built-in torrent engine can be kept [on the VPN only](torrents.md#the-engine
 place. An OpenVPN file that names others (`ca ca.crt`) needs them beside it. OpenVPN reads its files from a folder of its
 own, so Packrat copies them there when you connect; a file that is there already is never changed.
 
-A VPN that is set up in Windows is in the list by itself.
+A VPN that is set up in Windows is in the list automatically.
 
 WireGuard asks for Windows' permission each time: it adds a network adapter, and that takes an administrator.

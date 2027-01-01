@@ -34,6 +34,7 @@ public:
     ~VpnPage() override;
 
     QString key() const override { return QStringLiteral("vpn"); }
+    bool leadTo(const fixes::Place& p) override;              // (FixPlaces.cpp)
     QString title() const override { return QStringLiteral("VPN"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)

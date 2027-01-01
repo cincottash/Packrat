@@ -579,7 +579,7 @@ void PhoneDocker::actContainer(const Container& c, const QString& key)
     } else if (key == QLatin1String("update")) {
         sure(askUpdate(c, h, m_d.throughTailscale()), [this, c] { m_d.updateContainer(c, told(QStringLiteral("%1 has the newest image.").arg(c.name))); });
     } else if (key == QLatin1String("policies")) {
-        emit sheetWanted(QStringLiteral("Autostart"), QStringLiteral("When does Docker start %1 by itself?").arg(c.name), QStringLiteral("policy"), c.id);
+        emit sheetWanted(QStringLiteral("Autostart"), QStringLiteral("When does Docker start %1 automatically?").arg(c.name), QStringLiteral("policy"), c.id);
     } else if (key == QLatin1String("rename")) {
         type(QStringLiteral("Rename %1").arg(c.name), QString(), c.name, QStringLiteral("Rename"), [this, c](const QString& n) {
             return n != c.name && m_d.host().container(n) ? QStringLiteral("A container has that name already.") : nameProblem(n);
@@ -620,7 +620,7 @@ void PhoneDocker::actPage(const QString& key)
         type(QStringLiteral("Download an Image"), QStringLiteral("Its name on Docker Hub or in another registry, for example jellyfin/jellyfin:latest."), QString(), QStringLiteral("Download"), imageProblem,
              [this](const QString& name) { m_d.pull(name, told(QStringLiteral("%1 is downloaded.").arg(name))); });
     } else if (key == QLatin1String("newVolume")) {
-        type(QStringLiteral("New Volume"), QStringLiteral("An empty one, for a container made by hand. A stack makes its own."), QString(), QStringLiteral("Create"), [this](const QString& n) {
+        type(QStringLiteral("New Volume"), QStringLiteral("An empty one, for a container made manually. A stack makes its own."), QString(), QStringLiteral("Create"), [this](const QString& n) {
             return m_d.host().volume(n) ? QStringLiteral("There's one with that name already.") : nameProblem(n);
         }, [this](const QString& n) { m_d.createVolume(n, told(QStringLiteral("The volume is made."))); });
     } else if (key == QLatin1String("newNetwork")) {

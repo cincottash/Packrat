@@ -318,7 +318,7 @@ CommandsCard::CommandsCard(Settings& s, QWidget* parent) : QWidget(parent), m_s(
     };
     explain(QStringLiteral("shield"), QStringLiteral("Asks first"), QStringLiteral("It changes something: it is only typed into the session, and runs when Enter is pressed."));
     legend->addSpacing(12);
-    explain(QStringLiteral("clock"), QStringLiteral("On a schedule"), QStringLiteral("The server runs it by itself, also while this PC is off."));
+    explain(QStringLiteral("clock"), QStringLiteral("On a schedule"), QStringLiteral("The server runs it automatically, also while this PC is off."));
     legend->addStretch(1);
     inset(legend);
 
@@ -711,9 +711,9 @@ void CommandsCard::bringBack()
 {
     const int n = core::commands::missingStarters(store());
     if (!n) return;
-    QString media;
+    QStringList media;
     for (const core::SshProfile& p : std::as_const(m_s.servers))
-        if (media.isEmpty() || p.name == m_s.currentServer) media = p.mediaFolder;
+        if (media.isEmpty() || p.name == m_s.currentServer) media = p.mediaPaths();
     core::commands::bringBack(&store(), media);
     m_search->clear();
     refresh();

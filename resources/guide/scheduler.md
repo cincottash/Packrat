@@ -1,4 +1,4 @@
-title: Let Your Server Work by Itself
+title: Run Jobs on Your Server Automatically
 name: Task Scheduler
 info: Jobs that the server runs at set times
 intro: Every server has a clock that starts things, called cron. Packrat shows what runs there and when, and adds jobs of your own, such as one that checks your films for damage every night.

@@ -1,5 +1,6 @@
 #include "StagingPage.h"
 
+#include "CardSnap.h"
 #include "ShowInFolder.h"
 #include "ActivityLog.h"
 #include "AppData.h"
@@ -318,7 +319,7 @@ QVariant StagingModel::data(const QModelIndex& index, int role) const
             switch (r->source) {
             case StagingRow::FromImdb: return what + QStringLiteral("Found on IMDb by the file's name. Double-click to choose another.");
             case StagingRow::FromName: return what + QStringLiteral("Read from the file's name alone, because the IMDb titles aren't downloaded. Double-click to choose another.");
-            case StagingRow::ByHand: return what + QStringLiteral("Chosen by hand. Double-click to change it.");
+            case StagingRow::ByHand: return what + QStringLiteral("Chosen manually. Double-click to change it.");
             default: return QStringLiteral("Nothing was found for this name. Double-click to choose the movie or the show.");
             }
         }
@@ -443,8 +444,7 @@ StagingPage::StagingPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     v->setSpacing(0);
     auto* columns = new QWidget;
     auto* h = new QHBoxLayout(columns);
-    h->setContentsMargins(12, 12, 12, 12);
-    h->setSpacing(12);
+    gaps::page(h);
     h->addWidget(buildLeft(), 0);
     h->addWidget(buildRight(), 1);
     auto* files = new QWidget;
@@ -538,7 +538,7 @@ QWidget* StagingPage::buildLeft()
     auto* col = new CardColumn;
     m_leftCol = new CardStack(col);
     m_leftCol->setContentsMargins(0, 0, 0, 0);
-    m_leftCol->setSpacing(12);
+    m_leftCol->setSpacing(gaps::kCards);
 
     // FOLDERS: each with its name above it and, when something is wrong with it, the reason right under it.
     QVBoxLayout* b = nullptr;
@@ -664,7 +664,7 @@ QWidget* StagingPage::buildRight()
     m_rightWidget = col;
     m_rightCol = new CardStack(col);
     m_rightCol->setContentsMargins(0, 0, 0, 0);
-    m_rightCol->setSpacing(12);
+    m_rightCol->setSpacing(gaps::kCards);
 
     QVBoxLayout* b = nullptr;
     m_rightCol->addWidget(m_filesCard = makeCard(kFiles, &b), 4);
@@ -1783,7 +1783,7 @@ void StagingPage::rowMenu(const QPoint& pos)
     m.setDefaultAction(choose);
     menus::setAvailable(choose, !m_working, busy);
     menus::setAvailable(m.addAction(QStringLiteral("Use Automatic Match"), this, [this, rows] { useAutomaticMatch(rows); }), !m_working && byHand > 0,
-                        m_working ? busy : one ? QStringLiteral("Its match wasn't chosen by hand.") : QStringLiteral("None of their matches was chosen by hand."));
+                        m_working ? busy : one ? QStringLiteral("Its match wasn't chosen manually.") : QStringLiteral("None of their matches was chosen manually."));
     m.addSeparator();
     menus::setAvailable(m.addAction(QStringLiteral("Add to Ready Folder"), this, [this, add] { addToReady(true, add); }), !m_working && !add.isEmpty() && folderTrouble().isEmpty(),
                         m_working ? busy : !folderTrouble().isEmpty() ? folderTrouble() : !there.isEmpty() ? QStringLiteral("Already in the Ready folder.")

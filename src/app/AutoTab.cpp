@@ -57,7 +57,7 @@ bool isOpen(const QComboBox* b) { return b->view()->isVisible(); }   // its list
 
 QString everyText(int minutes)
 {
-    if (minutes <= 0) return QStringLiteral("By Hand");
+    if (minutes <= 0) return QStringLiteral("Manually");
     if (minutes == 24 * 60) return QStringLiteral("Every Day");
     if (minutes == 60) return QStringLiteral("Every Hour");
     return minutes % 60 ? QStringLiteral("Every %1 Minutes").arg(minutes) : QStringLiteral("Every %1 Hours").arg(minutes / 60);
@@ -83,7 +83,7 @@ AutoTab::AutoTab(Settings& s, AutoDownloads* a, QWidget* parent) : QWidget(paren
     v->setSpacing(0);
     auto* around = new QWidget;
     auto* av = new QVBoxLayout(around);
-    av->setContentsMargins(12, 12, 12, 12);
+    gaps::page(av);
     av->addWidget(m_board);
     v->addWidget(around, 1);
     buildFeeds();
@@ -525,7 +525,7 @@ void AutoTab::tryRule()
                 row.bad = t->state == ad::Taken::Failed;
                 if (t->bytes > 0) row.bytes = t->bytes;      // the torrent's own size, not the feed's word
                 if (!t->problem.isEmpty()) row.tip = t->problem;
-                else if (v.why == ad::Why::Came) row.tip = t->rule.isEmpty() ? QStringLiteral("%1, by hand.").arg(v.text) : by ? QStringLiteral("%1, by the rule %2.").arg(v.text, by->name) : v.text;
+                else if (v.why == ad::Why::Came) row.tip = t->rule.isEmpty() ? QStringLiteral("%1, started manually.").arg(v.text) : by ? QStringLiteral("%1, by the rule %2.").arg(v.text, by->name) : v.text;
             }
             rows << row;
         }
@@ -601,7 +601,7 @@ void AutoTab::updateButtons()
     menus::setAvailable(m_turn, on || why.isEmpty(), why);
     menus::setAvailable(m_remove, r != nullptr, why);
     QString line;
-    if (!r) line = QStringLiteral("Nothing is downloaded by itself: there is no rule.");
+    if (!r) line = QStringLiteral("Nothing is downloaded automatically: there is no rule.");
     else if (!on) line = r->changed ? QStringLiteral("This rule was changed, so it is off. Nothing is downloaded before it is turned on again.") : QStringLiteral("This rule is off. Nothing is downloaded before it is turned on.");
     else {
         int waits = 0;

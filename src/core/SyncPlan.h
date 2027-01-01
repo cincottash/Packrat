@@ -71,6 +71,9 @@ struct Rules {
     Direction direction = Direction::Both;
     Deletions deletions = Deletions::Never;
     Conflict conflict = Conflict::Newer;
+    // Only what the other side doesn't have is copied. Nothing that's there on either side is ever changed, replaced or
+    // moved to the Trash, whatever else the rules say: a file that differs is listed and left alone.
+    bool newOnly = false;
     qint64 clock = 0;                           // how many seconds the server's clock is ahead of the PC's
     int pcRoot = 0;                             // the length of the PC folder's own path
     bool windows = true;                        // the PC folder is on Windows
@@ -159,7 +162,8 @@ Totals totals(const Plan& p, const Rules& r);
 
 // ---- Reasons to stop before anything runs ----
 // A side without a single file that had some after the last sync: a drive that isn't there looks like that.
-std::optional<Side> suddenlyEmpty(const Listing& pc, const Listing& server, const State& last);
+// (Where only new files are sent, an empty side they come from is no reason: somebody cleared it, and that changes nothing.)
+std::optional<Side> suddenlyEmpty(const Listing& pc, const Listing& server, const State& last, const Rules& r = {});
 // Too much for a run nobody watches: more than 20 files to the Trash, or more than a tenth of the folder. (One file
 // may go in a folder of fewer than ten.)
 inline constexpr int MostUnwatched = 20;

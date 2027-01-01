@@ -906,7 +906,7 @@ public:
         m_board->add(Kind{.id = q("home"), .name = q("Home Network"), .usual = QRect(0, 10, 6, 7), .least = QSize(4, 3), .fill = [this, later, range, lines](QVBoxLayout* l) {
             Form* f = form(l, P::Networking, {
                 {.type = Field::Lines, .key = q("LocalNetworkSubnets"), .title = q("What Counts as Home"), .note = q("One in each line. Empty: all private addresses. With 100.64.0.0/10 Tailscale counts as home."), .hint = q("192.168.1.0/24")},
-                {.type = Field::Switch, .key = q("AutoDiscovery"), .title = q("Apps Find It by Themselves"), .note = q("On the home network, without typing its address.")},
+                {.type = Field::Switch, .key = q("AutoDiscovery"), .title = q("Apps Find It Automatically"), .note = q("On the home network, without typing its address.")},
                 {.type = Field::Switch, .key = q("EnableIPv4"), .title = q("IPv4")},
                 {.type = Field::Switch, .key = q("EnableIPv6"), .title = q("IPv6")},
                 {.type = Field::Switch, .key = q("IgnoreVirtualInterfaces"), .title = q("Leave Out Virtual Networks"), .note = q("Docker's and virtual machines' own.")},
@@ -1135,7 +1135,7 @@ private:
             {.type = Field::Switch, .key = q("EnableTrickplayImageExtraction"), .title = q("Pictures Over the Time Bar"), .note = q("Made once for each video. That takes the server a while.")},
             {.type = Field::Switch, .key = q("EnableChapterImageExtraction"), .title = q("Pictures of the Chapters")},
             {.type = Field::Switch, .key = q("EnableEmbeddedTitles"), .title = q("Titles From Inside the Files"), .note = q("Instead of their names.")},
-            {.type = Field::Switch, .key = q("AutomaticallyAddToCollection"), .title = q("Make Collections by Itself"), .note = q("For movies that belong together.")},
+            {.type = Field::Switch, .key = q("AutomaticallyAddToCollection"), .title = q("Make Collections Automatically"), .note = q("For movies that belong together.")},
             {.type = Field::Switch, .key = q("Enabled"), .title = q("Shown to the Users")},
         });
         l->addSpacing(4);
@@ -1604,7 +1604,7 @@ public:
                     when << (when.isEmpty() ? one : one.left(1).toLower() + one.mid(1));
                 }
                 QList<QStandardItem*> r = List::row(t.id, t.name, {}, t.about, states, t.group);
-                r << List::cell(taskState(t, now()), t.running ? 0 : t.to.isValid() ? -t.to.toSecsSinceEpoch() : 1, t.running ? q("warn") : tone(t.ended)) << List::cell(when.isEmpty() ? q("Only by Hand") : when.join(q(", "))) << List::cell(t.running ? q("Stop") : q("Run"));
+                r << List::cell(taskState(t, now()), t.running ? 0 : t.to.isValid() ? -t.to.toSecsSinceEpoch() : 1, t.running ? q("warn") : tone(t.ended)) << List::cell(when.isEmpty() ? q("Only Manually") : when.join(q(", "))) << List::cell(t.running ? q("Stop") : q("Run"));
                 if (!t.error.isEmpty()) r.at(1)->setToolTip(t.error);
                 rows << r;
             }
@@ -1662,7 +1662,7 @@ private:
         }
         if (!t) return;
         m_triggers->addWidget(heading(q("When")));
-        if (t->triggers.isEmpty()) m_triggers->addWidget(text(q("Only by hand."), "muted"));
+        if (t->triggers.isEmpty()) m_triggers->addWidget(text(q("Only manually."), "muted"));
         for (int k = 0; k < t->triggers.size(); ++k) {
             const QJsonObject o = t->triggers.at(k).toObject();
             auto* row = new QWidget;

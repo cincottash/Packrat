@@ -9,11 +9,11 @@ A drive that is nearly full holds things nobody would miss: half downloads, samp
 from one drive of the server without losing a film. You tick what goes, read the exact list, and it moves to the Trash of its
 drive. After 7 days it can be deleted for good, by a click.
 
-Nothing is ticked beforehand. Nothing is ever deleted by itself.
+Nothing is ticked beforehand. Nothing is ever deleted automatically.
 
 ## What it knows
 
-The page starts no check by itself. It works with what the last [Media Inspection](library-check.md) of the server found.
+The page starts no check automatically. It works with what the last [Media Inspection](library-check.md) of the server found.
 Without one it says so and offers **Check Now**; a check only reads.
 
 | Recoverable space | What it is |

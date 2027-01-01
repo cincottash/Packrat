@@ -166,7 +166,7 @@ Compared compare(SshSession& s, const Job& j, Control& c)
     // Its clock was read somewhere between the two moments; only what's outside of them is a difference.
     r.rules.clock = l.clock <= 0 ? 0 : l.clock < before ? l.clock - before : l.clock > after ? l.clock - after : 0;
 
-    if (const auto empty = suddenlyEmpty(r.pc, r.server, r.last)) {
+    if (const auto empty = suddenlyEmpty(r.pc, r.server, r.last, r.rules)) {
         const bool pc = *empty == Side::Pc;
         return no(QStringLiteral("%1 is empty now, but it had %2 after the last sync. Nothing was changed. Check that its drive is %3.")
                       .arg(pc ? native(pcFolder) : QStringLiteral("%1 on %2").arg(serverFolder, j.of.server), filesWord(r.last.files.size()), pc ? QStringLiteral("connected") : QStringLiteral("mounted")) +

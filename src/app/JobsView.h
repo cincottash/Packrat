@@ -73,10 +73,12 @@ public:
     qint64 number() const { return m_job.number; }
     const core::jobs::Job& job() const { return m_job; }
     QString detail() const { return m_detail; }
+    QString fix() const { return m_fix; }
     int wantedHeight() const;
     void main();                                      // Space: pause, resume, start now or try again
     void away();                                      // Delete: stops it, or takes it out of the list
-    void open();                                      // Enter, a click: its page
+    void open();                                      // Enter, a click: its page, or where it is put right
+    void openPage();                                  // its page, also if it can be put right elsewhere
     void menu(const QPoint& at);
 
 signals:
@@ -97,6 +99,7 @@ private:
     int textRight() const;                            // where the words and the bar end
     core::jobs::Job m_job;
     QString m_detail;
+    QString m_fix;                                    // failed: the words of the link to where it is put right
     ToolIcon *m_pause, *m_close, *m_show;
     QPushButton* m_do;                                // Start Now, Try Again
     bool m_pressed = false;

@@ -45,6 +45,8 @@ public:
     explicit BackupPage(Settings& s, QWidget* parent = nullptr);
 
     QString key() const override { return QStringLiteral("backup"); }
+    bool leadTo(const fixes::Place& p) override;              // (FixPlaces.cpp)
+    QString serverInUse() const override;
     QString title() const override { return QStringLiteral("Server Config Backup"); }
     QMenu* toolsMenu() override { return m_menu; }
     QString statusText() const override;

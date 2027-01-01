@@ -29,6 +29,7 @@ public:
     ~TailscalePage() override;
 
     QString key() const override { return QStringLiteral("tailscale"); }
+    bool leadTo(const fixes::Place& p) override;              // (FixPlaces.cpp)
     QString title() const override { return QStringLiteral("Tailscale"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
@@ -66,6 +67,7 @@ protected:
 private:
     void lookHere();                                                  // `tailscale status` and this computer's own settings
     void upDown(bool up);
+    void startOrStop();                                               // Start Tailscale; while it starts: Stop Waiting
     void setPref(const QString& flag, const QString& done);           // `tailscale set <flag>`
     void fillMine();                                                  // the This Computer menu
     void showTop();
@@ -84,6 +86,8 @@ private:
     QElapsedTimer m_guideLooked;
     bool m_sample = false;
     QLabel *m_dot, *m_state, *m_me;
+    QPushButton* m_start;                                             // Start Tailscale; Stop Waiting while it starts
+    bool m_startedHere = false;
     QPushButton *m_up, *m_down, *m_site;
     QPushButton *m_exit, *m_shields;                                  // states of this computer that are easily forgotten; a click ends them
     QToolButton* m_mine;

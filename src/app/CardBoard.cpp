@@ -1,5 +1,6 @@
 #include "CardBoard.h"
 
+#include "CardSnap.h"
 #include "ScrollArea.h"
 
 #include <QFrame>
@@ -12,7 +13,7 @@ QWidget* column(CardStack** stack)
     auto* w = new CardColumn;
     *stack = new CardStack(w);
     (*stack)->setContentsMargins(0, 0, 0, 0);
-    (*stack)->setSpacing(12);
+    (*stack)->setSpacing(gaps::kCards);
     return w;
 }
 }  // namespace

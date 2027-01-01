@@ -73,7 +73,7 @@ SyncFolders::SyncFolders(Settings& s, Page* page) : m_s(s), m_page(page), m_conn
     m_pages->addWidget(m_notice);
     auto* holder = new QWidget;
     auto* h = new QVBoxLayout(holder);
-    h->setContentsMargins(12, 12, 12, 12);
+    gaps::page(h);
     m_pages->addWidget(holder);
     v->addWidget(m_pages, 1);
 
@@ -157,6 +157,15 @@ const core::SshProfile* SyncFolders::server(const SyncPair& p) const
     return nullptr;
 }
 
+fixes::Place SyncFolders::placeFor(const SyncPair& p) const
+{
+    const QString why = problem(p);
+    if (why.isEmpty()) return {};
+    const fixes::Place own = fixes::find(why);                     // (the server's Read Only switch is in the server's settings)
+    if (own && own.at != fixes::At::SyncPair) return own;
+    return {.at = fixes::At::SyncPair, .item = p.id, .text = why};
+}
+
 QString SyncFolders::problem(const SyncPair& p) const
 {
     if (m_sample) return {};                        // (its server isn't in the list)
@@ -170,7 +179,7 @@ QString SyncFolders::problem(const SyncPair& p) const
     for (const SyncPair& o : std::as_const(m_s.syncPairs)) all << o.folders();
     if (const auto o = overlap(p.folders(), all, onWindows()))
         return QStringLiteral("One of its folders is also in the pair %1 (%2), and what one of them does the other would undo.").arg(o->other, o->side == Side::Pc ? QDir::toNativeSeparators(o->folder) : o->folder);
-    if (const QString locked = ReadOnly::why(p.server); !locked.isEmpty() && p.direction != Direction::ToPc) return locked + QStringLiteral(" Only Server to PC works with it.");
+    if (const QString locked = ReadOnly::why(p.server); !locked.isEmpty() && p.direction != Direction::ToPc) return locked + QStringLiteral(" Only Get New Files From the Server works with it.");
     return {};
 }
 
@@ -183,7 +192,7 @@ void SyncFolders::addPair()
     SyncPair p;
     p.server = m_s.currentServer;
     if (!server(p)) p.server = m_s.servers.first().name;
-    if (!ReadOnly::why(p.server).isEmpty()) p.direction = Direction::ToPc;
+    syncpair::give(&p, ReadOnly::why(p.server).isEmpty() ? syncpair::How::SendNew : syncpair::How::Get);
     auto* d = new PairDialog(this, p, window());
     d->setAttribute(Qt::WA_DeleteOnClose);
     connect(d, &PairDialog::done, this, [this](SyncPair q) {
@@ -207,7 +216,7 @@ void SyncFolders::removePair(const QString& id)
 {
     const SyncPair* p = pair(id);
     if (!p) return;
-    if (!asks::sure(window(), {QStringLiteral("Remove the pair %1?").arg(p->name), QStringLiteral("Both folders and everything in them stay as they are. They just aren't kept the same any more."), QStringLiteral("Remove Pair")})) return;
+    if (!asks::sure(window(), {QStringLiteral("Remove the pair %1?").arg(p->name), QStringLiteral("Both folders and everything in them stay as they are. They just aren't synced any more."), QStringLiteral("Remove Pair")})) return;
     if (!pair(id)) return;
     stop(id);
     QFile::remove(job(*pair(id)).stateFile);
@@ -242,17 +251,17 @@ void SyncFolders::store(const SyncPair& p)
         was->differ = -1;
         was->clashes = was->gone = 0;
         m_now.remove(p.id);
-    } else if (old.direction != p.direction || old.deletions != p.deletions || old.conflict != p.conflict) {
+    } else if (old.direction != p.direction || old.deletions != p.deletions || old.conflict != p.conflict || old.newOnly != p.newOnly) {
         was->differ = -1;
         m_now[p.id].problem.clear();
     }
-    if (old.when != p.when) {
+    if (old.when != p.when || (p.when == QLatin1String("custom") && !(old.repeat.sameTimes(p.repeat) && old.repeat.chosen == p.repeat.chosen))) {
         plan(p.id);
         m_now[p.id].problem.clear();
     }
     // It runs by itself only once there was a sync by hand: said right here, not at 3:00.
     if (p.when != QLatin1String("hand") && problem(*was).isEmpty() && !syncrun::readState(job(*was)).when.isValid())
-        setProblem(p.id, QStringLiteral("Compare and sync it once by hand. After that it runs by itself, while " APP_NAME " is running."), false);
+        setProblem(p.id, QStringLiteral("Compare and sync it once manually. After that it runs automatically, while " APP_NAME " is running."), false);
     show(p.id);
     showBottom();
     for (const SyncPair& o : std::as_const(m_s.syncPairs))
@@ -341,7 +350,7 @@ void SyncFolders::showBottom()
 {
     const bool server = !m_s.servers.isEmpty() || m_sample;
     if (!m_board) {
-        const QString what = QStringLiteral("A folder on this PC and one on a server, kept the same: what is new or changed on one side is copied to the other. Compare… lists everything first, and what is replaced goes to the Trash.");
+        const QString what = QStringLiteral("New files go from a folder on this PC to one on a server. Files cleared from the PC stay on the server, unless the pair is set to keep both sides the same. Compare… lists everything first.");
         if (server) m_notice->say(QStringLiteral("No Pairs Yet"), what, {{QStringLiteral("Add Pair…"), [this] { addPair(); }, QString()}});
         else m_notice->say(QStringLiteral("No Server Yet"), what, {{QStringLiteral("Add Server…"), [this] { emit serversWanted(); }, QString()}});
     }
@@ -628,7 +637,7 @@ void SyncFolders::looked(const Task& t, const syncrun::Compared& c)
     const auto wait = [&](const QString& text, bool bad) {
         setProblem(t.id, text, bad);
         const QString job = QStringLiteral("sync/") + t.id;
-        if (bad) Jobs::it()->failed(job, text, QStringLiteral("%1 wasn't synced").arg(p->name));
+        if (bad) Jobs::it()->failed(job, text, QStringLiteral("%1 wasn't synced").arg(p->name), placeFor(*p));
         else {
             Jobs::it()->drop(job);
             if (text != before) Jobs::it()->look(m_page->key(), QStringLiteral("Sync Folders: %1 needs a look").arg(p->name), text);
@@ -652,8 +661,8 @@ void SyncFolders::looked(const Task& t, const syncrun::Compared& c)
                 all.add(r, r.action, c.rules);
                 choices.append({r, r.action});
             }
-            if (!choices.isEmpty() && !c.last.when.isValid()) wait(QStringLiteral("Compare and sync it once by hand. After that it runs by itself, while " APP_NAME " is running."), false);
-            else if (tooManyForUnwatched(all, c.plan.files)) wait(QStringLiteral("It didn't run by itself: it would move %1 to the Trash. Compare… shows which, and syncs them if that's right.").arg(files(all.trashed())), false);
+            if (!choices.isEmpty() && !c.last.when.isValid()) wait(QStringLiteral("Compare and sync it once manually. After that it runs automatically, while " APP_NAME " is running."), false);
+            else if (tooManyForUnwatched(all, c.plan.files)) wait(QStringLiteral("It didn't run automatically: it would move %1 to the Trash. Compare… shows which, and syncs them if that's right.").arg(files(all.trashed())), false);
             else if (!choices.isEmpty()) {
                 m_told.remove(t.id);
                 Task run;
@@ -695,12 +704,12 @@ void SyncFolders::ran(const Task& t, const syncrun::Report& r)
         const QString said = QStringLiteral("%1: %2").arg(p->name, text);
         const QString job = QStringLiteral("sync/") + t.id;
         if (r.stopped) Jobs::it()->drop(job);
-        else if (!r.halted.isEmpty()) Jobs::it()->failed(job, text, QStringLiteral("%1 wasn't synced completely").arg(p->name));
+        else if (!r.halted.isEmpty()) Jobs::it()->failed(job, text, QStringLiteral("%1 wasn't synced completely").arg(p->name), placeFor(*p));
         else if (failed > 0) Jobs::it()->failed(job, QStringLiteral("%1 The report on its card says why.").arg(failed == 1 ? QStringLiteral("1 file didn't work.") : QStringLiteral("%1 files didn't work.").arg(core::fmt::count(failed))),
                                                 QStringLiteral("%1 wasn't synced completely").arg(p->name));
         else Jobs::it()->done(job, text.endsWith(QLatin1Char('.')) ? text.chopped(1) : text, QStringLiteral("%1 is synced").arg(p->name));
         const auto report = [this, id = t.id] { showReport(id); };
-        if (!r.halted.isEmpty() && !t.byItself) m_page->fail(said);
+        if (!r.halted.isEmpty() && !t.byItself) m_page->failAt(said, placeFor(*p));
         else {
             m_page->log(QStringLiteral("Sync Folders, ") + said);
             if (!t.byItself) m_page->tell(said, failed > 0 || r.stopped ? QStringLiteral("warn") : QStringLiteral("ok"), QStringLiteral("Report…"), report);
@@ -785,7 +794,7 @@ void SyncFolders::plan(const QString& id)
 {
     const SyncPair* p = pair(id);
     if (!p) return;
-    const QDateTime at = syncpair::nextRun(p->when, p->ran, QDateTime::currentDateTime());
+    const QDateTime at = syncpair::nextRun(p->when, p->ran, QDateTime::currentDateTime(), p->repeat);
     if (at.isValid()) m_next[id] = at;
     else m_next.remove(id);
 }
@@ -859,7 +868,7 @@ void SyncFolders::runDue(const QDateTime& now)
         const QDateTime at = m_next.value(p.id);
         if (!at.isValid() || at > now || m_now.value(p.id).phase != Now::Idle) continue;
         p.ran = now;
-        m_next[p.id] = syncpair::nextRun(p.when, p.ran, now);
+        m_next[p.id] = syncpair::nextRun(p.when, p.ran, now, p.repeat);
         saveSoon();
         if (!problem(p).isEmpty()) continue;            // (its card says it already)
         Task t;
@@ -889,12 +898,14 @@ void SyncFolders::showSample(int window)
         return p;
     };
     const QDate today = QDate::currentDate();
+    // (Music is as most are when several PCs add to it, Audiobooks as a new pair starts.)
     SyncPair music = make("music", "Music", "E:/Media/Music", "/srv/media/Music", Direction::Both, Deletions::Never, "night");
     music.differ = 14;
     music.clashes = 2;
     music.conflict = Conflict::Ask;
     music.looked = QDateTime(today, QTime(9, 0));
-    SyncPair books = make("books", "Audiobooks", "E:/Media/Audiobooks", "/srv/media/Audiobooks", Direction::ToServer, Deletions::Trash, "hour");
+    SyncPair books = make("books", "Audiobooks", "E:/Media/Audiobooks", "/srv/media/Audiobooks", Direction::ToServer, Deletions::Never, "hour");
+    syncpair::give(&books, syncpair::How::SendNew);
     books.looked = QDateTime(today, QTime(9, 0));
     SyncPair phone = make("phone", "Phone Photos", "E:/Pictures/Phone", "/srv/media/Phone Photos", Direction::ToPc, Deletions::Never, "hand");
     phone.looked = QDateTime(today.addDays(-9), QTime(20, 15));

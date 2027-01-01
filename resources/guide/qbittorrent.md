@@ -13,7 +13,7 @@ In qBittorrent, open **Tools**, **Options**, **Web UI** and tick **Web User Inte
 Open the address and sign in. If that works, the address and the password are right.
 web: http://localhost:8080 | Open localhost:8080
 ### Connect
-In Packrat, open **Torrents** and choose **qBittorrent Web UI** as the engine. Type the same address, user name and password, and click **Connect**. Leave qBittorrent open.
+In Packrat, open **Torrents** and choose **qBittorrent Web UI** as the engine. Type the same address, user name and password, and click **Connect**. When qBittorrent isn't running, the page has a button that starts it in the background.
 open: torrents
 done: qbittorrent
 

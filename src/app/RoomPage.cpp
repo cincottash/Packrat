@@ -21,6 +21,7 @@
 #include "RoomParts.h"
 #include "RoomSample.h"
 #include "RowList.h"
+#include "ScrollArea.h"
 #include "Settings.h"
 #include "SpaceLists.h"
 #include "Themes.h"
@@ -110,7 +111,7 @@ RoomPage::RoomPage(Settings& s, LibraryCheckPage* checks, QWidget* parent) : Pag
     v->setSpacing(0);
     auto* body = new QWidget;
     auto* b = new QVBoxLayout(body);
-    b->setContentsMargins(12, 12, 12, 12);
+    b->setContentsMargins(gaps::kCards, gaps::kCards, gaps::kCards, gaps::kCards);
     b->setSpacing(0);
     v->addWidget(body, 1);
     m_notice = new Notice;
@@ -118,12 +119,13 @@ RoomPage::RoomPage(Settings& s, LibraryCheckPage* checks, QWidget* parent) : Pag
     m_content = new QWidget;
     auto* c = new QVBoxLayout(m_content);
     c->setContentsMargins(0, 0, 0, 0);
-    c->setSpacing(10);
+    c->setSpacing(gaps::kCards);
     b->addWidget(m_content, 1);
     makeTop();
     c->addWidget(m_top);
     makeBoard();
     c->addWidget(m_board, 1);
+    LineUp::with(this, {m_top});
 
     m_bottomBar = new QFrame;
     m_bottomBar->setObjectName(q("bottomBar"));
@@ -305,8 +307,8 @@ void RoomPage::showTop()
     m_left->setVisible(all > 0);                              // empty it would keep its gap, and the sum would stand off the edge
     QList<RoomBar::Part> parts;
     for (const Kind k : kinds())
-        if (of.value(int(k))) parts << RoomBar::Part{shortTitle(k), q("%1: %2").arg(core::room::title(k), fmt::size(of.value(int(k)))), of.value(int(k))};
-    m_bar->show(parts, can);
+        if (of.value(int(k))) parts << RoomBar::Part{shortTitle(k), core::room::title(k), q("%1: %2").arg(core::room::title(k), fmt::size(of.value(int(k)))), of.value(int(k))};
+    m_bar->show(parts, can, can ? q("Nothing is ticked yet") : QString());
 
     const QSignalBlocker quiet(m_server);
     QStringList now, then;
@@ -361,7 +363,7 @@ void RoomPage::makeFrom(QVBoxLayout* b)
         auto* r = new KindRow(iconOf(k), core::room::title(k));
         m_kinds.insert(int(k), r);
         connect(r, &QAbstractButton::clicked, this, [this, k] { openKind(k); });
-        h->addWidget(r, 1, Qt::AlignTop);
+        h->addWidget(r, 1);
     }
     b->addWidget(dash::scrolled(rows), 1);
 }
@@ -384,7 +386,7 @@ void RoomPage::makeList(QVBoxLayout* b)
     m_model->setHeaderData(Size, Qt::Horizontal, int(Qt::AlignRight | Qt::AlignVCenter), Qt::TextAlignmentRole);
     ListColumns c;
     c.key = q("room_list");
-    c.widths = {38, 262, 116, 200, 86};
+    c.widths = {38, 262, 116, 330, 86};
     c.least = {0, 150, 0, 110, 0};
     c.fill = Name;
     c.fillMin = 190;
@@ -442,10 +444,10 @@ void RoomPage::makeTrash(QVBoxLayout* b)
     words->setSpacing(3);
     words->addWidget(m_trashText);
     words->addWidget(m_trashMore);
-    words->addStretch(1);
     h->addLayout(words, 1);
     h->addWidget(m_back, 0, Qt::AlignVCenter);
     h->addWidget(m_emptyButton, 0, Qt::AlignVCenter);
+    b->addStretch(1);
     b->addLayout(h);
     b->addStretch(1);
     connect(m_emptyButton, &QPushButton::clicked, this, &RoomPage::emptyDue);
@@ -713,7 +715,7 @@ void RoomPage::showList()
     const bool looked = m_run->isSample() || m_run->lookedAt().isValid();
     const QString none = any && !m_filter->rowCount() ? q("Nothing Found\nNo name here has “%1” in it.").arg(m_search->text().trimmed())
                          : !looked                    ? q("Looking at the Files\nHow large they are now, and whether something works on them.")
-                         : m_kind == Kind::LeftOver   ? q("Nothing Is Left Over\nNo half downloads, samples or empty films on this drive.")
+                         : m_kind == Kind::LeftOver   ? q("Nothing Is Left Over\nThe last Media Inspection found no half downloads, samples or empty films on this drive.")
                                                       : q("No Film Is There Twice\nThe last Media Inspection found one copy of each on this drive.");
     m_empty->show(none, !m_filter->rowCount());
 }
@@ -733,9 +735,9 @@ void RoomPage::showTrash()
         more = due.isEmpty() ? q("From %1 on they can be deleted for good. Before that they can be put back.").arg(day(first, today)) : q("%1 more, %2, can go from %3 on.").arg(files(filesOf(rest)), fmt::size(sizeOf(rest)), day(first, today));
         if (due.isEmpty() && filesOf(rest) == 1) more = q("From %1 on it can be deleted for good. Before that it can be put back.").arg(day(first, today));
     } else if (all.isEmpty()) {
-        more = q("What goes from here waits in the Trash of its drive for %1 days. Then it can be deleted for good here; nothing is by itself.").arg(kDays);
+        more = q("What goes from here waits in the Trash of its drive for %1 days. Then it can be deleted for good here. Nothing is deleted automatically.").arg(kDays);
     } else {
-        more = q("They have been in the Trash for %1 days. Nothing is deleted by itself.").arg(kDays);
+        more = q("They have been in the Trash for %1 days. Nothing is deleted automatically.").arg(kDays);
     }
     m_trashMore->setText(more);
     const QString busy = m_run->isSample() ? QString() : m_run->whyNot();
@@ -860,7 +862,7 @@ void RoomPage::freeUp()
         w.ok = q("Move %1 to Trash").arg(fmt::countOf(n, q("File"), q("Files")));
         w.text = n == 1 ? q("This is everything that will happen. 1 file, %1, goes to the Trash of %2 on %3.").arg(fmt::size(plan.size()), drive, plan.server)
                         : q("This is everything that will happen. %1, %2, go to the Trash of %3 on %4.").arg(files(n), fmt::size(plan.size()), drive, plan.server);
-        w.lines << q("There is more room only when the Trash is emptied. From %1 on that can be done on this page; nothing is deleted by itself. Until then everything can be put back.").arg(day(m_run->now().date().addDays(kDays), m_run->now().date()));
+        w.lines << q("There is more room only when the Trash is emptied. From %1 on that can be done on this page; nothing is deleted automatically. Until then everything can be put back.").arg(day(m_run->now().date().addDays(kDays), m_run->now().date()));
         if (!names.isEmpty()) w.lines << (names.size() == 1 ? q("One stays where it is. %1").arg(names.first()) : q("%1 stay where they are. The first is %2").arg(files(int(names.size())), names.first()));
         w.warn += m_run->blind();
         auto* d = new ExactList(w, groups, m_s, this);
@@ -958,7 +960,7 @@ void RoomPage::putBack()
     w.title = n == 1 ? q("Put 1 File Back?") : q("Put %1 Files Back?").arg(fmt::count(n));
     w.ok = q("Put %1 Back").arg(fmt::countOf(n, q("File"), q("Files")));
     w.text = q("Everything this page moved to the Trash on %1 goes back to where it was: %2, %3.").arg(m_run->input().server, files(n), fmt::size(sizeOf(l)));
-    w.lines << q("Single files can be put back in the Trash on the Files page.");
+    w.lines << q("To put back only some of them, open the Trash on the Files page.");
     w.harm = false;
     auto* d = new ExactList(w, roomparts::byDay(l, m_run->now().date()), m_s, this);
     connect(d, &QDialog::accepted, this, [this, l] {
@@ -966,7 +968,7 @@ void RoomPage::putBack()
         m_undo.reset();
         m_run->putBack(l, [this](const RoomRunner::Outcome& o) {
             Jobs::it()->drop(q("room/") + m_checks->checker()->server());
-            told(o, o.files() == 1 ? q("1 file is back where it was. The next Media Inspection finds it.") : q("%1 are back where they were. The next Media Inspection finds them.").arg(files(o.files())), q("Some Files Are Still in the Trash"));
+            told(o, o.files() == 1 ? q("1 file is back where it was.%1").arg(o.listed ? QString() : q(" The next Media Inspection finds it.")) : q("%1 are back where they were.%2").arg(files(o.files()), o.listed ? QString() : q(" The next Media Inspection finds them.")), q("Some Files Are Still in the Trash"));
         });
     });
     d->open();

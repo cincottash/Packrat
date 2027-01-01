@@ -393,8 +393,8 @@ Host parseHost(const QByteArray& output, const QString& server)
     if (!lacks.isEmpty()) {
         h.problem = QStringLiteral("%1 lacks %2, which Packrat needs to convert something there.").arg(server, lacks.join(q(" and ")));
     } else if (h.tool.kind == Tool::None) {
-        h.problem = tools.isEmpty() ? QStringLiteral("%1 has no ffmpeg, the program that converts films. Jellyfin brings its own along, but it wasn't found there either. Packrat doesn't install anything by itself.").arg(server)
-                                    : QStringLiteral("The ffmpeg on %1 can't make H.264, the kind of video that every device plays. Another one is needed, and Packrat doesn't install anything by itself.").arg(server);
+        h.problem = tools.isEmpty() ? QStringLiteral("%1 has no ffmpeg, the program that converts films. Jellyfin brings its own along, but it wasn't found there either. Packrat doesn't install anything automatically.").arg(server)
+                                    : QStringLiteral("The ffmpeg on %1 can't make H.264, the kind of video that every device plays. Another one is needed, and Packrat doesn't install anything automatically.").arg(server);
         const QString p = h.packages;
         if (tools.isEmpty())
             h.advice = p == QLatin1String("apt-get") ? q("sudo apt install ffmpeg") : p == QLatin1String("dnf") ? q("sudo dnf install ffmpeg") : p == QLatin1String("pacman") ? q("sudo pacman -S ffmpeg")

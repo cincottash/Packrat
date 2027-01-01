@@ -291,7 +291,7 @@ WayStep::WayStep(int step, const QString& icon, const QString& name, const QStri
     m_title = new QLabel(name);
     m_title->setFont(strong(m_title->font()));
     m_box = new QComboBox;
-    m_box->addItems({QStringLiteral("By Hand"), QStringLiteral("By Itself")});
+    m_box->addItems({QStringLiteral("Manually"), QStringLiteral("Automatically")});
     m_box->setAccessibleName(name);
     h->addWidget(m_picture);
     h->addWidget(m_title, 1);
@@ -448,7 +448,7 @@ WayView::WayView(Settings& s, StagingPage* page, WayRunner* runner) : m_s(s), m_
     v->setSpacing(0);
     auto* holder = new QWidget;
     auto* h = new QHBoxLayout(holder);
-    h->setContentsMargins(12, 12, 12, 12);
+    gaps::page(h);
     m_board = new CardBoard(s, QStringLiteral("staging_way"));
     h->addWidget(m_board);
     v->addWidget(holder, 1);
@@ -497,7 +497,7 @@ void WayView::buildFiles()
     m_show->addItem(QStringLiteral("Left Out"), QStringLiteral("out"));
     m_show->addItem(QStringLiteral("Here Before"), QStringLiteral("before"));
     m_show->setItemData(0, QStringLiteral("What needs a look, what is on its way, and what arrived today."), Qt::ToolTipRole);
-    m_show->setItemData(5, QStringLiteral("What lay in the staging folder before this was used. None of it moves by itself."), Qt::ToolTipRole);
+    m_show->setItemData(5, QStringLiteral("What lay in the staging folder before this was used. None of it moves automatically."), Qt::ToolTipRole);
     m_show->setCurrentIndex(qMax(0, m_show->findData(m_s.wayShow)));
     m_filesNote = beside(title, {m_showName, m_show});
     connect(m_board->cards(), &Cards::toggled, this, [this](const QString& card, bool open) {
@@ -772,7 +772,7 @@ void WayView::fillSteps()
     }
     m_row->again();
     m_stepsNote->setText(book.paused()                          ? QStringLiteral("Paused: nothing is started until Resume.")
-                         : book.anyByItself()                   ? QStringLiteral("Each step goes by itself or waits for a click.")
+                         : book.anyByItself()                   ? QStringLiteral("Each step goes automatically or waits for a click.")
                          : book.explained(0) || book.explained(1) || book.explained(2) || book.explained(3) ? QStringLiteral("Every step waits for a click.")
                                                                 : QStringLiteral("This is how it starts: every step waits for a click."));
 }
@@ -869,9 +869,9 @@ void WayView::fillFiles()
     else if (what == QLatin1String("out")) nothing = QStringLiteral("Nothing Is Left Out\nLeave Out takes a file off this way. It isn't deleted, and Put Back brings it back.");
     else if (what == QLatin1String("before")) nothing = QStringLiteral("Nothing From Before\nWhat lay in the staging folder before the first look is listed here.");
     else if (m_page->stagingFolder().isEmpty()) nothing = QStringLiteral("No Staging Folder Yet\nChoose one on the tab Files: new downloads are found there.");
-    else if (m_way->folderAway()) nothing = QStringLiteral("The Folder Can't Be Reached\n%1 isn't there right now. It is looked for again by itself.").arg(core::fmt::breakable(folder));
-    else nothing = QStringLiteral("Nothing on Its Way\n%1").arg(book.byItself(way::Downloaded) ? QStringLiteral("New files in %1 appear here by themselves.").arg(core::fmt::breakable(folder))
-                                                                                             : QStringLiteral("Refresh looks for new files in %1. With Downloaded set to By Itself they appear here on their own.").arg(core::fmt::breakable(folder)));
+    else if (m_way->folderAway()) nothing = QStringLiteral("The Folder Can't Be Reached\n%1 isn't there right now. It is looked for again automatically.").arg(core::fmt::breakable(folder));
+    else nothing = QStringLiteral("Nothing on Its Way\n%1").arg(book.byItself(way::Downloaded) ? QStringLiteral("New files in %1 appear here automatically.").arg(core::fmt::breakable(folder))
+                                                                                             : QStringLiteral("Refresh looks for new files in %1. With Downloaded set to Automatically they appear here on their own.").arg(core::fmt::breakable(folder)));
     m_empty->show(nothing, rows.isEmpty());
 }
 
@@ -1121,7 +1121,7 @@ void WayView::run(Act a)
     case Method: emit m_page->pageWanted(QStringLiteral("transfer/send")); return;
     case Back:
         if (keys.size() > 5 && book.find(keys.first())->before) {
-            if (!asks::sure(window(), {QStringLiteral("Put %1 on their way?").arg(files(keys.size())), QStringLiteral("They go through the four steps as new files do: what goes by itself is done with them too. The downloads themselves stay as they are."),
+            if (!asks::sure(window(), {QStringLiteral("Put %1 on their way?").arg(files(keys.size())), QStringLiteral("They go through the four steps as new files do: what goes automatically is done with them too. The downloads themselves stay as they are."),
                                        QStringLiteral("Put on Their Way"), false, QStringLiteral("Put on Their Way")})) return;
         }
         putBack(keys);
@@ -1196,8 +1196,8 @@ void WayView::putAllOnTheirWay()
         if (f->before) keys << f->key;
     if (keys.isEmpty()) return;
     const bool one = keys.size() == 1;
-    const QString more = m_way->book().anyByItself() ? QStringLiteral("What goes by itself is done with %1 too, one after another. Show Them lists them first, to choose some only. The downloads themselves stay as they are.").arg(one ? QStringLiteral("it") : QStringLiteral("them"))
-                                                     : QStringLiteral("Every step waits for a click, so nothing happens by itself. The downloads themselves stay as they are.");
+    const QString more = m_way->book().anyByItself() ? QStringLiteral("What goes automatically is done with %1 too, one after another. Show Them lists them first, to choose some only. The downloads themselves stay as they are.").arg(one ? QStringLiteral("it") : QStringLiteral("them"))
+                                                     : QStringLiteral("Every step waits for a click, so nothing happens automatically. The downloads themselves stay as they are.");
     if (!asks::sure(window(), {QStringLiteral("Put %1 on %2 way?").arg(files(keys.size()), one ? QStringLiteral("its") : QStringLiteral("their")), more, one ? QStringLiteral("Put on Its Way") : QStringLiteral("Put on Their Way"), false,
                                one ? QStringLiteral("Put on Its Way") : QStringLiteral("Put on Their Way")})) return;
     putBack(keys);
@@ -1375,7 +1375,7 @@ bool WayView::explain(int step)
     asks::Sure s;
     switch (step) {
     case way::Downloaded: {
-        s.title = QStringLiteral("Downloaded by Itself");
+        s.title = QStringLiteral("Downloaded Automatically");
         s.text = QStringLiteral("Let " APP_NAME " watch the staging folder?");
         s.more = QStringLiteral("New files in %1 are put on this list once they are completely downloaded. The downloads themselves are never renamed, moved or deleted, so they go on seeding.").arg(core::fmt::breakable(native(m_page->stagingFolder())));
         const int before = book.counts(m_way->now()).before;
@@ -1384,25 +1384,25 @@ bool WayView::explain(int step)
         break;
     }
     case way::Named:
-        s.title = QStringLiteral("Named by Itself");
+        s.title = QStringLiteral("Named Automatically");
         s.text = QStringLiteral("Let " APP_NAME " give names without asking?");
         s.more = QStringLiteral("A file that can only be one film or episode gets its name in the ready folder %1, as Add to Ready Folder does it. If two fit or none does, the file waits for a look. The downloads themselves stay as they are.").arg(core::fmt::breakable(native(m_page->readyFolder())));
-        s.yes = QStringLiteral("Name by Itself");
+        s.yes = QStringLiteral("Name Automatically");
         break;
     case way::Sent:
-        s.title = QStringLiteral("Sent by Itself");
+        s.title = QStringLiteral("Sent Automatically");
         s.text = QStringLiteral("Let " APP_NAME " send files to %1 without asking?").arg(server);
         s.more = QStringLiteral("Every file that has its name is copied%1, one after another%2. Nothing on %3 is ever replaced or deleted: if another file of the same name is there, this one stops and waits for a look.")
                      .arg(goal.root.isEmpty() ? QString() : QStringLiteral(" to ") + core::fmt::breakable(goal.folder ? native(goal.root) : goal.root),
                           book.hours().isEmpty() ? QString() : QStringLiteral(", ") + lowered(core::jobs::quietText(book.hours())), server);
         if (goal.takeOut) s.more += QStringLiteral(" Take Sent Files Out of the Folder is on: what was sent is then taken out of the ready folder on this PC.");
-        s.yes = QStringLiteral("Send by Itself");
+        s.yes = QStringLiteral("Send Automatically");
         break;
     default:
-        s.title = QStringLiteral("Seen by Jellyfin by Itself");
+        s.title = QStringLiteral("Seen by Jellyfin Automatically");
         s.text = QStringLiteral("Let " APP_NAME " ask Jellyfin without a click?");
         s.more = QStringLiteral("When files were sent, Jellyfin is asked once to look for new files in their library, and then whether it shows them. Nothing in Jellyfin is changed or removed.");
-        s.yes = QStringLiteral("Ask by Itself");
+        s.yes = QStringLiteral("Ask Automatically");
         break;
     }
     if (n > 0) s.more += n == 1 ? QStringLiteral("\n\n1 file on the list waits for this and goes on at once.") : QStringLiteral("\n\n%1 files on the list wait for this and go on at once.").arg(count(n));

@@ -18,7 +18,7 @@ keep seeding.
 
 The original files are never renamed or moved.
 
-The page's second tab, [On the Way to Jellyfin](on-the-way.md), does all of this by itself if you want it to.
+The page's second tab, [On the Way to Jellyfin](on-the-way.md), does all of this automatically if you want it to.
 
 ## Transfer
 
@@ -29,9 +29,9 @@ The page has two tabs: **Send Files**, described here, and [Sync Folders](#sync-
 Transfer sends the Ready folder to a [saved server](server.md) (rsync through WSL, or SFTP) or to a folder such as a
 mounted share. **Preview** shows what would be sent.
 
-**Folder on the Server** is the one that holds your `Movies` and `TV` folders. Left empty, it is the media folder from the
-server's settings, or the folder above it when that is the `Movies` folder itself. The line under it says where films and
-shows land.
+**Folder on the Server** is the one that holds your `Movies` and `TV` folders. Left empty, it is the folder around
+the server's [media folders](server.md#media-folders) `Movies` and `TV` (the drive that has both, if there are several), or the
+media folder itself when that one holds everything. The line under it says where films and shows land.
 
 What was sent is remembered: Transfer doesn't count it again, and Staging shows it as **Sent** when it has left the Ready
 folder. **Media Info…** there shows what is inside a film (see [Media Info](server.md#media-info)). **Send Again** in the right-click menu makes a file count as new.
@@ -54,17 +54,30 @@ Setting up [key sign-in](server.md#adding-a-server) also gives WSL a copy of the
 
 ## Sync Folders
 
-![Sync Folders: three pairs of folders, each on a card with its direction, its rules and when it runs](../.github/readme/sync.png)
+![Sync Folders: three pairs of folders, each on a card with what it does in words and when it runs](../.github/readme/sync.png)
 
-Sync Folders keeps a folder on this PC and one on a server the same, in both directions or one way. Each pair has a card
-with its folders and its rules:
+Sync Folders copies between a folder on this PC and one on a server. Each pair has a card with its folders and with what it
+does, in words. **How to Sync** has four choices:
 
-| Rule | Choices |
+| How to Sync | What it does |
 |---|---|
-| **Direction** | **Both Ways**, **PC to Server** or **Server to PC** |
-| **Deletions** | **Never Delete** (at first) or **Move to Trash on the Other Side** |
-| **Changed on Both Sides** | **Keep the Newer** (at first), **Ask Me** or **Keep Both**: the older one gets its date in its name |
-| **When** | **By Hand**, or by itself from every 15 minutes to every Sunday, while Packrat is running |
+| **Send New Files Only** (a new pair starts with it) | Sends what the server doesn't have yet. Nothing is ever changed, replaced or deleted on either side, and files cleared from the PC stay on the server. |
+| **Send New and Changed Files** | Also replaces a file on the server when the one on the PC is newer. The older one goes to the server's Trash. |
+| **Get New Files From the Server** | The other direction: the PC receives new and changed files, also those cleared from it, and the server stays as it is. |
+| **Keep Both Sides the Same** | New and changed files go both ways. |
+
+With **Send New Files Only**, a file that has the same name on both sides but different content is listed by **Compare…**
+under **Same Name, Different Content** and left alone. An empty folder on the PC is fine, too: then there is nothing to send.
+
+The other three have two more settings:
+
+- **Move Deleted Files to the Trash on the Other Side** is off at first: a file that was deleted on one side stays on the
+  other, or is copied again when it's missing on the side that receives.
+- **Changed on Both Sides** is **Keep the Newer** (at first), **Ask Me** or **Keep Both**: the older one gets its date in its name.
+
+**When** is **Manually**, or automatically from every 15 minutes to every Sunday, or a
+[custom schedule](library-check.md#a-custom-schedule), while Packrat is running. Pairs made before there were these four
+choices do exactly what they did, under the name that fits.
 
 **Compare…** lists every difference before anything runs: what is new, changed or deleted, and on which side. Each file has
 an arrow for where it goes, and a click changes it. Nothing that deletes is ticked beforehand. **Compare All…** does it for
@@ -80,7 +93,7 @@ So that no file is lost:
 - A file is copied under another name, checked, given its date, and only then takes its place. A copy that was cut off is
   carried on with by the next sync.
 - Nothing runs when a folder can't be reached, its drive isn't mounted, or it is empty although it had files last time.
-- A run by itself that would move more than 20 files or a tenth of the folder to the Trash stops and asks on the page.
+- A run that starts automatically and would move more than 20 files or a tenth of the folder to the Trash stops and asks on the page.
 - A file that changes while it is copied waits for the next sync.
 - One way never changes the side the files come from, and never replaces a file that was changed on the other side.
 
@@ -88,4 +101,4 @@ Left alone and named in the list are links, names that Windows can't have, names
 paths of more than 260 letters, and files that are still being downloaded. `Thumbs.db`, `desktop.ini`, `.DS_Store` and
 unfinished downloads are skipped. Empty folders aren't copied.
 
-With a server that is Read Only, only **Server to PC** works.
+With a server that is Read Only, only **Get New Files From the Server** works.

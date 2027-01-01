@@ -4,6 +4,7 @@
 #include "FileDialogs.h"
 #include "FilesChrome.h"
 #include "Net.h"
+#include "MediaFoldersBox.h"
 #include "MenuHelp.h"
 #include "NewKey.h"
 #include "PathField.h"
@@ -99,10 +100,17 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     m_secret = new QLineEdit;
     m_secret->setEchoMode(QLineEdit::Password);
     m_secretLabel = new QLabel;
-    m_media = new QLineEdit(p.mediaFolder);
-    m_media->setPlaceholderText(QStringLiteral("/srv/media"));
-    m_media->setToolTip(QStringLiteral("The folder Jellyfin's libraries are in. The Files page opens there, and Transfer "
-                                       "sends there."));
+    QList<core::MediaFolder> media = p.media();
+    if (media.size() == 1 && media.first().holds.isEmpty()) media.first().holds = core::mediafolders::guessHolds(media.first().path);   // (from before there were several)
+    m_media = new MediaFoldersBox(media);
+    m_media->server = [this] { return profile(); };
+    m_media->secret = [this] { return m_secret->isEnabled() ? m_secret->text() : QString(); };
+    m_media->set = [this](const core::SshProfile& now) {   // a key was set up while it connected
+        m_auth->setCurrentIndex(m_auth->findData(now.auth));
+        m_key->setText(QDir::toNativeSeparators(now.keyFile));
+        m_wslKey = now.wslKey;
+    };
+    connect(m_media, &MediaFoldersBox::changed, this, [this] { m_error->hide(); });
     form->setLabelAlignment(Qt::AlignLeft | Qt::AlignTop);
     form->setVerticalSpacing(8);
     const auto label = [](const QString& text) {   // in line with the text of a field, also when a line comes in under it
@@ -123,8 +131,15 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     form->addRow(QString(), setupRow);
     m_secretLabel->setFixedHeight(QLineEdit().sizeHint().height());
     form->addRow(m_secretLabel, m_secret);
-    form->addRow(label(QStringLiteral("Media Folder")), withError(m_media, m_media));
-    v->addLayout(form);
+    // The server at the left, its media folders at the right: one below the other they'd be taller than many a screen.
+    auto* both = new QHBoxLayout;
+    both->setSpacing(24);
+    auto* left = new QVBoxLayout;
+    left->addLayout(form);
+    left->addStretch();
+    both->addLayout(left, 10);
+    both->addWidget(m_media, 9);
+    v->addLayout(both, 1);
     m_error = new QLabel;
     m_error->setProperty("tone", QStringLiteral("err"));
     m_error->setWordWrap(true);
@@ -176,7 +191,14 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     if (!p.name.isEmpty() && !secrets::load(serverSecretName(p)).isEmpty()) m_secret->setPlaceholderText(QStringLiteral("Saved: Type to Change"));
     updateAuth();
     showLock();
-    resize(520, sizeHint().height());
+    resize(qMax(900, sizeHint().width()), sizeHint().height());
+}
+
+void ServerDialog::showEvent(QShowEvent* e)
+{
+    QDialog::showEvent(e);
+    // A page is connected there now: then it is looked at too. Otherwise only when it is asked for.
+    if (!e->spontaneous() && SshConnection::isAnyOpen(profile())) QTimer::singleShot(0, m_media, [this] { m_media->look(false); });
 }
 
 void ServerDialog::lockMoved(bool on)
@@ -243,6 +265,31 @@ void ServerDialog::refuse(QLineEdit* field, const QString& why)
     field->selectAll();
 }
 
+void ServerDialog::showField(fixes::At field)
+{
+    using fixes::At;
+    const bool key = m_auth->currentData().toString() == QLatin1String("key");
+    QWidget* w = nullptr;
+    switch (field) {
+    case At::ServerAddress: w = m_host->text().trimmed().isEmpty() && !m_tailscale->text().trimmed().isEmpty() ? m_tailscale : m_host; break;
+    case At::ServerPort: w = m_port; break;
+    case At::ServerUser: w = m_user; break;
+    case At::ServerSecret: w = m_secret->isEnabled() ? static_cast<QWidget*>(m_secret) : m_auth; break;
+    case At::ServerKey: w = key ? static_cast<QWidget*>(m_key) : m_auth; break;
+    case At::ServerMediaFolder: w = m_media->addButton(); break;
+    case At::ServerReadOnly: w = m_readOnly; break;
+    default: return;
+    }
+    fixes::focus(w);
+}
+
+bool ServerDialog::leadTo(const fixes::Place& p)
+{
+    if (!fixes::isServers(p.at)) return false;
+    showField(p.at);
+    return true;
+}
+
 void ServerDialog::updateAuth()
 {
     allRight();
@@ -292,6 +339,7 @@ void ServerDialog::setUpKey()
             d->updateKeyNote();
             d->m_error->setText(r.error);
             d->m_error->show();
+            d->showField(fixes::find(r.error).at);
             return;
         }
         d->m_auth->setCurrentIndex(d->m_auth->findData(QStringLiteral("key")));
@@ -447,7 +495,7 @@ core::SshProfile ServerDialog::profile() const
     p.user = m_user->text().trimmed();
     p.auth = m_auth->currentData().toString();
     p.keyFile = QDir::fromNativeSeparators(m_key->text().trimmed());
-    p.mediaFolder = m_media->text().trimmed();
+    p.setMedia(m_media->folders());
     p.wslKey = m_wslKey;
     p.readOnly = m_readOnly->isChecked();
     p.takeApart();
@@ -511,8 +559,11 @@ void ServerDialog::accept()
     if (p.user.contains(QRegularExpression(QStringLiteral("[\\s@:]")))) return refuse(m_user, QStringLiteral("A user name has no blanks, no @ and no colon in it."));
     if (p.auth == QLatin1String("key") && !p.keyFile.isEmpty() && !QFileInfo(p.keyFile).isFile())
         return refuse(m_key, QStringLiteral("There is no such file on this PC. Choose the key, or leave the field empty for the usual one."));
-    if (!p.mediaFolder.isEmpty() && !p.mediaFolder.startsWith(QLatin1Char('/')) && !p.mediaFolder.startsWith(QLatin1Char('~')))
-        return refuse(m_media, QStringLiteral("The media folder is a path on the server, starting with /."));
+    if (const QString no = m_media->problem(); !no.isEmpty()) {
+        m_error->setText(no);
+        m_error->show();
+        return;
+    }
     QDialog::accept();
 }
 
@@ -585,7 +636,7 @@ void storeServer(QList<core::SshProfile>& servers, const core::SshProfile& p)
 }
 
 void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* parent, std::function<void(bool, QString)> done,
-                   std::function<void(const core::SshProfile&)> updated, bool whileShown)
+                   std::function<void(const core::SshProfile&)> updated, bool whileShown, const QString& typed)
 {
     struct Try {
         // typed: the secret was typed now, not taken from the password store; keep: into the store once it has worked
@@ -674,5 +725,5 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
             });
         }
     };
-    Try::go(conn, p, parent, done, updated, whileShown, serverSecret(p), false, 0);
+    Try::go(conn, p, parent, done, updated, whileShown, typed.isEmpty() ? serverSecret(p) : typed, false, 0, !typed.isEmpty());
 }

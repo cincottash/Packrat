@@ -17,7 +17,7 @@ important: Do this only for Jellyfin's web page. For files, the console and Pack
 Sign in at duckdns.org, type a name and click **add domain**. Yours is then name.duckdns.org.
 web: https://www.duckdns.org | Open DuckDNS
 ### Keep the name pointing home
-Your home's address on the internet changes now and then. Under **Network**, type the name and the token from duckdns.org into the DuckDNS card and update it. A DuckDNS container on the server can do it by itself.
+Your home's address on the internet changes now and then. Under **Network**, type the name and the token from duckdns.org into the DuckDNS card and update it. A DuckDNS container on the server can do it automatically.
 important: The token is a password. Whoever has it can point your name somewhere else. Don't show it in a screenshot.
 open: network
 ### Let the router through

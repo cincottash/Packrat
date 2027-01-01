@@ -10,7 +10,7 @@ for: pc
 
 ## Steps
 ### Choose the VPN
-Open **VPN** and pick one at the top: **ExpressVPN**, **Windscribe (Free)** or **My VPNs**.
+Open **VPN** and pick one at the top: **ExpressVPN**, **Windscribe** or **Custom VPNs**.
 open: vpn
 ### Sign in
 Open **Account** at the page's left. ExpressVPN takes your activation code, or your email and password; Windscribe your user name and password. A free Windscribe account is made with **Create a Free Account**.
@@ -20,12 +20,12 @@ Click the big round button. It turns green once the connection stands. **Locatio
 note: One VPN at a time: if another one is on, Packrat asks before it switches.
 
 ## A VPN of Your Own
-**Add a VPN** takes a WireGuard or OpenVPN file, as most VPN services and routers make them. It's then under **My VPNs**, together with the VPNs that are set up in Windows.
+**Add a VPN** takes a WireGuard or OpenVPN file, as most VPN services and routers make them. It's then under **Custom VPNs**, together with the VPNs that are set up in Windows.
 tip: An OpenVPN file may name others, such as ca.crt. Keep them in the same folder: Packrat hands them over together.
 
 ## If It Doesn't Work
 ### It says the app isn't running
-ExpressVPN and Windscribe connect only while their app is open. Click **Start** under the round button. For ExpressVPN, **Settings** has a card named **Without Its App** that lets it do without.
+ExpressVPN and Windscribe connect only while their app is open. Click **Start** under the round button: the app starts in the background, and Packrat's page is all you see of it. **About** has a button that opens its own window. For ExpressVPN, **Settings** has a card named **Without Its App** that lets it do without.
 ### Two VPNs are on
 That often leaves a computer without internet. The top of the page names the second one, with a button that disconnects it.
 ### It says No Answer

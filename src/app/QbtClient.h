@@ -17,6 +17,9 @@ public:
     void setServer(const QString& url, const QString& user, const QString& password);
     QString version() const { return m_version; }
     bool signedIn() const { return m_signedIn; }
+    bool unreachable() const { return m_unreachable; }        // the last answer was none: nothing listens at the address
+    void answers(std::function<void(bool there)> done);       // does a Web UI answer there? Without signing in
+    static bool isHere(const QString& url);                   // the address is this computer's
 
     QString name() const override { return QStringLiteral("qBittorrent %1").arg(m_version); }
     void start(Done done) override { signIn(std::move(done)); }
@@ -53,5 +56,7 @@ private:
     QUrl m_base;
     QString m_user, m_password, m_version;
     bool m_signedIn = false;
+    bool m_unreachable = false;
+    void note(const QNetworkReply* r);
     int m_status = 0;   // the HTTP status of the answer a callback is being given
 };

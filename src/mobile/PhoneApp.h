@@ -144,6 +144,8 @@ public:
     Q_INVOKABLE QVariantMap checkServer(const QVariantMap& f) const;
     // Returns what's wrong with it, or nothing (saved).
     Q_INVOKABLE QString saveServer(const QVariantMap& f, const QString& old);
+    Q_INVOKABLE QString holdsText(const QString& holds) const;         // what a media folder holds: "TV Shows"
+    Q_INVOKABLE QString guessHolds(const QString& folder) const;       // by its name; empty: it doesn't say
     Q_INVOKABLE QVariantMap serverFields(const QString& name) const;
     Q_INVOKABLE void removeServer(const QString& name);
     // Its Read Only switch. Off asks first; on is refused while something is being changed there. (servers() says how it is.)

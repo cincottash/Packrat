@@ -9,11 +9,6 @@
 #include <QStandardPaths>
 #include <QTemporaryFile>
 
-#ifdef Q_OS_WIN
-#include <windows.h>
-#include <tlhelp32.h>
-#endif
-
 using namespace core::vpn;
 
 namespace {
@@ -52,6 +47,7 @@ VpnClient::VpnClient(QObject* parent) : QObject(parent)
     });
     m_soon.setSingleShot(true);
     connect(&m_soon, &QTimer::timeout, this, [this] { look(false); });
+    connect(&m_start, &QuietStart::ended, this, &VpnClient::started);
 }
 
 void VpnClient::setWatched(bool on)
@@ -196,23 +192,46 @@ void VpnClient::settled(Phase now)
 
 void VpnClient::startApp()
 {
-    const QString path = app();
-    if (m_sample || path.isEmpty()) return;
-    if (!QProcess::startDetached(path, {}, QFileInfo(path).absolutePath())) {
-        setError(QStringLiteral("The %1 app couldn't be started.").arg(name()));
-        return;
-    }
-    emit message(QStringLiteral("Starting %1…").arg(name()), false);
+    const QuietStart::Program p = program();
+    if (m_sample || p.path.isEmpty() || m_start.isWaiting()) return;
+    emit message(QStringLiteral("Starting %1 in the background…").arg(name()), true);
     m_state.error.clear();
-    m_state.running = true;
-    m_state.note = QStringLiteral("Starting the %1 app…").arg(name());
-    m_starts = 12;
+    m_state.running = false;
+    m_state.starting = true;
+    m_start.start(p, [this](const QuietStart::Answer& answer) { appAnswers(answer); });
     emit changed();
-    QTimer::singleShot(2000, this, [this] {
-        m_state.note.clear();
+}
+
+void VpnClient::startAndConnect()
+{
+    if (m_after.isEmpty()) m_after = m_state.chosen.isEmpty() ? bestId() : m_state.chosen;
+    startApp();
+}
+
+void VpnClient::started(QuietStart::End end, const QString& why)
+{
+    m_state.starting = false;
+    m_state.running = QuietStart::runs(program());
+    if (end == QuietStart::End::Ready) {
+        m_state.running = true;
+        m_starts = 12;                                     // its tool may say for a moment longer that the app isn't there
+        emit changed();
         if (m_after.isEmpty()) look(true);
         else connectTo(std::exchange(m_after, QString()));
-    });
+        return;
+    }
+    m_after.clear();
+    if (end == QuietStart::End::NotStarted) setError(QStringLiteral("The %1 app couldn't be started. %2").arg(name(), why).trimmed());
+    else if (end == QuietStart::End::Gone) setError(QStringLiteral("The %1 app closed again right after its start.").arg(name()));
+    else if (end == QuietStart::End::TooLong) setError(QStringLiteral("%1 was started, but it hasn't answered for %2 seconds. Its own window may say why.").arg(name()).arg(QuietStart::seconds()));
+    emit changed();
+}
+
+void VpnClient::openApp()
+{
+    if (m_sample || app().isEmpty()) return;
+    if (!QuietStart::show(program())) return setError(QStringLiteral("%1's window couldn't be opened.").arg(name()));
+    emit message(QStringLiteral("Opening %1's window…").arg(name()), false);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -223,6 +242,11 @@ static QString g_express;                                // tests: a stand-in; "
 ExpressVpn::ExpressVpn(QObject* parent) : VpnClient(parent) { m_state.installed = !toolPath().isEmpty(); }
 
 void ExpressVpn::setToolPath(const QString& path) { g_express = path; }
+
+void ExpressVpn::appAnswers(const QuietStart::Answer& answer)
+{
+    runTool(this, tool(), {QStringLiteral("status")}, 15000, [answer](int, const QString& out, const QString&) { answer(expressStatus(out).known); });
+}
 
 QString ExpressVpn::toolPath()
 {
@@ -289,6 +313,9 @@ void ExpressVpn::look(bool everything)
         m_state.signedIn = s.signedIn;
         m_state.expired = s.expired;
         m_state.phase = s.phase;
+        // Its service answers without the app too, but doesn't connect then (unless it was told to do without).
+        if (m_want == Want::Nothing && !app().isEmpty() && !m_start.isWaiting())
+            m_state.running = s.phase != Phase::Off || isYes(m_state.values.value(backgroundKey())) || QuietStart::runs(program());
         // Once a location is only selected, its tool names that one as connected, but the connection is still the one before.
         // So another name in the middle of a connection counts only along with another address (asked for below).
         m_unsure.clear();
@@ -616,7 +643,6 @@ void ExpressVpn::stopTest()
 // Windscribe
 
 static QString g_windscribe;
-static std::function<bool()> g_windscribeRuns;
 
 Windscribe::Windscribe(QObject* parent) : VpnClient(parent)
 {
@@ -625,7 +651,7 @@ Windscribe::Windscribe(QObject* parent) : VpnClient(parent)
 }
 
 void Windscribe::setToolPath(const QString& path) { g_windscribe = path; }
-void Windscribe::setAppRunsForTests(std::function<bool()> runs) { g_windscribeRuns = std::move(runs); }
+void Windscribe::setAppRunsForTests(std::function<bool()> runs) { QuietStart::setRunsForTests(QStringLiteral("Windscribe"), std::move(runs)); }
 
 QString Windscribe::toolPath()
 {
@@ -645,25 +671,18 @@ QString Windscribe::app() const
     return {};
 }
 
+void Windscribe::appAnswers(const QuietStart::Answer& answer)
+{
+    if (!appRuns()) return answer(false);                  // (its tool would start the app a second time, with its window)
+    runTool(this, tool(), {QStringLiteral("status")}, 15000, [answer](int, const QString& out, const QString&) { answer(windscribeStatus(out).known); });
+}
+
 bool Windscribe::appRuns()
 {
-    if (g_windscribeRuns) return g_windscribeRuns();
 #ifdef Q_OS_WIN
-    bool found = false;
-    const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-    if (all == INVALID_HANDLE_VALUE) return true;
-    PROCESSENTRY32W one{};
-    one.dwSize = sizeof one;
-    for (BOOL ok = Process32FirstW(all, &one); ok && !found; ok = Process32NextW(all, &one))
-        found = QString::fromWCharArray(one.szExeFile).compare(QLatin1String("Windscribe.exe"), Qt::CaseInsensitive) == 0;
-    CloseHandle(all);
-    return found;
+    return QuietStart::runs(QuietStart::windscribe(QStringLiteral("Windscribe.exe")));
 #else
-    for (const QString& id : QDir(QStringLiteral("/proc")).entryList({QStringLiteral("[0-9]*")}, QDir::Dirs)) {
-        QFile f(QStringLiteral("/proc/%1/comm").arg(id));
-        if (f.open(QIODevice::ReadOnly) && f.readAll().trimmed().compare("Windscribe", Qt::CaseInsensitive) == 0) return true;
-    }
-    return false;
+    return QuietStart::runs(QuietStart::windscribe(QStringLiteral("Windscribe")));
 #endif
 }
 

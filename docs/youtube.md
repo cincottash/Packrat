@@ -10,7 +10,7 @@ Several videos download at once, with the speed, the time left and retries.
 
 1. Paste a channel's link (`https://www.youtube.com/@name`, or any page of the channel) into **Add Channel** and
    press **Add**. Its videos, Shorts and live streams are listed.
-2. In **Channel Settings**, choose where it goes (**Save To**, your Jellyfin library folder), the **Quality**,
+2. In **Channel Settings**, choose where it goes (**Save To**, a folder on this PC), the **Quality**,
    **Format** (MKV or MP4), **Naming**, **Subtitles** and **Sponsor Segments** (kept, marked as chapters, or cut,
    from SponsorBlock).
 3. Choose what the channel includes with **Include**, above its videos: Videos, Shorts, Live Streams, **Shorts
@@ -39,9 +39,10 @@ When two videos of a channel share a title, the later one gets its upload date: 
 Each video's `.nfo` file holds its title, description, date and YouTube ID, so Jellyfin shows them without
 looking anything up, and the app recognizes videos that are already there.
 
-New channels start with the naming and folder of the Settings window's **Library** page:
+New channels start with the folder and the naming set in **Settings ▸ YouTube ▸ Folder on This PC**. YouTube downloads go to
+that folder on this PC; it isn't a folder on the server:
 
-![The Settings window's Library page: the library folder, the naming for new channels with an example, and what to save for Jellyfin](../.github/readme/settings-library.png)
+![The Settings window, YouTube, Folder on This PC: the folder, the naming for new channels with an example, and what to save for Jellyfin](../.github/readme/settings-library.png)
 
 ## Shorts
 
@@ -57,11 +58,11 @@ blanks a Failed, Unavailable or Deleted status.
 
 ## Keeping channels up to date
 
-**Check for New Videos** finds new uploads; those of the kinds a channel includes are ticked by themselves. The Settings
+**Check for New Videos** finds new uploads; those of the kinds a channel includes are ticked automatically. The Settings
 window can check every few hours while the app runs, and `Packrat --update-all` does a whole round without a window, for
 Windows Task Scheduler ([command line](reference.md#command-line)). **Tools ▸ YouTube ▸ Automatic Checks of Channels…**
 gives a channel [a time of its own](automatic-downloads.md#youtube-channels), and downloads its new videos if you like.
 
 ## Members-only or age-restricted videos
 
-Choose a browser you're signed in to YouTube with in **Settings ▸ YouTube Sign-In**.
+Choose a browser you're signed in to YouTube with in **Settings ▸ YouTube ▸ Sign-In**.

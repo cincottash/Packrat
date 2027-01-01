@@ -196,7 +196,7 @@ MatchDialog::MatchDialog(const Ask& a, QWidget* parent) : QDialog(parent), m_ask
     if (byHand) {
         auto* back = new QPushButton(QStringLiteral("Use Automatic Match"));
         back->setAutoDefault(false);
-        back->setToolTip(QStringLiteral("Forgets what was chosen by hand and matches it by its name again."));
+        back->setToolTip(QStringLiteral("Forgets what was chosen manually and matches it by its name again."));
         connect(back, &QPushButton::clicked, this, [this] { m_automatic = true; accept(); });
         row->addWidget(back);
     }

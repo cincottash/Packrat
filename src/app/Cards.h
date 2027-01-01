@@ -9,6 +9,7 @@
 // need; in a page too narrow even for that, a column scrolls sideways, so nothing is out of reach.
 #pragma once
 
+#include "CardSnap.h"
 #include "Settings.h"
 
 #include <QHash>
@@ -20,6 +21,8 @@
 #include <QTimer>
 #include <QVBoxLayout>
 #include <QWidget>
+
+#include <memory>
 
 class QAbstractButton;
 class QFrame;
@@ -38,9 +41,13 @@ public:
     using QVBoxLayout::QVBoxLayout;
     int minimumHeightForWidth(int w) const override;
     void setGeometry(const QRect& r) override;
+    // A card whose corner was dragged keeps the height it was given (its property "cardHeight"), if that is enough for it.
+    int leastHeight(const QWidget* card) const;             // how low it can get, at the column's width
+    int usualHeight(const QWidget* card) const;             // what it would have without a height of its own
 
 private:
-    QList<int> leastHeights(int w) const;   // of each item; a hidden one's: -1
+    QList<int> leastHeights(int w, const QWidget* without = nullptr) const;   // of each item; a hidden one's: -1. without: as if this card had no height of its own
+    QList<int> heights(const QRect& in, const QWidget* without = nullptr) const;
 };
 
 // A column of cards inside its scroll area. It scrolls only when the window is lower than what the cards need at
@@ -110,6 +117,7 @@ public:
     QFrame* makePlain(const QString& title, QVBoxLayout** body);
     void setOpen(const QString& title, bool open, bool save = true);
     bool isOpen(const QString& title) const;
+    void openFor(const QWidget* inside);                           // the card this is in, if it is folded
 
     // After the cards are in their columns (each column: cards, then one stretch). tall: the cards that take the
     // spare height while open (the first five parts of it, Activity one, each other one two), in whichever column they
@@ -125,7 +133,7 @@ public:
     bool isUsual() const;                                          // none of it was changed
     bool isSeen() const;                                           // on the page or the tab that is shown
     struct Kept {                                                  // for Undo
-        QStringList folded, locked, left, right;
+        QStringList folded, locked, left, right, heights;
         int side = 0, main = 0;                                    // the side column's widths, by where the main card is
     };
     Kept kept() const;
@@ -133,6 +141,11 @@ public:
 
     CardMover* mover() const { return m_mover; }
     PanelEdge* leftEdge() const { return m_edge; }                 // between the columns
+    QStringList titles() const { return m_cards.keys(); }
+    QFrame* frame(const QString& title) const { return m_cards.value(title).frame; }
+    CardCorner* corner(const QString& title) const { return m_cards.value(title).corner; }
+    int keptHeight(const QString& title) const;                    // dragged by its corner; 0: as high as it is without
+    QList<QRect> snapLines() const { return m_lines ? m_lines->shown() : QList<QRect>(); }
     QAbstractButton* lockButton(const QString& title) const { return m_cards.value(title).lock; }
     QMenu* menuFor(const QString& title, QWidget* parent);         // a right click on the card
     void addToHead(const QString& title, QWidget* button);        // left of Hide / Show, so it is there while the card is folded too
@@ -161,8 +174,29 @@ private:
         QToolButton* toggle = nullptr;
         QWidget* head = nullptr;
         QAbstractButton* lock = nullptr;
+        CardCorner* corner = nullptr;
         bool plain = false;
     };
+    // The corner of a card: its height, and in the left column the width of the columns too.
+    void updateCorner(const QString& title);
+    void sizeFrom(const QString& title, const QPoint& global);
+    void sizeTo(const QPoint& global, bool alt);
+    void sizeDone(bool back);
+    void setKeptHeight(const QString& title, int px);              // (not saved yet)
+    void applyHeight(const QString& title, QWidget* inColumn);
+    CardStack* stackOf(const QString& title) const;
+    int snapWidth(int px, bool alt, bool* snapped = nullptr) const;   // of the left column: its usual width, or both as wide
+    QRect columnLine() const;
+    struct Sizing {
+        QString title;
+        QPoint from;
+        int height = 0, kept = 0, width = 0;
+        Qt::Orientations ways;
+        bool tooSmall = false;
+        QStringList was;
+    } m_sizing;
+    std::unique_ptr<SnapLines> m_lines;
+    QStringList& heightsKept() const { return m_s.boardCards[m_page + QStringLiteral("/heights")]; }
     QString key(const QString& title) const { return m_page + QLatin1Char('/') + title; }
     void updateStretch();
     void updateLock(const QString& title);

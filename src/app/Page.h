@@ -3,6 +3,8 @@
 // buttons act on that page only.
 #pragma once
 
+#include "Fixes.h"
+
 #include <QList>
 #include <QString>
 #include <QWidget>
@@ -14,7 +16,7 @@
 class Player;
 class QMenu;
 
-class Page : public QWidget {
+class Page : public QWidget, public fixes::Holder {
     Q_OBJECT
 public:
     using QWidget::QWidget;
@@ -68,11 +70,16 @@ public:
     };
     virtual QList<Doing> doing() const { return {}; }
     virtual void log(const QString& text, bool detailed = false) = 0;
+    // Where something is put right that is on this page (Fixes.h): shown, with the keyboard in the field.
+    bool leadTo(const fixes::Place&) override { return false; }
+    virtual QString serverInUse() const { return {}; }   // the one it works with, if it has one of its own
     // What came of a click, in a bubble above the page's bottom bar (Bubble.h): tone "ok" (with a tick), "warn" or none; with a
     // link, if there is something to do about it ("Undo", "Show in Folder"). It isn't written into Activity.
     void tell(const QString& text, const QString& tone = {}, const QString& action = {}, std::function<void()> run = {});
     // What didn't work: in the bubble, in red, and in red in Activity (or whatever the page's log() writes to).
-    void fail(const QString& text);
+    // If it can be put right somewhere (Fixes.h), a click on it opens that place.
+    void fail(const QString& text) { failAt(text, {}); }
+    void failAt(const QString& text, const fixes::Place& place);      // the place is sure, whatever the text says
     void untell();                                 // what was told isn't true any more
 
 signals:
@@ -83,11 +90,13 @@ signals:
     void activityToggled(bool shown);              // its Activity card was folded or unfolded
 
 protected:
+    void reveal(QWidget* field);                   // its card unfolded, the page scrolled to it, and the keyboard in it
     virtual bool ownLayoutIsUsual() const { return true; }                   // what isn't a card or a panel: widths beside them
     virtual std::function<void()> resetOwnLayout() { return {}; }
     // The color of the line log() writes now: "err" while fail() writes it. A page's log() hands it to its ActivityLog.
     QString takeTone() { return std::exchange(m_tone, QString()); }
 
 private:
+    fixes::Place placeFor(const QString& text, fixes::Place given) const;
     QString m_tone;
 };

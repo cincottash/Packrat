@@ -54,6 +54,7 @@ qt_add_executable(phone
     ../core/ServerJob.cpp
     ../core/Services.cpp
     ../core/Smart.cpp
+    ../core/MediaFolders.cpp
     ../core/Ssh.cpp
     ../core/SshKeys.cpp
     ../core/Tailscale.cpp

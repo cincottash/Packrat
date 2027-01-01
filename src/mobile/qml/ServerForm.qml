@@ -18,20 +18,28 @@ AppPage {
         tailscale.text = f.tailscale || ""
         user.text = f.user || ""
         port.text = f.port || "22"
-        media.text = f.media || ""
+        for (const m of f.media || []) folders.append({ path: m.path, holds: m.holds, chosen: true })
+        if (folders.count === 0) folders.append({ path: "", holds: "", chosen: false })
         before = typed()
     }
 
     // Leaving with something typed asks first.
     property string before
-    function typed() { return [nameBox, host, tailscale, user, password, port, media].map(b => b.text).join("\n") }
+    function typed() { return [nameBox, host, tailscale, user, password, port].map(b => b.text).join("\n") + "\n" + JSON.stringify(mediaNow()) }
+    function mediaNow() {
+        const l = []
+        for (let i = 0; i < folders.count; ++i) l.push({ path: folders.get(i).path, holds: folders.get(i).holds })
+        return l
+    }
+    ListModel { id: folders }                 // its media folders: path, holds, and whether what it holds was chosen
     function handleBack() {
         if (typed() === before) return false
         leaving.ask({ title: "Leave Without Saving?", text: old ? "The changes to " + old + " aren't saved yet." : "The new server isn't saved yet.", buttons: [old ? "Save" : "Connect", "Leave Without Saving", "Stay"] })
         return true
     }
     function backClicked() { if (!handleBack()) win.goBack() }
-    dialogs: [leaving]
+    dialogs: [leaving, holding]
+    SheetMenu { id: holding }
     QuestionDialog {
         id: leaving
         onAnswered: (button) => {
@@ -42,17 +50,19 @@ AppPage {
 
     function save() {
         const f = {
-            name: nameBox.text, host: host.text, tailscale: tailscale.text, user: user.text, port: port.text, media: media.text,
+            name: nameBox.text, host: host.text, tailscale: tailscale.text, user: user.text, port: port.text, media: mediaNow(),
             password: password.text, trusted: old ? "" : (fields.trusted || "")
         }
         // Each box says what's wrong with it; the first one is gone to.
         const wrong = App.checkServer(f)
-        const boxes = { host: host, tailscale: tailscale, user: user, port: port, media: media }
+        const boxes = { host: host, tailscale: tailscale, user: user, port: port }
+        for (let i = 0; i < folders.count; ++i) mediaBoxes.itemAt(i).say(i === (wrong.mediaAt || 0) ? (wrong.media || "") : "")
         let first = null
         for (const k in boxes) {
             boxes[k].wrong = wrong[k] || ""
             if (wrong[k] && !first) first = boxes[k]
         }
+        if (!first && wrong.media) first = mediaBoxes.itemAt(wrong.mediaAt || 0)
         if (first) return first.focusBox()
         saving = true                         // with another name it isn't there under the old one: that's no reason to leave twice
         trouble = App.saveServer(f, old)
@@ -112,7 +122,7 @@ AppPage {
             placeholder: "100.101.102.103"
             hints: page.plain | Qt.ImhUrlCharactersOnly
             enterKey: Qt.EnterKeyNext
-            info: "For when you aren't at home. The Network screen finds it by itself once the server has Tailscale."
+            info: "For when you aren't at home. The Network screen finds it automatically once the server has Tailscale."
             onAccepted: user.focusBox()
         }
         Field { id: user; width: parent.width; label: "User Name on the Server"; hints: page.plain; enterKey: Qt.EnterKeyNext; onAccepted: password.focusBox() }
@@ -130,16 +140,62 @@ AppPage {
                            : "Used once, to add this phone's key to the server. It isn't kept."
             onAccepted: page.save()
         }
-        Field { id: port; width: parent.width; label: "Port"; hints: Qt.ImhDigitsOnly; enterKey: Qt.EnterKeyNext; onAccepted: media.focusBox() }
-        Field {
-            id: media
-            width: parent.width
-            label: "Media Folder (Optional)"
-            placeholder: "/srv/media"
-            hints: page.plain
-            enterKey: Qt.EnterKeyDone
-            info: "Files opens there."
-            onAccepted: page.save()
+        Field { id: port; width: parent.width; label: "Port"; hints: Qt.ImhDigitsOnly; enterKey: Qt.EnterKeyNext; onAccepted: mediaBoxes.itemAt(0).focusBox() }
+        // Films on one drive, shows on two: as many folders as there are.
+        Repeater {
+            id: mediaBoxes
+            model: folders
+            delegate: Column {
+                id: one
+                required property int index
+                required property string path
+                required property string holds
+                required property bool chosen
+                function focusBox() { box.focusBox() }
+                function say(what) { box.wrong = what }
+                width: parent ? parent.width : 0
+                spacing: 8
+                Field {
+                    id: box
+                    width: parent.width
+                    label: folders.count > 1 ? "Media Folder " + (one.index + 1) : "Media Folder (Optional)"
+                    placeholder: "/srv/media/TV"
+                    hints: page.plain
+                    enterKey: Qt.EnterKeyDone
+                    checked: true
+                    info: one.index === 0 ? "Files opens there." : "A button in Files leads there."
+                    Component.onCompleted: text = one.path
+                    onTextChanged: {
+                        if (text === one.path) return
+                        folders.setProperty(one.index, "path", text)
+                        if (!one.chosen) folders.setProperty(one.index, "holds", App.guessHolds(text))
+                    }
+                    onAccepted: page.save()
+                }
+                Flow {
+                    width: parent.width
+                    spacing: 10
+                    PillButton {
+                        text: "Holds: " + App.holdsText(one.holds)
+                        onClicked: holding.show("What It Holds", one.path, ["movies", "tv", "music", ""].map(h => ({
+                            text: App.holdsText(h), checked: h === one.holds,
+                            run: () => { folders.setProperty(one.index, "holds", h); folders.setProperty(one.index, "chosen", true) } })))
+                    }
+                    PillButton {
+                        visible: folders.count > 1
+                        text: "Remove"
+                        Accessible.name: "Remove " + (one.path || "This Folder")
+                        onClicked: folders.remove(one.index)
+                    }
+                }
+            }
+        }
+        PillButton {
+            text: "Add a Media Folder"
+            onClicked: {
+                folders.append({ path: "", holds: "", chosen: false })
+                Qt.callLater(() => mediaBoxes.itemAt(folders.count - 1).focusBox())
+            }
         }
 
         Words { width: parent.width; visible: page.trouble.length > 0; text: page.trouble; color: Theme.err; wrapMode: Text.Wrap }

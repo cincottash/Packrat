@@ -11,7 +11,10 @@
 class QCheckBox;
 class QLabel;
 class QLineEdit;
-class QTabWidget;
+class QListWidget;
+class QPushButton;
+class QStackedWidget;
+class QTableWidget;
 class QTreeWidget;
 class Net;
 class Notice;
@@ -21,17 +24,28 @@ class Tools;
 class SettingsDialog : public QDialog {
     Q_OBJECT
 public:
-    enum Page { LibraryPage, NewChannelsPage, DownloadsPage, PlayingPage, JellyfinPage, SignInPage, ToolsPage, NotificationsPage, ShortcutsPage };
+    // In the order of the list at the left. From FolderPage to ToolsPage: the parts of YouTube.
+    enum Page { ServersPage, FolderPage, NewChannelsPage, DownloadsPage, SignInPage, ToolsPage, JellyfinPage, PlayingPage, NotificationsPage, ShortcutsPage, PageCount };
+    static QString pageName(Page p);         // "Downloads", as in the list
+    static bool isYouTubes(Page p) { return p >= FolderPage && p <= ToolsPage; }
+    // What the Servers page has done: by the Files page, in windows of its own, at once (Cancel here doesn't undo it).
+    struct ServerWork {
+        std::function<void(QWidget* over)> add;
+        std::function<void(const QString& name, QWidget* over)> edit, remove;
+        std::function<void(const QString& name)> use;
+    };
+    void setServerWork(const ServerWork& w);
     // tools and net may be nullptr (the sample engine, pictures): their buttons are then disabled. shortcuts: the
     // menu commands' keys (nullptr: the Keyboard Shortcuts page says they're changed in the main window).
     SettingsDialog(Settings& s, bool sample, std::function<void()> changed, Tools* tools, Net* net, QWidget* parent = nullptr,
                    Shortcuts* shortcuts = nullptr);
     void showPage(Page p);
+    Page page() const;
     void showOption(const QString& name);    // with the keyboard on it: "Check for New Videos"
     // Every page of this window (no name) and every option on it, as it is now (Go to Anything).
     struct Option {
         int page = 0;
-        QString pageName, name, value;       // "Downloads", "Check for New Videos", "Every Day"
+        QString pageName, name, value;       // "YouTube, Downloads", "Check for New Videos", "Every Day"
     };
     static QList<Option> options(const Settings& s);
     QString jellyfinKey() const { return m_key; }
@@ -44,7 +58,11 @@ public:
     void reject() override;
 
 private:
-    QWidget* libraryPage();
+    QWidget* serversPage();
+    void fillServers();
+    void updateServerButtons();
+    QString chosenServer() const;
+    QWidget* folderPage();
     QWidget* newChannelsPage();
     QWidget* downloadsPage();
     QWidget* playingPage();
@@ -63,7 +81,11 @@ private:
     const Settings m_snapshot;
     bool m_sample;
     std::function<void()> m_changed;
-    QTabWidget* m_tabs = nullptr;
+    QListWidget* m_list = nullptr;           // the pages, at the left
+    QStackedWidget* m_pages = nullptr;       // in the order of Page
+    ServerWork m_work;
+    QTableWidget* m_servers = nullptr;
+    QPushButton *m_addServer = nullptr, *m_editServer = nullptr, *m_removeServer = nullptr, *m_useServer = nullptr;
     Tools* m_tools = nullptr;
     Net* m_net = nullptr;
     Shortcuts* m_shortcuts = nullptr;

@@ -1,5 +1,7 @@
 #include "PlayerBox.h"
 
+#include "CardSnap.h"
+
 #include "FileIcons.h"
 #include "Player.h"
 #include "Themes.h"
@@ -136,6 +138,26 @@ PlayerBox::PlayerBox(Player& p) : m_p(p)
     setAccessibleName(q("Player"));
     m_view = new VideoView(this);
     m_view->setAttribute(Qt::WA_TransparentForMouseEvents);
+    // In the corner of the window it is made larger or smaller as a card is: by the mark at its lower right.
+    auto* mark = new CardCorner(this);
+    mark->setWhat(q("film"));
+    mark->pressed = [this](const QPoint& at) {
+        m_was = geometry();
+        m_pressed = at;
+    };
+    mark->moving = [this](const QPoint& at, bool) {
+        const QWidget* in = parentWidget();
+        const int most = qMax(240, qMin(in->width() / 2, in->height() * 16 / 9)), wide = qBound(240, m_was.width() + at.x() - m_pressed.x(), most);
+        QRect r(m_was.topLeft(), QSize(wide, wide * 9 / 16));
+        r.moveRight(qMin(r.right(), in->width() - 1));        // (at the window's edge it grows to the other side)
+        r.moveBottom(qMin(r.bottom(), in->height() - 1));
+        setGeometry(r);
+    };
+    mark->done = [this](bool back) {
+        if (back) setGeometry(m_was);
+        else keepPlace();
+    };
+    mark->follow([this] { return m_shape == Corner; });
     m_cover = new QLabel(this);
     m_cover->setAlignment(Qt::AlignCenter);
     m_cover->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -302,6 +324,7 @@ void PlayerBox::setShape(Shape s)
     arrange();
     showState();
     if (other) wake();
+    CardCorner::of(this)->look();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -577,14 +600,19 @@ void PlayerBox::mouseMoveEvent(QMouseEvent* e)
     setGeometry(r);
 }
 
+void PlayerBox::keepPlace()
+{
+    const QWidget* in = parentWidget();
+    m_p.settings().playerCorner = QStringLiteral("%1,%2,%3").arg(in->width() - x() - width()).arg(in->height() - y() - height()).arg(width());
+    m_p.keepSettings();
+}
+
 void PlayerBox::mouseReleaseEvent(QMouseEvent* e)
 {
     if (e->button() != Qt::LeftButton) return;
     if (m_shape == Corner) {
         if (!m_moved) return m_p.goBack();
-        const QWidget* in = parentWidget();
-        m_p.settings().playerCorner = QStringLiteral("%1,%2,%3").arg(in->width() - x() - width()).arg(in->height() - y() - height()).arg(width());
-        m_p.keepSettings();
+        keepPlace();
         return;
     }
     if (std::exchange(m_toggled, false)) return;              // the second click of a double-click

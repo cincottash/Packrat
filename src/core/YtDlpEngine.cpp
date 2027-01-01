@@ -289,7 +289,7 @@ void YtDlpEngine::listNext(std::shared_ptr<Listing> l)
         p->deleteLater();
         l->next = int(l->tabs.size());
         l->ok = 0;
-        l->firstError = QStringLiteral("yt-dlp couldn't be started. Settings, Download Tools can fetch it again.");
+        l->firstError = QStringLiteral("yt-dlp couldn't be started. Settings, YouTube, Download Tools can fetch it again.");
         listNext(l);
     });
     p->start();
@@ -447,15 +447,15 @@ Outcome::Code YtDlpEngine::classify(const QString& error, QString* note)
     Outcome::Code code = Outcome::Failed;
     if (has("members-only") || has("members only") || has("join this channel")) {
         code = Outcome::Unavailable;
-        n = QStringLiteral("For channel members only. A browser signed in as a member (Settings, YouTube Sign-In) can get it.");
+        n = QStringLiteral("For channel members only. A browser signed in as a member (Settings, YouTube, Sign-In) can get it.");
     } else if (has("private video")) {
         code = Outcome::Unavailable;
         n = QStringLiteral("A private video.");
     } else if (has("confirm your age") || has("age-restricted") || has("inappropriate for some users")) {
         code = Outcome::Unavailable;
-        n = QStringLiteral("Age-restricted: choose a signed-in browser in Settings, YouTube Sign-In, then use Download Again.");
+        n = QStringLiteral("Age-restricted: choose a signed-in browser in Settings, YouTube, Sign-In, then use Download Again.");
     } else if (has("not a bot")) {
-        n = QStringLiteral("YouTube asked to confirm this isn't a bot. Choosing a signed-in browser in Settings, YouTube "
+        n = QStringLiteral("YouTube asked to confirm this isn't a bot. Choosing a signed-in browser in Settings, YouTube, "
                            "Sign-In usually helps.");
     } else if (has("429") || has("too many requests")) {
         n = QStringLiteral("YouTube is limiting downloads for now (too many requests). It's tried again later.");
@@ -640,7 +640,7 @@ void YtDlpEngine::start(const Job& job)
     connect(r->proc, &QProcess::finished, this, [this, r](int code, QProcess::ExitStatus) { onDone(r, code); });
     connect(r->proc, &QProcess::errorOccurred, this, [this, r](QProcess::ProcessError e) {
         if (e != QProcess::FailedToStart) return;
-        r->errors << QStringLiteral("ERROR: yt-dlp couldn't be started. Settings, Download Tools can fetch it again.");
+        r->errors << QStringLiteral("ERROR: yt-dlp couldn't be started. Settings, YouTube, Download Tools can fetch it again.");
         onDone(r, -1);
     });
     emit detail(QStringLiteral("yt-dlp %1").arg(r->proc->arguments().join(QLatin1Char(' '))));

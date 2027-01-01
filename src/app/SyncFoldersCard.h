@@ -9,6 +9,8 @@
 #include <QWidget>
 
 class PathField;
+class CustomWhen;
+class QCheckBox;
 class QLabel;
 class QProgressBar;
 class QPushButton;
@@ -69,6 +71,7 @@ private:
         QLabel* name;
         RuleCombo* box;
         int wide;                                                   // as wide as it gets
+        bool on = true;                                             // it matters for the pair's choice
     };
     int arrange(int width, bool really) const;                      // the places of its parts; its height
     void typed(bool pc);                                            // a folder was typed or chosen
@@ -83,7 +86,10 @@ private:
     QLabel *m_pcName, *m_serverName, *m_arrow, *m_pcIcon, *m_serverIcon;
     PathField *m_pc, *m_server;
     QPushButton *m_pcChoose, *m_serverChoose, *m_compare;
-    QList<Rule> m_rules;                                            // Direction, Deletions, Changed on Both Sides, When
+    QList<Rule> m_rules;                                            // How to Sync, Changed on Both Sides, When
+    CustomWhen* m_custom;
+    QLabel* m_about;                                                // what the choice means, in words
+    QCheckBox* m_trash;
     QWidget* m_run;                                                 // in the rules' place while it works
     QLabel* m_doing;
     QLabel* m_far;
@@ -91,5 +97,5 @@ private:
     QPushButton *m_pause, *m_stop;
     QLabel* m_problem;
     bool m_filling = false, m_working = false;
-    core::sync::Direction m_direction = core::sync::Direction::Both;
+    syncpair::How m_how = syncpair::How::Same;
 };

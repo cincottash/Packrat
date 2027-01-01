@@ -229,14 +229,22 @@ QList<Folder> LibraryChecker::folders() const
         for (const core::jelly::Library& lib : m_jelly->libraries())
             if (isFilmLibrary(lib.kind) && !lib.folders.isEmpty()) l << Folder{lib.folders.first(), lib.kind, lib.name};
     if (!l.isEmpty()) return l;
-    QStringList paths{m_server.mediaFolder};
-    for (const QString& p : m_server.pinned)
-        if (const QString k = guessKind(p); k == QLatin1String("movies") || k == QLatin1String("tvshows")) paths << p;
-    for (QString p : std::as_const(paths)) {
+    return ownFolders();
+}
+
+// As this app has them: the server's media folders with what they hold, and pinned ones with a name that says it.
+QList<Folder> LibraryChecker::ownFolders() const
+{
+    QList<Folder> l;
+    const auto add = [&l](QString p, const QString& kind) {
         while (p.size() > 1 && p.endsWith(QLatin1Char('/'))) p.chop(1);
-        if (p.size() < 2 || std::any_of(l.cbegin(), l.cend(), [&p](const Folder& f) { return f.path == p; })) continue;
-        l << Folder{p, guessKind(p), nameOf(p)};
-    }
+        if (p.size() > 1 && std::none_of(l.cbegin(), l.cend(), [&p](const Folder& f) { return f.path == p; })) l << Folder{p, kind, nameOf(p)};
+    };
+    for (const core::MediaFolder& m : m_server.media())
+        if (m.holds != QLatin1String("music"))
+            add(m.path, m.holds == QLatin1String("movies") ? m.holds : m.holds == QLatin1String("tv") ? q("tvshows") : guessKind(m.path));
+    for (const QString& p : m_server.pinned)
+        if (const QString k = guessKind(p); k == QLatin1String("movies") || k == QLatin1String("tvshows")) add(p, k);
     return l;
 }
 
@@ -305,6 +313,7 @@ void LibraryChecker::renamed(const QList<Move>& moves)
     }
     for (FilmFiles& f : m_report.whole)
         for (File& x : f.files) x.path = now(x.path);
+    for (File& x : m_report.copies) x.path = now(x.path);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -483,15 +492,8 @@ void LibraryChecker::readFiles()
         if (isFilmLibrary(l.kind) && (m_scope.library.isEmpty() || l.name == m_scope.library))
             for (const QString& f : l.folders) of << Folder{f, l.kind, l.name};
     QList<Folder> own;                                     // as this app has them
-    QStringList paths{m_server.mediaFolder};
-    paths << m_server.pinned;
-    for (QString p : std::as_const(paths)) {
-        while (p.size() > 1 && p.endsWith(QLatin1Char('/'))) p.chop(1);
-        const QString kind = guessKind(p);
-        if (p.size() < 2 || (p != m_server.mediaFolder && kind != QLatin1String("movies") && kind != QLatin1String("tvshows"))) continue;
-        if (!m_scope.library.isEmpty() && nameOf(p) != m_scope.library) continue;
-        if (std::none_of(own.cbegin(), own.cend(), [&p](const Folder& f) { return f.path == p; })) own << Folder{p, kind, nameOf(p)};
-    }
+    for (const Folder& f : ownFolders())
+        if (m_scope.library.isEmpty() || f.name == m_scope.library) own << f;
     const QString server = m_server.name;
     m_conn->run<Found>([of, own, server, stop = m_stop](core::SshSession& s) {
         Found r;
@@ -538,7 +540,7 @@ void LibraryChecker::readFiles()
             r.notes << QStringLiteral("Jellyfin's folders aren't on %1, so the folders set in Packrat were looked through.").arg(server);
         }
         if (own.isEmpty()) {
-            r.error = QStringLiteral("Packrat doesn't know where the films are on %1. The server's settings have a field for its media folder.").arg(server);
+            r.error = QStringLiteral("Packrat doesn't know where the films are on %1. The server's settings have a list for its media folders.").arg(server);
             return r;
         }
         r.ok = read(own);
@@ -599,6 +601,7 @@ void LibraryChecker::compare()
         r.findings = look(in);
         r.hasFilms = in.hasFiles && in.hasMedia;
         r.whole = filmFiles(in);
+        r.copies = copyFiles(r.findings, in.listing);
         r.folders = in.folders;
         for (const Media& m : std::as_const(in.media)) {
             r.films += m.item.type == QLatin1String("Movie");
@@ -848,16 +851,23 @@ void LibraryChecker::rename(const Plan& p, bool scan, Then then)
     const QString server = m_server.name;
     m_conn->run<Outcome>([self = QPointer<LibraryChecker>(this), p, o, round, server, stop = m_stop](core::SshSession& s) mutable {
         const auto stopped = [stop] { return stop->load(); };
-        for (const QString& f : p.folders) {
-            QString error;
-            if (stopped()) break;
+        for (qsizetype at = 0; at < p.folders.size() && !stopped(); at += kBatch) {
+            const QStringList some = p.folders.mid(at, kBatch);      // (one within another comes after it)
+            QString command, error;
+            for (qsizetype i = 0; i < some.size(); ++i) command += QStringLiteral("mkdir -- %1 2>/dev/null && echo MADE %2; ").arg(core::shellQuote(some.at(i)), QString::number(i));
             QByteArray out, err;
             int code = 0;
-            if (!s.exec(QStringLiteral("mkdir -- ") + core::shellQuote(f), &out, &err, &code, &error)) {
+            if (!s.exec(command + QStringLiteral("true"), &out, &err, &code, &error)) {
                 o.error = lost(server);
                 return o;
             }
-            if (code == 0) o.made << f;                       // (one that couldn't be made says so at the files that go in)
+            const QStringList lines = QString::fromUtf8(out).split(QLatin1Char('\n'));
+            for (qsizetype i = 0; i < some.size(); ++i)
+                if (lines.contains(QStringLiteral("MADE %1").arg(i))) o.made << some.at(i);   // (one that couldn't be made says so at the files that go in)
+            if (const qsizetype done = at + some.size(), of = p.folders.size(); of > kBatch)
+                QMetaObject::invokeMethod(qApp, [self, round, done, of] {
+                    if (self && self->m_round == round && !*self->m_stop) self->say(QStringLiteral("Making folders: %1 of %2…").arg(core::fmt::count(done), core::fmt::count(of)));
+                }, Qt::QueuedConnection);
         }
         for (qsizetype at = 0; at < p.moves.size(); at += kBatch) {
             const QList<Move> some = p.moves.mid(at, kBatch);

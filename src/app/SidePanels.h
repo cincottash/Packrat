@@ -4,6 +4,7 @@
 // padlock come with the pointer, so the page stays quiet without it.
 #pragma once
 
+#include "CardSnap.h"
 #include "HeldCard.h"
 #include "Settings.h"
 
@@ -53,6 +54,8 @@ public:
     void settleWay() { m_gaveWay.clear(); }                // the card was let go: they stay
     QMenu* menuFor(const QString& id, QWidget* parent);    // the strip's right click and its three dots
     QWidget* strip(const QString& id) const;               // tests
+    QStringList ids() const { return m_panels.keys(); }
+    QWidget* panel(const QString& id) const { return m_panels.value(id).widget; }
     bool locksShown = false;                               // the padlocks are there without the pointer, as on the cards beside them
 
 signals:
@@ -66,6 +69,7 @@ private:
         QWidget* widget = nullptr;
         QSplitter* split = nullptr;
         SideStrip* strip = nullptr;
+        CardCorner* corner = nullptr;                      // at the side where the page is
         bool usuallyRight = false;
         std::function<void(QMenu*)> more;
     };
@@ -82,6 +86,8 @@ private:
     QWidget* m_page;
     QHash<QString, Panel> m_panels;
     bool m_all = false;
+    QList<int> m_sizes;                                    // before its corner was dragged
+    QPoint m_cornerAt;
     QPointer<HeldCard> m_ghost;
     QPointer<QWidget> m_spot;
     QHash<QString, bool> m_gaveWay;                        // the side they were on

@@ -15,6 +15,8 @@ One of the two is enough to begin with. The page says what it couldn't look at.
 ### Check
 Open **Media Inspection** and click **Check Now**. A check only reads. It changes nothing, on the server or in Jellyfin.
 open: librarycheck
+### Let it check automatically
+**When** on the card **What to Check** has **Every Day**, **Every Week** and **Custom Schedule…**. The custom one has a calendar: choose how often, the days and the time, and click the day it starts on. It checks while Packrat is open, and makes up for a missed one at the next start.
 ### Look at a list
 Each kind has a card with its number. **Show** opens the list. Right-click a line for everything you can do with it. Make a card taller and it names more of them.
 ### Give files a better name
@@ -28,7 +30,7 @@ Each kind has a card with its number. **Show** opens the list. Right-click a lin
 ### Get missing subtitles
 **Find Subtitles…** lets Jellyfin search, and shows how well each one fits, the best first. **Play With These** shows the film with them before you keep them.
 ### Look for missing episodes
-**Search Torrents…** opens the Torrents page with the name of the episode filled in. Nothing is searched or downloaded by itself.
+**Search Torrents…** opens the Torrents page with the name of the episode filled in. Nothing is searched or downloaded automatically.
 ### Clear away what's left over
 Tick what may go in **Left-Over Files** and click **Move to Trash…**. Nothing is ticked before, and the list of what goes comes first.
 tip: Was it the wrong one? **Undo** puts it back. Until the next check it's in the **Tools** menu too, under **Media Inspection**. Later you find it in the Trash on the **Files** page.

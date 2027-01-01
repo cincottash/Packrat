@@ -1,5 +1,7 @@
 #include "Notice.h"
 
+#include "TailscaleStart.h"
+#include "Fixes.h"
 #include "core/Ssh.h"
 
 #include <QHBoxLayout>
@@ -38,9 +40,62 @@ Notice::Notice(QWidget* parent) : QWidget(parent)
     m_row->addStretch(1);
     v->addLayout(m_row);
     v->addStretch(3);
+    connect(TailscaleStart::it(), &TailscaleStart::changed, this, [this] {
+        if (m_aboutServer) sayServer(Server(m_said));
+    });
+    connect(TailscaleStart::it(), &TailscaleStart::ended, this, [this](bool ok, const QString& why) {
+        if (!std::exchange(m_startedHere, false) || !m_aboutServer) return;
+        if (ok && m_said.connectNow) return std::function<void()>(m_said.connectNow)();
+        if (!why.isEmpty()) m_said.error = why;
+        sayServer(Server(m_said));
+    });
+}
+
+bool Notice::sayTailscale(const Server& s, const Button& edit)
+{
+    const QString name = s.server->name;
+    // Only when it's the Tailscale address that nothing answered at (not a refused password, or another machine's key).
+    QString tail;
+    bool only = true;
+    for (const core::SshRoute& r : s.server->routes()) {
+        if (r.tailscale || TailscaleStart::isAddress(r.host)) tail = r.host;
+        else only = false;
+    }
+    if (tail.isEmpty() || s.error.startsWith(QLatin1String("Another machine"))) return false;
+    if (!s.error.contains(tail + QLatin1String(" doesn't answer")) && !s.error.contains(tail + QLatin1String(" can't be found"))) return false;
+    TailscaleStart* t = TailscaleStart::it();
+    if (t->isWaiting() && m_startedHere) {
+        say(QStringLiteral("Starting Tailscale…"), TailscaleStart::waitingText() + QStringLiteral("\n%1 is connected as soon as it's ready.").arg(name),
+            {{QStringLiteral("Stop Waiting"), [t] { t->stopWaiting(); }, QStringLiteral("Tailscale goes on starting; %1 isn't connected.").arg(name)}});
+        return true;
+    }
+    t->look();
+    const bool off = t->state() == TailscaleStart::State::Off;
+    if (!off && !TailscaleStart::canStart(t->state())) return false;
+    const QString reached = only ? QStringLiteral("%1 is reached through Tailscale, and Tailscale %2 on this computer.")
+                                 : QStringLiteral("%1 didn't answer at its home address. Away from home it's reached through Tailscale, and Tailscale %2 on this computer.");
+    say(QStringLiteral("Couldn't Connect to %1").arg(name), reached.arg(name, off ? QStringLiteral("isn't connected") : QStringLiteral("isn't started")),
+        {{off ? QStringLiteral("Connect Tailscale") : QStringLiteral("Start Tailscale"),
+          [this, t] {
+              m_startedHere = true;
+              t->start();
+          },
+          off ? QStringLiteral("Connects Tailscale, then %1.").arg(name) : TailscaleStart::tip(t->state())},
+         {QStringLiteral("Try Again"), s.connectNow},
+         edit});
+    return true;
 }
 
 void Notice::sayServer(const Server& s)
+{
+    if (s.server && s.server != &m_profile) m_profile = *s.server;   // (the page's own may be gone when Tailscale answers)
+    m_said = s;
+    m_said.server = s.server ? &m_profile : nullptr;
+    sayIt(m_said);
+    m_aboutServer = true;
+}
+
+void Notice::sayIt(const Server& s)
 {
     const Button guide{QStringLiteral("Show Me How"), s.guide, QStringLiteral("The guide: connecting a server step by step")};
     if (!s.server) {
@@ -49,7 +104,14 @@ void Notice::sayServer(const Server& s)
         return;
     }
     const QString name = s.server->name;
-    const Button edit{QStringLiteral("Edit Server…"), s.edit, QStringLiteral("Its address, user name, password or key")};
+    // What was wrong names a field of it: that one has the keyboard.
+    const fixes::Place wrong = fixes::find(s.error);
+    const auto there = [wrong, name, this] {
+        fixes::Place p = wrong;
+        p.server = name;
+        fixes::go(p, this);
+    };
+    const Button edit{QStringLiteral("Edit Server…"), fixes::isServers(wrong.at) ? std::function<void()>(there) : s.edit, QStringLiteral("Its address, user name, password or key")};
     if (s.connecting)
         say(QStringLiteral("Connecting to %1…").arg(name), QStringLiteral("%1@%2").arg(s.server->user, s.server->address()));
     else if (s.firstTime)
@@ -62,6 +124,8 @@ void Notice::sayServer(const Server& s)
             : s.server->auth == QLatin1String("password") ? QStringLiteral("%1 asks for %2's password.").arg(name, s.server->user)
                                                           : QStringLiteral("The SSH key for %1 asks for its passphrase, or it isn't set up yet.").arg(name),
             {{QStringLiteral("Sign In…"), s.connectNow}, edit, guide}, !s.error.isEmpty());
+    else if (!s.error.isEmpty() && sayTailscale(s, edit))
+        return;
     else if (!s.error.isEmpty())
         say(QStringLiteral("Couldn't Connect to %1").arg(name), s.error, {{QStringLiteral("Try Again"), s.connectNow}, edit, guide}, true);
     else
@@ -72,8 +136,12 @@ void Notice::sayServer(const Server& s)
 QString Notice::title() const { return m_title->text(); }
 QString Notice::text() const { return m_text->text(); }
 
-void Notice::say(const QString& title, const QString& text, const QList<Button>& buttons, bool bad)
+void Notice::say(const QString& title, const QString& text, const QList<Button>& given, bool bad)
 {
+    m_aboutServer = false;
+    QList<Button> buttons = given;
+    if (buttons.isEmpty())
+        if (const fixes::Place p = fixes::find(text)) buttons << Button{fixes::words(p.at), [this, p] { fixes::go(p, this); }, {}};
     m_title->setText(title);
     m_title->setVisible(!title.isEmpty());
     m_text->setText(text);

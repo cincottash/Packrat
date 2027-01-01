@@ -20,6 +20,26 @@ soon as the sign-in with it has worked. **Don't Connect** changes nothing.
 
 A server can have two addresses, at home and in Tailscale: [Network](network.md#away-from-home-tailscale).
 
+All servers are listed in **Settings ▸ Servers**: **Add…**, **Edit…**, **Remove…**, and **Use This Server** for the one
+Packrat's pages start with. The menu of the server's name on the Files page has the same for the server shown there.
+
+## Media folders
+
+A server has as many media folders as it needs: films on one drive, shows on two because the first one is full. In the
+server's settings, **Media Folders** lists them with what each one holds (movies, TV shows, music or everything) and the free
+space of its drive. **Add…** takes a path, or **Choose…** shows the server's folders; what it holds is guessed from the name
+and can be changed.
+
+**Found on This Server** suggests folders that aren't in the list yet: the ones Jellyfin's libraries use, if you are signed in
+there as an administrator, and folders with names such as `Movies`, `TV Shows` or `Music`, up to three levels deep on each
+drive. Packrat looks when it is connected to that server, or when you press **Look for Folders**, and only reads.
+
+A folder inside another one of the list is refused, because everything in it would count twice.
+
+What uses them: [Media Inspection](library-check.md) looks through all of them, the [Storage Analyzer](space.md) and the
+Files page list each one, [Transfer](staging-and-transfer.md) sends to where `Movies` and `TV` are, and **Add to Phone…** takes
+them along.
+
 ## Read Only
 
 **Read Only** (in the server's settings, or in the menu of the server's name on the Files page) lets the app look at a
@@ -43,7 +63,7 @@ or a quiet one with just your files. In the quiet one a bar comes up when someth
 - **Getting around:** a clickable path (Ctrl+L to type one), **Back** and **Forward** (the mouse's side buttons,
   Alt+Left / Alt+Right), tabs (a middle click opens a folder in a new one; they're back at the next start), and
   at the left Home, the Trash, and folders pinned or opened lately.
-- **Drives:** every drive of the server with its free space, at the left. A new one appears by itself.
+- **Drives:** every drive of the server with its free space, at the left. A new one appears automatically.
 - **Finding:** a filter as you type (Ctrl+F); Enter searches every folder below; Ctrl+H shows hidden files.
 - **Changing:** cut, copy, paste and duplicate, drag and drop onto folders, places or the path, Delete to the **Trash**
   (with **Restore**), Shift+Delete for good, **Undo** (Ctrl+Z), new folders and text files, **Compress** and
@@ -99,7 +119,7 @@ brought back (**Tools ▸ Console ▸ Bring Back Packrat's Commands**).
 
 - **Running one:** a click on its arrow, a double-click or Enter runs it in the session shown, or opens one first.
 - **Asks First:** a command with a shield changes something, so it is only typed into the session, and runs when you press
-  Enter there. Packrat ticks this by itself for every line it doesn't know as one that only reads; the tick in **Edit…** is
+  Enter there. Packrat ticks this automatically for every line it doesn't know as one that only reads; the tick in **Edit…** is
   yours. A line break in a value or a pasted command never runs anything.
 - **Values:** `{Container}`, `{Drive}`, `{Service}`, `{Folder}`, `{Lines}` or any other name in braces is asked for first,
   with the server's own containers, drives, services and folders to choose from. What you enter is quoted for the shell, and
@@ -109,7 +129,7 @@ brought back (**Tools ▸ Console ▸ Bring Back Packrat's Commands**).
 
 ### Commands on a schedule
 
-**On a Schedule…** in a command's menu lets the server run it by itself, also while this PC is off: every hour, every day, on
+**On a Schedule…** in a command's menu lets the server run it automatically, also while this PC is off: every hour, every day, on
 week days, every month, or any time written as a cron line, which is explained in words. The times are the server's; when
 its time zone isn't this PC's, the window says so.
 
@@ -122,7 +142,7 @@ its time zone isn't this PC's, the window says so.
 - A line that somebody took out or changed on the server is shown as such, not put back.
 - **Turn Schedule Off** takes the lines out and keeps the times here. **Remove…** takes out the lines with the command.
 - A command with `sudo` that needs a password can't run on a schedule; the window says so. A server without `crontab` needs
-  the package `cron` (on Fedora and Arch `cronie`); nothing is installed by itself.
+  the package `cron` (on Fedora and Arch `cronie`); nothing is installed automatically.
 
 ## On your phone
 

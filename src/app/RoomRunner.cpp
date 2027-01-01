@@ -139,6 +139,7 @@ void RoomRunner::fill()
     m_in.readOnly = ReadOnly::why(m_in.server);
     m_in.findings = m_checker->found(core::check::Kind::LeftOver) + m_checker->found(core::check::Kind::Twice);
     m_in.films = r.whole;
+    m_in.copies = r.copies;
     m_in.folders.clear();
     for (const core::check::Folder& f : r.folders) m_in.folders << f.path;
 
@@ -380,6 +381,7 @@ void RoomRunner::move(const Plan& confirmed, Then then)
             for (const core::remote::TrashItem& i : d.unknown) paths << i.originalPath;
             for (const QString& p : std::as_const(paths)) m_in.now[p] = Now{.type = '-'};
             end();
+            keepFindings(o.before, paths);
             m_checker->wentAway(paths);                            // (and checked() from there)
             o.at = m_checker->report().at;
             o.after = m_checker->report().findings.size();
@@ -415,12 +417,43 @@ void RoomRunner::undo(const Outcome& of, Then then)
         forget(d.kept + d.gone);
         end();
         // (Only some of them are back: then the next check finds them.)
+        for (const Kept& k : d.kept) m_wentPaths.remove(k.item.originalPath);
+        for (const core::remote::TrashItem& i : of.done.unknown) m_wentPaths.remove(i.originalPath);
         const core::check::Report& r = m_checker->report();
         const bool same = r.at == of.at && r.findings.size() == of.after;
         if (d.stayed.isEmpty() && !d.lost && !d.stopped) m_checker->cameBack(same ? of.before : QList<core::check::Finding>());
         then(o);
         look();
     });
+}
+
+// What the check had found of the files that go, for when they are put back before the next one.
+void RoomRunner::keepFindings(const QList<core::check::Finding>& before, const QStringList& paths)
+{
+    if (m_wentOf != m_checker->report().at) m_went.clear(), m_wentPaths.clear();
+    m_wentOf = m_checker->report().at;
+    for (const QString& p : paths) m_wentPaths << p;
+    for (const core::check::Finding& f : before) {
+        const QStringList its = core::room::pathsOf(f);
+        if (std::none_of(its.cbegin(), its.cend(), [&paths](const QString& p) { return paths.contains(p); })) continue;
+        if (std::none_of(m_went.cbegin(), m_went.cend(), [&f](const core::check::Finding& o) { return o.id == f.id; })) m_went << f;
+    }
+}
+
+bool RoomRunner::listAgain(const QList<Kept>& back)
+{
+    QStringList paths;
+    for (const Kept& k : back) {
+        paths << k.item.originalPath;
+        m_wentPaths.remove(k.item.originalPath);
+    }
+    if (m_wentOf != m_checker->report().at) m_went.clear(), m_wentPaths.clear();
+    const QList<core::check::Finding> now = core::room::listedAgain(m_checker->report().findings, m_went, m_wentPaths, paths);
+    QStringList listed;
+    for (const core::check::Finding& f : now) listed += core::room::pathsOf(f);
+    for (const QString& p : std::as_const(paths)) m_in.now.remove(p);      // (looked at anew)
+    m_checker->cameBack(now);
+    return std::all_of(paths.cbegin(), paths.cend(), [&listed](const QString& p) { return listed.contains(p); });
 }
 
 void RoomRunner::putBack(const QList<Kept>& l, Then then)
@@ -435,7 +468,7 @@ void RoomRunner::putBack(const QList<Kept>& l, Then then)
         o.done = d;
         forget(d.kept + d.gone);
         end();
-        if (!d.kept.isEmpty()) m_checker->cameBack({});            // (Jellyfin reads its folders again)
+        if (!d.kept.isEmpty()) o.listed = listAgain(d.kept);       // (and Jellyfin reads its folders again)
         find();
         then(o);
         look();

@@ -1,5 +1,5 @@
-// The tree map of Storage Analyzer: every file a softly shaded block, as large as its size and colored by its type, inside
-// its folder with a thin title strip. The picture is drawn by a thread of its own (200,000 blocks take a moment): what the
+// The tree map of Storage Analyzer: every file a block like a lit cushion, as large as its size and colored by its type,
+// inside its folder with a thin title strip. The picture is drawn by a thread of its own (200,000 blocks take a moment): what the
 // window does is to show it, stretched while a new size is being drawn, and to lay the frames of the block under the
 // pointer and of the chosen one over it.
 #pragma once

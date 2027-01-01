@@ -28,6 +28,7 @@ public:
     QCheckBox* tick(const QString& id) const { return m_ticks.value(id); }
     QPushButton* resetButton() const { return m_reset; }
     QPushButton* undoButton() const { return m_undo; }
+    QCheckBox* snapBox() const { return m_snap; }
     void setLocked(bool locked);              // Lock Cards: no card comes or goes either
     QScrollArea* area() const { return m_area; }
 
@@ -54,6 +55,7 @@ private:
     QToolButton* m_side;                      // the list lies over the cards: to their other side
     bool m_over = false, m_atLeft = false;
     QPushButton *m_undo, *m_reset;
+    QCheckBox* m_snap;                        // Snap Cards to Each Other
     QHash<QString, QCheckBox*> m_ticks;
     QHash<QString, QToolButton*> m_parts;
     bool m_customizing = false;

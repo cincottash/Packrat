@@ -93,7 +93,7 @@ void AutoDownloads::setFile(const QString& path)
     if (path.isEmpty() || !f.exists()) return;
     if (!f.open(QIODevice::ReadOnly)) {                      // what came is in it: without knowing that, nothing may come
         m_canWrite = false;
-        log(QStringLiteral("Automatic Downloads: %1 can't be read, so nothing is downloaded by itself.").arg(QDir::toNativeSeparators(path)), true);
+        log(QStringLiteral("Automatic Downloads: %1 can't be read, so nothing is downloaded automatically.").arg(QDir::toNativeSeparators(path)), true);
         return;
     }
     const QByteArray all = f.readAll();
@@ -683,7 +683,7 @@ void AutoDownloads::give(const Hand& h, const QString& magnet, const QByteArray&
     if (!write()) {                                          // it could come once more after the next start: not at all, then
         m_book.taken = before;
         m_book.touched();
-        return hold(h, QStringLiteral("What came can't be written down (%1), so nothing is downloaded by itself.").arg(QDir::toNativeSeparators(m_file)), 300);
+        return hold(h, QStringLiteral("What came can't be written down (%1), so nothing is downloaded automatically.").arg(QDir::toNativeSeparators(m_file)), 300);
     }
     m_noAnswer.start();
     const auto done = [self = QPointer<AutoDownloads>(this), h, file](bool ok, const QString& said) {

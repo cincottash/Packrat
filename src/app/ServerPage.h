@@ -18,6 +18,7 @@
 #include "Player.h"
 #include "Settings.h"
 #include "core/FolderHistory.h"
+#include "core/MediaFolders.h"
 #include "core/RemoteOps.h"
 #include "core/ServerFacts.h"
 #include "core/Ssh.h"
@@ -97,6 +98,7 @@ public:
     ~ServerPage() override;
 
     QString key() const override { return QStringLiteral("server"); }
+    bool leadTo(const fixes::Place& p) override;              // (FixPlaces.cpp)
     QString title() const override { return QStringLiteral("Files"); }
     void setPlayer(Player* p) override { m_player = p; }
     QMenu* toolsMenu() override { return m_menu; }
@@ -183,8 +185,14 @@ public:
     FileJobs* jobs() const { return m_jobs; }
     JobsStrip* jobsStrip() const { return m_strip; }
     void serversEdited();                                     // another page changed a server's settings (Network)
-    void addServer();                                         // the window with a new server's settings
-    void editServer(const QString& name = {});                // empty: the one shown here
+    void addServer() { addServerOver(nullptr); }              // the window with a new server's settings
+    void addServerOver(QWidget* over);                        // over: the window it opens from
+    void editServerAt(const QString& name, fixes::At field, QWidget* over = nullptr);   // over: the window it opens from
+    void removeServer(const QString& which = {}, QWidget* over = nullptr);              // after a question; empty: the one shown here
+    void chooseServer(const QString& name);                                             // the one in use, on every page
+    // Jellyfin's libraries, whose folders a server's settings suggest.
+    void setLibraries(std::function<QList<core::mediafolders::Library>()> f) { m_libraries = std::move(f); }   // the field has the keyboard
+    void editServer(const QString& name = {}) { editServerAt(name, fixes::At::Nowhere); }   //                // empty: the one shown here
     // A file or a folder by the name Jellyfin has for it: in Docker that is its container's. Connects first, if need be.
     void showJellyfinPath(const QString& path);
     void showFileOf(const QString& server, const QString& path);   // the same on that server (Media Inspection)
@@ -233,8 +241,7 @@ private:
     void fillServerMenu(PopMenu* m);
     void addToPhone();
     QString wayText() const;
-    void removeServer();
-    void chooseServer(const QString& name);
+    std::function<QList<core::mediafolders::Library>()> m_libraries;
     void connectCurrent();
     void disconnect();
     void refreshStatus();

@@ -13,7 +13,8 @@ home and, through [Tailscale](network.md#away-from-home-tailscale), anywhere els
    and open it. Android asks once whether to allow apps from that source; on a Samsung phone, **Auto Blocker** (in the
    phone's Settings, under Security and privacy) has to be off while you install it.
 2. On the PC, choose **Add to Phone…** on the Files page; in the phone app, **Add a Server** and **Scan the Code From
-   the PC**. Or type the server in by hand.
+   the PC**. Or type the server in manually. The code brings all of the server's media folders along; in the form, each has
+   its path and what it holds, and **Add a Media Folder** adds one more.
 3. The phone makes a key of its own, asks for the server's password once to add it there, and doesn't keep the
    password. The key stays locked on the phone by Android.
 
@@ -61,9 +62,9 @@ Android cuts an app's connections a few seconds after you leave it. **Stay Conne
 in Settings) keeps console sessions, uploads and downloads going. Android shows a notification as long as it does, with
 the progress of a transfer; **Disconnect** in it ends the connection.
 
-When the network goes away, the app says so and connects again by itself as soon as there is one; a console then begins a
+When the network goes away, the app says so and connects again automatically as soon as there is one; a console then begins a
 new session. An upload or a download waits: its bar keeps the part that is done and says that it waits for the connection,
-**Stop** ends it, and it goes on by itself from what is really there. Files that were done aren't sent again. An upload also
+**Stop** ends it, and it goes on automatically from what is really there. Files that were done aren't sent again. An upload also
 goes on after Android has closed the app: open Packrat again, and it continues once that server is connected. One that you
 stopped goes on where it was when you send the same file again. A full drive, a missing permission or a file that was changed
 or is gone ends it at once, with the reason.

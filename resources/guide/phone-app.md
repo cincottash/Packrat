@@ -11,7 +11,7 @@ Finds `docker-compose.yml`, `.env` and others, with a row of the keys a phone's 
 ## Docker, Services and the Console
 Restart a stuck program, read its log, or type a command.
 ## Away from Home
-With [Tailscale](#anywhere) it works anywhere. Packrat notices by itself whether you're at home.
+With [Tailscale](#anywhere) it works anywhere. Packrat notices automatically whether you're at home.
 ## In the Background
 **Stay Connected in the Background** keeps console sessions, uploads and downloads going while another app is in front. Android shows a notification as long as it does.
 ## Safe in Your Pocket

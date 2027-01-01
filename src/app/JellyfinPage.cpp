@@ -1,7 +1,9 @@
 #include "JellyfinPage.h"
 
+#include "CardSnap.h"
 #include "JellyFilm.h"
 #include "Player.h"
+#include "ScrollArea.h"
 #include "SettingsDialog.h"
 
 #include "AppData.h"
@@ -352,7 +354,10 @@ QString JellySignIn::codeShown() const { return m_code && m_waits ? m_code->text
 void JellySignIn::press(bool quick)
 {
     if (!m_in || m_busy) return;
-    if (!quick && !m_in->isEnabled()) return say(m_in->toolTip(), q("err"));
+    if (!quick && !m_in->isEnabled()) {
+        say(m_in->toolTip(), q("err"));
+        return askName(false);
+    }
     const auto done = [self = QPointer<JellySignIn>(this)](bool ok, const QString& why) {
         if (!self) return;
         self->busy(false);
@@ -361,6 +366,10 @@ void JellySignIn::press(bool quick)
             if (why == P::wrongPassword()) {                      // that is what is typed again
                 self->m_password->setFocus();
                 self->m_password->selectAll();
+            } else if (why.contains(q("address"))) {
+                fixes::focus(self->m_server);
+            } else if (why.contains(q("user name"))) {
+                fixes::focus(self->m_name);
             }
             return;
         }
@@ -410,8 +419,7 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     whole->setContentsMargins(0, 0, 0, 0);
     whole->setSpacing(0);
     auto* v = new QVBoxLayout;
-    v->setContentsMargins(12, 12, 12, 12);
-    v->setSpacing(10);
+    gaps::page(v);
     whole->addLayout(v, 1);
 
     m_top = new QFrame;
@@ -464,6 +472,7 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_more = menus::moreButton(h, [this] { return moreMenu(); });
     m_top->setMinimumHeight(2 * m_about->fontMetrics().lineSpacing() + 18);      // two lines of a problem fit in: the page stays where it is
     v->addWidget(m_top);
+    LineUp::with(this, {m_top});
 
     m_stack = new QStackedWidget;
     v->addWidget(m_stack, 1);
@@ -475,7 +484,7 @@ JellyfinPage::JellyfinPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     b->setContentsMargins(0, 0, 0, 0);
     m_split = new QSplitter(Qt::Horizontal);
     m_split->setObjectName(q("jellySplit"));
-    m_split->setHandleWidth(10);
+    m_split->setHandleWidth(gaps::kCards);
     m_split->setChildrenCollapsible(false);
     b->addWidget(m_split);
     m_side = new QFrame;
@@ -1091,7 +1100,7 @@ void JellyfinPage::showState()
     m_top->setVisible(state != P::SignedOut);
     if (w == m_notice) {
         const QString why = m_c->isRestarting() ? QString() : state == P::Away ? m_c->problem() : m_c->problemOf(P::Views);
-        m_noticeText->setText(m_c->isRestarting() ? q("Jellyfin is restarting…") : why.isEmpty() ? q("Asking Jellyfin…") : why + (state == P::Away ? q("\n\nPackrat tries again by itself.") : QString()));
+        m_noticeText->setText(m_c->isRestarting() ? q("Jellyfin is restarting…") : why.isEmpty() ? q("Asking Jellyfin…") : why + (state == P::Away ? q("\n\nPackrat tries again automatically.") : QString()));
         m_again->setVisible(!why.isEmpty());
         m_elsewhere->setVisible(!why.isEmpty());
     }
@@ -1156,7 +1165,7 @@ void JellyfinPage::showHead()
     // (beside Restart Needed there is less room in a small window: the version is in the tooltip then)
     const QString version = restart || i.version.isEmpty() ? QString() : QStringLiteral("Jellyfin %1").arg(shortVersion(i.version));
     const QString in = m_c->user().isEmpty() ? QString() : (version.isEmpty() ? QStringLiteral("Signed in as %1") : QStringLiteral("signed in as %1")).arg(m_c->user());
-    m_about->setText(restarting ? q("Jellyfin is restarting. That takes about a minute.") : away ? QStringLiteral("%1 Packrat tries again by itself.").arg(m_c->problem())
+    m_about->setText(restarting ? q("Jellyfin is restarting. That takes about a minute.") : away ? QStringLiteral("%1 Packrat tries again automatically.").arg(m_c->problem())
                      : version.isEmpty() ? in : QStringList{version, in}.join(q(", ")));
     m_about->setToolTip(i.version.isEmpty() ? QString() : QStringLiteral("Jellyfin %1").arg(i.version));
     if (m_about->objectName() != (warns ? QString() : q("muted"))) {
@@ -1340,7 +1349,7 @@ QMenu* JellyfinPage::moreMenu()
     m->addSeparator();
     jellyparts::add(m, q("Restart &Jellyfin…"), admin, [this] { askRestart(); });
     jellyparts::add(m, q("Shut &Down Jellyfin…"), admin, [this, ask] {
-        ask(q("Shut Down Jellyfin"), q("Nobody can watch until Jellyfin is started again on the server itself. In Docker it starts again by itself when its restart policy says so."), q("Shut Down"), [this](P::Done done) { m_c->shutDown(done); });
+        ask(q("Shut Down Jellyfin"), q("Nobody can watch until Jellyfin is started again on the server itself. In Docker it starts again automatically when its restart policy says so."), q("Shut Down"), [this](P::Done done) { m_c->shutDown(done); });
     });
     m->addSeparator();
     m->addAction(q("Sign &Out"), this, &JellyfinPage::signOut);

@@ -29,7 +29,7 @@ A command with a shield changes something. It is only typed into the session: re
 ## pc: Ask for a Value First
 Put a name in braces and Packrat asks for it before the command runs. For Container, Drive, Service and Folder it offers what the server has:
 command: docker restart {Container}
-## pc: Let the Server Run It by Itself
+## pc: Let the Server Run It Automatically
 **On a Schedule…** in a command's menu, for example every Sunday at 4:00. The server does it, also while this PC is off. Packrat shows the lines it adds to your crontab there before it writes them, and never touches the others.
 A clock marks these commands: a red one means that the last run ended with an error, or that the lines are no longer there. **Show Output…** shows what it said. While another page is open, a failed run comes into the list of jobs, and Packrat tells you.
 ## phone: Keep Commands You Use Often

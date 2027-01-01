@@ -13,6 +13,7 @@
 #include <QBoxLayout>
 #include <QEvent>
 #include <QFrame>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMenu>
@@ -270,7 +271,7 @@ void cardlock::show(QAbstractButton* button, bool own, bool all)
     lock->update();
 }
 
-QList<int> CardStack::leastHeights(int w) const
+QList<int> CardStack::leastHeights(int w, const QWidget* without) const
 {
     QList<int> all;
     for (int i = 0; i < count(); ++i) {
@@ -279,8 +280,26 @@ QList<int> CardStack::leastHeights(int w) const
         if (item->isEmpty()) all << -1;
         else if (stretch(i) > 0) all << (byWidth ? item->minimumHeightForWidth(w) : item->minimumSize().height());
         else all << (byWidth ? item->heightForWidth(w) : item->sizeHint().height());
+        if (const QWidget* card = itemAt(i)->widget(); card && card != without && all.last() >= 0) all.last() = qMax(all.last(), card->property("cardHeight").toInt());
     }
     return all;
+}
+
+int CardStack::leastHeight(const QWidget* card) const
+{
+    for (int i = 0; i < count(); ++i)
+        if (itemAt(i)->widget() == card) return leastHeights(geometry().marginsRemoved(contentsMargins()).width(), card).at(i);
+    return 0;
+}
+
+int CardStack::usualHeight(const QWidget* card) const
+{
+    // In the column as it is seen: one that is longer because of this card isn't what it would have.
+    QRect in = geometry();
+    if (const QWidget* seen = parentWidget() ? parentWidget()->parentWidget() : nullptr) in.setHeight(seen->height());
+    for (int i = 0; i < count(); ++i)
+        if (itemAt(i)->widget() == card) return heights(in.marginsRemoved(contentsMargins()), card).at(i);
+    return 0;
 }
 
 int CardStack::minimumHeightForWidth(int w) const
@@ -292,30 +311,42 @@ int CardStack::minimumHeightForWidth(int w) const
     return sum + m.top() + m.bottom();
 }
 
-void CardStack::setGeometry(const QRect& r)
+QList<int> CardStack::heights(const QRect& in, const QWidget* without) const
 {
-    QLayout::setGeometry(r);
-    const QRect in = r.marginsRemoved(contentsMargins());
-    const QList<int> least = leastHeights(in.width());
+    QList<int> out = leastHeights(in.width(), without);
+    const QList<int> least = out;
+    const auto share = [this, without](int i) {              // (a card with a height of its own takes no part in what is left)
+        const QWidget* card = itemAt(i)->widget();
+        return card && card != without && card->property("cardHeight").toInt() > 0 ? 0 : stretch(i);
+    };
     int spare = in.height() + spacing(), weights = 0;
     for (int i = 0; i < count(); ++i) {
         if (least.at(i) < 0) continue;
         spare -= least.at(i) + spacing();
-        weights += stretch(i);
+        weights += share(i);
     }
     spare = qMax(0, spare);
+    for (int i = 0; i < count(); ++i) {
+        const int weight = least.at(i) < 0 ? 0 : share(i);
+        if (weight <= 0) continue;
+        const int more = spare * weight / weights;        // of what's left each time: the last list ends at the bottom
+        weights -= weight;
+        spare -= more;
+        out[i] += more;
+    }
+    return out;
+}
+
+void CardStack::setGeometry(const QRect& r)
+{
+    QLayout::setGeometry(r);
+    const QRect in = r.marginsRemoved(contentsMargins());
+    const QList<int> all = heights(in);
     int y = in.top();
     for (int i = 0; i < count(); ++i) {
-        if (least.at(i) < 0) continue;
-        int h = least.at(i);
-        if (const int weight = stretch(i); weight > 0) {
-            const int share = spare * weight / weights;   // of what's left each time: the last list ends at the bottom
-            weights -= weight;
-            spare -= share;
-            h += share;
-        }
-        itemAt(i)->setGeometry(QRect(in.left(), y, in.width(), h));
-        y += h + spacing();
+        if (all.at(i) < 0) continue;
+        itemAt(i)->setGeometry(QRect(in.left(), y, in.width(), all.at(i)));
+        y += all.at(i) + spacing();
     }
 }
 
@@ -381,7 +412,18 @@ QFrame* Cards::make(const QString& title, QVBoxLayout** body, QLabel** titleLabe
     new CardGrip(frame, headRow, b);
     *body = bl;
     if (titleLabel) *titleLabel = t;
-    m_cards.insert(title, {frame, b, toggle, headRow, lock});
+    auto* mark = new CardCorner(frame);
+    m_cards.insert(title, {frame, b, toggle, headRow, lock, mark});
+    mark->pressed = [this, title](const QPoint& at) { sizeFrom(title, at); };
+    mark->moving = [this](const QPoint& at, bool alt) { sizeTo(at, alt); };
+    mark->done = [this](bool back) { sizeDone(back); };
+    mark->reset = [this, title] {
+        const QStringList was = heightsKept();
+        setKeptHeight(title, 0);
+        if (corner(title)->ways() & Qt::Horizontal && m_edge) m_edge->reset();
+        if (was != heightsKept()) emit changed();
+    };
+    frame->installEventFilter(this);
     connect(toggle, &QToolButton::clicked, this, [this, title] { setOpen(title, !isOpen(title)); });
     connect(lock, &QAbstractButton::clicked, this, [this, title] { setCardLocked(title, !isCardLocked(title)); });
     frame->setContextMenuPolicy(Qt::CustomContextMenu);      // its title and its empty parts; lists and fields have menus of their own
@@ -423,6 +465,8 @@ QMenu* Cards::menuFor(const QString& title, QWidget* parent)
     QAction* lock = m->addAction(own ? QStringLiteral("Unlock Card") : QStringLiteral("Lock Card"), this, [this, title, own] { setCardLocked(title, !own); });
     lock->setEnabled(!all);
     if (all) lock->setToolTip(QStringLiteral("Lock Cards is on: every card stays where it is."));
+    m->addSeparator();
+    cardsnap::addTo(m, m_s);
     return m;
 }
 
@@ -438,8 +482,18 @@ void Cards::setOpen(const QString& title, bool open, bool save)
     m_s.foldedCards.removeAll(key(title));
     if (!open) m_s.foldedCards << key(title);
     updateStretch();
+    updateCorner(title);
     emit toggled(title, open);
     if (save) emit changed();
+}
+
+void Cards::openFor(const QWidget* inside)
+{
+    for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it)
+        if (it->body && it->body->isAncestorOf(inside)) {
+            if (const QString title = it.key(); !it->plain && !isOpen(title)) setOpen(title, true);
+            return;
+        }
 }
 
 void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, const QStringList& leftTitles, QStringList* leftOrder,
@@ -511,12 +565,16 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     if (QWidget* parent = leftArea->parentWidget()) {
         m_edge = new PanelEdge(leftArea, gapOf(leftArea), 0, "leftColumnEdge");
         // A locked card keeps its width, so the edge stays where it is.
-        m_edge->moving = [this](int px) {
-            if (lockedCard().isEmpty()) setLeftWidth(px, false);
+        const auto alt = [] { return bool(QGuiApplication::keyboardModifiers() & Qt::AltModifier); };
+        m_edge->moving = [this, alt](int px) {
+            bool snapped = false;
+            if (lockedCard().isEmpty()) setLeftWidth(snapWidth(px, alt(), &snapped), false);
             else m_edgeRefused = true;
+            m_lines->show(snapped ? QList<QRect>{columnLine()} : QList<QRect>());
         };
-        m_edge->done = [this](int px) {
-            if (lockedCard().isEmpty()) setLeftWidth(px, true);
+        m_edge->done = [this, alt](int px) {
+            m_lines->show({});
+            if (lockedCard().isEmpty()) setLeftWidth(snapWidth(px, alt()), true);
             else if (std::exchange(m_edgeRefused, false)) sayLocked(lockedCard(), QStringLiteral("the columns keep their widths"));
         };
         m_edge->reset = [this] {
@@ -530,6 +588,7 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
             emit changed();
         };
         m_edge->setHeld(m_s.lockCards);
+        m_lines = std::make_unique<SnapLines>(parent);
         parent->installEventFilter(this);
     }
     leftWidget->installEventFilter(this);
@@ -593,6 +652,7 @@ void Cards::updateStretch()
             // (while a card is held, the place where it lands stands for it)
             QWidget* const w = m_mover && m_mover->dragging() && m_mover->heldCard() == it.key() ? m_mover->spot() : it->frame;
             if (col->indexOf(w) < 0) continue;
+            applyHeight(it.key(), w);
             const bool tall = m_tall.contains(it.key()) && isOpen(it.key());
             // The page's main list gets the most of the spare height, Activity the least.
             const int weight = m_tall.indexOf(it.key()) == 0 ? 5 : it.key() == QLatin1String("ACTIVITY") ? 1 : 2;
@@ -630,6 +690,167 @@ void Cards::updateLock(const QString& title)
 {
     QAbstractButton* lock = m_cards.value(title).lock;
     if (lock) cardlock::show(lock, isCardLocked(title), m_mover ? m_mover->locked() : m_s.lockCards);
+    updateCorner(title);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// A card's own size: its corner
+
+int Cards::keptHeight(const QString& title) const
+{
+    const QString own = title + QLatin1Char('=');
+    for (const QString& one : std::as_const(heightsKept()))
+        if (one.startsWith(own)) return one.mid(own.size()).toInt();
+    return 0;
+}
+
+CardStack* Cards::stackOf(const QString& title) const
+{
+    for (QVBoxLayout* col : {m_left, m_right})
+        if (col && col->indexOf(m_cards.value(title).frame) >= 0) return dynamic_cast<CardStack*>(col);
+    return nullptr;
+}
+
+void Cards::applyHeight(const QString& title, QWidget* inColumn)
+{
+    const Card c = m_cards.value(title);
+    const int h = !c.plain && isOpen(title) ? keptHeight(title) : 0;
+    if (inColumn->property("cardHeight").toInt() == h) return;
+    inColumn->setProperty("cardHeight", h);
+    inColumn->updateGeometry();
+    // Fields stay together at the top of a card that is higher than they need; a list takes the room.
+    const bool grows = c.body->layout()->expandingDirections() & Qt::Vertical;
+    c.frame->layout()->setAlignment(c.body, h > 0 && !grows ? Qt::AlignTop : Qt::Alignment());
+}
+
+void Cards::setKeptHeight(const QString& title, int px)
+{
+    QStringList& all = heightsKept();
+    const QString own = title + QLatin1Char('=');
+    all.removeIf([&own](const QString& one) { return one.startsWith(own); });
+    if (px > 0) all << own + QString::number(px);
+    CardStack* stack = stackOf(title);
+    if (!stack) return;
+    applyHeight(title, m_cards.value(title).frame);
+    stack->invalidate();
+    stack->activate();
+}
+
+// Seen with the pointer on the card, as on a dashboard; a locked or a folded card, and one without a frame, has none.
+void Cards::updateCorner(const QString& title)
+{
+    const Card c = m_cards.value(title);
+    if (!c.corner || m_sizing.title == title) return;
+    const bool can = m_mover && !c.plain && isOpen(title) && m_mover->canMove(title) && stackOf(title);
+    if (can && c.frame->underMouse()) {
+        const bool wide = m_mover->columnOf(title) == QLatin1String("left") && m_edge && !sideEmpty() && lockedCard().isEmpty();
+        c.corner->setWays(wide ? Qt::Horizontal | Qt::Vertical : Qt::Orientations(Qt::Vertical));
+        c.corner->place();
+    }
+    c.corner->setVisible(can && c.frame->underMouse());
+}
+
+void Cards::sizeFrom(const QString& title, const QPoint& global)
+{
+    if (m_mover) m_mover->settle();
+    const Card c = m_cards.value(title);
+    m_sizing = {title, global, c.frame->height(), keptHeight(title), leftWidth(), c.corner->ways(), false, heightsKept()};
+}
+
+void Cards::sizeTo(const QPoint& global, bool alt)
+{
+    const QString title = m_sizing.title;
+    CardStack* stack = stackOf(title);
+    if (!stack || !m_lines) return;
+    const QWidget* page = m_leftArea->parentWidget();
+    QFrame* f = m_cards.value(title).frame;
+    QList<QRect> lines;
+    const auto shownAt = [page](const QWidget* w) { return QRect(w->mapTo(page, QPoint(0, 0)), w->size()); };
+    if (m_sizing.ways & Qt::Horizontal) {
+        bool snapped = false;
+        setLeftWidth(snapWidth(m_sizing.width + global.x() - m_sizing.from.x(), alt, &snapped), false);
+        if (snapped) lines << columnLine();
+    }
+    const int least = stack->leastHeight(f), usual = stack->usualHeight(f);
+    const int asked = m_sizing.height + global.y() - m_sizing.from.y();
+    m_sizing.tooSmall = asked < least - 8;
+    int h = qBound(least, asked, 4000);
+    if (cardsnap::on(m_s, alt)) {
+        const QRect mine = shownAt(f);
+        QList<int> to{usual};
+        QList<QRect> beside, all;
+        for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it) {
+            if (it.key() == title || it->plain || it->frame->isHidden() || !it->frame->isVisible()) continue;
+            const QRect r = shownAt(it->frame);
+            if (stackOf(it.key()) != stack) {
+                beside << r;
+                to << r.bottom() + 1 - mine.top() << r.top() - gaps::kCards - mine.top();
+            }
+            if (!isOpen(it.key())) continue;
+            all << r;
+            to << r.height();
+        }
+        to.removeIf([least](int one) { return one < least; });
+        if (const auto at = cardsnap::nearest(asked, to)) {
+            h = *at;
+            const int end = mine.top() + h;              // where the gap below it begins
+            bool found = false;
+            for (const bool same : {true, false})         // it ends where others end; or where others begin under their gap
+                for (const QRect& r : std::as_const(beside)) {
+                    if (found && !same) break;
+                    if (same ? r.bottom() + 1 != end : r.top() - gaps::kCards != end) continue;
+                    found = true;
+                    const int left = qMin(mine.left(), r.left()), right = qMax(mine.right(), r.right());
+                    lines << QRect(left, qMin(same ? end : end + gaps::kCards / 2 - 1, page->height() - 2), right - left + 1, 2);
+                }
+            if (!found)
+                for (const QRect& r : std::as_const(all)) {
+                    if (r.height() != h) continue;
+                    lines << QRect(mine.right() + 1, mine.top(), 2, h) << QRect(r.right() + 1, r.top(), 2, r.height());
+                    break;
+                }
+        }
+    }
+    setKeptHeight(title, h == usual ? 0 : h);
+    m_lines->show(lines);
+}
+
+void Cards::sizeDone(bool back)
+{
+    const Sizing was = std::exchange(m_sizing, {});
+    if (was.title.isEmpty()) return;
+    if (m_lines) m_lines->show({});
+    const bool wide = was.ways & Qt::Horizontal;
+    if (back) {
+        setKeptHeight(was.title, was.kept);
+        heightsKept() = was.was;
+        m_asked = 0;
+        if (wide) fit();
+    } else {
+        if (wide && m_asked > 0) setLeftWidth(leftWidth(), true);
+        if (heightsKept() != was.was) emit changed();
+        else if (was.tooSmall && leftWidth() == was.width)
+            for (QWidget* w = m_leftArea; w; w = w->parentWidget())
+                if (auto* page = qobject_cast<Page*>(w)) {
+                    page->tell(QStringLiteral("%1 can't get any smaller.").arg(named(was.title)));
+                    break;
+                }
+    }
+    updateCorner(was.title);
+}
+
+int Cards::snapWidth(int px, bool alt, bool* snapped) const
+{
+    const int room = columnsRoom();
+    if (!cardsnap::on(m_s, alt) || room <= 0) return px;
+    const auto to = cardsnap::nearest(px, {mainLeft() ? room - usualSide() : usualSide(), room / 2});
+    if (snapped) *snapped = to.has_value();
+    return to.value_or(px);
+}
+
+QRect Cards::columnLine() const
+{
+    return QRect(m_leftArea->geometry().right() + gapOf(m_leftArea) / 2, m_leftArea->y(), 2, m_leftArea->height());
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -734,6 +955,15 @@ void Cards::fit()
 
 bool Cards::eventFilter(QObject* o, QEvent* e)
 {
+    if (const QEvent::Type t = e->type(); o->objectName() == QLatin1String("card") || o->objectName() == QLatin1String("plainCard")) {
+        if (t == QEvent::Enter || t == QEvent::Leave || t == QEvent::Resize)
+            for (auto it = m_cards.cbegin(); it != m_cards.cend(); ++it)
+                if (it->frame == o) {
+                    if (t == QEvent::Resize) it->corner->place();
+                    else updateCorner(it.key());
+                }
+        return QObject::eventFilter(o, e);
+    }
     if (o == m_leftWidget || o == m_rightWidget) {
         if (e->type() == QEvent::LayoutRequest) m_fitSoon.start();
     } else if (e->type() == QEvent::Resize || e->type() == QEvent::Show) {   // the page's columns together
@@ -769,6 +999,7 @@ void Cards::resetView()
     if (m_leftOrder) m_leftOrder->clear();
     if (m_rightOrder) m_rightOrder->clear();
     for (const QString& k : {m_page, m_page + QStringLiteral("/right")}) m_s.setPanelWidth(k, 0);
+    heightsKept().clear();
     m_asked = 0;
     fit();
     updateStretch();
@@ -780,7 +1011,7 @@ bool Cards::isUsual() const
         if (!isOpen(it.key()) || isCardLocked(it.key())) return false;
     if (m_leftOrder && !m_leftOrder->isEmpty() && *m_leftOrder != m_usualLeft) return false;
     if (m_rightOrder && !m_rightOrder->isEmpty() && *m_rightOrder != m_usualRight) return false;
-    return m_s.panelWidth(m_page, 0) == 0 && m_s.panelWidth(m_page + QStringLiteral("/right"), 0) == 0;
+    return heightsKept().isEmpty() && m_s.panelWidth(m_page, 0) == 0 && m_s.panelWidth(m_page + QStringLiteral("/right"), 0) == 0;
 }
 
 bool Cards::isSeen() const { return m_leftArea && m_leftArea->parentWidget() && m_leftArea->parentWidget()->isVisible(); }
@@ -796,6 +1027,7 @@ Cards::Kept Cards::kept() const
         k.left = m_mover->order(QStringLiteral("left"));
         k.right = m_mover->order(QStringLiteral("right"));
     }
+    k.heights = heightsKept();
     k.side = m_s.panelWidth(m_page, 0);
     k.main = m_s.panelWidth(m_page + QStringLiteral("/right"), 0);
     return k;
@@ -812,6 +1044,7 @@ void Cards::take(const Kept& k)
         setOpen(it.key(), !k.folded.contains(it.key()), false);
         setCardLocked(it.key(), k.locked.contains(it.key()), false);
     }
+    heightsKept() = k.heights;
     m_s.setPanelWidth(m_page, k.side);
     m_s.setPanelWidth(m_page + QStringLiteral("/right"), k.main);
     m_asked = 0;

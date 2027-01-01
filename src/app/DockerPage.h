@@ -34,6 +34,7 @@ public:
     ~DockerPage() override;
 
     QString key() const override { return QStringLiteral("docker"); }
+    QString serverInUse() const override;
     QString title() const override { return QStringLiteral("Docker"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
@@ -112,6 +113,9 @@ private:
     StacksTab* m_stacks;
     ElideLabel* m_bottom;
     QPushButton *m_stop, *m_clean, *m_check, *m_refresh;
-    QString m_wrong;                          // what didn't work: in the bottom line until something else is done
+    void sayWrong(const QString& text);
+    static constexpr int kWrongStays = 10000; // ms
+    QTimer m_wrongGoes;
+    QString m_wrong;                          // what didn't work: in the bottom line for a moment, or until something else is done
     QTimer m_again, m_loadTimer, m_lost, m_saveTimer;
 };

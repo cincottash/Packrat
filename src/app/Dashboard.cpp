@@ -1,5 +1,7 @@
 #include "Dashboard.h"
 
+#include "LayoutWatch.h"
+
 #include "DashParts.h"
 #include "FileIcons.h"
 #include "ScrollArea.h"
@@ -47,7 +49,7 @@ Dashboard::Dashboard(Settings& s, const QString& key, QWidget* parent) : QWidget
 {
     auto* h = new QHBoxLayout(this);
     h->setContentsMargins(0, 0, 0, 0);
-    h->setSpacing(12);
+    h->setSpacing(gaps::kCards);
     m_area = new ScrollArea;
     m_area->setFrameShape(QFrame::NoFrame);
     m_area->setWidgetResizable(true);
@@ -92,6 +94,14 @@ Dashboard::Dashboard(Settings& s, const QString& key, QWidget* parent) : QWidget
     m_rows->setContentsMargins(0, 0, 14, 0);              // the scroll bar's room is always there: nothing is cut when it comes
     m_rows->setSpacing(1);
     v->addWidget(dash::scrolled(rows), 1);
+    // The same switch as in View and in a card's menu.
+    m_snap = new QCheckBox(cardsnap::name());
+    m_snap->setToolTip(cardsnap::tip());
+    m_snap->setChecked(s.snapCards);
+    m_snap->setContentsMargins(0, 4, 0, 4);
+    connect(m_snap, &QCheckBox::toggled, this, [&s](bool on) { cardsnap::set(s, on); });
+    connect(LayoutWatch::it(), &LayoutWatch::snapping, m_snap, &QCheckBox::setChecked);
+    v->addWidget(m_snap);
     auto* below = new QHBoxLayout;
     below->setContentsMargins(0, 0, 6, 0);
     below->setSpacing(8);

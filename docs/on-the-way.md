@@ -5,10 +5,10 @@
 ![On the Way to Jellyfin: the four steps with their switches, and a list of downloads, each with a line of four signs that says how far it is](../.github/readme/way.png)
 
 The second tab of [Staging](staging-and-transfer.md) follows every new download through four steps until Jellyfin shows
-it. Each step is a switch of its own, **By Hand** or **By Itself**. All of them are by hand at first, and before a step is
-set to **By Itself** for the first time, Packrat says what it will then do without asking.
+it. Each step is a switch of its own, **Manually** or **Automatically**. All of them are manual at first, and before a step is
+set to **Automatically** for the first time, Packrat says what it will then do without asking.
 
-| Step | By itself |
+| Step | Automatically |
 |---|---|
 | **Downloaded** | Watches the staging folder and puts new files on the list once they are complete |
 | **Named** | Makes the Jellyfin name in the ready folder, for sure matches only |
@@ -43,7 +43,7 @@ of 5. After that it needs a look, and is still tried again every 15 minutes. If 
 - A file is sent under another name and gets its real one when all of it is there. A copy that was cut off is carried on with.
 - **Take Sent Files Out of the Folder** on the Transfer page counts here too, and the step **Sent** says so.
 
-What you do by hand counts as well: names made on the tab Files, files sent on the Transfer page, a scan in Jellyfin.
+What you do manually counts as well: names made on the tab Files, files sent on the Transfer page, a scan in Jellyfin.
 
 ## What is kept
 

@@ -137,6 +137,12 @@ bool canKeepBoth(const Row& row, const Rules& r)
     return r.direction == Direction::Both || olderSide(row, r) == (r.direction == Direction::ToPc ? Side::Pc : Side::Server);
 }
 
+// New files only: may this be done? A copy to where nothing is, and nothing else.
+bool onlyAdds(const Row& row, Do d)
+{
+    return d == Do::Skip || (d == Do::ToServer && row.pc && !row.server) || (d == Do::ToPc && row.server && !row.pc);
+}
+
 std::optional<Known> knownOf(const State& s, const QString& path)
 {
     const auto it = s.files.constFind(path);
@@ -214,7 +220,8 @@ Plan plan(const Listing& pc, const Listing& server, const State& last, const Rul
             row.group = row.pc ? Group::NewOnPc : Group::NewOnServer;
         } else {
             // Gone on one side. When the other one changed since, that change would be lost with it: both changed.
-            row.group = (row.pc ? pcChanged : serverChanged) ? Group::BothSides : Group::Deleted;
+            // (New files only: there is nothing to lose, and so nothing to choose.)
+            row.group = (row.pc ? pcChanged : serverChanged) && !r.newOnly ? Group::BothSides : Group::Deleted;
         }
         if (k) out.known.insert(path, *k);
         row.action = decide(row, r);
@@ -232,6 +239,13 @@ Do decide(const Row& row, const Rules& r)
 {
     const bool toServer = r.direction != Direction::ToPc, toPc = r.direction != Direction::ToServer;
     const Do up = toServer ? Do::ToServer : Do::Skip, down = toPc ? Do::ToPc : Do::Skip;
+    if (r.newOnly) {
+        // One that's on a single side is new to the other, unless it was there and was cleared: then it stays cleared. (One
+        // way, what is missing on the side that's copied to is copied again, as with the other rules.)
+        if (row.pc && row.server) return Do::Skip;
+        if (r.direction == Direction::Both && row.known) return Do::Skip;
+        return row.pc ? up : down;
+    }
     switch (row.group) {
     case Group::NewOnPc: return up;
     case Group::NewOnServer: return down;
@@ -263,6 +277,12 @@ QList<Do> choices(const Row& row, const Rules& r)
 {
     const bool toServer = r.direction != Direction::ToPc, toPc = r.direction != Direction::ToServer;
     QList<Do> out;
+    if (r.newOnly) {
+        for (const Do d : {Do::ToServer, Do::ToPc})
+            if (onlyAdds(row, d) && (d == Do::ToServer ? toServer : toPc)) out.append(d);
+        out.append(Do::Skip);
+        return out;
+    }
     if (row.pc && toServer) out.append(Do::ToServer);
     if (row.server && toPc) out.append(Do::ToPc);
     if (row.pc && row.server) {
@@ -277,6 +297,7 @@ QList<Do> choices(const Row& row, const Rules& r)
 
 QList<Step> steps(const Row& row, Do action, const Rules& r)
 {
+    if (r.newOnly && !onlyAdds(row, action)) return {};     // whoever asks for it
     switch (action) {
     case Do::Skip:
     case Do::Ask: return {};
@@ -351,11 +372,11 @@ Totals totals(const Plan& p, const Rules& r)
     return t;
 }
 
-std::optional<Side> suddenlyEmpty(const Listing& pc, const Listing& server, const State& last)
+std::optional<Side> suddenlyEmpty(const Listing& pc, const Listing& server, const State& last, const Rules& r)
 {
     if (last.files.isEmpty()) return {};
-    if (pc.files.isEmpty()) return Side::Pc;
-    if (server.files.isEmpty()) return Side::Server;
+    if (pc.files.isEmpty() && !(r.newOnly && r.direction == Direction::ToServer)) return Side::Pc;
+    if (server.files.isEmpty() && !(r.newOnly && r.direction == Direction::ToPc)) return Side::Server;
     return {};
 }
 

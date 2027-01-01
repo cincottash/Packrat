@@ -47,8 +47,8 @@ you give a backup to somebody else.
 
 **Set Backup Password…** adds a part with the whole files. It is locked with AES-256-GCM; the key is made from your password
 with scrypt. Nobody can open it without the password, and Packrat can't bring the password back. It is kept only if you tick
-**Keep It in Windows Credential Manager**. Otherwise it has to be set again after the next start of Packrat, and backups made by
-themselves leave this part out until then, and say so.
+**Keep It in Windows Credential Manager**. Otherwise it has to be set again after the next start of Packrat, and automatic
+backups leave this part out until then, and say so.
 
 **Save Passwords and Keys…** (a right-click on a backup) opens the part and writes its files into a new folder on the PC.
 
@@ -58,10 +58,10 @@ Each backup is a folder of its own, named by its date and time, with the files a
 them: path, size, SHA-256, rights, owner and when it was changed. Nothing in it needs Packrat to be read. A backup is written
 into a folder that ends in `.part`, read back and compared, and only then gets its name.
 
-**When** makes backups by themselves: every day or once a week, at the time you choose. Packrat has to run at that time, also
+**When** makes backups automatically: every day or once a week, at the time you choose. Packrat has to run at that time, also
 [beside the clock](jobs.md). One that was missed is made at the next start. If one fails, it is tried again every hour.
 
-**Keep** says how many of those stay. Older ones go to the Recycle Bin of the PC. Backups made by hand stay until you remove
+**Keep** says how many of those stay. Older ones go to the Recycle Bin of the PC. Backups made manually stay until you remove
 them, and so do those made before a restore. The last good backup is never removed. Where a drive has no Recycle Bin, the older
 ones stay, and the card says so: nothing is deleted for good.
 

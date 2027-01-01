@@ -17,7 +17,7 @@ or Atom feed: a site's own, or one of [Jackett](https://github.com/Jackett/Jacke
 [Prowlarr](https://prowlarr.com). Packrat looks at the address and shows what is in it before the feed is added.
 
 - Feeds are read every 30 minutes while Packrat runs, or as often as you choose (15 minutes to once a day, or
-  **By Hand**). A server that says nothing has changed sends nothing.
+  **Manually**). A server that says nothing has changed sends nothing.
 - One that doesn't answer is shown in yellow with the time since when, and is asked less and less often.
 - An address often holds your own key. Packrat shows it shortened, keeps it with the passwords instead of in a file, and
   leaves it out of the Activity log and of notifications. **Copy Address** in the feed's menu copies the whole of it.
@@ -35,7 +35,7 @@ or Atom feed: a site's own, or one of [Jackett](https://github.com/Jackett/Jacke
 | **Save To** | The folder chosen under **Add Torrent**, or one for this rule. |
 
 **Tried on the Feeds** shows every entry with its result while you type: *Would be downloaded*, *Over 3 GB*,
-*Quality is 480p*, *In the library already*. A right-click downloads one by hand, leaves one out for good, or makes a rule
+*Quality is 480p*, *In the library already*. A right-click downloads one manually, leaves one out for good, or makes a rule
 like it.
 
 What the library has comes from Jellyfin when you are signed in on the Jellyfin page. Otherwise the last
@@ -65,14 +65,14 @@ A magnet link doesn't say how large it is. When it turns out larger than the rul
 ## Never twice
 
 Packrat writes down what it hands to the engine before it does so. The same episode or film doesn't come again: not from
-another feed, not in another version, not by another rule, and not after you removed it. By hand you can still download
+another feed, not in another version, not by another rule, and not after you removed it. Manually you can still download
 anything again.
 
 ## YouTube channels
 
 **Tools ▸ YouTube ▸ Automatic Checks of Channels…** gives each channel a time of its own:
 
-- **Check:** as in Settings, by hand, every few hours, every day, or on some days at a time you choose.
+- **Check:** as in Settings, manually, every few hours, every day, or on some days at a time you choose.
 - **New Videos:** **Only Tick** leaves them for **Start Download**. **Download** brings the new videos a check finds; an old
   video that is listed for the first time is only ticked.
 

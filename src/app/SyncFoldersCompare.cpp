@@ -124,7 +124,7 @@ private:
         bold.setWeight(QFont::DemiBold);
         p->setFont(bold);
         p->setPen(themed(QStringLiteral("text")));
-        const QString name = CompareModel::groupName(ref.group);
+        const QString name = CompareModel::groupName(ref.group, m_model->compare() && m_model->compare()->rules.newOnly);
         p->drawText(all, Qt::AlignVCenter | Qt::AlignLeft, name);
         int x = QFontMetrics(bold).horizontalAdvance(name) + 10;
         p->setFont(o.font);
@@ -382,13 +382,13 @@ void CompareModel::tickGroup(int group, bool on)
     refresh();
 }
 
-QString CompareModel::groupName(int group)
+QString CompareModel::groupName(int group, bool newOnly)
 {
     switch (group) {
     case int(core::sync::Group::NewOnPc): return QStringLiteral("New on the PC");
     case int(core::sync::Group::NewOnServer): return QStringLiteral("New on the Server");
     case int(core::sync::Group::OneSide): return QStringLiteral("Changed on One Side");
-    case int(core::sync::Group::BothSides): return QStringLiteral("Changed on Both Sides");
+    case int(core::sync::Group::BothSides): return newOnly ? QStringLiteral("Same Name, Different Content") : QStringLiteral("Changed on Both Sides");
     case int(core::sync::Group::Deleted): return QStringLiteral("Deleted on One Side");
     case kLeft: return QStringLiteral("Left Alone");
     default: return QStringLiteral("The Same");
@@ -399,9 +399,12 @@ QString CompareModel::groupNote(int group) const
 {
     if (!m_c) return {};
     const Direction d = m_c->rules.direction;
-    if (group == int(core::sync::Group::NewOnPc) && d == Direction::ToPc) return QStringLiteral("Server to PC is set, so these aren't copied");
-    if (group == int(core::sync::Group::NewOnServer) && d == Direction::ToServer) return QStringLiteral("PC to Server is set, so these aren't copied");
-    if (group == int(core::sync::Group::Deleted)) return m_c->rules.deletions == Deletions::Never ? QStringLiteral("Never Delete is set, so these stay") : QStringLiteral("Only what is ticked goes to the Trash");
+    using core::sync::Group;
+    if (group == int(Group::NewOnPc) && d == Direction::ToPc) return QStringLiteral("Files only come from the server, so these aren't copied");
+    if (group == int(Group::NewOnServer) && d == Direction::ToServer) return QStringLiteral("Files are only sent to the server, so these aren't copied");
+    if (m_c->rules.newOnly && (group == int(Group::OneSide) || group == int(Group::BothSides))) return QStringLiteral("Only new files are sent, so these are left alone on both sides");
+    if (m_c->rules.newOnly && group == int(Group::Deleted)) return QStringLiteral("Files cleared from the PC stay on the server");
+    if (group == int(Group::Deleted)) return m_c->rules.deletions == Deletions::Never ? QStringLiteral("Deleted files stay on the other side") : QStringLiteral("Only what is ticked goes to the Trash");
     if (group == kLeft) return QStringLiteral("Never copied or changed");
     return {};
 }
@@ -454,7 +457,7 @@ QVariant CompareModel::data(const QModelIndex& i, int role) const
     if (!i.isValid() || i.row() >= m_refs.size() || !m_c) return {};
     const Ref& ref = m_refs.at(i.row());
     if (ref.kind == Group) {
-        if (role == Qt::DisplayRole) return i.column() == PcName ? QStringLiteral("%1 %2").arg(groupName(ref.group), count(m_count[ref.group])) : i.column() == ServerName ? groupNote(ref.group) : QString();
+        if (role == Qt::DisplayRole) return i.column() == PcName ? QStringLiteral("%1 %2").arg(groupName(ref.group, m_c->rules.newOnly), count(m_count[ref.group])) : i.column() == ServerName ? groupNote(ref.group) : QString();
         if (role == Qt::CheckStateRole && i.column() == Tick && ref.group < kLeft) return stateOf(ref.group);
         return {};
     }
@@ -527,7 +530,7 @@ QVariant CompareModel::headerData(int section, Qt::Orientation o, int role) cons
         default: return QString();
         }
     }
-    if (role == Qt::ToolTipRole && section == Tick) return QStringLiteral("Ticks everything that only copies. What deletes, and what needs a choice, is ticked by itself.");
+    if (role == Qt::ToolTipRole && section == Tick) return QStringLiteral("Ticks everything that only copies. What deletes, and what needs a choice, is ticked automatically.");
     if (role == Qt::TextAlignmentRole) return int(Qt::AlignVCenter | (section == PcName || section == ServerName ? Qt::AlignLeft : Qt::AlignRight));
     return {};
 }
@@ -609,7 +612,7 @@ void CompareTable::refit()
 void CompareTable::placeBox()
 {
     const int row = m_model->rowOfGroup(int(Group::BothSides));
-    if (row < 0) {
+    if (row < 0 || (m_model->compare() && m_model->compare()->rules.newOnly)) {     // (there is nothing to choose)
         m_conflict->hide();
         return;
     }

@@ -2,11 +2,14 @@
 
 #include <QFile>
 #include <QFileInfo>
+#include <QHostAddress>
+#include <QHostInfo>
 #include <QHttpMultiPart>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkCookieJar>
+#include <QNetworkInterface>
 #include <QNetworkReply>
 #include <QUrlQuery>
 
@@ -70,6 +73,37 @@ QString QbtClient::httpError(QNetworkReply* r)
     return QStringLiteral("qBittorrent answered HTTP %1.").arg(status);
 }
 
+void QbtClient::note(const QNetworkReply* r)
+{
+    switch (r->error()) {
+    case QNetworkReply::ConnectionRefusedError:
+    case QNetworkReply::HostNotFoundError:
+    case QNetworkReply::TimeoutError:
+    case QNetworkReply::OperationCanceledError:            // (the time limit)
+    case QNetworkReply::UnknownNetworkError: m_unreachable = true; break;
+    default: m_unreachable = false;
+    }
+}
+
+bool QbtClient::isHere(const QString& url)
+{
+    const QString host = QUrl::fromUserInput(url.trimmed()).host();
+    if (host.compare(QLatin1String("localhost"), Qt::CaseInsensitive) == 0 || host.compare(QHostInfo::localHostName(), Qt::CaseInsensitive) == 0) return true;
+    const QHostAddress at(host);
+    return !at.isNull() && (at.isLoopback() || QNetworkInterface::allAddresses().contains(at));
+}
+
+void QbtClient::answers(std::function<void(bool)> done)
+{
+    QNetworkRequest ask = request(m_base, QStringLiteral("/api/v2/app/version"));
+    ask.setTransferTimeout(4000);
+    QNetworkReply* r = m_net->get(ask);
+    connect(r, &QNetworkReply::finished, this, [r, done] {
+        r->deleteLater();
+        done(r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() > 0);   // (403: it wants a sign-in, so it's there)
+    });
+}
+
 void QbtClient::finish(QNetworkReply* r, std::function<void(bool, QString, QByteArray)> done, bool retried,
                        std::function<QNetworkReply*()> again)
 {
@@ -87,6 +121,7 @@ void QbtClient::finish(QNetworkReply* r, std::function<void(bool, QString, QByte
             return;
         }
         m_status = status;
+        note(r);
         if (r->error() != QNetworkReply::NoError) {
             done(false, httpError(r), {});
             return;
@@ -102,6 +137,7 @@ void QbtClient::signIn(std::function<void(bool, QString)> done)
         r->deleteLater();
         const int status = r->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
         const QByteArray body = r->error() == QNetworkReply::NoError ? r->readAll().trimmed() : QByteArray();
+        note(r);
         // qBittorrent up to 5.1 answers 200 with "Ok." or "Fails."; from 5.2 on it is 204 without a text, or 401.
         if (status == 401 || (status == 200 && body.startsWith("Fails"))) {
             done(false, QStringLiteral("qBittorrent refused the user name or password."));

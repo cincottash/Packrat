@@ -249,6 +249,7 @@ QList<Offer> twice(const Input& in)
     QHash<QString, check::File> known;
     for (const check::FilmFiles& f : in.films)
         for (const check::File& x : f.files) known.insert(x.path, x);
+    for (const check::File& x : in.copies) known.insert(x.path, x);
     QList<Offer> l;
     for (const check::Finding& f : in.findings) {
         if (f.kind != check::Kind::Twice || f.versions.size() < 2) continue;
@@ -278,6 +279,34 @@ QList<Offer> twice(const Input& in)
 }
 
 }  // namespace
+
+QStringList pathsOf(const check::Finding& f)
+{
+    if (f.kind != check::Kind::Twice) return {f.path};
+    QStringList l;
+    for (const check::Version& v : f.versions) l += v.paths;
+    return l;
+}
+
+QList<check::Finding> listedAgain(QList<check::Finding> now, const QList<check::Finding>& before, const QSet<QString>& away, const QStringList& back)
+{
+    for (check::Finding f : before) {
+        const QStringList its = pathsOf(f);
+        if (std::none_of(its.cbegin(), its.cend(), [&back](const QString& p) { return back.contains(p); })) continue;
+        if (f.kind == check::Kind::Twice) {
+            f.versions.removeIf([&away](const check::Version& v) { return std::any_of(v.paths.cbegin(), v.paths.cend(), [&away](const QString& p) { return away.contains(p); }); });
+            f.count = int(f.versions.size());
+            f.size = check::couldGo(f.versions, check::Keep::Better);
+            if (f.versions.size() < 2) continue;
+        } else if (away.contains(f.path)) {
+            continue;
+        }
+        const auto same = std::find_if(now.begin(), now.end(), [&f](const check::Finding& o) { return o.id == f.id; });
+        if (same == now.end()) now << f;
+        else *same = f;
+    }
+    return now;
+}
 
 QStringList toLookAt(const Input& in)
 {

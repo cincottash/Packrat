@@ -1,5 +1,6 @@
 #include "YouTubePage.h"
 
+#include "CardSnap.h"
 #include "ActivityLog.h"
 #include "AppData.h"
 #include "Asks.h"
@@ -266,8 +267,7 @@ YouTubePage::YouTubePage(Settings& s, core::Engine* engine, Tools* tools, QWidge
     v->setSpacing(0);
     auto* columns = new QWidget;
     auto* h = new QHBoxLayout(columns);
-    h->setContentsMargins(12, 12, 12, 12);
-    h->setSpacing(12);
+    gaps::page(h);
     h->addWidget(buildLeft(), 0);
     h->addWidget(buildRight(), 1);
     v->addWidget(columns, 1);
@@ -350,7 +350,7 @@ YouTubePage::YouTubePage(Settings& s, core::Engine* engine, Tools* tools, QWidge
                         return;
                     }
                     QMessageBox::warning(this, QStringLiteral("Download Tools"),
-                                         error + QStringLiteral("\n\nSettings, Download Tools can try again."));
+                                         error + QStringLiteral("\n\nSettings, YouTube, Download Tools can try again."));
                     return;
                 }
             }
@@ -453,7 +453,7 @@ QWidget* YouTubePage::buildLeft()
     auto* col = new CardColumn;
     m_leftCol = new CardStack(col);
     m_leftCol->setContentsMargins(0, 0, 0, 0);
-    m_leftCol->setSpacing(12);
+    m_leftCol->setSpacing(gaps::kCards);
 
     // ADD CHANNEL
     QVBoxLayout* b = nullptr;
@@ -580,7 +580,7 @@ QWidget* YouTubePage::buildLeft()
     fillKeep(0);
     connect(m_csKeep, &QComboBox::activated, this, &YouTubePage::keepPicked);
     m_asDefault = linkButton(QStringLiteral("Use These for New Channels"));
-    m_asDefault->setToolTip(QStringLiteral("Channels added from now on start with these options (also in Settings, New Channels)."));
+    m_asDefault->setToolTip(QStringLiteral("Channels added from now on start with these options (also in Settings, YouTube, New Channels)."));
     connect(m_asDefault, &QToolButton::clicked, this, &YouTubePage::useForNewChannels);
     form->addRow(m_asDefault);
     b->addWidget(m_optionsBody);
@@ -602,7 +602,7 @@ QWidget* YouTubePage::buildRight()
     m_rightWidget = col;
     m_rightCol = new CardStack(col);
     m_rightCol->setContentsMargins(0, 0, 0, 0);
-    m_rightCol->setSpacing(12);
+    m_rightCol->setSpacing(gaps::kCards);
 
     // VIDEOS
     QVBoxLayout* b = nullptr;
@@ -805,7 +805,7 @@ QWidget* YouTubePage::buildBottom()
     h->addWidget(m_checkBtn);
     m_diskBtn = new QPushButton(QStringLiteral("Refresh From Disk"));
     m_diskBtn->setToolTip(QStringLiteral("Looks in the library folder again: videos deleted there are marked Deleted (and left out), "
-                                         "videos put there are marked Downloaded. This also happens by itself when the app "
+                                         "videos put there are marked Downloaded. This also happens automatically when the app "
                                          "starts, a channel is chosen, or the app's window is used again."));
     connect(m_diskBtn, &QPushButton::clicked, this, [this] { refreshFromDisk({}, true); });
     h->addWidget(m_diskBtn);
@@ -999,7 +999,7 @@ QString YouTubePage::whyNoFolder(const core::Channel* c) const
                    : m_folderProblems.value(c->options.folder);
     const Channel* cur = current();
     const QString folder = cur && !cur->options.folder.isEmpty() ? cur->options.folder : m_s.defaults.folder;
-    return folder.isEmpty() ? QStringLiteral("No library folder chosen yet: choose one in Settings, Library.") : QString();
+    return folder.isEmpty() ? QStringLiteral("No folder for downloads chosen yet: choose one in Settings, YouTube, Folder on This PC.") : QString();
 }
 
 void YouTubePage::copyLinks()
@@ -1382,6 +1382,7 @@ void YouTubePage::addChannel()
     };
     if (pasted.isEmpty()) {
         showNote(QStringLiteral("Paste a channel's link first, such as youtube.com/@name."), QStringLiteral("err"));
+        fixes::focus(m_urlEdit);
         return;
     }
     const QString url = core::channelUrl(pasted);
@@ -1389,6 +1390,7 @@ void YouTubePage::addChannel()
         showNote(QStringLiteral("This isn't a channel's link. Open the channel on YouTube and copy the address from "
                                 "there; it looks like youtube.com/@name."),
                  QStringLiteral("err"));
+        fixes::focus(m_urlEdit);
         return;
     }
     for (int i = 0; i < m_channels.size(); ++i) {
@@ -1921,7 +1923,7 @@ void YouTubePage::channelMenu(const QPoint& pos)
 void YouTubePage::openFolder(const QString& folder)
 {
     if (folder.isEmpty()) {
-        tell(QStringLiteral("No library folder is chosen yet: choose one in Channel Settings or in Settings, Library."), QStringLiteral("warn"));
+        tell(QStringLiteral("No library folder is chosen yet: choose one in Channel Settings or in Settings, YouTube, Folder on This PC."), QStringLiteral("warn"));
         return;
     }
     if (!QFileInfo(folder).isDir()) {
@@ -2595,7 +2597,7 @@ void YouTubePage::onAllDone(bool stopped)
         if (m_s.jellyfinRefresh && m_queue->finishedCount() > 0 && !m_engine->isSample()) {
             const auto said = [this](bool ok, const QString& msg) { log(ok ? msg : QStringLiteral("Jellyfin wasn't refreshed: %1").arg(msg)); };
             if (!key.isEmpty()) m_net->jellyfinRefresh(m_s.jellyfinUrl, key, said);
-            else if (!m_jellyfinScan || !m_jellyfinScan(said)) log(QStringLiteral("Jellyfin wasn't asked to refresh: sign in on the Jellyfin page, or add an API key (Settings, Jellyfin Server)."));
+            else if (!m_jellyfinScan || !m_jellyfinScan(said)) log(QStringLiteral("Jellyfin wasn't asked to refresh: sign in on the Jellyfin page, or add an API key (Settings, Jellyfin)."));
         }
     }
     updateButtons();
@@ -2809,6 +2811,7 @@ void YouTubePage::openSettings(int page, const QString& option)
         }
         updateButtons();
     }, m_tools, m_net, this, m_shortcuts);
+    d.setServerWork(m_serverWork);
     d.showPage(SettingsDialog::Page(page));
     if (!option.isEmpty()) QTimer::singleShot(0, &d, [&d, option] { d.showOption(option); });   // once it is there
     if (d.exec() == QDialog::Accepted) {

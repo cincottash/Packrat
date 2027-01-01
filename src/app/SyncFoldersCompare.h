@@ -57,7 +57,7 @@ public:
     int filesIn(int group) const { return m_count[group]; }
     Qt::CheckState stateOf(int group) const;                // of a group's ticks; -1: of all, those that delete left out
     void tickGroup(int group, bool on);
-    static QString groupName(int group);
+    static QString groupName(int group, bool newOnly = false);
     QString groupNote(int group) const;                     // at the right end of its line
     static QString why(core::sync::Odd o);
     QString about(int row) const;                           // what the arrow does, as a sentence

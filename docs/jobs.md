@@ -18,7 +18,8 @@ Click **Jobs**, or press **Ctrl+J** (View ▸ Jobs). The ring on the button show
 | **Failed** | What went wrong, and why. **Try Again** where that's possible. A failure stays until you've seen it, and for the rest of that day |
 | **Finished Today** | The last jobs that worked. **Show All** has every one of today, **Clear** empties the list |
 
-A click on a job opens its page. A right-click has all of its commands. The pages show their work as before: the list only
+A click on a job opens its page. One that failed because something isn't set (a folder, an address, a password, a sign-in) has a
+link behind what went wrong, such as **Add Media Folder…**: a click then opens exactly that setting, with the keyboard on it, and so does a click on its notification. A right-click has all of a job's commands, **Open Its Page** too. The pages show their work as before: the list only
 reflects it, and its buttons do what the page's own buttons do.
 
 **Pause All** pauses what can be paused, and says what goes on: transfers, copies on the server, scans and checks can only be
@@ -39,7 +40,7 @@ stopped. **Resume All** takes its place then.
 | **YouTube** | Each download run, with its videos |
 | **Torrents** | Downloads that move. Torrents that only share, are stopped or wait for their turn aren't listed |
 | **Staging** | Copying into the Staging folder, adding to the Ready folder, the IMDb title list |
-| **Transfer** | A transfer. **Sync Folders:** each run, and the next one that starts by itself |
+| **Transfer** | A transfer. **Sync Folders:** each run, and the next one that starts automatically |
 | **Files** | Uploads, downloads, copies, moves to another drive, archives. A new name or the Trash takes a moment and isn't listed |
 | **Docker** | Updating, downloading an image, cleaning up |
 | **Media Inspection**, **Storage Analyzer** | A check, a scan |

@@ -1,7 +1,7 @@
-title: From Download to Jellyfin by Itself
+title: From Download to Jellyfin Automatically
 name: On the Way to Jellyfin
-info: Four steps, by hand or by themselves
-intro: A finished download gets its name, goes to the server and shows up in Jellyfin. You choose which steps go by themselves.
+info: Four steps, manually or automatically
+intro: A finished download gets its name, goes to the server and shows up in Jellyfin. You choose which steps go automatically.
 minutes: 3
 for: pc
 
@@ -11,10 +11,10 @@ for: pc
 
 ## Steps
 ### Open the second tab of Staging
-**On the Way to Jellyfin** lists every new download and how far it is. Every step is set to **By Hand** at first, so nothing happens yet.
+**On the Way to Jellyfin** lists every new download and how far it is. Every step is set to **Manually** at first, so nothing happens yet.
 open: staging
-### Choose what goes by itself
-Set a step to **By Itself**. Before the first time, Packrat says what it will then do without asking.
+### Choose what goes automatically
+Set a step to **Automatically**. Before the first time, Packrat says what it will then do without asking.
 - **Downloaded** watches the staging folder. A file counts only when all of it is there.
 - **Named** makes the Jellyfin names in the ready folder, for sure matches only.
 - **Sent** copies one file after another to the server, at any time or in the hours you choose.

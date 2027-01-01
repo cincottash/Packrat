@@ -157,7 +157,7 @@ OwnVpnView::OwnVpnView(Settings& s, OwnVpns& own, QWidget* parent) : QWidget(par
     connect(m_log, &QPushButton::clicked, this, [this] { openLog(chosenKey()); });
     const auto holds = [](QWidget* w) { return [w](QVBoxLayout* l) { l->addWidget(w, 1); }; };
     m_board->grid()->setRowHeights(48, 104);
-    m_board->add({.id = kList, .name = q("My VPNs"), .usual = QRect(0, 0, 8, 6), .least = QSize(5, 3), .fill = holds(m_table), .tip = q("The VPNs that were added here, and those that are set up in the system.")});
+    m_board->add({.id = kList, .name = q("Custom VPNs"), .usual = QRect(0, 0, 8, 6), .least = QSize(5, 3), .fill = holds(m_table), .tip = q("The VPNs that were added here, and those that are set up in the system.")});
     m_board->add({.id = kDetails, .name = q("Details"), .usual = QRect(8, 0, 4, 6), .least = QSize(3, 3), .fill = holds(facts), .tip = q("The one that is chosen in the list.")});
     m_board->add({.id = kActivity, .name = q("Activity"), .usual = QRect(0, 6, 12, 3), .least = QSize(3, 2), .fill = holds(m_activity), .tip = q("What was done, and what didn't work.")});
     m_board->start();
@@ -205,9 +205,9 @@ void OwnVpnView::refresh()
     refill(m_table, m_model, rows);
     const bool empty = rows.isEmpty();
 #ifdef Q_OS_WIN
-    m_empty->show(q("No VPNs Here Yet\n\n“Add a VPN…” takes a WireGuard or OpenVPN file; it can be dropped here too. A VPN that is set up in Windows shows up here by itself."), empty);
+    m_empty->show(q("No VPNs Here Yet\n\n“Add a VPN…” takes a WireGuard or OpenVPN file; it can be dropped here too. A VPN that is set up in Windows shows up here automatically."), empty);
 #else
-    m_empty->show(q("No VPNs Here Yet\n\n“Add a VPN…” takes a WireGuard or OpenVPN file; it can be dropped here too. A VPN that is set up in the system's network settings shows up here by itself."), empty);
+    m_empty->show(q("No VPNs Here Yet\n\n“Add a VPN…” takes a WireGuard or OpenVPN file; it can be dropped here too. A VPN that is set up in the system's network settings shows up here automatically."), empty);
 #endif
     if (!empty && chosenKey().isEmpty()) m_table->selectRow(0);
     showDetails();

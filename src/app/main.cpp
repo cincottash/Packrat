@@ -108,7 +108,7 @@ QString guideState(const QString& name, bool open, const Settings& s, ServerPage
     if (name == QLatin1String("server-saved")) return p ? QStringLiteral("**%1** is saved.").arg(p->name) : QString();
     if (name == QLatin1String("server-key")) return p && p->auth == QLatin1String("key") && server->isConnected() ? QStringLiteral("**%1** opens without a password.").arg(p->name) : QString();
     if (name == QLatin1String("connected")) return p && server->isConnected() ? QStringLiteral("You're connected to **%1**.").arg(p->name) : QString();
-    if (name == QLatin1String("media-folder")) return p && !p->mediaFolder.isEmpty() ? QStringLiteral("It's `%1`.").arg(p->mediaFolder) : QString();
+    if (name == QLatin1String("media-folder")) return !p || p->media().isEmpty() ? QString() : p->media().size() == 1 ? QStringLiteral("It's `%1`.").arg(p->mediaFolder) : QStringLiteral("They are `%1`.").arg(p->mediaPaths().join(QStringLiteral("`, `")));
     if (name == QLatin1String("qbittorrent")) return torrents->isConnected() && torrents->engineKey() == name ? QStringLiteral("Packrat is connected to qBittorrent.") : QString();
     if (name == QLatin1String("vpn-only")) return s.torrentVpnOnly ? QStringLiteral("The built-in engine uses only the VPN.") : QString();
     if (name == QLatin1String("docker")) return docker->isConnected() ? QStringLiteral("Packrat is connected to Docker.") : QString();
@@ -207,7 +207,11 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     });
     QObject::connect(overview, &OverviewPage::serverEditWanted, server, &ServerPage::editServer);
     QObject::connect(docker, &DockerPage::serverEditWanted, server, &ServerPage::editServer);
-    docker->setInUse([server, &s](const QString& name) { return server->isConnected() && s.currentServer == name; });
+    // A server that is open on one page opens by itself on the others, too.
+    const auto inUse = [&s](const QString& name) {
+        return std::any_of(s.servers.cbegin(), s.servers.cend(), [&name](const core::SshProfile& p) { return p.name == name && SshConnection::isAnyOpen(p); });
+    };
+    docker->setInUse(inUse);
     QObject::connect(overview, &OverviewPage::pageWanted, overview, [window](const QString& key) {
         if (*window) (*window)->showPage(key);
     });
@@ -245,10 +249,17 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     });
     QObject::connect(overview, &OverviewPage::watchingWanted, jellyfin, &JellyfinPage::lookForOverview);
     staging->way()->setPages(transfer, torrents, &jellyfin->client());
+    server->setLibraries([jellyfin] {
+        QList<core::mediafolders::Library> l;
+        if (jellyfin->client().isAdmin())
+            for (const core::jelly::Library& x : jellyfin->client().libraries())
+                if (const QString k = x.kind; k.isEmpty() || k == QLatin1String("movies") || k == QLatin1String("tvshows") || k == QLatin1String("music")) l << core::mediafolders::Library{x.name, k, x.folders};
+        return l;
+    });
     Alerts::it()->setJellyfin([jellyfin](const QString& address, std::function<void(bool)> then) { jellyfin->client().answers(address, std::move(then)); });
     auto* checks = new LibraryCheckPage(s);
     checks->setJellyfin(&jellyfin->client());
-    checks->setInUse([server, docker, &s](const QString& name) { return (server->isConnected() && s.currentServer == name) || (docker->isConnected() && s.dockerServer == name); });
+    checks->setInUse(inUse);
     checks->checker()->setHeld([server](const QString& name, const QStringList& paths) { return server->whyHeld(name, paths); });
     QObject::connect(server, &ServerPage::serversChanged, checks, &LibraryCheckPage::serversChanged);
     QObject::connect(network, &NetworkPage::serverEdited, checks, &LibraryCheckPage::serversChanged);
@@ -305,7 +316,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(space, &SpacePage::serverEdited, server, &ServerPage::serversEdited);
     QObject::connect(space, &SpacePage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(space, &SpacePage::serverEditWanted, server, &ServerPage::editServer);
-    space->setInUse([server, &s](const QString& name) { return server->isConnected() && s.currentServer == name; });
+    space->setInUse(inUse);
     space->setHeld([server](const QString& name, const QStringList& paths) { return server->whyHeld(name, paths); });
     QObject::connect(space, &SpacePage::filesWanted, server, [server, window](const QString& name, const QString& path) {
         if (*window) (*window)->showPage(QStringLiteral("server"));
@@ -320,7 +331,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(backup, &BackupPage::serverEdited, server, &ServerPage::serversEdited);
     QObject::connect(backup, &BackupPage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(backup, &BackupPage::serverEditWanted, server, &ServerPage::editServer);
-    backup->setInUse([server, &s](const QString& name) { return server->isConnected() && s.currentServer == name; });
+    backup->setInUse(inUse);
     backup->setJellyfin(&jellyfin->client());
     // Storage Cleanup, a tab of Storage Analyzer: on the Media Inspection page's server, with what was found there
     auto* room = new RoomPage(s, checks);

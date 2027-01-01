@@ -1,5 +1,6 @@
 #include "TransferPage.h"
 
+#include "CardSnap.h"
 #include "ActivityLog.h"
 #include "ReadOnly.h"
 #include "AppData.h"
@@ -26,6 +27,7 @@
 #include "core/FileKinds.h"
 #include "core/Folders.h"
 #include "core/Format.h"
+#include "core/MediaFolders.h"
 #include "core/Unfinished.h"
 #include "core/RemoteOps.h"
 #include "core/Rsync.h"
@@ -149,8 +151,7 @@ TransferPage::TransferPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     v->setSpacing(0);
     auto* columns = new QWidget;
     auto* h = new QHBoxLayout(columns);
-    h->setContentsMargins(12, 12, 12, 12);
-    h->setSpacing(12);
+    gaps::page(h);
     QWidget* left = buildLeft();
     QWidget* right = buildRight();
     h->addWidget(left, 0);
@@ -226,7 +227,7 @@ QWidget* TransferPage::buildLeft()
     auto* col = new CardColumn;
     auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(12);
+    lay->setSpacing(gaps::kCards);
     QVBoxLayout* b = nullptr;
     lay->addWidget(m_cards->make(kTransfer, &b));
 
@@ -400,7 +401,7 @@ QWidget* TransferPage::buildRight()
     auto* col = new CardColumn;
     auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(12);
+    lay->setSpacing(gaps::kCards);
     QVBoxLayout* b = nullptr;
     lay->addWidget(m_filesCard = m_cards->make(kFiles, &b), 4);
     // The files in the Send From folder, in the folder's order in the model (the statuses are found by row there);
@@ -898,11 +899,11 @@ QString TransferPage::methodNote() const
     if (!withRsync()) return QStringLiteral("The app copies the files itself with the server's sign-in from the Files page. What is there already stays as it is.");
 #ifdef Q_OS_WIN
     if (m_toServer->isChecked())
-        return QStringLiteral("rsync runs in WSL and signs in with WSL's own SSH key, as when it's run by hand. "
+        return QStringLiteral("rsync runs in WSL and signs in with WSL's own SSH key, as when it's run manually. "
                               "It sends what isn't there yet, and carries on where a stopped run ended.");
 #else
     if (m_toServer->isChecked())
-        return QStringLiteral("rsync signs in with the server's SSH key, as when it's run by hand. "
+        return QStringLiteral("rsync signs in with the server's SSH key, as when it's run manually. "
                               "It sends what isn't there yet, and carries on where a stopped run ended.");
 #endif
     return QStringLiteral("rsync sends what isn't there yet, and carries on where a stopped run ended.");
@@ -911,18 +912,14 @@ QString TransferPage::methodNote() const
 bool TransferPage::withRsync() const { return !m_toServer->isChecked() || m_method->currentData().toString() == QLatin1String("rsync"); }
 
 // The server's media folder. When that is the Movies folder itself and a folder Movies is sent, the one above it: the films
-// would land in Movies/Movies otherwise.
+// would land in Movies/Movies otherwise. Of several, the one that has the most of what is sent.
 QString TransferPage::usualOnServer() const
 {
     if (!server()) return {};
-    return usualFor(server()->mediaFolder, !m_tops.isEmpty() ? m_tops : m_s.transferFrom.isEmpty() ? QStringList{QStringLiteral("Movies"), QStringLiteral("TV")} : QStringList());
+    return usualFor(server()->media(), !m_tops.isEmpty() ? m_tops : m_s.transferFrom.isEmpty() ? QStringList{QStringLiteral("Movies"), QStringLiteral("TV")} : QStringList());
 }
 
-QString TransferPage::usualFor(QString folder, const QStringList& tops)
-{
-    while (folder.size() > 1 && folder.endsWith(QLatin1Char('/'))) folder.chop(1);
-    return folder.startsWith(QLatin1Char('/')) && tops.contains(folder.section(QLatin1Char('/'), -1)) ? core::parentRemote(folder) : folder;
-}
+QString TransferPage::usualFor(const QList<core::MediaFolder>& folders, const QStringList& tops) { return core::mediafolders::targetFor(folders, tops); }
 
 // Where the files go: a folder on the server (its usual one when none is typed), or one on this computer.
 QString TransferPage::target() const
@@ -1237,7 +1234,7 @@ TransferPage::Goal TransferPage::goal() const
     g.takeOut = takesOut();
     if (const core::SshProfile* p = g.folder ? nullptr : server()) g.server = *p;
     const QString typed = g.folder ? QDir::fromNativeSeparators(m_to->text().trimmed()) : m_onServer->typed();
-    g.root = !typed.isEmpty() || g.folder ? typed : usualFor(g.server.mediaFolder, {QStringLiteral("Movies"), QStringLiteral("TV")});
+    g.root = !typed.isEmpty() || g.folder ? typed : usualFor(g.server.media(), {QStringLiteral("Movies"), QStringLiteral("TV")});
     g.name = g.folder ? QDir::toNativeSeparators(g.root) : g.server.name;
     g.problem = goalProblem(false, readyFolder(), g.root, {});
     if (g.problem.isEmpty()) g.problem = methodProblem(g.rsync);

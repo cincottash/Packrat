@@ -4,6 +4,7 @@
 // keyboard shortcut there (Shortcuts).
 #pragma once
 
+#include "Fixes.h"
 #include "Settings.h"
 
 #include <QHash>
@@ -48,6 +49,7 @@ public:
     // more: the other pages (Server, Transfer, Console...), placed in the sidebar by their key.
     MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, const QList<Page*>& more = {}, QWidget* parent = nullptr);
     ~MainWindow() override;
+    void goTo(const fixes::Place& place);      // where something is put right (Fixes.h): a window, or a page and its field
     Player* player() const { return m_player; }
     void showFilm(const QString& key);                    // the film that plays, on the page it belongs to
 
@@ -168,6 +170,7 @@ private:
     QAction* m_detailedAct = nullptr;
     QAction* m_topAct = nullptr;
     QAction* m_lockAct = nullptr;
+    QAction* m_snapAct = nullptr;            // Snap Cards to Each Other
     QAction* m_resetAct = nullptr;
     QToolButton* m_resetBtn = nullptr;       // Reset Layout, beside it: the cards of the page shown
     QTimer m_resetSoon;

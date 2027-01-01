@@ -48,11 +48,11 @@ private:
 class RoomBar : public QWidget {
 public:
     struct Part {
-        QString name, tip;
+        QString name, whole, tip;                 // whole: its name where there is room for it
         qint64 size = 0;
     };
     RoomBar();
-    void show(const QList<Part>& parts, qint64 all);   // all: what can go
+    void show(const QList<Part>& parts, qint64 all, const QString& none);   // all: what can go; none: what stands there while nothing is chosen
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override { return {100, sizeHint().height()}; }
 
@@ -63,6 +63,7 @@ protected:
 private:
     QList<QPair<QRectF, Part>> places() const;
     QList<Part> m_parts;
+    QString m_none;
     qint64 m_all = 0;
 };
 

@@ -6,11 +6,14 @@
 #include "SshConnection.h"
 #include "core/Ssh.h"
 
+#include "Fixes.h"
+
 #include <QDialog>
 #include <QHash>
 #include <functional>
 
 class ElideLabel;
+class MediaFoldersBox;
 class QFrame;
 class QComboBox;
 class QLabel;
@@ -21,7 +24,7 @@ namespace vpnparts {
 class Switch;
 }
 
-class ServerDialog : public QDialog {
+class ServerDialog : public QDialog, public fixes::Holder {
     Q_OBJECT
 public:
     // existingNames: the other servers' names (a name is used once).
@@ -30,6 +33,12 @@ public:
     QString secret() const;             // typed in now (empty: keep the saved one)
     bool secretTyped() const;
     void accept() override;
+    void showField(fixes::At field);    // the keyboard goes there, now or when the window opens
+    bool leadTo(const fixes::Place& p) override;
+    MediaFoldersBox* media() const { return m_media; }
+
+protected:
+    void showEvent(QShowEvent* e) override;
 
 private:
     QWidget* withError(QWidget* row, QLineEdit* field);     // the row with a line under it for what is wrong there
@@ -49,7 +58,7 @@ private:
     QPushButton* m_browse;
     QLineEdit* m_secret;
     QLabel* m_secretLabel;
-    QLineEdit* m_media;
+    MediaFoldersBox* m_media;
     QLabel* m_error;
     QPushButton* m_setUpKey;
     ElideLabel* m_keyNote;
@@ -124,6 +133,7 @@ bool wantsSecret(const core::SshProfile& p, const QString& error);
 void connectQuietly(SshConnection* conn, const core::SshProfile& p, std::function<void(bool, QString)> done);
 // The server of that name in the list replaced by p (added if there's none).
 void storeServer(QList<core::SshProfile>& servers, const core::SshProfile& p);
+// typed: a password or passphrase typed just now, tried before a kept one.
 // whileShown: the questions only while parent can be seen; if it can't be by then, that's a Cancel.
 void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* parent, std::function<void(bool, QString)> done,
-                   std::function<void(const core::SshProfile&)> updated = {}, bool whileShown = false);
+                   std::function<void(const core::SshProfile&)> updated = {}, bool whileShown = false, const QString& typed = {});

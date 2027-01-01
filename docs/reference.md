@@ -26,7 +26,7 @@ Packrat says so.
 
 | What | Where |
 |---|---|
-| Settings, with the saved commands, and what was opened last with Go to Anything (at most 30) | `settings.json` |
+| Settings, with the servers and their media folders, the saved commands, and what was opened last with Go to Anything (at most 30) | `settings.json` |
 | Channels and their videos | `channels.json` |
 | Finished and failed [jobs](jobs.md#what-is-kept) (at most 200) | `jobs.json` |
 | [On the Way to Jellyfin](on-the-way.md#what-is-kept): the files, how far each is, and the switches of the four steps | `way.json` |

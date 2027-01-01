@@ -439,7 +439,7 @@ QList<Value> values(const Disk& d)
     if (d.hours >= 0) add(QStringLiteral("In Use For"), ageText(d.hours), QStringLiteral("%1 with the power on.").arg(some(d.hours, "hour", "hours")));
     if (!d.test.isEmpty()) {
         const qint64 ago = d.testHours >= 0 && d.hours >= d.testHours ? d.hours - d.testHours : -1;
-        add(QStringLiteral("Last Self-Test"), d.test, ago < 0 ? QStringLiteral("A check the drive does by itself.") : ago < 1 ? QStringLiteral("Less than an hour ago.") : QStringLiteral("%1 of running time ago.").arg(ageText(int(ago))),
+        add(QStringLiteral("Last Self-Test"), d.test, ago < 0 ? QStringLiteral("A check the drive does automatically.") : ago < 1 ? QStringLiteral("Less than an hour ago.") : QStringLiteral("%1 of running time ago.").arg(ageText(int(ago))),
             d.testFailed ? Level::Look : Level::Good);
     } else {
         add(QStringLiteral("Last Self-Test"), QStringLiteral("None"), QStringLiteral("Nobody has started one yet, or the drive doesn't tell."));

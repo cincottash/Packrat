@@ -423,7 +423,7 @@ HealthView::HealthView(Settings& s, Page* page) : QWidget(page), m_s(s), m_page(
             QAction* a = menu->addAction(QString(one.p.name).replace(QLatin1Char('&'), QLatin1String("&&")));
             a->setCheckable(true);
             a->setChecked(one.watched);
-            a->setToolTip(one.reach == Alerts::Reach::NeedsYou ? one.why : one.watched ? QStringLiteral("Watched every 2 minutes while Packrat runs.") : QStringLiteral("Not watched: Packrat doesn't connect to it by itself."));
+            a->setToolTip(one.reach == Alerts::Reach::NeedsYou ? one.why : one.watched ? QStringLiteral("Watched every 2 minutes while Packrat runs.") : QStringLiteral("Not watched: Packrat doesn't connect to it automatically."));
             connect(a, &QAction::toggled, this, [name = one.p.name](bool on) { Alerts::it()->setWatched(name, on); });
         }
         menu->addSeparator();
@@ -445,7 +445,7 @@ HealthView::HealthView(Settings& s, Page* page) : QWidget(page), m_s(s), m_page(
     m_board->finish({kHistory, kRules});
     connect(m_board, &CardBoard::changed, this, &HealthView::changed);
     auto* body = new QVBoxLayout;
-    body->setContentsMargins(12, 12, 12, 12);
+    gaps::page(body);
     body->addWidget(m_board);
     all->addLayout(body, 1);
 
@@ -635,7 +635,7 @@ void HealthView::fillNow()
         rows << HealthRow::What{q("none"), q("server"), q("muted"), q("There is no server to watch yet"), q("Add yours, and Packrat looks after it while it runs."),
                                 {HealthRow::Do{q("Add a Server…"), [this] { emit serversWanted(); }, {}, {}, true}}};
     } else if (!al->isOn()) {
-        rows << HealthRow::What{q("off"), q("activity"), q("muted"), q("The watching is off"), q("No server is asked by itself, and nothing is told."),
+        rows << HealthRow::What{q("off"), q("activity"), q("muted"), q("The watching is off"), q("No server is asked automatically, and nothing is told."),
                                 {HealthRow::Do{q("Turn On"), [] { Alerts::it()->setOn(true); }, {}, {}, true}}};
     } else if (al->watchedServers() == 0) {
         rows << HealthRow::What{q("nobody"), q("server"), q("muted"), q("No server is watched"), q("Tick the ones to look after, at the top right."), {}};
@@ -647,7 +647,7 @@ void HealthView::fillNow()
             const bool said = std::any_of(open.cbegin(), open.cend(), [&s](const hl::Alert& a) { return a.f.kind == hl::Kind::Server && a.f.server == s.p.name; });
             if (s.reach == Alerts::Reach::NeedsYou)
                 rows << HealthRow::What{q("needs|") + s.p.name, q("key"), q("muted"), QStringLiteral("%1 can't be looked at yet").arg(s.p.name), s.why,
-                                        {HealthRow::Do{q("Connect…"), [this, n = s.p.name] { connectTo(n); }, {}, q("Asks what it needs to know. After that the watching goes on by itself."), true}}};
+                                        {HealthRow::Do{q("Connect…"), [this, n = s.p.name] { connectTo(n); }, {}, q("Asks what it needs to know. After that the watching goes on automatically."), true}}};
             else if (s.reach == Alerts::Reach::Silent && !said && al->hasNetwork())
                 rows << HealthRow::What{q("silent|") + s.p.name, q("server"), q("muted"), QStringLiteral("%1 doesn't answer right now").arg(s.p.name),
                                         al->rules().of(hl::Kind::Server).on ? q("If that lasts, it becomes an alert.") : s.why, {}};
@@ -1244,7 +1244,7 @@ void HealthView::fillRules()
         const QString off = !why.isEmpty() ? why : QStringLiteral("Tick the rule first.");
         menus::setAvailable(r.when, why.isEmpty() && now.on, off);
         menus::setAvailable(r.tell, why.isEmpty() && now.on, off);
-        r.on->setToolTip(!why.isEmpty() ? why : i.kind == hl::Kind::Container ? QStringLiteral("One that ended by itself. A container that was told to stop, on the Docker page or in the Console, isn't an alert.") : QString());
+        r.on->setToolTip(!why.isEmpty() ? why : i.kind == hl::Kind::Container ? QStringLiteral("One that ended on its own. A container that was told to stop, on the Docker page or in the Console, isn't an alert.") : QString());
     }
     // Quiet hours
     const QString hours = m_s.quietHours;

@@ -1,5 +1,6 @@
 #include "TailscalePage.h"
 
+#include "CardSnap.h"
 #include "AppData.h"
 #include "Asks.h"
 #include "FilesChrome.h"
@@ -8,8 +9,10 @@
 #include "Net.h"
 #include "NetworkPage.h"
 #include "RunTool.h"
+#include "ScrollArea.h"
 #include "TailnetSample.h"
 #include "TailscaleDialogs.h"
+#include "TailscaleStart.h"
 #include "TailscaleTabs.h"
 #include "core/Format.h"
 
@@ -65,8 +68,7 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     v->setSpacing(0);
     auto* body = new QWidget;
     auto* b = new QVBoxLayout(body);
-    b->setContentsMargins(12, 12, 12, 12);
-    b->setSpacing(12);
+    gaps::page(b);
     v->addWidget(body, 1);
 
     // This computer
@@ -90,6 +92,9 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
         pill->setCursor(Qt::PointingHandCursor);
         pill->hide();
     }
+    m_start = new QPushButton(QStringLiteral("Start Tailscale"));
+    m_start->setObjectName(QStringLiteral("primary"));
+    m_start->hide();
     m_up = new QPushButton(QStringLiteral("Connect"));
     m_up->setObjectName(QStringLiteral("primary"));
     m_up->setToolTip(QStringLiteral("Turns Tailscale on, on this computer."));
@@ -108,11 +113,23 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     h->addWidget(m_me, 1);
     h->addWidget(m_exit);
     h->addWidget(m_shields);
+    h->addWidget(m_start);
     h->addWidget(m_up);
     h->addWidget(m_down);
     h->addWidget(m_mine);
     h->addWidget(m_site);
     b->addWidget(top);
+    connect(m_start, &QPushButton::clicked, this, &TailscalePage::startOrStop);
+    connect(TailscaleStart::it(), &TailscaleStart::changed, this, [this] {
+        if (!m_sample) showTop();
+    });
+    connect(TailscaleStart::it(), &TailscaleStart::ended, this, [this](bool ok, const QString& why) {
+        if (std::exchange(m_startedHere, false)) {
+            if (ok) say(QStringLiteral("Tailscale is connected."), false);
+            else if (!why.isEmpty()) say(why, true);
+        }
+        if (isVisible()) lookHere();
+    });
     connect(m_up, &QPushButton::clicked, this, [this] { upDown(true); });
     connect(m_down, &QPushButton::clicked, this, [this] { upDown(false); });
     connect(m_exit, &QPushButton::clicked, this, [this] { setPref(QStringLiteral("--exit-node="), QStringLiteral("This computer goes to the internet directly.")); });
@@ -148,6 +165,7 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     for (const char* t : {"Machines", "Services", "DNS", "Users", "Access Rules", "Change Log", "Settings"}) m_bar->addTab(QLatin1String(t));
     b->addWidget(m_bar);
     b->addWidget(m_banner);                // below the tabs: they stay where they are, whatever it has to say
+    LineUp::with(this, {top, m_banner});
     m_stack = new QStackedWidget;
     m_machines = new MachinesTab(*m_net, s);
     m_tabs = {m_machines, tailtabs::services(*m_net, s), tailtabs::dns(*m_net, s), tailtabs::users(*m_net, s), tailtabs::rules(*m_net, s), tailtabs::log(*m_net, s), tailtabs::settings(*m_net, s)};
@@ -203,7 +221,10 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
     m_menu = new QMenu(QStringLiteral("&Tailscale"), this);
     m_menu->addAction(QStringLiteral("&Refresh"), this, &TailscalePage::refreshAll)->setShortcut(QKeySequence(Qt::Key_F5));
     m_menu->addSeparator();
-    m_menu->addAction(QStringLiteral("&Connect"), this, [this] { upDown(true); });
+    m_menu->addAction(QStringLiteral("&Connect"), this, [this] {
+        if (TailscaleStart::canStart(TailscaleStart::of(m_net->here()))) startOrStop();
+        else upDown(true);
+    });
     m_menu->addAction(QStringLiteral("&Disconnect"), this, [this] { upDown(false); });
     m_menu->addSeparator();
     m_menu->addAction(QStringLiteral("Connect With a &Key…"), this, &TailscalePage::connectWithKey);
@@ -212,7 +233,9 @@ TailscalePage::TailscalePage(Settings& s, QWidget* parent) : Page(parent), m_s(s
         const QList<QAction*> a = m_menu->actions();
         const bool tool = !NetworkPage::tailscaleTool().isEmpty();
         const QString none = QStringLiteral("Tailscale isn't installed on this computer.");
-        menus::setAvailable(a.at(2), m_up->isEnabled() && m_up->isVisibleTo(this), tool ? QStringLiteral("Already connected, or not signed in.") : none);
+        const bool starts = TailscaleStart::it()->isWaiting();
+        menus::setAvailable(a.at(2), !starts && ((m_up->isEnabled() && m_up->isVisibleTo(this)) || m_start->isVisibleTo(this)),
+                            starts ? QStringLiteral("Tailscale is starting.") : tool ? QStringLiteral("Already connected, or not signed in.") : none);
         menus::setAvailable(a.at(3), m_down->isEnabled() && m_down->isVisibleTo(this), tool ? QStringLiteral("Not connected.") : none);
     });
     menus::releaseOnHide(m_menu);
@@ -262,13 +285,17 @@ void TailscalePage::lookHere()
     if (m_sample) return;
     const QString tool = NetworkPage::tailscaleTool();
     if (tool.isEmpty()) {
+        TailscaleStart::it()->saw({});
         core::TailscaleStatus none;
         none.error = QStringLiteral("Tailscale isn't installed on this computer: tailscale.com/download.");
         showStatus(none);
         return;
     }
     runTool(this, tool, {QStringLiteral("status"), QStringLiteral("--json")}, 15000, [this](int, const QString& out, const QString& err) {
-        if (!m_sample) showStatus(core::parseTailscaleStatus((out.isEmpty() ? err : out).toUtf8()));
+        if (m_sample) return;
+        const core::TailscaleStatus s = core::parseTailscaleStatus((out.isEmpty() ? err : out).toUtf8());
+        TailscaleStart::it()->saw(s);
+        showStatus(s);
     });
     runTool(this, tool, {QStringLiteral("debug"), QStringLiteral("prefs")}, 15000, [this](int, const QString& out, const QString&) {
         if (m_sample) return;
@@ -301,14 +328,21 @@ void TailscalePage::showStatus(const core::TailscaleStatus& s)
 void TailscalePage::showTop()
 {
     const core::TailscaleStatus& s = m_net->here();
-    const bool running = s.ok && s.state == QLatin1String("Running");
-    const bool signIn = s.ok && s.state == QLatin1String("NeedsLogin");
-    m_state->setText(running ? QStringLiteral("Connected") : signIn ? QStringLiteral("Not Signed In") : s.ok ? QStringLiteral("Not Connected")
-                     : s.error.isEmpty() ? QStringLiteral("Not Checked Yet") : QStringLiteral("Not Running"));
-    setTone(m_dot, running ? "ok" : signIn || !s.error.isEmpty() ? "warn" : "");
-    m_me->setText(!s.ok ? s.error : signIn ? QStringLiteral("Open the Tailscale app and sign in.")
+    using State = TailscaleStart::State;
+    const State state = TailscaleStart::of(s);
+    const bool running = state == State::On;
+    const bool signIn = state == State::SignIn;
+    const bool asked = s.ok || !s.error.isEmpty(), starts = TailscaleStart::it()->isWaiting() && !m_sample;
+    m_state->setText(starts ? QStringLiteral("Starting…") : !asked ? QStringLiteral("Not Checked Yet")
+                     : !s.ok && state == State::Unknown ? QStringLiteral("Not Running") : TailscaleStart::words(state));
+    setTone(m_dot, starts ? "" : running ? "ok" : signIn || state == State::Approval || !s.error.isEmpty() ? "warn" : "");
+    const QString more = asked ? TailscaleStart::more(state) : QString();
+    m_me->setText(starts ? TailscaleStart::waitingText() : !more.isEmpty() ? more : !s.ok ? s.error
                   : s.self.ip.isEmpty() ? QString() : QStringLiteral("This computer is %1, %2").arg(s.self.name, s.self.ip));
-    m_up->setVisible(s.ok && !running && !signIn);
+    m_start->setVisible(starts || (asked && TailscaleStart::canStart(state)));
+    m_start->setText(starts ? QStringLiteral("Stop Waiting") : QStringLiteral("Start Tailscale"));
+    m_start->setToolTip(starts ? QStringLiteral("Tailscale goes on starting.") : TailscaleStart::tip(state));
+    m_up->setVisible(!starts && s.ok && (state == State::Off || state == State::Unknown));
     m_down->setVisible(running);
     m_mine->setVisible(s.ok && !signIn);
     // What was switched on once and is easily forgotten: all traffic through another machine, or nobody let in.
@@ -352,6 +386,15 @@ void TailscalePage::showTop()
     m_bannerButton->setProperty("again", again);
     // (A tab that has nothing to show yet says why in its middle, with a button of its own: one of them is enough.)
     m_banner->setVisible(!text.isEmpty() && !m_tabs.at(m_bar->currentIndex())->showsNotice());
+}
+
+void TailscalePage::startOrStop()
+{
+    if (m_sample) return;
+    TailscaleStart* t = TailscaleStart::it();
+    if (t->isWaiting()) return t->stopWaiting();
+    m_startedHere = true;
+    t->start();
 }
 
 void TailscalePage::upDown(bool up)
@@ -407,7 +450,7 @@ void TailscalePage::fillMine()
          QStringLiteral("This computer uses Tailscale's DNS."), QStringLiteral("This computer uses its own DNS only."));
     flag(QStringLiteral("Use the Networks Others Offer"), m_prefs.value(QLatin1String("RouteAll")).toBool(), QStringLiteral("Reach the networks behind your other machines (subnet routes)."),
          QStringLiteral("accept-routes"), QStringLiteral("This computer uses the routes your other machines offer."), QStringLiteral("This computer doesn't use the routes your other machines offer."));
-    flag(QStringLiteral("Update Tailscale by Itself"), m_prefs.value(QLatin1String("AutoUpdate")).toObject().value(QLatin1String("Apply")).toBool(), QString(), QStringLiteral("auto-update"),
+    flag(QStringLiteral("Update Tailscale Automatically"), m_prefs.value(QLatin1String("AutoUpdate")).toObject().value(QLatin1String("Apply")).toBool(), QString(), QStringLiteral("auto-update"),
          QStringLiteral("Tailscale updates itself on this computer."), QStringLiteral("Tailscale doesn't update itself on this computer."));
     m->addSeparator();
     flag(QStringLiteral("Offer to Be an Exit Node"), routes.contains(core::ts::kExitV4), QStringLiteral("Your other machines may then send their internet traffic through this computer, once it's allowed in the list."),
@@ -550,6 +593,7 @@ QString TailscalePage::statusText() const
     const QList<core::ts::Machine> all = m_net->machines();
     qsizetype on = 0;
     for (const core::ts::Machine& m : all) on += m.online;
+    if (TailscaleStart::it()->isWaiting() && !m_sample) return QStringLiteral("● Starting");
     if (s.ok && s.state != QLatin1String("Running")) return QStringLiteral("● Tailscale Off");
     if (all.isEmpty()) return QStringLiteral("● Tailscale");
     return QStringLiteral("● %1 of %2 Connected").arg(on).arg(all.size());

@@ -2261,14 +2261,26 @@ void ServerPage::fillPlaces()
             m_places->item(m_places->count() - 1)->setData(PlacesList::UsedRole, d.used());
         }
     }
+    QStringList media = p ? p->mediaPaths() : QStringList();
+    const QStringList allMedia = media;
+    media.removeIf([this, p](const QString& f) {
+        return p->pinned.contains(f) || std::any_of(m_drives.cbegin(), m_drives.cend(), [&f](const core::facts::Drive& d) { return d.mount == f; });
+    });
+    if (!media.isEmpty()) {
+        heading(QStringLiteral("Media Folders"));
+        for (const core::MediaFolder& m : p->media())
+            if (media.contains(m.path))
+                place(core::mediafolders::title(m.path, allMedia), m.path, QStringLiteral("video"),
+                      !notYet.isEmpty() ? notYet : QStringLiteral("%1\nHolds: %2").arg(m.path, core::mediafolders::holdsText(m.holds)), open);
+    }
     if (p && !p->pinned.isEmpty()) {
         heading(QStringLiteral("Pinned"));
         for (const QString& f : p->pinned) place(baseName(f).isEmpty() ? f : baseName(f), f, QStringLiteral("folder"), f, open);
     }
     // Recent: in the order it had when the server was connected, new folders on top. Not what's listed above already.
     QStringList recent = p ? (open ? m_recentShown : p->recent) : QStringList();
-    recent.removeIf([this, p](const QString& f) {
-        return p->pinned.contains(f) || f == m_home || std::any_of(m_drives.cbegin(), m_drives.cend(), [&f](const core::facts::Drive& d) { return d.mount == f; });
+    recent.removeIf([this, p, &allMedia](const QString& f) {
+        return p->pinned.contains(f) || allMedia.contains(f) || f == m_home || std::any_of(m_drives.cbegin(), m_drives.cend(), [&f](const core::facts::Drive& d) { return d.mount == f; });
     });
     if (!recent.isEmpty()) {
         heading(QStringLiteral("Recent"));

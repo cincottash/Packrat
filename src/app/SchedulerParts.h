@@ -7,6 +7,7 @@
 
 #include <QDateTime>
 #include <QFrame>
+#include <QHash>
 #include <QList>
 #include <QRect>
 #include <QString>
@@ -20,6 +21,22 @@ class QPushButton;
 namespace schedparts {
 
 // The next 24 hours: a row for each job that runs in them, and a bar where it runs, as long as the job usually takes.
+class Timeline;
+// Shows the strip in its scroll area, as high as whole rows are.
+class WholeRows : public QWidget {
+public:
+    WholeRows(QWidget* area, Timeline* strip);
+
+protected:
+    void resizeEvent(QResizeEvent*) override { place(); }
+    bool eventFilter(QObject* o, QEvent* e) override;
+
+private:
+    void place();
+    QWidget* m_area;
+    Timeline* m_strip;
+};
+
 class Timeline : public QWidget {
     Q_OBJECT
 public:
@@ -32,6 +49,7 @@ public:
         bool operator==(const Line&) const = default;
     };
     explicit Timeline(QWidget* parent = nullptr);
+    int wholeRows(int room) const;        // the most height within this room that cuts no row in half
     void setLines(const QList<Line>& lines, const QDateTime& from, const QDateTime& now);   // from: a full hour, in the server's time zone
     const QList<Line>& lines() const { return m_lines; }
     void setChosen(const QString& key);
@@ -63,7 +81,14 @@ private:
     int namesWidth() const;
     int rowAt(const QPoint& at) const;
     double xOf(qint64 t) const;
-    QList<Mark> marksOf(int row) const;
+    // Worked out once for each size and each set of jobs, not at every move of the pointer: a job of every minute has 1,440
+    // starts, and each of them asked for the width of all names.
+    const QList<Mark>& marksOf(int row) const;
+    int namesWide() const;
+    void forget();
+    void updateRow(int row);
+    mutable int m_names = -1;
+    mutable QHash<int, QList<Mark>> m_marks;
     QList<Line> m_lines;
     QDateTime m_from, m_now;
     QString m_chosen, m_empty;
@@ -157,6 +182,7 @@ private:
 };
 
 QString hourText(int hour);               // "3 AM", as this system writes it
+QString clockTip(const QDateTime& server);// "Times are on the server's clock, 6 hours ahead of this PC's."
 QString tookWords(qint64 seconds);        // within a sentence: "under 1 second"
 QString iconOf(const QString& tone);      // "check", "alert", "clock"
 QString inkOf(const QString& tone);       // the color of a result: "ok", "err", "text"

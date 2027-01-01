@@ -667,7 +667,7 @@ void ConvertStrip::refresh()
         m_pause->setToolTip(!off.isEmpty() ? off : ready ? q("The new file takes the old one's place now. Whoever is watching the film may have to start it again.") : s->paused ? QString() : q("The server rests until it goes on. What is done so far stays."));
         const bool last = s->step == Step::Exchanging;
         m_stop->setEnabled(off.isEmpty() && !last);
-        m_stop->setToolTip(!off.isEmpty() ? off : last ? q("It ends by itself in a moment.") : q("The film stays as it is, and the half new file is taken away."));
+        m_stop->setToolTip(!off.isEmpty() ? off : last ? q("It ends automatically in a moment.") : q("The film stays as it is, and the half new file is taken away."));
     }
     if (!bad.isEmpty()) {
         m_badTitle->setText(failTitle(bad));
