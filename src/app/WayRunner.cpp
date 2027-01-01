@@ -4,7 +4,9 @@
 #include "HalfFiles.h"
 #include "JellyfinClient.h"
 #include "Jobs.h"
+#include "FolderFlow.h"
 #include "ReadOnly.h"
+#include "TargetDialog.h"
 #include "SentFiles.h"
 #include "ServerDialog.h"
 #include "Settings.h"
@@ -86,15 +88,15 @@ WayRunner::WayRunner(Settings& s, StagingPage* page) : QObject(page), m_s(s), m_
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { lookSoon(1500, takesIn()); });
 
     connect(page, &StagingPage::refreshed, this, &WayRunner::matchSoon);
-    connect(page, &StagingPage::badgeChanged, this, &WayRunner::matchSoon);      // its rows changed: matches, ticks, the Ready folder
+    connect(page, &StagingPage::badgeChanged, this, &WayRunner::matchSoon);      // its rows changed: matches, ticks, the source folder
     connect(page, &StagingPage::readyDone, this, &WayRunner::namesDone);
     connect(&HalfFiles::all(), &HalfFiles::changed, this, [this] { if (inUse()) lookSoon(500, takesIn()); });
     connect(&SentFiles::all(), &SentFiles::changed, this, &WayRunner::matchSoon);
     connect(&SignIns::all(), &SignIns::worked, this, [this](const QString& server) {
-        if (server == goal().server.name) signedIn();
+        if (FolderFlow::server(m_s, server)) signedIn();
     });
     connect(&ReadOnly::all(), &ReadOnly::changed, this, [this](const QString& server) {
-        if (m_sample || server != goal().server.name) return;
+        if (m_sample) return;
         if (ReadOnly::why(server).isEmpty()) m_book.serverBack(now());
         touch();
         soon();
@@ -152,7 +154,7 @@ void WayRunner::setPages(TransferPage* transfer, TorrentsPage* torrents, Jellyfi
     }
     if (torrents)
         connect(torrents, &TorrentsPage::refreshed, this, [this] {
-            if (m_sample || !m_halves || m_looking || !m_last.ok) return;
+            if (m_sample || !m_halves || m_looking || m_last.isEmpty()) return;
             if (apply(takesIn())) touch();           // how far the downloads are
         });
     const QList<const way::File*> all = m_book.all();
@@ -168,12 +170,96 @@ bool WayRunner::inUse() const
 
 QString WayRunner::folder() const { return QDir::cleanPath(m_page->stagingFolder()); }
 
+// The file that is sent next says where; without one, the first target folder there is.
 TransferPage::Goal WayRunner::goal() const
 {
-    if (m_transfer) return m_transfer->goal();
+    const way::File* next = nullptr;
+    for (const way::File* f : m_book.all())
+        if (f->step == way::Sent && !f->leftOut && !f->before && f->trouble != Trouble::Target && (!next || f->number < next->number)) next = f;
+    if (next) return goalOf(*next);
+    const core::links::Links& l = m_page->links();
+    for (const core::links::Source& s : l.sources)
+        if (m_transfer && !s.targets.isEmpty()) return m_transfer->goal(s, s.targets.first());
     TransferPage::Goal g;
-    g.problem = QStringLiteral("Add a server first.");
+    g.problem = m_page->links().targets.isEmpty() ? QStringLiteral("Add a server first.") : QStringLiteral("No target folder is linked to a source folder.");
     return g;
+}
+
+TransferPage::Goal WayRunner::goalOf(const way::File& f) const
+{
+    const core::links::Links& l = m_page->links();
+    const int s = l.source(f.ready);
+    TransferPage::Goal g;
+    if (s < 0 || !m_transfer) {
+        g.problem = s < 0 && m_transfer ? QStringLiteral("%1 isn't a source folder any more.").arg(QDir::toNativeSeparators(f.ready)) : QStringLiteral("Add a server first.");
+        return g;
+    }
+    const core::links::Source& from = l.sources.at(s);
+    if (const auto t = FolderFlow::goesTo(m_s, from, f.target)) return m_transfer->goal(from, *t);
+    if (l.targets.isEmpty()) g.problem = QStringLiteral("Add a server first.");
+    return g;
+}
+
+QString WayRunner::noTarget(const way::File& f) const
+{
+    const core::links::Links& l = m_page->links();
+    const int s = l.source(f.ready);
+    if (s < 0 || l.targets.isEmpty() || FolderFlow::goesTo(m_s, l.sources.at(s), f.target)) return {};
+    const qsizetype n = FolderFlow::targetsFor(m_s, l.sources.at(s), f.target).size();
+    return n > 1 ? QStringLiteral("Choose a target folder: it can go to %1 folders.").arg(n) : QStringLiteral("No target folder takes it. Link one to its source folder in the card Folders.");
+}
+
+QString WayRunner::itemKey(const way::File& f) const
+{
+    const int s = m_page->links().source(f.ready);
+    return f.ready + QLatin1Char('|') + (s < 0 ? f.target : core::links::itemOf(core::links::fullName(m_page->links().sources.at(s), f.target)));
+}
+
+QStringList WayRunner::waitingForTarget() const
+{
+    QStringList l;
+    for (const way::File* f : m_book.all())
+        if (f->state == way::State::Look && f->trouble == Trouble::Target && !f->leftOut) l << f->key;
+    return l;
+}
+
+void WayRunner::chooseTargets(const QStringList& keys, QWidget* over)
+{
+    QList<TargetDialog::Item> items;
+    const core::links::Links& l = m_page->links();
+    // One folder for all of a show: its other episodes that wait are counted, too.
+    QStringList all = keys;
+    QSet<QString> shows;
+    for (const QString& key : keys)
+        if (const way::File* f = m_book.find(key)) shows.insert(itemKey(*f));
+    for (const QString& key : waitingForTarget())
+        if (!all.contains(key) && shows.contains(itemKey(*m_book.find(key)))) all << key;
+    for (const QString& key : std::as_const(all)) {
+        const way::File* f = m_book.find(key);
+        const int s = f ? l.source(f->ready) : -1;
+        if (s < 0) continue;
+        const core::links::Source& from = l.sources.at(s);
+        const QString item = core::links::itemOf(core::links::fullName(from, f->target));
+        auto it = std::find_if(items.begin(), items.end(), [&](const TargetDialog::Item& i) { return i.source == from && i.item == item; });
+        if (it == items.end()) {
+            TargetDialog::Item one;
+            one.source = from;
+            one.item = item;
+            one.targets = FolderFlow::targetsFor(m_s, from, f->target);
+            one.chosen = FolderFlow::chosen(m_s, from.path, item);
+            if (one.targets.size() < 2) continue;
+            it = items.insert(items.end(), one);
+        }
+        it->names << f->target;
+        it->bytes += f->bytes;
+    }
+    if (items.isEmpty()) return m_page->showTab(StagingPage::FilesTab);      // no folder takes it: the card Folders is there
+    TargetDialog d(m_s, items, {}, {}, QStringLiteral("Choose"), over);
+    if (d.exec() != QDialog::Accepted) return;
+    for (const TargetDialog::Item& i : d.items())
+        if (i.chosen) FolderFlow::it().choose(m_s, i.source.path, i.item, *i.chosen);
+    soon(0);
+    touch();
 }
 
 way::World WayRunner::world() const
@@ -230,18 +316,28 @@ void WayRunner::look()
         return;
     }
     const QString dir = folder();
-    if (m_page->stagingFolder().isEmpty()) return;
+    const QStringList dirs = m_page->stagingFolders();
+    if (dirs.isEmpty() || dir.isEmpty()) return;
     m_looking = true;
     const bool takeNew = std::exchange(m_takeNew, false);
     m_stop = std::make_shared<std::atomic_bool>(false);
     const auto known = m_book.known();
     QPointer<WayRunner> self(this);
-    QThread* t = QThread::create([self, stop = m_stop, dir, ready = m_page->readyFolder(), known, takeNew] {
+    QThread* t = QThread::create([self, stop = m_stop, dirs, links = m_page->links(), known, takeNew] {
+        QList<Listing> all;
+        for (const QString& one : dirs) {
+        const QString dir = QDir::cleanPath(one);
         QElapsedTimer clock;
         clock.start();
         Listing l;
+        l.folder = dir;
         l.ok = QFileInfo(dir).isDir();
-        if (l.ok) l.files = core::listStaging(dir, ready, stop.get());
+        if (l.ok) l.files = core::listStaging(dir, {}, stop.get());
+        // What lies in a source folder inside it was made here; what lies in another staging folder inside it is listed there.
+        l.files.removeIf([&](const core::StagedName& f) {
+            const int made = links.sourceOf(f.path), own = links.stagingOf(f.path);
+            return (made >= 0 && links.sources.at(made).path.size() > one.size()) || (own >= 0 && links.staging.at(own).size() > one.size());
+        });
         // Only what isn't known to be complete is looked at more closely.
         const QDateTime quiet = QDateTime::currentDateTime().addSecs(-20);
         for (const core::StagedName& f : std::as_const(l.files)) {
@@ -252,8 +348,10 @@ void WayRunner::look()
         }
         l.ok = l.ok && QFileInfo(dir).isDir();       // (a drive that went away in the middle)
         l.took = clock.elapsed();
-        QMetaObject::invokeMethod(qApp, [self, stop, l, takeNew] {
-            if (self && !*stop) self->looked(l, takeNew);
+        all << l;
+        }
+        QMetaObject::invokeMethod(qApp, [self, stop, all, takeNew] {
+            if (self && !*stop) self->looked(all, takeNew);
         }, Qt::QueuedConnection);
     });
     connect(t, &QThread::finished, t, &QObject::deleteLater);
@@ -261,12 +359,13 @@ void WayRunner::look()
     if (!m_show.isActive()) m_show.start();
 }
 
-void WayRunner::looked(const Listing& l, bool takeNew)
+void WayRunner::looked(const QList<Listing>& all, bool takeNew)
 {
     m_looking = false;
-    const bool was = std::exchange(m_away, !l.ok);
-    if (l.ok) {
-        m_last = l;
+    const bool any = std::any_of(all.cbegin(), all.cend(), [](const Listing& l) { return l.ok; });
+    const bool was = std::exchange(m_away, !any);
+    if (any) {
+        m_last = all;
         if (apply(takeNew)) touch();
         matchSoon();
     }
@@ -279,13 +378,17 @@ void WayRunner::looked(const Listing& l, bool takeNew)
 void WayRunner::watch()
 {
     const QStringList watched = m_watcher.directories();
-    const QString dir = folder();
-    if (takesIn() && !watched.contains(dir) && QFileInfo(dir).isDir()) {
+    QStringList want;
+    for (const QString& f : m_page->stagingFolders())
+        if (QFileInfo(f).isDir()) want << QDir::cleanPath(f);
+    if (takesIn() && !want.isEmpty() && QSet<QString>(watched.cbegin(), watched.cend()) != QSet<QString>(want.cbegin(), want.cend())) {
         if (!watched.isEmpty()) m_watcher.removePaths(watched);
-        m_watcher.addPath(dir);                      // a network drive gives no news: it is looked at now and then all the same
+        m_watcher.addPaths(want);                    // a network drive gives no news: it is looked at now and then all the same
     } else if (!takesIn() && !watched.isEmpty()) {
         m_watcher.removePaths(watched);
     }
+    qint64 took = 0;
+    for (const Listing& l : std::as_const(m_last)) took += l.took;
     bool open = takesIn();
     m_halves = false;
     for (const way::File* f : m_book.all())
@@ -293,12 +396,11 @@ void WayRunner::watch()
             open = true;
             m_halves |= !f->checking;
         }
-    if (open) lookSoon(int(qBound(qint64(kLookEvery), m_last.took * 15, qint64(kLongest))), takesIn());
+    if (open) lookSoon(int(qBound(qint64(kLookEvery), took * 15, qint64(kLongest))), takesIn());
 }
 
 bool WayRunner::apply(bool takeNew)
 {
-    const QString dir = folder();
     QHash<QString, const core::QbtTorrent*> torrents;
     if (m_torrents && m_torrents->isConnected())
         for (const core::QbtTorrent& t : m_torrents->torrents())
@@ -313,15 +415,20 @@ bool WayRunner::apply(bool takeNew)
         return nullptr;
     };
     const QString program = m_torrents && m_torrents->engineKey().contains(QLatin1String("qb"), Qt::CaseInsensitive) ? QStringLiteral("qBittorrent") : QStringLiteral("Packrat");
+    bool changed = false;
+    m_book.setFolders(m_page->stagingFolders());
+    for (const Listing& last : std::as_const(m_last)) {
+    if (!last.ok) continue;
+    const QString& dir = last.folder;
     QList<way::Found> found;
-    found.reserve(m_last.files.size());
-    for (const core::StagedName& f : std::as_const(m_last.files)) {
+    found.reserve(last.files.size());
+    for (const core::StagedName& f : last.files) {
         way::Found x;
         x.path = f.name;
         x.bytes = f.bytes;
         x.modified = f.modified;
-        x.held = m_last.held.contains(f.name);
-        x.half = f.half || m_last.gaps.contains(f.name);
+        x.held = last.held.contains(f.name);
+        x.half = f.half || last.gaps.contains(f.name);
         const auto h = HalfFiles::all().of(f.path);
         const core::QbtTorrent* t = torrentOf(folded(dir + QLatin1Char('/') + f.name));
         const bool busy = t && (t->state.startsWith(QLatin1String("checking")) || t->state == QLatin1String("moving"));
@@ -342,11 +449,14 @@ bool WayRunner::apply(bool takeNew)
         }
         found << x;
     }
-    return m_book.look(dir, found, now(), takeNew);
+    changed |= m_book.look(dir, found, now(), takeNew);
+    }
+    m_book.setFolder(folder());
+    return changed;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The Staging page: what each file is, and its name in the Ready folder
+// The Staging page: what each file is, and its name in the source folder
 
 QString WayRunner::pathOf(const way::File& f) const { return QDir(f.folder).filePath(f.path); }
 
@@ -372,8 +482,6 @@ void WayRunner::takeMatches()
     QHash<QString, int> rows;
     const QList<StagingRow>& all = m_page->model()->rows();
     for (int i = 0; i < all.size(); ++i) rows.insert(wholeKey(all.at(i).file.path), i);
-    const TransferPage::Goal g = goal();
-    const QString ready = QDir::cleanPath(m_page->readyFolder());
     const QDateTime t = now();
     bool stale = false;
     QStringList out, in, push;
@@ -383,9 +491,16 @@ void WayRunner::takeMatches()
         if (!f) continue;
         way::Match m;
         const auto sentTo = [&](const QString& target) -> const SentFiles::One* {
-            if (target.isEmpty() || (!g.folder && g.server.name.isEmpty())) return nullptr;
-            const QString to = g.placeOf(target);
-            return SentFiles::all().wantsAgain(to) ? nullptr : SentFiles::all().sentTo(to, f->bytes);
+            // It is there when it went to any of the target folders that its source folder is linked to.
+            const core::links::Links& l = m_page->links();
+            const int s = target.isEmpty() ? -1 : l.source(f->ready);
+            if (s < 0) return nullptr;
+            for (const core::links::Target& one : FolderFlow::targetsFor(m_s, l.sources.at(s), target)) {
+                const QString to = FolderFlow::placeOf(m_s, l.sources.at(s), one, target);
+                if (SentFiles::all().wantsAgain(to)) continue;
+                if (const SentFiles::One* sent = SentFiles::all().sentTo(to, f->bytes)) return sent;
+            }
+            return nullptr;
         };
         if (f->step == way::Sent)
             if (const SentFiles::One* s = sentTo(f->target)) {           // on the Transfer page
@@ -414,7 +529,7 @@ void WayRunner::takeMatches()
         const QStringList names = m_page->readyNames(r);
         m.target = names.value(0);
         m.files = names;
-        m.ready = ready;
+        m.ready = QDir::cleanPath(r.root);
         m.sure = r.sure.sure;
         m.trouble = r.sure.trouble;
         m.why = r.sure.why;
@@ -511,6 +626,7 @@ void WayRunner::step()
 {
     if (m_sample) return;
     if (!inUse()) return;
+    m_book.askTargets([this](const way::File& f) { return noTarget(f); }, now());
     const way::Todo t = m_book.plan(world(), now());
     if (!t.name.isEmpty() && m_naming.isEmpty() && !m_page->busy()) {
         const QStringList keys = m_oneByOne ? t.name.mid(0, 1) : t.name;
@@ -537,9 +653,18 @@ void WayRunner::step()
     }
     if (!t.send.isEmpty() && !m_sender->busy()) {
         if (const way::File* f = m_book.find(t.send)) {
-            const WaySender::Work w{f->key, f->ready, f->files};
+            const TransferPage::Goal g = goalOf(*f);
+            // "Movies" of a folder that takes both, for a target folder that only holds films: the names start inside it.
+            WaySender::Work w{f->key, f->ready, f->files, {}};
+            const int s = m_page->links().source(f->ready);
+            const QString name = s < 0 || !g.to.isValid() ? f->target : core::links::nameAt(m_page->links().sources.at(s), f->target, FolderFlow::holds(m_s, g.to));
+            if (const QString inner = f->target.left(f->target.size() - name.size()); !inner.isEmpty()) {
+                w.ready = QDir::cleanPath(w.ready + QLatin1Char('/') + inner);
+                for (QString& n : w.files) n = n.mid(inner.size());
+            }
+            if (s >= 0) w.full = f->target.isEmpty() ? QString() : core::links::fullName(m_page->links().sources.at(s), f->target).left(core::links::fullName(m_page->links().sources.at(s), f->target).size() - name.size());
             m_book.sending(t.send, now());
-            m_sender->start(goal(), w);
+            m_sender->start(g, w);
             touch();
         }
     }
@@ -549,9 +674,19 @@ void WayRunner::step()
 void WayRunner::sent(const QString& key, const WaySender::End& e)
 {
     const way::File* f = m_book.find(key);
-    const QString what = f ? (f->title.isEmpty() ? f->name() : f->title) : QString(), server = goal().name;
+    const QString what = f ? (f->title.isEmpty() ? f->name() : f->title) : QString(), server = f ? goalOf(*f).name : goal().name;
     if (e.ok) {
+        const QString ready = f ? f->ready : QString(), target = f ? f->target : QString();
         m_book.sent(key, e.to, now());
+        // All of this show that waited is there: the next one of it is asked about again.
+        if (const int s = m_page->links().source(ready); s >= 0) {
+            const core::links::Source& from = m_page->links().sources.at(s);
+            const QString item = core::links::itemOf(core::links::fullName(from, target));
+            bool more = false;
+            for (const way::File* o : m_book.all())
+                more |= o->step == way::Sent && !o->leftOut && !o->before && o->ready == ready && core::links::itemOf(core::links::fullName(from, o->target)) == item;
+            if (!more) FolderFlow::it().forget(m_s, from.path, item);
+        }
         if (!what.isEmpty())
             m_page->log(e.already ? QStringLiteral("On its way: %1 was on %2 already.").arg(what, server)
                                   : QStringLiteral("On its way: %1 was sent to %2 (%3).").arg(what, server, core::fmt::size(e.bytes)));
@@ -623,8 +758,8 @@ QString WayRunner::whyNot(int step) const
 {
     if (m_sample) return {};
     switch (step) {
-    case way::Downloaded: return m_page->stagingFolder().isEmpty() || !QFileInfo(m_page->stagingFolder()).isDir() ? QStringLiteral("The staging folder isn't there. Choose one on the tab Files.") : QString();
-    case way::Named: return m_page->folderTrouble().isEmpty() ? QString() : QStringLiteral("The ready folder can't be used. %1").arg(m_page->folderTrouble());
+    case way::Downloaded: return !m_page->anyStaging() ? QStringLiteral("The staging folder isn't there. Choose one on the tab Files.") : QString();
+    case way::Named: return m_page->folderTrouble().isEmpty() ? QString() : QStringLiteral("The source folder can't be used. %1").arg(m_page->folderTrouble());
     case way::Sent: {
         const TransferPage::Goal g = goal();
         return g.problem.isEmpty() ? QString() : QStringLiteral("%1 That is done on the Transfer page.").arg(g.problem);
@@ -773,15 +908,21 @@ void WayRunner::tell()
     const QString page = m_page->key();
     QList<Jobs::Job> jobs;
     QHash<QString, QString> under;
-    QStringList fresh;
+    QStringList fresh, asks;
     QSet<QString> looks;
+    QHash<QString, std::pair<QString, QStringList>> asked;      // a show or film without a target folder: its title, its files
     int waiting = 0;
     for (const way::File* f : m_book.all()) {
         if (f->before || f->leftOut) continue;
         const QString title = f->title.isEmpty() ? f->name() : f->title;
         if (f->state == way::State::Look && !f->arrived()) {
             looks.insert(f->key);
-            if (!m_looks.contains(f->key)) fresh << title + QStringLiteral(": ") + f->why;
+            if (f->trouble == Trouble::Target) {
+                auto& [name, keys] = asked[itemKey(*f)];
+                name = f->target.startsWith(QLatin1String("Movies/")) || !f->target.contains(QLatin1String("/Season ")) ? title : f->target.section(QLatin1Char('/'), -3, -3);
+                keys << f->key;
+                if (!m_looks.contains(f->key) && !asks.contains(name)) asks << name;
+            } else if (!m_looks.contains(f->key)) fresh << title + QStringLiteral(": ") + f->why;
             continue;
         }
         if (f->arrived() || f->step == way::Downloaded || !m_book.goes(*f)) continue;      // (downloads are in the list of Torrents)
@@ -807,6 +948,18 @@ void WayRunner::tell()
         else if (f->step == way::Sent) j.pause = [this] { setPaused(true); };
         jobs << j;
     }
+    // What waits for its target folder: one line for a show or film, and a click on it asks.
+    for (auto it = asked.cbegin(); it != asked.cend(); ++it) {
+        Jobs::Job j;
+        j.id = QStringLiteral("way/target/") + it.key();
+        j.page = page;
+        j.icon = QStringLiteral("upload");
+        j.title = it->first;
+        j.state = Jobs::State::Waiting;
+        j.detail = QStringLiteral("Choose a target folder");
+        j.show = [this, keys = it->second] { chooseTargets(keys, m_page->window()); };
+        jobs << j;
+    }
     // What isn't under way any more has arrived, or is left to a click or a look.
     for (auto it = m_jobs.cbegin(); it != m_jobs.cend(); ++it) {
         if (under.contains(it.key())) continue;
@@ -819,6 +972,9 @@ void WayRunner::tell()
     m_jobs = under;
     Jobs::it()->all(m_page, QStringLiteral("way/"), jobs);
     m_looks = looks;
+    if (!asks.isEmpty())
+        Jobs::it()->look(page, asks.size() == 1 ? QStringLiteral("%1 waits: choose a target folder").arg(asks.first()) : QStringLiteral("%1 wait: choose a target folder").arg(core::fmt::count(asks.size())),
+                         QStringLiteral("They can go to more than one folder."), [this] { chooseTargets(waitingForTarget(), m_page->window()); });
     if (!fresh.isEmpty())
         Jobs::it()->look(page, fresh.size() == 1 ? QStringLiteral("1 file needs a look") : QStringLiteral("%1 files need a look").arg(core::fmt::count(fresh.size())),
                          (fresh.size() > 3 ? fresh.mid(0, 2) << QStringLiteral("and %1 more").arg(core::fmt::count(fresh.size() - 2)) : fresh).join(QLatin1Char('\n')));

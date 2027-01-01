@@ -18,7 +18,7 @@ QString iconOf(const QString& text)
         add("plug", {"Connect", "Start Engine"});
         add("unlink", {"Disconnect"});
         add("refresh", {"Download Again", "Restart", "Update", "Start It Again in the Console", "Look Again", "Refresh", "Check for New Videos", "Refresh From Disk", "Check Now", "Check for Updates", "Update DuckDNS Now", "Try Failed Videos Again", "Look Now", "Look at Feeds Now", "Try Again Now", "Try Again"});
-        add("plus", {"Add a Program", "Add Files", "New Password", "Another", "Add a Server", "Add Channel", "Add a VPN", "New Tab", "Open Session", "New Stack", "Add to Ready Folder", "Add Pair", "New Saved Command", "Add Feed", "New Rule", "Make a Rule Like This"});
+        add("plus", {"Add a Program", "Add Files", "New Password", "Another", "Add a Server", "Add Channel", "Add a VPN", "New Tab", "Open Session", "New Stack", "Add to Source Folder", "Add Pair", "New Saved Command", "Add Feed", "New Rule", "Make a Rule Like This"});
         add("transfer", {"Compare All", "Choose Method"});
         add("check", {"Choose", "Include", "Check It", "Approve", "Mark as Watched", "Mark as Played"});
         add("jellyfin", {"Open in Jellyfin"});
@@ -36,7 +36,11 @@ QString iconOf(const QString& text)
         add("columns", {"Columns in the List"});
         add("link", {"Copy Path", "Copy Video Links", "Copy Link", "Copy Channel Link", "Copy Address", "Copy Magnet Link", "Copy Magnet Links"});
         add("restore", {"Undo", "Undo Last Run", "Reset Layout", "Stop Ignoring", "Bring Back Packrat's Commands", "Allow Again", "Restore", "Put Back", "Use Automatic Match"});
-        add("folder", {"Show in Files", "Show in Folder", "Choose Folder", "New Folder", "New Command Folder", "Open Library Folder", "Open Channel Folder", "Open Staging Folder", "Open Ready Folder"});
+        add("folder", {"Show in Files", "Show in Folder", "Choose Folder", "New Folder", "New Command Folder", "Open Library Folder", "Open Channel Folder", "Open Staging Folder", "Open Source Folder", "Show in Explorer", "Target Folder", "Choose Target Folder"});
+        add("link", {"Link To"});
+        add("unlink", {"Unlink"});
+        add("staging", {"Fed By"});
+        add("video", {"Takes"});
         add("backup", {"Back Up Now"});
         add("room", {"Free Up", "Storage Cleanup"});
         add("trash", {"Empty What Can Go for Good"});
@@ -65,7 +69,7 @@ QString iconOf(const QString& text)
         add("stop", {"Stop", "Stop Download", "Stop Transfer", "Stop Engine", "Turn Off Rule", "Turn Off"});
         add("clock", {"After Download", "Automatic Checks of Channels"});
         add("staging", {"Open in Staging"});
-        add("minus", {"Smaller Text", "Ignore", "Never This One", "Leave Out", "Take Out of Ready Folder"});
+        add("minus", {"Smaller Text", "Ignore", "Never This One", "Leave Out", "Take Out of Source Folder", "Remove from Packrat"});
         add("list", {"All Topics"});
         add("key", {"Connect With a Key", "Sign In", "Set Backup Password", "Use Another Key", "Sign-In Never Ends"});
         add("lock", {"Lock Card", "Lock Panel", "Lock Cards"});

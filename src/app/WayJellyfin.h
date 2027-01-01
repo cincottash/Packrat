@@ -57,7 +57,7 @@ public:
 
     static int likeness(const QJsonObject& library, const Wanted& w);                    // how surely the file is in one of its folders; 0: not
     static QStringList librariesFor(const QJsonArray& folders, const QList<Wanted>& l);   // their ids; empty: all of them
-    static bool isFile(const QString& path, const QString& target);   // Jellyfin's path of an item, and ours in the Ready folder
+    static bool isFile(const QString& path, const QString& target);   // Jellyfin's path of an item, and ours in the source folder
 
 signals:
     void changed();                                  // signed in, away, back

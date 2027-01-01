@@ -55,7 +55,8 @@ public:
     // All jobs whose id begins with group, as they are now: those of them that aren't in the list any more are dropped.
     void all(QObject* page, const QString& group, const QList<Job>& now);
     // Files that need a look before anything can go on with them ("3 files have no match"). Told only while the window isn't in front.
-    void look(const QString& page, const QString& headline, const QString& text);
+    // show: what a click on it does, if that isn't to open the page.
+    void look(const QString& page, const QString& headline, const QString& text, Do show = {});
     // Something began without anybody there: "Bonanza S04E01 is being downloaded". Told like what is done, however short it took.
     void begun(const QString& page, const QString& headline, const QString& text);
     // Health and Alerts (Alerts.h): the same way out, with the same quiet hours. urgent: also in these. show: a click on it.

@@ -730,7 +730,8 @@ void WayView::fillSteps()
 {
     const way::Book& book = m_way->book();
     const auto safe = [](const QString& s) { return core::fmt::breakable(s).toHtmlEscaped(); };
-    const QString folder = m_page->stagingFolder().isEmpty() ? QStringLiteral("the staging folder") : safe(native(m_page->stagingFolder()));
+    const QString folder = m_page->stagingFolder().isEmpty() ? QStringLiteral("the staging folder") : safe(m_page->stagingNames());
+    const bool several = m_page->stagingFolders().size() > 1;
     const QString server = safe(m_way->world().server);
     const TransferPage::Goal goal = m_way->isSample() ? TransferPage::Goal{} : m_way->goal();
     for (int k = 0; k < way::StepCount; ++k) {
@@ -739,20 +740,20 @@ void WayView::fillSteps()
         QString line, tip;
         switch (k) {
         case way::Downloaded:
-            line = m_way->folderAway() ? QStringLiteral("The folder %1 can't be reached right now").arg(folder)
-                   : self              ? QStringLiteral("Watches the folder %1").arg(folder)
+            line = m_way->folderAway() ? (several ? QStringLiteral("None of the staging folders can be reached right now") : QStringLiteral("The folder %1 can't be reached right now").arg(folder))
+                   : self              ? (several ? QStringLiteral("Watches %1") : QStringLiteral("Watches the folder %1")).arg(folder)
                                        : QStringLiteral("Refresh looks for new files in %1").arg(folder);
             tip = QStringLiteral("A file counts as downloaded only when all of it is there.");
             break;
         case way::Named:
-            line = self ? QStringLiteral("Sure matches only, others wait for a look") : QStringLiteral("Add to Ready Folder on the tab Files");
-            tip = QStringLiteral("The names are made in %1.").arg(native(m_page->readyFolder()));
+            line = self ? QStringLiteral("Sure matches only, others wait for a look") : QStringLiteral("Add to Source Folder on the tab Files");
+            tip = QStringLiteral("The names are made in %1.").arg(safe(m_page->sourceNames()));
             break;
         case way::Sent: {
             const QString hours = book.hours().isEmpty() ? QStringLiteral("at any time") : lowered(core::jobs::quietText(book.hours()));
             line = self ? QStringLiteral("To %1, <a href=\"hours\" style=\"color:%2; text-decoration:none\">%3</a>").arg(server, tint("accent").name(), hours.toHtmlEscaped())
                         : QStringLiteral("Start Transfer on the Transfer page");
-            if (self && goal.takeOut) line += QStringLiteral(". What was sent is taken out of the ready folder");
+            if (self && goal.takeOut) line += QStringLiteral(". What was sent is taken out of the source folder");
             tip = goal.root.isEmpty() ? QStringLiteral("One after another, and never over another file.")
                                       : QStringLiteral("To %1, one after another, and never over another file.").arg(goal.folder ? native(goal.root) : goal.name + QStringLiteral(": ") + goal.root);
             break;
@@ -861,7 +862,7 @@ void WayView::fillFiles()
     m_beforeAll->setText(c.before == 1 ? QStringLiteral("Put It on Its Way…") : QStringLiteral("Put Them on Their Way…"));
     if (m_before->isHidden() == said) m_before->setVisible(said);
 
-    const QString folder = native(m_page->stagingFolder());
+    const QString folder = m_page->stagingNames();
     QString nothing;
     if (what == QLatin1String("look")) nothing = QStringLiteral("Nothing Needs a Look\nEvery file goes on, or waits for a click.");
     else if (what == QLatin1String("way")) nothing = QStringLiteral("Nothing on Its Way");
@@ -869,7 +870,7 @@ void WayView::fillFiles()
     else if (what == QLatin1String("out")) nothing = QStringLiteral("Nothing Is Left Out\nLeave Out takes a file off this way. It isn't deleted, and Put Back brings it back.");
     else if (what == QLatin1String("before")) nothing = QStringLiteral("Nothing From Before\nWhat lay in the staging folder before the first look is listed here.");
     else if (m_page->stagingFolder().isEmpty()) nothing = QStringLiteral("No Staging Folder Yet\nChoose one on the tab Files: new downloads are found there.");
-    else if (m_way->folderAway()) nothing = QStringLiteral("The Folder Can't Be Reached\n%1 isn't there right now. It is looked for again automatically.").arg(core::fmt::breakable(folder));
+    else if (m_way->folderAway()) nothing = QStringLiteral("The Folder Can't Be Reached\n%1 can't be read right now. It is looked for again automatically.").arg(core::fmt::breakable(folder));
     else nothing = QStringLiteral("Nothing on Its Way\n%1").arg(book.byItself(way::Downloaded) ? QStringLiteral("New files in %1 appear here automatically.").arg(core::fmt::breakable(folder))
                                                                                              : QStringLiteral("Refresh looks for new files in %1. With Downloaded set to Automatically they appear here on their own.").arg(core::fmt::breakable(folder)));
     m_empty->show(nothing, rows.isEmpty());
@@ -932,7 +933,7 @@ void WayView::fillButtons()
     const way::File* f = first();
     // As wide as its longest words: the other buttons stay where they are.
     int widest = 0;
-    for (const Act x : {Choose, Add, Send, SignIn, Look, Again, Back, Open})
+    for (const Act x : {Choose, Add, Send, SignIn, Look, Again, Back, Open, Target})
         for (const bool before : {false, true}) {
             m_main->setText(words(x, before));
             widest = qMax(widest, m_main->sizeHint().width());
@@ -975,7 +976,7 @@ const way::File* WayView::first() const
 QString WayView::words(Act a, bool before)
 {
     switch (a) {
-    case Add: return QStringLiteral("Add to Ready Folder");
+    case Add: return QStringLiteral("Add to Source Folder");
     case Send: return QStringLiteral("Send Now");
     case SignIn: return QStringLiteral("Sign In…");
     case Look: return QStringLiteral("Scan and Look");
@@ -983,6 +984,7 @@ QString WayView::words(Act a, bool before)
     case Back: return before ? QStringLiteral("Put on Its Way") : QStringLiteral("Put Back");
     case Open: return QStringLiteral("Open in Jellyfin");
     case Method: return QStringLiteral("Choose Method…");
+    case Target: return QStringLiteral("Choose Target Folder…");
     default: return QStringLiteral("Choose Match…");
     }
 }
@@ -999,6 +1001,7 @@ WayView::Act WayView::actOf(const way::File& f)
         case Trouble::TakenOut: return Add;
         case Trouble::SignIn: return SignIn;
         case Trouble::Method: return Method;
+        case Trouble::Target: return Target;
         case Trouble::CutOff: return Nothing;
         default: return Again;
         }
@@ -1047,7 +1050,7 @@ QString WayView::whyNot(Act a) const
             if (!there) no = away;
             else if (f->trouble == Trouble::TakenOut) no.clear();
             else if (f->step == way::Downloaded) no = early;
-            else if (f->step > way::Named) no = QStringLiteral("The ready folder has it already.");
+            else if (f->step > way::Named) no = QStringLiteral("The source folder has it already.");
             else if (busy) no = QStringLiteral("It gets its name right now.");
             else if (!f->sure) no = QStringLiteral("Choose a match first.");
             else no = m_way->whyNot(way::Named);
@@ -1070,6 +1073,9 @@ QString WayView::whyNot(Act a) const
             break;
         case Method:
             if (f->trouble != Trouble::Method) no = QStringLiteral("It doesn't wait for another method.");
+            break;
+        case Target:
+            if (f->trouble != Trouble::Target) no = QStringLiteral("It doesn't wait for a target folder.");
             break;
         case Again:
             if (!there || f->state != way::State::Look) no = QStringLiteral("There is nothing to try again.");
@@ -1119,6 +1125,7 @@ void WayView::run(Act a)
     case Again: m_way->ask(keys); return;
     case SignIn: signIn(); return;
     case Method: emit m_page->pageWanted(QStringLiteral("transfer/send")); return;
+    case Target: m_way->chooseTargets(keys, window()); return;
     case Back:
         if (keys.size() > 5 && book.find(keys.first())->before) {
             if (!asks::sure(window(), {QStringLiteral("Put %1 on their way?").arg(files(keys.size())), QStringLiteral("They go through the four steps as new files do: what goes automatically is done with them too. The downloads themselves stay as they are."),
@@ -1283,7 +1290,7 @@ void WayView::showSample(bool start)
 {
     const QDateTime now(QDate::currentDate(), QTime(19, 41));
     const auto at = [&now](int hour, int minute) { return QDateTime(now.date(), QTime(hour, minute)); };
-    const QString folder = m_page->stagingFolder().isEmpty() ? QStringLiteral("X:/Downloads") : m_page->stagingFolder(), ready = m_page->readyFolder();
+    const QString folder = m_page->stagingFolder().isEmpty() ? QStringLiteral("X:/Downloads") : m_page->stagingFolder(), ready = m_page->links().sources.value(0).path;
     way::Book b;
     b.look(folder, {}, at(16, 0));
     if (!start) {
@@ -1373,11 +1380,12 @@ bool WayView::explain(int step)
     const QString server = m_way->world().server;
     const int n = book.startsWith(step);
     asks::Sure s;
+    bool several = false, choice = false;                      // several target folders; a source folder with more than one
     switch (step) {
     case way::Downloaded: {
         s.title = QStringLiteral("Downloaded Automatically");
         s.text = QStringLiteral("Let " APP_NAME " watch the staging folder?");
-        s.more = QStringLiteral("New files in %1 are put on this list once they are completely downloaded. The downloads themselves are never renamed, moved or deleted, so they go on seeding.").arg(core::fmt::breakable(native(m_page->stagingFolder())));
+        s.more = QStringLiteral("New files in %1 are put on this list once they are completely downloaded. The downloads themselves are never renamed, moved or deleted, so they go on seeding.").arg(core::fmt::breakable(m_page->stagingNames()));
         const int before = book.counts(m_way->now()).before;
         if (before > 0) s.more += before == 1 ? QStringLiteral(" The file that is there already stays where it is.") : QStringLiteral(" The %1 files that are there already stay where they are.").arg(count(before));
         s.yes = QStringLiteral("Watch the Folder");
@@ -1386,16 +1394,21 @@ bool WayView::explain(int step)
     case way::Named:
         s.title = QStringLiteral("Named Automatically");
         s.text = QStringLiteral("Let " APP_NAME " give names without asking?");
-        s.more = QStringLiteral("A file that can only be one film or episode gets its name in the ready folder %1, as Add to Ready Folder does it. If two fit or none does, the file waits for a look. The downloads themselves stay as they are.").arg(core::fmt::breakable(native(m_page->readyFolder())));
+        s.more = QStringLiteral("A file that can only be one film or episode gets its name in %1, as Add to Source Folder does it. If two fit or none does, the file waits for a look. The downloads themselves stay as they are.").arg(core::fmt::breakable(m_page->sourceNames()));
         s.yes = QStringLiteral("Name Automatically");
         break;
     case way::Sent:
         s.title = QStringLiteral("Sent Automatically");
+        for (const core::links::Source& one : m_page->links().sources) {
+            several |= m_page->links().targets.size() > 1;
+            choice |= one.targets.size() > 1;
+        }
         s.text = QStringLiteral("Let " APP_NAME " send files to %1 without asking?").arg(server);
         s.more = QStringLiteral("Every file that has its name is copied%1, one after another%2. Nothing on %3 is ever replaced or deleted: if another file of the same name is there, this one stops and waits for a look.")
-                     .arg(goal.root.isEmpty() ? QString() : QStringLiteral(" to ") + core::fmt::breakable(goal.folder ? native(goal.root) : goal.root),
+                     .arg(several ? QStringLiteral(" to the target folder that its source folder is linked to") : goal.root.isEmpty() ? QString() : QStringLiteral(" to ") + core::fmt::breakable(goal.folder ? native(goal.root) : goal.root),
                           book.hours().isEmpty() ? QString() : QStringLiteral(", ") + lowered(core::jobs::quietText(book.hours())), server);
-        if (goal.takeOut) s.more += QStringLiteral(" Take Sent Files Out of the Folder is on: what was sent is then taken out of the ready folder on this PC.");
+        if (choice) s.more += QStringLiteral(" A file that can go to more than one folder waits until one is chosen.");
+        if (goal.takeOut) s.more += QStringLiteral(" Take Sent Files Out of the Source Folder is on: what was sent is then taken out of the source folder on this PC.");
         s.yes = QStringLiteral("Send Automatically");
         break;
     default:

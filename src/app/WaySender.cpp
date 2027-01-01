@@ -205,7 +205,7 @@ void WaySender::looked(const Seen& s)
     if (!s.root)
         return trouble(m_goal.folder ? Trouble::Away : Trouble::NotSent, m_goal.folder ? QStringLiteral("The folder %1 isn't there now.").arg(name())
                                                                                        : QStringLiteral("%1 has no folder %2 now.").arg(name(), m_goal.root));
-    if (s.files.isEmpty()) return trouble(Trouble::TakenOut, QStringLiteral("It isn't in the ready folder any more."));
+    if (s.files.isEmpty()) return trouble(Trouble::TakenOut, QStringLiteral("It isn't in the source folder any more."));
     m_files = s.files;
     qint64 needs = 0, parts = 0;
     m_total = 0;
@@ -215,7 +215,7 @@ void WaySender::looked(const Seen& s)
         const bool video = i == 0;
         if (o.folder) return trouble(Trouble::Different, QStringLiteral("%1 has a folder of the name %2.").arg(name(), fileName(o.rel)));
         if (o.here < 0) {
-            if (video && o.there < 0) return trouble(Trouble::TakenOut, QStringLiteral("It isn't in the ready folder any more."));
+            if (video && o.there < 0) return trouble(Trouble::TakenOut, QStringLiteral("It isn't in the source folder any more."));
             continue;                                // it is there, and was taken out here; or a subtitle that is gone
         }
         if (o.there >= 0 && o.there != o.here)
@@ -234,9 +234,9 @@ void WaySender::looked(const Seen& s)
         e.to = m_goal.placeOf(m_files.first().rel);
         QList<SentFiles::One> l;
         for (const One& o : std::as_const(m_files))
-            if (o.there >= 0) l << SentFiles::One{m_goal.placeOf(o.rel), o.rel, o.there, QDateTime::currentDateTime()};
+            if (o.there >= 0) l << SentFiles::One{m_goal.placeOf(o.rel), m_work.full + o.rel, o.there, QDateTime::currentDateTime()};
         SentFiles::all().add(l);
-        return end(e);                               // (what was there already stays in the Ready folder too: only its size is known)
+        return end(e);                               // (what was there already stays in the source folder too: only its size is known)
     }
     if (s.free >= 0 && needs - parts > s.free)
         return trouble(Trouble::Room, QStringLiteral("%1 has %2 left, this file needs %3.").arg(name(), core::fmt::size(s.free), core::fmt::size(needs - parts)));
@@ -377,7 +377,7 @@ void WaySender::checked(const Seen& s)
         if (was.sends && now.there != was.here)
             return trouble(Trouble::NotSent, now.there < 0 ? QStringLiteral("It didn't arrive on %1.").arg(name())
                                                            : QStringLiteral("Only %1 of %2 arrived on %3.").arg(core::fmt::size(now.there), core::fmt::size(was.here), name()));
-        l << SentFiles::One{m_goal.placeOf(was.rel), was.rel, now.there, QDateTime::currentDateTime()};
+        l << SentFiles::One{m_goal.placeOf(was.rel), m_work.full + was.rel, now.there, QDateTime::currentDateTime()};
     }
     SentFiles::all().add(l);
     if (m_goal.takeOut) takeOut(s);
@@ -388,7 +388,7 @@ void WaySender::checked(const Seen& s)
     end(e);
 }
 
-// Take Sent Files Out of the Folder: only what was sent just now and is seen there with its full size, and only if the one
+// Take Sent Files Out of the Source Folder: only what was sent just now and is seen there with its full size, and only if the one
 // here is still the same. (The guards for a folder that is the server's own are in Transfer's goal(): nothing is sent then.)
 void WaySender::takeOut(const Seen& s)
 {

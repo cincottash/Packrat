@@ -30,7 +30,7 @@ public:
     void look(const QString& engine, const QList<core::QbtTorrent>& list);   // what the engine has now
     void away(const QString& engine);                       // stopped or not connected: what was half stays half
     std::optional<Half> of(const QString& path);
-    std::optional<Half> ofLink(const QString& path);        // also under another name of the same file (the Ready folder's)
+    std::optional<Half> ofLink(const QString& path);        // also under another name of the same file (the source folder's)
     QString why(const Half& h) const;                       // for a tip: how far it is, and what to do
     bool isEmpty() { read(); return m_all.isEmpty(); }
     QStringList paths();                                    // of all of them (Sync Folders leaves them alone)

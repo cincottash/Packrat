@@ -147,6 +147,9 @@ public:
     int keptHeight(const QString& title) const;                    // dragged by its corner; 0: as high as it is without
     QList<QRect> snapLines() const { return m_lines ? m_lines->shown() : QList<QRect>(); }
     QAbstractButton* lockButton(const QString& title) const { return m_cards.value(title).lock; }
+    // A card above both columns, as wide as the page: folded and locked like the others, and always up there. above: the
+    // layout of the page's part, whose next widget is the one with the columns.
+    QFrame* makeTop(const QString& title, QWidget* content, QBoxLayout* above);
     QMenu* menuFor(const QString& title, QWidget* parent);         // a right click on the card
     void addToHead(const QString& title, QWidget* button);        // left of Hide / Show, so it is there while the card is folded too
     int leftWidth() const;
@@ -227,6 +230,7 @@ private:
     QStringList* m_leftOrder = nullptr;
     QStringList* m_rightOrder = nullptr;
     QStringList m_usualLeft, m_usualRight;
+    QVBoxLayout* m_topPlace = nullptr;   // round the card above both columns (makeTop)
     QStringList m_tall;
     QString m_main;
     QTimer m_fitSoon;               // a card's content changed: it may need another width

@@ -5,6 +5,8 @@
 #include "BackupRunner.h"
 #include "DockerPage.h"
 #include "Fixes.h"
+#include "FlowView.h"
+#include "FolderFlow.h"
 #include "JellyfinPage.h"
 #include "LibraryCheckPage.h"
 #include "NetworkPage.h"
@@ -38,7 +40,12 @@ QString OverviewPage::serverInUse() const { return nameOrNone(server()); }
 QString RoomPage::serverInUse() const { return nameOrNone(m_checks->server()); }
 QString SchedulerPage::serverInUse() const { return m_jobs->name(); }
 QString SpacePage::serverInUse() const { return nameOrNone(server()); }
-QString TransferPage::serverInUse() const { return nameOrNone(server()); }
+QString TransferPage::serverInUse() const
+{
+    for (const core::links::Target& t : m_links.targets)
+        if (const core::SshProfile* p = FolderFlow::server(m_s, t.server)) return nameOrNone(p);
+    return nameOrNone(nullptr);
+}
 
 bool ServerPage::leadTo(const fixes::Place& p)
 {
@@ -79,9 +86,9 @@ bool YouTubePage::leadTo(const fixes::Place& p)
 
 bool StagingPage::leadTo(const fixes::Place& p)
 {
-    if ((p.at != At::StagingFolder && p.at != At::ReadyFolder) || !isVisible()) return false;
+    if ((p.at != At::StagingFolder && p.at != At::SourceFolder) || !isVisible()) return false;
     showTab(FilesTab);
-    reveal(p.at == At::ReadyFolder ? static_cast<QWidget*>(m_readyEdit) : m_folderCombo);
+    reveal(m_flow->placeFor(p.at == At::SourceFolder ? FlowBox::Source : FlowBox::Staging));
     return true;
 }
 
@@ -105,7 +112,12 @@ bool TorrentsPage::leadTo(const fixes::Place& p)
 bool TransferPage::leadTo(const fixes::Place& p)
 {
     using At = fixes::At;                                            // (the page has an At of its own)
-    if ((p.at != At::TransferMethod && p.at != At::SyncPair) || !isVisible()) return false;
+    if ((p.at != At::TransferMethod && p.at != At::TargetFolder && p.at != At::SyncPair) || !isVisible()) return false;
+    if (p.at == At::TargetFolder) {
+        showTab(SendFiles);
+        reveal(m_flow->placeFor(FlowBox::Target));
+        return true;
+    }
     if (p.at == At::TransferMethod) {
         showTab(SendFiles);
         reveal(m_method);

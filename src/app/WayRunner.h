@@ -39,7 +39,10 @@ public:
     const core::way::Book& book() const { return m_book; }
     core::way::World world() const;
     QDateTime now() const { return m_clock ? m_clock() : QDateTime::currentDateTime(); }
-    TransferPage::Goal goal() const;                 // where files are sent
+    TransferPage::Goal goal() const;                 // where the next file is sent
+    TransferPage::Goal goalOf(const core::way::File& f) const;   // where this one is
+    QStringList waitingForTarget() const;            // the files that wait for one
+    void chooseTargets(const QStringList& keys, QWidget* over);  // "Where Should These Go?" for the shows and films of these
     QString folder() const;                          // the staging folder
     bool folderAway() const { return m_away; }       // it couldn't be read the last time
     bool isLooking() const { return m_looking; }
@@ -78,6 +81,7 @@ signals:
 
 private:
     struct Listing {
+        QString folder;
         bool ok = false;
         QList<core::StagedName> files;
         QSet<QString> gaps, held;                    // by StagedName::name
@@ -85,7 +89,9 @@ private:
     };
     void lookSoon(int ms, bool takeNew);
     void look();
-    void looked(const Listing& l, bool takeNew);
+    void looked(const QList<Listing>& all, bool takeNew);
+    QString itemKey(const core::way::File& f) const;   // the same for all files of a show in a source folder
+    QString noTarget(const core::way::File& f) const;   // why it isn't known where it goes
     bool apply(bool takeNew);                        // the last listing with what the torrent programs say now
     void watch();                                    // when to look again
     void soon(int ms = 50);
@@ -113,7 +119,7 @@ private:
 
     QTimer m_tick, m_soon, m_match, m_save, m_show, m_look;
     QFileSystemWatcher m_watcher;
-    Listing m_last;
+    QList<Listing> m_last;                           // one of each staging folder that is there
     bool m_looking = false, m_lookAgain = false, m_takeNew = false, m_takeNext = false, m_away = false, m_halves = false;
     std::shared_ptr<std::atomic_bool> m_stop;
     QElapsedTimer m_readAt;                          // the Staging page was asked to read its folder again

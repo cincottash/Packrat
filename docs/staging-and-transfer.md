@@ -2,19 +2,39 @@
 
 [← Guide](README.md)
 
+## Folders
+
+The card **Folders** is at the top of Staging and of Transfer, and shows the same on both: **staging folders**, where downloads
+land; **source folders** on this PC, with the files named for Jellyfin; and **target folders** on a server, or on a mounted
+share. Lines show what goes where.
+
+- **Add Staging Folder…**, **Add Source Folder…** and **Add Target Folder…** add one; a folder can also be dropped on its column.
+- Draw a line from the dot of one folder to another one to link them, or use **Link To** in the right-click menu. Click a line
+  and press **Del** to remove it.
+- **Takes** in the menu of a source folder says what it is for: **Movies**, **TV Shows** or **Both**. A folder for both has
+  the folders `Movies` and `TV` in it, one for a single kind hasn't.
+- **Remove from Packrat** takes a folder off the card. Nothing in it is touched.
+- A folder that isn't there is red, and a click on it chooses another one.
+- The free space of a server's drive is from the last time you were connected: the card never connects for it.
+
+Until you choose something, the staging folder is the one your torrents download into, the source folder is beside it, and the
+targets are the media folders in the server's settings.
+
+With more than one target folder for the same kind, such as TV shows on two drives, you are asked where each show goes.
+
 ## Staging
 
 ![The Staging page: downloaded release files, the movie or episode each one was matched to, and the new Jellyfin name](../.github/readme/staging.png)
 
-Staging reads the folder your torrents download into, recognizes movies and episodes from their release names (with
-IMDb's own title list, kept on your PC), and makes Jellyfin-named copies in a Ready folder: `Movie (Year)` and
-`Show S01E02`, with IMDb IDs. The copies are hard links on the same drive, so they take no extra space and the originals
+Staging reads the staging folders, recognizes movies and episodes from their release names (with
+IMDb's own title list, kept on your PC), and makes Jellyfin-named copies in the source folder for their kind: `Movie (Year)`
+and `Show S01E02`, with IMDb IDs. The copies are hard links on the same drive, so they take no extra space and the originals
 keep seeding.
 
-1. It starts from qBittorrent's download folder, or any folder you choose.
+1. It starts from qBittorrent's download folder, or the folders you choose.
 2. Each file gets a match and a new name; **Choose Match** fixes a wrong one. **Download IMDb Titles** fetches IMDb's
    free title list once, for IMDb IDs in the folder names.
-3. **Add to Ready Folder** makes the named copies; **Undo Last Run** takes them back.
+3. **Add to Source Folder** makes the named copies; **Undo Last Run** takes them back.
 
 The original files are never renamed or moved.
 
@@ -26,28 +46,32 @@ The page's second tab, [On the Way to Jellyfin](on-the-way.md), does all of this
 
 The page has two tabs: **Send Files**, described here, and [Sync Folders](#sync-folders).
 
-Transfer sends the Ready folder to a [saved server](server.md) (rsync through WSL, or SFTP) or to a folder such as a
-mounted share. **Preview** shows what would be sent.
+Transfer sends the source folders to their target folders: on a [saved server](server.md) (rsync through WSL, or SFTP), or a
+folder such as a mounted share. **Preview** shows what would be sent, and the column **Target Folder** says where each file goes.
 
-**Folder on the Server** is the one that holds your `Movies` and `TV` folders. Left empty, it is the folder around
-the server's [media folders](server.md#media-folders) `Movies` and `TV` (the drive that has both, if there are several), or the
-media folder itself when that one holds everything. The line under it says where films and shows land.
+When something has more than one target folder, **Start Transfer** first asks **Where Should These Go?**: one line for each show or
+film, with its target folders, their free space and the seasons that are there already. A folder without enough room can't be
+chosen; what goes to the same drive is counted together. The choice can also be made in the list, with **Target Folder** in the
+right-click menu. It is kept until all of it has arrived, so a transfer that was cut off goes on to the same folder, and the next
+episodes are asked about again.
 
-What was sent is remembered: Transfer doesn't count it again, and Staging shows it as **Sent** when it has left the Ready
-folder. **Media Info…** there shows what is inside a film (see [Media Info](server.md#media-info)). **Send Again** in the right-click menu makes a file count as new.
+One run can send to several folders, one after another. If one of them can't be reached, the others still get their files.
+
+What was sent is remembered: Transfer doesn't count it again, and Staging shows it as **Sent** when it has left the
+source folder. **Media Info…** there shows what is inside a film (see [Media Info](server.md#media-info)). **Send Again** in the right-click menu makes a file count as new.
 
 What is there already is never written over. A file of the same name with another size stays as it is, and the one here says
 **Name Is Taken**. **Send Again** replaces it: once the new file is complete, the one that was there goes to the server's
 Trash (in a folder, to the Recycle Bin).
 
-**Take Sent Files Out of the Folder** removes a file from the folder here once it has arrived. The downloads themselves stay
-(the Ready folder holds second names of them). To keep every file safe:
+**Take Sent Files Out of the Source Folder** removes a file from the folder here once it has arrived. The downloads themselves
+stay (the source folder holds second names of them). To keep every file safe:
 
-- **Send From** and **Send To** can't be the same folder, by whatever name, and **Send To** can't lie inside **Send From**.
+- A source folder and its target can't be the same folder, by whatever name, and the target can't lie inside the source.
 - To a server, files are only taken out from a drive of this computer: a network drive can be the server's own folder.
-- Folders of the Ready folder that are left with nothing in them go too, never the Ready folder itself.
-- A file whose download is gone stays in the Ready folder, also with **Undo Last Run** and **Take Out of Ready Folder**: it is
-  the only one left.
+- Folders in it that are left with nothing in them go too, never the source folder itself.
+- A file whose download is gone stays in the source folder, also with **Undo Last Run** and **Take Out of Source Folder**:
+  it is the only one left.
 - The built-in copy checks the file on the server first. A file that was there already stays in the folder here.
 
 Setting up [key sign-in](server.md#adding-a-server) also gives WSL a copy of the key, for rsync.

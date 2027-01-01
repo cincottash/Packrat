@@ -922,7 +922,7 @@ bool parseFreeSpace(const QString& output, qint64* freeBytes, qint64* totalBytes
     return true;
 }
 
-qint64 freeSpace(SshSession& s, QString folder)
+qint64 freeSpace(SshSession& s, QString folder, QString* drive)
 {
     while (folder.size() > 1 && !s.stat(folder, nullptr, nullptr)) folder = parentRemote(folder);
     QByteArray said, bad;
@@ -930,7 +930,9 @@ qint64 freeSpace(SshSession& s, QString folder)
     QString why;
     qint64 free = -1, all = -1;
     if (!s.look(freeSpaceCommand(folder), &said, &bad, &code, &why)) return -1;
-    return parseFreeSpace(QString::fromUtf8(said), &free, &all) ? free : -1;
+    if (!parseFreeSpace(QString::fromUtf8(said), &free, &all)) return -1;
+    if (drive) *drive = QString::fromUtf8(said).simplified().section(QLatin1Char(' '), 5);
+    return free;
 }
 
 }  // namespace core::remote

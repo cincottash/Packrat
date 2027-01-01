@@ -594,7 +594,8 @@ Made make(const Reach& r, const Job& j, const Progress& progress)
             why = q("Stopped.");
             return false;
         }
-        if (progress) progress(q("Writing %1 of %2 files").arg(++n).arg(all), double(n) / double(all));
+        ++n;
+        if (progress) progress(q("Writing %1 of %2 files").arg(n).arg(all), double(n) / double(all));
         return w.add(f, bytes, &why);
     };
     for (const Copy& c : std::as_const(now.files))

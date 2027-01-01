@@ -40,7 +40,7 @@ enum class At {
     // On a page
     JellyfinSignIn, JellyfinAddress,
     AddChannel, ChannelFolder,
-    StagingFolder, ReadyFolder,
+    StagingFolder, SourceFolder, TargetFolder,
     TorrentSignIn, TorrentPort, TorrentSaveTo, TorrentConnection, TorrentFeeds,
     TransferMethod, SyncPair,
     ProxySignIn, DuckDns, TailscaleKey, VpnSignIn,

@@ -39,7 +39,7 @@ stopped. **Resume All** takes its place then.
 |---|---|
 | **YouTube** | Each download run, with its videos |
 | **Torrents** | Downloads that move. Torrents that only share, are stopped or wait for their turn aren't listed |
-| **Staging** | Copying into the Staging folder, adding to the Ready folder, the IMDb title list |
+| **Staging** | Copying into the Staging folder, adding to a source folder, the IMDb title list |
 | **Transfer** | A transfer. **Sync Folders:** each run, and the next one that starts automatically |
 | **Files** | Uploads, downloads, copies, moves to another drive, archives. A new name or the Trash takes a moment and isn't listed |
 | **Docker** | Updating, downloading an image, cleaning up |

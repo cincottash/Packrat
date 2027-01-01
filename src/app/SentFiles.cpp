@@ -65,6 +65,15 @@ const SentFiles::One* SentFiles::sentAs(const QString& name, qint64 size)
     return i == m_names.cend() ? nullptr : sentTo(*i, size);
 }
 
+QStringList SentFiles::under(const QString& folder)
+{
+    look();
+    QStringList l;
+    for (auto it = m_all.cbegin(); it != m_all.cend(); ++it)
+        if (it.key().startsWith(folder)) l << it.key().mid(folder.size());
+    return l;
+}
+
 void SentFiles::add(const QList<One>& files)
 {
     if (files.isEmpty()) return;

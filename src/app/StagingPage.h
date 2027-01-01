@@ -1,6 +1,6 @@
 // The Staging page (Library > Staging): the videos in qBittorrent's download folder, what each one is (read from its
-// name, matched on IMDb), and the name Jellyfin's standard naming gives it. "Add to Ready Folder" makes those names
-// in a separate Ready folder (hard links where possible, else copies); the downloaded files are never changed, so they
+// name, matched on IMDb), and the name Jellyfin's standard naming gives it. "Add to Source Folder" makes those names
+// in a separate source folder (hard links where possible, else copies); the downloaded files are never changed, so they
 // can go on seeding. What gets another name later (another match, another way of naming) is renamed there, never made a
 // second time. Every run can be undone.
 #pragma once
@@ -27,7 +27,7 @@ class QCheckBox;
 class QComboBox;
 class QFrame;
 class QLabel;
-class PathField;
+class FlowView;
 class QLineEdit;
 class QNetworkAccessManager;
 class ActivityLog;
@@ -47,15 +47,19 @@ namespace pagetable { class EmptyText; }
 
 struct StagingRow {
     enum Source { NoMatch, FromImdb, FromName, ByHand };
-    // Rename: it is in the Ready folder under the name it had before. Subtitles: the video is there, some of its subtitles
-    // aren't. Failed: the last run couldn't make it. Sent: it went to the server and isn't in the Ready folder any more.
+    // Rename: it is in the source folder under the name it had before. Subtitles: the video is there, some of its subtitles
+    // aren't. Failed: the last run couldn't make it. Sent: it went to the server and isn't in the source folder any more.
     // Half: it is still being downloaded, or a part of it is missing: it can't be added.
-    enum State { NeedsMatch, Ready, AlreadyThere, Clash, LeftOut, Rename, Subtitles, Failed, Sent, Half };
+    // NoSource: no source folder takes it.
+    enum State { NeedsMatch, Ready, AlreadyThere, Clash, LeftOut, Rename, Subtitles, Failed, Sent, Half, NoSource };
     core::StagedFile file;
     core::MediaMatch match;
     Source source = NoMatch;
     bool included = true;
-    QString target;           // inside the Ready folder (empty: can't be named yet)
+    QString from;             // the staging folder it lies in
+    QString full;             // "Movies/Charade (1963)/Charade (1963).mkv" (empty: can't be named yet)
+    QString root;             // the source folder it goes to (empty: none takes it)
+    QString target;           // inside that one
     State state = NeedsMatch;
     QString before;           // the file made from it earlier under another name (absolute)
     QString why;              // Failed: the reason; Sent: when
@@ -136,9 +140,14 @@ public:
     QList<Doing> doing() const override;
     void log(const QString& text, bool detailed = false) override;
 
-    QString stagingFolder() const;
-    QString readyFolder() const;
-    QString usualReady() const;                           // while none is chosen: "Ready for Jellyfin" beside the staging folder
+    const core::links::Links& links() const { return m_links; }   // staging, source and target folders (FolderFlow::of)
+    QString stagingNames() const;                         // as a sentence says them: the folder, or "2 staging folders"
+    QString sourceNames() const;                          // the same for the source folders
+    QString sourceShown() const;                          // the one of the file that is selected, else the first
+    QString stagingFolder() const;                        // the first one that is there
+    QStringList stagingFolders() const { return m_links.staging; }
+    bool anyStaging() const;
+    FlowView* flow() const { return m_flow; }             // the card Folders
     // Read this folder (Torrents' Open in Staging); mark: the file or folder in it whose videos are then selected and in view.
     // Only these are ticked then: the others are set aside until Refresh, or until these are added.
     void showFolder(const QString& folder, const QString& mark = QString());
@@ -148,7 +157,7 @@ public:
     bool busy() const { return m_scanning || m_working; }
     void addToReady(bool ask = true, const QList<int>& only = {});   // only: these rows (else all that are to be added)
     void undoLast(bool ask = true);
-    void takeOut(const QList<int>& sourceRows);           // their files leave the Ready folder; the downloads stay
+    void takeOut(const QList<int>& sourceRows);           // their files leave the source folder; the downloads stay
     void useAutomaticMatch(const QList<int>& sourceRows); // what was chosen by hand is forgotten
     void setMatchForTests(int row, const core::MediaMatch& m, bool wholeShow);
     void setImdbFolderForTests(const QString& dir) { m_imdbDir = dir; }
@@ -162,15 +171,16 @@ public:
     WayRunner* way() const { return m_way; }
     WayView* wayView() const { return m_wayView; }
     void readAgain() { if (!busy()) read(true); }
-    QStringList readyNames(const StagingRow& r) const;    // of the video and its subtitles, in the Ready folder, with "/"
+    QStringList readyNames(const StagingRow& r) const;    // of the video and its subtitles, in the source folder, with "/"
     bool isAside(const QString& path) const { return m_aside.contains(path); }
     void setLeftOut(const QStringList& paths, bool out);
-    // Adds these like Add to Ready Folder, without a question, a bubble or a job of its own; readyDone() when it is over. Why
+    // Adds these like Add to Source Folder, without a question, a bubble or a job of its own; readyDone() when it is over. Why
     // nothing began; empty and not busy(): there was nothing to do.
     QString addForWay(const QStringList& paths);
     void chooseMatchFor(const QStringList& paths) { chooseMatch(rowsOf(paths)); }
     static void showFile(const QString& path);            // its folder, with the file chosen in it
-    QString folderTrouble() const;                        // why the Ready folder can't be used; empty: it can
+    QString folderTrouble() const;                        // why the source folders of what is to be added can't be used; empty: they can
+    QString rootTrouble(const QString& root) const;
 
     // qBittorrent's download folders on this computer, read from its settings file (never written): the default
     // one first, then the others it remembers. Empty if qBittorrent isn't set up here.
@@ -178,9 +188,10 @@ public:
 
 signals:
     void refreshed();                                     // a scan (and its matching) finished
-    void readyDone();                                     // an Add to Ready Folder run finished
-    void readyChanged();                                  // what is in the Ready folder changed, or it is another folder now
+    void readyDone();                                     // an Add to Source Folder run finished
+    void readyChanged();                                  // what is in the source folder changed, or it is another folder now
     void pageWanted(const QString& key);                  // the next step: "transfer"
+    void serversWanted();                                 // to add one
 
 protected:
     bool eventFilter(QObject* watched, QEvent* e) override;
@@ -201,10 +212,12 @@ private:
     QString m_mark;                                       // what showFolder() was asked to select
     void tickAside();                                     // the ones set aside are ticked again
     QSet<QString> m_aside;                                // un-ticked while one torrent is looked at, not left out by hand
-    enum class Taker { Nothing, Staging, Ready, Files };
+    enum class Taker { Nothing, Folders, Files };
     Taker takerAt(const QPoint& at) const;                // what is at this place for something dropped
-    QRect fieldAt(const QWidget* field, const QWidget* button) const;
-    void useFolder(const QString& clean);                 // as the staging folder
+    void useFolder(const QString& clean);                 // as a staging folder
+    void linksChanged();
+    QStringList rootsToAdd() const;
+    static QString namesOf(const QStringList& folders);
     void takenIn(const core::ReadyResult& res, int files);
     void reportJob(double share, const QString& file);   // the files being copied or added, in the window's list of jobs
     void reportImdb(double share, const QString& detail);
@@ -228,8 +241,6 @@ private:
     QList<int> rowsOf(const QStringList& paths) const;
     int applyMatch(const QList<int>& sourceRows, const core::MediaMatch& m, bool wholeShow);   // how many files changed
     void setIncluded(const QList<int>& sourceRows, bool on);
-    void showFolderTrouble();
-    void setReadyFolder(const QString& folder);
     static void sayAt(QLabel* line, const QString& text); // the red line under a field
     void updateButtons();
     void updateMatchButton();
@@ -258,12 +269,9 @@ private:
     QVBoxLayout* m_leftCol = nullptr;
     QVBoxLayout* m_rightCol = nullptr;
     QWidget* m_rightWidget = nullptr;
-    QComboBox* m_folderCombo = nullptr;
-    QLabel* m_folderBad = nullptr;                        // the red lines under both fields
-    PathField* m_readyEdit = nullptr;
-    QPushButton *m_folderBrowse = nullptr, *m_readyBrowse = nullptr;
+    core::links::Links m_links;                           // in use now
+    FlowView* m_flow = nullptr;
     QFrame *m_foldersCard = nullptr, *m_filesCard = nullptr;
-    QLabel* m_readyBad = nullptr;
     QCheckBox* m_idCheck = nullptr;
     QCheckBox* m_subsCheck = nullptr;
     QLabel* m_imdbStatus = nullptr;
@@ -304,7 +312,7 @@ private:
     bool m_quiet = false;                                 // ... by itself, when the page was opened
     bool m_learned = false;
     QElapsedTimer m_read;                                 // since the folder was read
-    bool m_working = false;                               // Add to Ready Folder running
+    bool m_working = false;                               // Add to Source Folder running
     std::shared_ptr<std::atomic_bool> m_stop;
     QNetworkAccessManager* m_net = nullptr;
     bool m_imdbBusy = false;

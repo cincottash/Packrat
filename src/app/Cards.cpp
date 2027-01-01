@@ -456,6 +456,22 @@ QFrame* Cards::makePlain(const QString& title, QVBoxLayout** body)
     return f;
 }
 
+QFrame* Cards::makeTop(const QString& title, QWidget* content, QBoxLayout* above)
+{
+    QVBoxLayout* body = nullptr;
+    QFrame* f = make(title, &body);
+    body->addWidget(content);
+    auto* place = new QVBoxLayout;
+    gaps::page(place);
+    place->setContentsMargins(gaps::kCards, gaps::kCards, gaps::kCards, 0);
+    place->addWidget(f);
+    above->addLayout(place);
+    f->setProperty("top", true);                            // (its place is its own: nothing to drag it to)
+    m_topPlace = place;
+    if (!isOpen(title)) setOpen(title, false, false);
+    return f;
+}
+
 QMenu* Cards::menuFor(const QString& title, QWidget* parent)
 {
     auto* m = new QMenu(parent);
@@ -525,6 +541,13 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
         rightArea = area;
     }
     m_rightArea = rightArea;
+    // The card above both ends where they end, also while the right one has a scroll bar.
+    if (auto* area = qobject_cast<QAbstractScrollArea*>(rightArea); area && m_topPlace) {
+        const QScrollBar* bar = area->verticalScrollBar();
+        connect(bar, &QScrollBar::rangeChanged, this, [this, bar](int least, int most) {
+            m_topPlace->setContentsMargins(gaps::kCards, gaps::kCards, gaps::kCards + (most > least ? bar->sizeHint().width() : 0), 0);
+        });
+    }
     // Sideways only in a page too narrow for what the cards need (see fit()).
     if (auto* area = qobject_cast<QAbstractScrollArea*>(leftArea)) area->setHorizontalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     m_mover = new CardMover(this);

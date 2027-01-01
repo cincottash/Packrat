@@ -8,7 +8,7 @@ namespace core::mediafolders {
 
 QStringList holdsChoices();                        // movies, tv, music, empty (everything), in the order of a drop-down
 QString holdsText(const QString& holds);           // "Movies", "TV Shows", "Music", "Everything"
-QString guessHolds(const QString& folder);         // by its name: "/media_24/TV" is "tv"; empty: the name doesn't say
+QString guessHolds(const QString& folder);         // by its name: "/drive2/TV" is "tv"; empty: the name doesn't say
 QString holdsOfLibrary(const QString& kind);       // by Jellyfin's word for a library: "tvshows" is "tv"
 
 QString tidy(const QString& typed);                // without blanks around it and slashes at its end
@@ -16,10 +16,8 @@ QString tidy(const QString& typed);                // without blanks around it a
 QString problem(const QString& folder, const QList<MediaFolder>& others);
 // The folder to start with for films ("movies") or shows ("tv"): one that holds them, else one for everything, else the first.
 QString startFor(const QList<MediaFolder>& all, const QString& holds);
-// What a folder is called where there is little room: "TV", and "TV (media_24)" when another one has that name too.
+// What a folder is called where there is little room: "TV", and "TV (drive2)" when another one has that name too.
 QString title(const QString& path, const QStringList& all);
-// Where "Movies" and "TV" (tops) are sent together: the folder that holds most of them as the server has them.
-QString targetFor(const QList<MediaFolder>& all, const QStringList& tops);
 // "3 folders", with what they hold, for one line.
 QString summary(const QList<MediaFolder>& all);
 
