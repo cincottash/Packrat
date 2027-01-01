@@ -163,11 +163,11 @@ QString explain(int exitCode, const QString& last)
     if (last.contains(QLatin1String("Permission denied (publickey"), Qt::CaseInsensitive))
 #ifdef Q_OS_WIN
         return QStringLiteral("rsync couldn't sign in to the server. It uses WSL's own SSH: a key in WSL's ~/.ssh that the "
-                              "server accepts (ssh-copy-id), as when rsync is run by hand. Built-In Copy (SFTP) under Method "
+                              "server accepts (ssh-copy-id), as when rsync is run manually. Built-In Copy (SFTP) under Method "
                               "works at once: it uses the sign-in from the Files page.");
 #else
         return QStringLiteral("rsync couldn't sign in to the server. It uses ssh: a key in ~/.ssh that the server accepts "
-                              "(ssh-copy-id, or Set Up Key Sign-In on the Files page), as when rsync is run by hand. Built-In "
+                              "(ssh-copy-id, or Set Up Key Sign-In on the Files page), as when rsync is run manually. Built-In "
                               "Copy (SFTP) under Method works at once: it uses the sign-in from the Files page.");
 #endif
     if (last.contains(QLatin1String("command not found"), Qt::CaseInsensitive) || exitCode == 127)

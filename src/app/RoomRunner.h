@@ -42,6 +42,7 @@ public:
         QList<core::check::Finding> before;                        // the check's findings as they were, for Undo,
         QDateTime at;                                              // ... and as they are now: of which check, and how many
         qsizetype after = 0;
+        bool listed = false;                                       // what was put back is in the list again
         int files() const { return core::room::filesOf(done.kept) + done.unknownFiles; }
         qint64 size() const { return core::room::sizeOf(done.kept) + done.unknownSize; }
     };
@@ -116,6 +117,8 @@ private:
     void load();
     void save();
     static QString file();
+    void keepFindings(const QList<core::check::Finding>& before, const QStringList& paths);
+    bool listAgain(const QList<core::room::Kept>& back);           // all of them are in the list again
 
     Settings& m_s;
     SshConnection* m_conn;
@@ -132,6 +135,9 @@ private:
     QList<core::room::Use> m_watching;
     QString m_watchingProblem;                                     // Jellyfin is signed in and didn't say who is watching
     QStringList m_blind;
+    QList<core::check::Finding> m_went;                            // findings as they were before files of theirs went, of the check at
+    QDateTime m_wentOf;
+    QSet<QString> m_wentPaths;                                     // ... and the files that went and aren't back
     QDateTime m_at;
     QString m_problem;
     QList<core::room::Kept> m_kept;                                // of every server

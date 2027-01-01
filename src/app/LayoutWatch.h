@@ -11,6 +11,7 @@ public:
 
 signals:
     void changed();
+    void snapping(bool on);                                // Snap Cards to Each Other was switched (cardsnap::set)
 
 private:
     using QObject::QObject;

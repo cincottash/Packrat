@@ -49,6 +49,8 @@ public:
     ~TransferPage() override;
 
     QString key() const override { return QStringLiteral("transfer"); }
+    bool leadTo(const fixes::Place& p) override;              // (FixPlaces.cpp)
+    QString serverInUse() const override;
     QString title() const override { return QStringLiteral("Transfer"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
@@ -148,7 +150,7 @@ private:
     bool withRsync() const;
     QString readyFolder() const;            // the Staging page's
     QString usualOnServer() const;          // the folder on the server while none is typed
-    static QString usualFor(QString folder, const QStringList& tops);
+    static QString usualFor(const QList<core::MediaFolder>& folders, const QStringList& tops);
     QString placeOf(const QString& relative) const;   // where a file goes, as SentFiles keeps it
     QString placeName() const;              // "/srv/media on Media Server"
     QString landsText(bool going = false) const;              // "Films land in /srv/media/Movies, shows in /srv/media/TV."

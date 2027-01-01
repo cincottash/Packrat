@@ -1,5 +1,6 @@
 #include "ConsolePage.h"
 
+#include "CardSnap.h"
 #include "AppData.h"
 #include "FileIcons.h"
 #include "Jobs.h"
@@ -44,8 +45,7 @@
 ConsolePage::ConsolePage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
 {
     auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(12, 12, 12, 12);
-    v->setSpacing(10);
+    gaps::page(v);
     auto* bar = new QHBoxLayout;
     bar->addWidget(new QLabel(QStringLiteral("Server")));
     m_servers = new PathCombo(24);
@@ -324,7 +324,14 @@ void ConsolePage::takeKeyboard()
 
 static QString typedIn() { return QStringLiteral("The command is typed in. Press Enter to run it."); }
 
-void ConsolePage::log(const QString& text, bool) { m_note->setText(text); }
+void ConsolePage::log(const QString& text, bool)
+{
+    m_note->setText(text);
+    if (takeTone() != QLatin1String("err")) return;
+    QTimer::singleShot(10000, m_note, [this, text] {                 // what went wrong is said for a moment, as in the bubble
+        if (m_note->text() == text) m_note->clear();
+    });
+}
 
 void ConsolePage::focusSearch()
 {

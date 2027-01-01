@@ -1,5 +1,6 @@
 #include "DockerPage.h"
 
+#include "CardSnap.h"
 #include "Alerts.h"
 #include "AppData.h"
 #include "ReadOnly.h"
@@ -13,6 +14,7 @@
 #include "Net.h"
 #include "Notice.h"
 #include "PathCombo.h"
+#include "ScrollArea.h"
 #include "ServerDialog.h"
 #include "core/Format.h"
 
@@ -93,8 +95,7 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     v->setSpacing(0);
     auto* body = new QWidget;
     auto* b = new QVBoxLayout(body);
-    b->setContentsMargins(12, 12, 12, 12);
-    b->setSpacing(10);
+    gaps::page(b);
     v->addWidget(body, 1);
 
     // The server
@@ -140,6 +141,7 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     m_bannerText->setTextFormat(Qt::PlainText);
     bh->addWidget(m_bannerText, 1);
     b->addWidget(m_banner);
+    LineUp::with(this, {top, m_banner});
 
     // Nothing to see yet, and what to do about it
     m_notice = new Notice;
@@ -156,6 +158,12 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     m_bar->setElideMode(Qt::ElideNone);
     for (const char* t : {"Containers", "Stacks", "Images", "Volumes", "Networks"}) m_bar->addTab(QLatin1String(t));
     w->addWidget(m_bar);
+    m_wrongGoes.setSingleShot(true);
+    connect(&m_wrongGoes, &QTimer::timeout, this, [this] {
+        if (!isVisible()) return m_wrongGoes.start(2000);      // (nobody has seen it yet)
+        m_wrong.clear();
+        showBottom();
+    });
     m_stack = new QStackedWidget;
     m_containers = new ContainersTab(*m_docker, s);
     m_stacks = new StacksTab(*m_docker, s);
@@ -164,7 +172,7 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
         m_stack->addWidget(t);
         connect(t, &DockerTab::said, this, &DockerPage::say);
         connect(t, &DockerTab::saidWith, this, [this](const QString& text, const QString& action, std::function<void()> run) {
-            m_wrong = text;
+            sayWrong(text);
             tell(text, QStringLiteral("err"), action, std::move(run));
             showBottom();
         });
@@ -202,7 +210,7 @@ DockerPage::DockerPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_c
     m_check = new QPushButton(QStringLiteral("Check for Updates"));
     m_check->setProperty("tip", QStringLiteral("Asks the images' registries whether there are newer ones. Nothing is downloaded or changed."));
     m_refresh = new QPushButton(QStringLiteral("Refresh"));
-    m_refresh->setProperty("tip", QStringLiteral("Asks Docker again (F5). The page also does by itself while it's open."));
+    m_refresh->setProperty("tip", QStringLiteral("Asks Docker again (F5). The page also does this automatically while it's open."));
     bb->addWidget(m_bottom, 1);
     bb->addWidget(m_stop);
     bb->addWidget(m_clean);
@@ -520,7 +528,7 @@ void DockerPage::showAll()
 
     m_banner->setVisible(broken);
     if (broken) {
-        m_bannerText->setText(m_connecting ? QStringLiteral("The connection broke. Connecting again…") : QStringLiteral("%1 What's shown is from before; it's tried again by itself.").arg(m_error.isEmpty() ? problem : m_error));
+        m_bannerText->setText(m_connecting ? QStringLiteral("The connection broke. Connecting again…") : QStringLiteral("%1 What's shown is from before; it's tried again automatically.").arg(m_error.isEmpty() ? problem : m_error));
         setTone(m_bannerText, QStringLiteral("warn"));
     }
 
@@ -590,10 +598,17 @@ void DockerPage::showBottom()
     m_servers->setToolTip(m_docker->busy() ? QStringLiteral("Something is still being done on this server.") : QStringLiteral("Which of your servers."));
 }
 
+void DockerPage::sayWrong(const QString& text)
+{
+    m_wrong = text;
+    if (text.isEmpty()) m_wrongGoes.stop();
+    else m_wrongGoes.start(kWrongStays);
+}
+
 void DockerPage::say(const QString& text, bool problem)
 {
     const bool wrong = problem && !text.endsWith(QLatin1String("It was cancelled."));      // (that's what was asked for)
-    m_wrong = wrong ? text : QString();
+    sayWrong(wrong ? text : QString());
     tell(text, wrong ? QStringLiteral("err") : problem ? QString() : QStringLiteral("ok"));
     showBottom();
 }

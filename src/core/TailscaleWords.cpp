@@ -261,7 +261,7 @@ const QList<Option>& options()
     static const QList<Option> all{
         {"Machines", "devicesApprovalOn", "feature_settings", QStringLiteral("New Machines Need Approval"),
          QStringLiteral("A machine that signs in can reach nothing until you approve it."), {}},
-        {"Machines", "devicesAutoUpdatesOn", "feature_settings", QStringLiteral("Machines Update Tailscale by Themselves"),
+        {"Machines", "devicesAutoUpdatesOn", "feature_settings", QStringLiteral("Machines Update Tailscale Automatically"),
          QStringLiteral("For machines added from now on. Each machine can still say otherwise."), {}},
         {"Users", "usersApprovalOn", "feature_settings", QStringLiteral("New Users Need Approval"),
          QStringLiteral("Somebody who joins can reach nothing until you approve them."), {}},

@@ -253,6 +253,8 @@ QString toPhoneCode(const SshProfile& p, const QString& fingerprint)
     if (p.port != 22) add("port", QString::number(p.port));
     add("user", p.user);
     add("media", p.mediaFolder);
+    add("holds", p.mediaHolds);
+    for (const MediaFolder& m : p.moreMedia) add("more", m.holds + QLatin1Char(':') + m.path);
     add("key", fingerprint);
     return QStringLiteral("packrat://server?") + q.query(QUrl::FullyEncoded);
 }
@@ -271,7 +273,10 @@ bool fromPhoneCode(const QString& code, SshProfile* p)
     s.host = get("host");
     s.tailscaleHost = get("tailscale");
     s.user = get("user");
-    s.mediaFolder = get("media");
+    QList<MediaFolder> media{{get("media"), get("holds")}};
+    for (const QString& m : q.allQueryItemValues(QStringLiteral("more"), QUrl::FullyDecoded))
+        if (const qsizetype colon = m.indexOf(QLatin1Char(':')); colon >= 0) media << MediaFolder{m.mid(colon + 1), m.left(colon)};
+    s.setMedia(media);
     s.trustedKey = get("key");
     const QString port = get("port");
     s.port = port.isEmpty() ? 22 : port.toInt();

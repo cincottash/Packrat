@@ -13,6 +13,14 @@ Nothing changes until you choose a remedy and have seen what it will do.
 
 The cards can be dragged, sized, folded and locked, as on the other pages. A taller one names more of what it found.
 
+## Films and shows on several drives
+
+Without Jellyfin, a check looks through all [media folders](server.md#media-folders) of the server, for films in those that hold
+movies and for episodes in those that hold TV shows. With Jellyfin, it looks through the folders of its libraries.
+
+A show with seasons in two of the folders is one show: nothing counts as missing that is on the other drive. An episode that is
+in both folders is listed under **Same Film Twice**. Giving files a better name leaves them on their drive.
+
 ## What it needs
 
 | With this | It finds |
@@ -36,8 +44,22 @@ It works with only one of them too. The cards then say **not checked** where the
 
 Every list also has **Show in Files**, **Open in Jellyfin**, **Copy Path** and **Ignore**.
 
-**What to Check** has the choices: one library or all of them, the languages, and when. **Every Day** and **Every Week**
-check by themselves while Packrat is open.
+**What to Check** has the choices: one library or all of them, the languages, and when: **Manually**, **Every Day**,
+**Every Week** or a custom schedule. Automatically, it checks only while Packrat is open, and waits while files are sent to
+the server.
+
+### A custom schedule
+
+**Custom Schedule…** under **When** opens a window with a calendar:
+
+- **Repeat** goes from every day to every 4 weeks on chosen days of the week, or every month: on a day, or on one like the
+  first Monday. The entries for a month follow the first day, and the 31st is the last day of a shorter month.
+- **Time**, **Starting** and **Ending**. A click on a day in the calendar sets the first day, and **Choose in the Calendar…**
+  under **Ending** takes the next click as the last one.
+- The calendar marks the days it lands on, and a sentence says when the next one is.
+
+A time that was missed because Packrat was closed is made up for at the next start, once. The schedule then stands in the
+list in words, such as **Every 2 Weeks on Mon and Thu, 3:00 AM**, with **Change Custom Schedule…** under it.
 
 ## Before something changes
 

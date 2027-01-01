@@ -33,7 +33,7 @@ Files in the Trash still take up room. After 7 days the card **In the Trash** sa
 - Anything on a server that is set to **Read Only**.
 
 ## Good to Know
-- Nothing is ever deleted by itself. After 7 days the page only says what can go.
+- Nothing is ever deleted automatically. After 7 days the page only says what can go.
 - **Empty…** deletes only what this page moved to the Trash. What you put back, changed or replaced since then is left alone.
 - To empty it sooner, or to put back a single file, open the Trash on the Files page.
 - A file with a second name on the same drive (a hard link) isn't offered: deleting one of the names frees nothing.

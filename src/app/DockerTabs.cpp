@@ -951,7 +951,7 @@ QMenu* ContainersTab::menuOf(const Container& c)
         a->setCheckable(true);
         a->setChecked(p.key == c.restart);
     }
-    menus::setAvailable(again->menuAction(), busy.isEmpty(), busy, QStringLiteral("When Docker starts it by itself."));
+    menus::setAvailable(again->menuAction(), busy.isEmpty(), busy, QStringLiteral("When Docker starts it automatically."));
     add(m, QStringLiteral("Rename…"), !busy.isEmpty() ? busy : c.stack.isEmpty() ? QString() : QStringLiteral("Its name comes from the stack's file: container_name there."), [this, c] {
         AskDialog* d = dockerdialogs::name({.title = QStringLiteral("Rename %1").arg(c.name), .label = QStringLiteral("New Name"), .start = c.name, .okText = QStringLiteral("Rename"),
                                             .problem = [this](const QString& n) { return m_d.host().container(n) ? QStringLiteral("A container has that name already.") : nameProblem(n); },
@@ -1230,7 +1230,7 @@ VolumesTab::VolumesTab(DockerHost& d, Settings& s, QWidget* parent) : DockerTab(
           {RowDelegate::Name, RowDelegate::Text, RowDelegate::Text, RowDelegate::Text, RowDelegate::Menu},
           {.key = QStringLiteral("docker_volumes"), .widths = {420, 100, 140, 260, 48}, .fillMin = 240, .minWidth = 44, .least = {0, 0, 0, 90, 44}, .goFirst = {2, 1}}, &s.dockerVolumesTableState);
     m_measure = addButton(QStringLiteral("Measure Sizes"), QStringLiteral("Docker adds up their files. With a lot of them that takes a while."), [this] { m_d.measure(); });
-    m_new = addButton(QStringLiteral("New Volume…"), QStringLiteral("An empty one, for a container made by hand. A stack makes its own."), [this] { create(); });
+    m_new = addButton(QStringLiteral("New Volume…"), QStringLiteral("An empty one, for a container made manually. A stack makes its own."), [this] { create(); });
     fill();
 }
 

@@ -1,5 +1,6 @@
 #include "LibraryCheckPage.h"
 
+#include "CardSnap.h"
 #include "AppData.h"
 #include "ConvertJobs.h"
 #include "Dashboard.h"
@@ -16,6 +17,8 @@
 #include "PathCombo.h"
 #include "Player.h"
 #include "ReadOnly.h"
+#include "RepeatDialog.h"
+#include "ScrollArea.h"
 #include "ServerDialog.h"
 #include "SshConnection.h"
 #include "WrapRow.h"
@@ -127,8 +130,8 @@ bool onlyPictures(const Finding& f) { return f.kind == Kind::Heavy && f.what.sta
 QString torrentsNote(const Finding& f)
 {
     const QList<int> gone = numbersIn(f.missing);
-    return gone.size() == 1 ? QStringLiteral("Opens the Torrents page with “%1” filled in. Nothing is downloaded by itself.").arg(searchWords(f, gone.first()))
-                            : q("Opens the Torrents page with the name of the chosen episode filled in. Nothing is downloaded by itself.");
+    return gone.size() == 1 ? QStringLiteral("Opens the Torrents page with “%1” filled in. Nothing is downloaded automatically.").arg(searchWords(f, gone.first()))
+                            : q("Opens the Torrents page with the name of the chosen episode filled in. Nothing is downloaded automatically.");
 }
 
 // Nothing of a kind was found: said as something good.
@@ -159,8 +162,7 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
     v->setSpacing(0);
     auto* body = new QWidget;
     auto* b = new QVBoxLayout(body);
-    b->setContentsMargins(12, 12, 12, 12);
-    b->setSpacing(10);
+    gaps::page(b);
     v->addWidget(body, 1);
 
     // The server, and the last check
@@ -244,6 +246,7 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
 
     m_strip = new ConvertStrip(*m_converts);
     b->addWidget(m_strip);
+    LineUp::with(this, {m_top, m_banner, m_strip});
     connect(m_strip, &ConvertStrip::wentAway, this, &LibraryCheckPage::showBanner);
     connect(m_strip, &ConvertStrip::problem, this, [this](const QString& text) { fail(text); });
     connect(m_strip, &ConvertStrip::stopWanted, this, &LibraryCheckPage::askStop);
@@ -404,7 +407,7 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
         if (ok) Jobs::it()->done(job, found == 0 ? q("Nothing needs attention") : found == 1 ? q("1 thing needs attention") : QStringLiteral("%1 things need attention").arg(core::fmt::count(found)), q("The library is checked"));
         else if (text.isEmpty()) Jobs::it()->drop(job);
         else Jobs::it()->failed(job, text, q("The library couldn't be checked"));
-        m_wrong = text;
+        sayWrong(text);
         noteLost(text);
         if (ok) {
             m_asChecked = true;
@@ -436,6 +439,12 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
         emit statusChanged();
     });
     connect(m_converts, &ConvertJobs::ended, this, &LibraryCheckPage::convertsEnded);
+    m_wrongGoes.setSingleShot(true);
+    connect(&m_wrongGoes, &QTimer::timeout, this, [this] {
+        if (!isVisible()) return m_wrongGoes.start(2000);                // (nobody has seen it yet)
+        m_wrong.clear();
+        showBottom();
+    });
     m_checker->setConverting([this](const QStringList& paths) { return m_converts->whyHeld(paths); });
     connect(&ReadOnly::all(), &ReadOnly::changed, this, [this] {
         m_strip->refresh();
@@ -455,8 +464,8 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
         if (isVisible()) connectNow(true);
         else showAll();
     });
-    // Every day, every week: looked at now and then while the app is open.
-    m_dueTimer.setInterval(5 * 60 * 1000);
+    // Every day, every week, on a custom schedule: looked at now and then while the app is open.
+    m_dueTimer.setInterval(2 * 60 * 1000);
     connect(&m_dueTimer, &QTimer::timeout, this, &LibraryCheckPage::checkIfDue);
     m_dueTimer.start();
     applyLook();
@@ -589,20 +598,22 @@ void LibraryCheckPage::addChoices(const QRect& usual)
         m_languages = new TicksCombo(menu);
         row(1, q("Subtitles"), m_languages, q("The languages that every film and episode should have subtitles in. With none ticked, they aren't looked for."));
         m_when = new QComboBox;
-        m_when->addItem(q("By Hand"), q("hand"));
+        m_when->addItem(q("Manually"), q("hand"));
         m_when->addItem(q("Every Day"), q("day"));
         m_when->addItem(q("Every Week"), q("week"));
-        m_when->setCurrentIndex(qMax(0, m_when->findData(m_s.checkWhen)));
-        row(2, q("When"), m_when, q("By itself, a check runs only while Packrat is open. It only reads: nothing is ever changed by itself."));
-        connect(m_when, &QComboBox::activated, this, [this] {
-            m_s.checkWhen = m_when->currentData().toString();
+        row(2, q("When"), m_when, q("Automatically, a check runs only while Packrat is open. It only reads: nothing is ever changed automatically."));
+        auto* custom = new CustomWhen(m_when, q("Packrat checks while it's open; a check that was missed runs at the next start."));
+        custom->show(m_s.checkWhen, m_s.checkRepeat);
+        connect(custom, &CustomWhen::picked, this, [this](const QString& when, const core::Repeat& r) {
+            m_s.checkWhen = when;
+            m_s.checkRepeat = r;
             saveSettingsSoon();
         });
         l->addLayout(g);
         l->addStretch(1);
         fillLanguages();
         fillLibraries();
-    }, .tip = q("Which library, which subtitles, and how often.")});
+    }, .tip = q("Which library, which subtitles, and when.")});
 }
 
 void LibraryCheckPage::fillLanguages()
@@ -984,7 +995,7 @@ void LibraryCheckPage::showBottom()
     });
     m_stop->setVisible(busy);
     m_stop->setEnabled(m_checker->doing() != QStringLiteral("Stopping…") && m_checker->work() != LibraryChecker::Restoring && m_checker->work() != LibraryChecker::RenamingBack);
-    m_stop->setToolTip(m_stop->isEnabled() ? q("Stops after what is being done right now. What is done stays done.") : q("It ends by itself in a moment."));
+    m_stop->setToolTip(m_stop->isEnabled() ? q("Stops after what is being done right now. What is done stays done.") : q("It ends automatically in a moment."));
     m_progress->setVisible(busy);
     m_progress->setRange(0, m_checker->share() < 0 ? 0 : 1000);
     if (m_checker->share() >= 0) m_progress->setValue(int(m_checker->share() * 1000));
@@ -1353,6 +1364,14 @@ void LibraryCheckPage::showEvent(QShowEvent* e)
 // ---------------------------------------------------------------------------------------------------------------
 // The check
 
+// What went wrong, in the line at the bottom: as long as the bubble says it, not until the next check.
+void LibraryCheckPage::sayWrong(const QString& text)
+{
+    m_wrong = text;
+    if (text.isEmpty()) return m_wrongGoes.stop();
+    m_wrongGoes.start(kWrongStays);
+}
+
 void LibraryCheckPage::startCheck()
 {
     m_wrong.clear();
@@ -1370,17 +1389,29 @@ void LibraryCheckPage::checkNow()
     connectNow(false, [this](bool ok) {
         // Jellyfin alone knows a lot too; what the check couldn't look at is said on the cards.
         if (ok || (m_jelly && m_jelly->state() == JellyfinClient::Ready)) return startCheck();
-        m_wrong = m_error;
+        sayWrong(m_error);
         if (!m_error.isEmpty()) fail(m_error);
         showBottom();
     });
 }
 
+bool LibraryCheckPage::isDue(const Settings& s, const QDateTime& last, const QDateTime& now)
+{
+    if (s.checkWhen == CustomWhen::key()) {
+        const QDateTime at = s.checkRepeat.due(last, now);              // in the past: one was missed
+        return at.isValid() && at <= now;
+    }
+    const int hours = s.checkWhen == QLatin1String("day") ? 24 : s.checkWhen == QLatin1String("week") ? 7 * 24 : 0;
+    return hours > 0 && (!last.isValid() || last.secsTo(now) >= hours * 3600);
+}
+
 void LibraryCheckPage::checkIfDue()
 {
-    const int hours = m_s.checkWhen == QLatin1String("day") ? 24 : m_s.checkWhen == QLatin1String("week") ? 7 * 24 : 0;
-    if (hours == 0 || m_sample || m_checker->isBusy() || m_connecting || !server() || !m_s.checkConnects || m_place != Cards) return;
-    if (m_checker->isChecked() && m_checker->report().at.secsTo(QDateTime::currentDateTime()) < hours * 3600) return;
+    if (!isDue(m_s, m_checker->isChecked() ? m_checker->report().at : QDateTime(), Jobs::it()->now())) return;
+    if (m_sample || m_checker->isBusy() || m_connecting || !server() || !m_s.checkConnects || m_place != Cards) return;
+    // Files on their way have the server's drives first; it's looked at again in a few minutes.
+    const QList<core::jobs::Job> jobs = Jobs::it()->book().active();
+    if (std::any_of(jobs.cbegin(), jobs.cend(), [](const core::jobs::Job& j) { return j.state == core::jobs::State::Running && (j.page == QLatin1String("transfer") || j.page == QLatin1String("staging")); })) return;
     const auto go = [this] {
         m_quiet = true;
         startCheck();

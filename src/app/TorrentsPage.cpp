@@ -1,5 +1,6 @@
 #include "TorrentsPage.h"
 
+#include "CardSnap.h"
 #include "ActivityLog.h"
 #include "AppData.h"
 #include "Asks.h"
@@ -18,6 +19,7 @@
 #include "LimitCombo.h"
 #include "MenuHelp.h"
 #include "Net.h"
+#include "Notice.h"
 #include "PageTable.h"
 #include "PathCombo.h"
 #include "ProgressCell.h"
@@ -356,7 +358,7 @@ QString TorrentModel::tipOf(const QbtTorrent& t, int column) const
     if (s.startsWith(QLatin1String("checking"))) return QStringLiteral("Its files on the disk are being compared with the torrent.");
     if (s == QLatin1String("metaDL") || s == QLatin1String("forcedMetaDL")) return QStringLiteral("The names and sizes of its files come from the others first.");
     if (s == QLatin1String("finishing")) return QStringLiteral("The last parts are being written to the disk.");
-    if (s == QLatin1String("stalledDL")) return QStringLiteral("Nobody sends it at the moment. It goes on by itself as soon as somebody does.\n%1.").arg(peopleOf(t));
+    if (s == QLatin1String("stalledDL")) return QStringLiteral("Nobody sends it at the moment. It goes on automatically as soon as somebody does.\n%1.").arg(peopleOf(t));
     if (t.isDone()) return QStringLiteral("Complete, and shared with others.\n%1.").arg(peopleOf(t));
     return QStringLiteral("%1.").arg(peopleOf(t));
 }
@@ -419,8 +421,7 @@ TorrentsPage::TorrentsPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     v->setSpacing(0);
     auto* columns = new QWidget;
     auto* h = new QHBoxLayout(columns);
-    h->setContentsMargins(12, 12, 12, 12);
-    h->setSpacing(12);
+    gaps::page(h);
     QWidget* left = buildLeft();
     QWidget* right = buildRight();
     h->addWidget(left, 0);
@@ -464,7 +465,7 @@ void TorrentsPage::buildAutomatic()
         for (const QbtTorrent& t : std::as_const(m_last))
             if (!t.isDone() && !t.isPaused() && drive(t.savePath) == drive(folder)) room.coming += qint64(double(qMax<qint64>(0, t.size)) * (1 - t.progress));
         const QString host = QUrl::fromUserInput(m_s.qbtUrl).host();
-        if (m_engine == m_qbt && host != QLatin1String("localhost") && host != QLatin1String("127.0.0.1") && host != QLatin1String("::1")) {
+        if (m_engine == m_qbt && !QbtClient::isHere(m_s.qbtUrl)) {
             return m_qbt->freeSpace([then, room, host](qint64 free) mutable {   // (it tells the free space only)
                 room.free = room.total = free;
                 room.place = QStringLiteral("The drive of qBittorrent on %1").arg(host);
@@ -550,7 +551,7 @@ QWidget* TorrentsPage::buildLeft()
     auto* col = new CardColumn;
     auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(12);
+    lay->setSpacing(gaps::kCards);
     QVBoxLayout* b = nullptr;
     lay->addWidget(m_cards->make(kEngine, &b));
     const auto notWider = [b](QWidget* w) {   // in a card in the wide column, the fields don't run across the whole window
@@ -598,7 +599,7 @@ QWidget* TorrentsPage::buildLeft()
     m_port->setPlaceholderText(QStringLiteral("Picked at Start"));
     m_port->setMaxLength(5);
     m_port->setValidator(new QRegularExpressionValidator(QRegularExpression(QStringLiteral("[0-9]*")), m_port));
-    m_port->setToolTip(QStringLiteral("The port other peers reach this PC on. Your router forwards it by itself if it allows that (UPnP). Empty: a free one is picked."));
+    m_port->setToolTip(QStringLiteral("The port other peers reach this PC on. Your router forwards it automatically if it allows that (UPnP). Empty: a free one is picked."));
     m_portNote = new QLabel;
     m_portNote->setWordWrap(true);
     m_downLimit = new LimitCombo(QStringLiteral("Download Limit"), m_s.torrentDownKiB);
@@ -647,8 +648,10 @@ QWidget* TorrentsPage::buildLeft()
     m_status->setTextFormat(Qt::PlainText);
     m_status->setAlignment(Qt::AlignLeft | Qt::AlignTop);
     b->addWidget(m_status);
+    connect(&m_start, &QuietStart::ended, this, &TorrentsPage::qbtStarted);
     connect(m_connectBtn, &QPushButton::clicked, this, [this] {
-        if (m_connected) disconnectEngine();
+        if (m_start.isWaiting()) m_start.stopWaiting();
+        else if (m_connected) disconnectEngine();
         else connectEngine();
     });
 
@@ -733,7 +736,7 @@ QWidget* TorrentsPage::buildRight()
     auto* col = new CardColumn;
     auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(12);
+    lay->setSpacing(gaps::kCards);
     QVBoxLayout* b = nullptr;
     lay->addWidget(m_cards->make(kList, &b), 4);
     auto* bar = new WrapRow;
@@ -769,6 +772,10 @@ QWidget* TorrentsPage::buildRight()
                         &m_s.torrentsTableState, &m_s.tablesKeepWidths);
     connect(m_table, &ListTable::columnsChanged, this, &TorrentsPage::saveSettingsSoon);
     b->addWidget(m_table, 1);
+    m_notice = new Notice;
+    m_notice->setMinimumHeight(m_table->minimumHeight());   // as high as the list: the cards below stay where they are
+    m_notice->hide();
+    b->addWidget(m_notice, 1);
     m_emptyText = new pagetable::EmptyText(m_table);
     m_summary = new SteadyLines;   // its line is always there: nothing moves when the first torrent comes
     m_summary->setObjectName(QStringLiteral("muted"));
@@ -1169,14 +1176,14 @@ void TorrentsPage::whenReady(const QString& what, std::function<void()> then)
         return;
     }
     const bool builtin = m_engine == m_lt;
-    if (!m_connecting
+    if (!m_connecting && !m_start.isWaiting()
         && !asks::sure(this, {builtin ? QStringLiteral("Start the built-in engine?") : QStringLiteral("Connect to qBittorrent?"),
                               QStringLiteral("%1 is added as soon as it %2.").arg(what.isEmpty() ? QStringLiteral("The torrent") : QStringLiteral("“%1”").arg(what),
                                                                                   builtin ? QStringLiteral("runs") : QStringLiteral("is connected")),
                               builtin ? QStringLiteral("Start Engine") : QStringLiteral("Connect"), false, QStringLiteral("Torrents")}))
         return;
     m_afterConnect << std::move(then);
-    if (!m_connecting) connectEngine();
+    if (!m_connecting && !m_start.isWaiting()) connectEngine();
 }
 
 bool TorrentsPage::has(const QString& hash) const
@@ -1279,8 +1286,11 @@ void TorrentsPage::setEngine(const QString& key)
 {
     TorrentEngine* want = key == QLatin1String("builtin") ? static_cast<TorrentEngine*>(m_lt) : m_qbt;
     if (want != m_engine) {
+        m_start.stopWaiting();
         if (m_connected || m_connecting) disconnectEngine();
         m_engine = want;
+        m_away = Away::No;
+        m_afterConnect.clear();
         log(QStringLiteral("Engine: %1.").arg(want == m_lt ? QStringLiteral("the built-in one") : QStringLiteral("qBittorrent's Web UI")));
     }
     if (m_s.torrentEngine != engineKey()) {
@@ -1350,7 +1360,8 @@ void TorrentsPage::applyBuiltinOptions()
 
 void TorrentsPage::connectEngine()
 {
-    if (m_connecting || m_connected) return;
+    if (m_connecting || m_connected || m_start.isWaiting()) return;
+    m_away = Away::No;
     if (m_engine == m_qbt) {
         m_s.qbtUrl = m_url->text().trimmed();
         m_s.qbtUser = m_user->text().trimmed();
@@ -1379,6 +1390,10 @@ void TorrentsPage::connectEngine()
         if (engine != m_engine) return;   // the engine was switched meanwhile
         m_connecting = false;
         const QList<std::function<void()>> then = std::exchange(m_afterConnect, {});
+        if (!ok && engine == m_qbt && m_qbt->unreachable()) {
+            m_afterConnect = then;                         // (still wanted: it goes on once qBittorrent is connected)
+            return qbtAway(error, byItself);
+        }
         if (!ok) {
             const QString why = engine == m_lt ? QStringLiteral("The built-in engine didn't start. %1").arg(error) : QStringLiteral("Couldn't connect to qBittorrent. %1").arg(error);
             showStatus(error, !byItself);
@@ -1408,6 +1423,103 @@ void TorrentsPage::connectEngine()
         if (m_pluginsAsked) fillPlugins();   // qBittorrent's own plugins now (its search runs the searches)
         for (const auto& go : then) go();
     });
+}
+
+// Nothing answers at the address: is it started, and where?
+void TorrentsPage::qbtAway(const QString& error, bool byItself)
+{
+    const QuietStart::Program qbt = QuietStart::qBittorrent();
+    m_away = !QbtClient::isHere(m_s.qbtUrl) ? Away::Elsewhere : QuietStart::runs(qbt) ? Away::NoWebUi : qbt.path.isEmpty() ? Away::NotInstalled : Away::Off;
+    m_awayError = error;
+    const bool wanted = !m_afterConnect.isEmpty();
+    if (m_away != Away::Off) m_afterConnect.clear();
+    showStatus(awayText(), m_away == Away::Elsewhere && !byItself);
+    updateButtons();
+    if (byItself || (m_notice->isVisible() && !wanted)) return log(awayText());
+    // Asked for where the list isn't seen: the same there.
+    if (m_away != Away::Off) return fail(awayText());
+    tell(wanted ? awayText() + QStringLiteral(" What you added follows as soon as it's connected.") : awayText(), QStringLiteral("warn"), QStringLiteral("Start qBittorrent"), [this] { startQbt(); });
+}
+
+QString TorrentsPage::awayText() const
+{
+    switch (m_away) {
+    case Away::Off: return QStringLiteral("qBittorrent isn't started on this PC.");
+    case Away::NoWebUi: return QStringLiteral("qBittorrent is running, but its Web UI doesn't answer.");
+    case Away::NotInstalled: return QStringLiteral("qBittorrent wasn't found on this PC.");
+    case Away::Elsewhere: return QStringLiteral("Couldn't connect to qBittorrent. %1").arg(m_awayError);
+    case Away::No: break;
+    }
+    return {};
+}
+
+void TorrentsPage::startQbt()
+{
+    if (m_start.isWaiting() || m_connecting || m_connected || m_engine != m_qbt) return;
+    log(QStringLiteral("Starting qBittorrent…"));
+    m_waited = false;
+    m_start.start(QuietStart::qBittorrent(), [this](const QuietStart::Answer& answer) { m_qbt->answers(answer); });
+    showStatus(QStringLiteral("Starting qBittorrent…"));
+    updateButtons();
+}
+
+void TorrentsPage::qbtStarted(QuietStart::End end, const QString& why)
+{
+    using End = QuietStart::End;
+    if (end == End::Ready) {
+        m_away = Away::No;
+        return connectEngine();
+    }
+    const bool wanted = !m_afterConnect.isEmpty();
+    m_afterConnect.clear();
+    m_waited = end == End::TooLong;
+    m_away = end == End::TooLong ? Away::NoWebUi : end == End::Stopped ? Away::No : Away::Off;
+    showStatus(end == End::Stopped ? QStringLiteral("Not connected. qBittorrent goes on in the background.") : awayText());
+    if (end == End::NotStarted) fail(QStringLiteral("qBittorrent couldn't be started. %1").arg(why).trimmed());
+    else if (end == End::Gone) fail(QStringLiteral("qBittorrent closed again right after its start."));
+    else if (end == End::TooLong && wanted) fail(awayText() + QStringLiteral(" Nothing was added."));
+    else if (end == End::TooLong) logBad(awayText());
+    updateButtons();
+}
+
+// The list's place while qBittorrent can't be reached.
+void TorrentsPage::showAway()
+{
+    const bool waits = m_start.isWaiting();
+    const bool on = m_engine == m_qbt && !m_connected && !m_connecting && (waits || m_away != Away::No);
+    m_table->setVisible(!on);
+    m_notice->setVisible(on);
+    if (!on) return;
+    const Notice::Button again{QStringLiteral("Try Again"), [this] { connectEngine(); }};
+    const Notice::Button open{QStringLiteral("Open qBittorrent"), [this] {
+        if (!QuietStart::show(QuietStart::qBittorrent())) fail(QStringLiteral("qBittorrent's window couldn't be opened."));
+    }, QStringLiteral("Brings up qBittorrent's own window.")};
+    const int port = QUrl::fromUserInput(m_s.qbtUrl).port(80);
+    const bool quiet = QuietStart::isQuiet(QuietStart::qBittorrent());
+    if (waits)
+        return m_notice->say(QStringLiteral("Starting qBittorrent…"),
+                             (quiet ? QStringLiteral("It starts in the background, which can take up to %1 seconds. Then your torrents show here.")
+                                    : QStringLiteral("Its own window opens too. In up to %1 seconds your torrents show here.")).arg(QuietStart::seconds()),
+                             {{QStringLiteral("Stop Waiting"), [this] { m_start.stopWaiting(); }, QStringLiteral("qBittorrent goes on starting.")}});
+    switch (m_away) {
+    case Away::Off:
+        return m_notice->say(QStringLiteral("qBittorrent Isn't Started"), QStringLiteral("Your torrents show here while qBittorrent runs on this PC."),
+                             {{QStringLiteral("Start qBittorrent"), [this] { startQbt(); },
+                               quiet ? QStringLiteral("Starts it in the background, minimized, and connects.") : QStringLiteral("Starts it, with its own window, and connects.")}, again});
+    case Away::NoWebUi:
+        return m_notice->say(QStringLiteral("qBittorrent's Web UI Doesn't Answer"),
+                             (m_waited ? QStringLiteral("qBittorrent was started, but its Web UI didn't answer within %1 seconds.").arg(QuietStart::seconds())
+                                       : QStringLiteral("qBittorrent is running, but its Web UI is off or uses another port."))
+                                 + QStringLiteral("\n\nIn qBittorrent, open Tools, Options, Web UI, and tick Web User Interface. The port there has to be the one in the Engine card, now %1.").arg(port),
+                             {again, open});
+    case Away::NotInstalled:
+        return m_notice->say(QStringLiteral("qBittorrent Isn't Installed"),
+                             QStringLiteral("It wasn't found on this PC. The built-in engine downloads torrents without it: choose it in the Engine card."),
+                             {{QStringLiteral("Get qBittorrent"), [] { QDesktopServices::openUrl(QUrl(QStringLiteral("https://www.qbittorrent.org/download"))); }, QStringLiteral("Opens its download page in the browser.")}, again});
+    default:
+        return m_notice->say(QStringLiteral("Couldn't Connect to qBittorrent"),
+                             QStringLiteral("Nothing answers at %1. Check that qBittorrent is running on that computer, and that its Web UI is on (Tools, Options, Web UI).").arg(m_s.qbtUrl), {again});
+    }
 }
 
 void TorrentsPage::disconnectEngine()
@@ -1455,8 +1567,10 @@ void TorrentsPage::refresh()
             reportJobs();
             m_model->setTorrents({});
             m_summary->setParts({kNoList}, {});
+            const bool gone = m_engine == m_qbt && m_qbt->unreachable();
             showStatus(QStringLiteral("Lost the connection. %1").arg(error), true);
             logBad(m_status->text());
+            if (gone) qbtAway(error, true);
             updateButtons();
             emit badgeChanged();
             return;
@@ -1696,11 +1810,13 @@ void TorrentsPage::addLink()
     };
     if (link.isEmpty()) {
         note(QStringLiteral("Paste a magnet link first, or the address of a .torrent file."), QStringLiteral("err"));
+        fixes::focus(m_link);
         return;
     }
     const bool magnet = link.startsWith(QLatin1String("magnet:"), Qt::CaseInsensitive);
     if (!magnet && !link.startsWith(QLatin1String("http"), Qt::CaseInsensitive)) {
         note(QStringLiteral("This isn't a magnet link or the address of a .torrent file. A magnet link starts with “magnet:”."), QStringLiteral("err"));
+        fixes::focus(m_link);
         return;
     }
     const core::search::Magnet m = core::search::parseMagnet(link);
@@ -1801,7 +1917,7 @@ void TorrentsPage::updateButtons()
     for (const QbtTorrent& t : sel) paused += t.isPaused();
     const bool builtin = m_engine == m_lt;
     if (builtin) m_connectBtn->setText(m_connected ? QStringLiteral("Stop Engine") : m_connecting ? QStringLiteral("Starting…") : QStringLiteral("Start Engine"));
-    else m_connectBtn->setText(m_connected ? QStringLiteral("Disconnect") : m_connecting ? QStringLiteral("Connecting…") : QStringLiteral("Connect"));
+    else m_connectBtn->setText(m_start.isWaiting() ? QStringLiteral("Stop Waiting") : m_connected ? QStringLiteral("Disconnect") : m_connecting ? QStringLiteral("Connecting…") : QStringLiteral("Connect"));
     m_connectBtn->setEnabled(!m_connecting);
     // Stopping isn't what the page is for: the filled button is for starting.
     const QString look = m_connected ? QString() : QStringLiteral("primary");
@@ -1827,6 +1943,7 @@ void TorrentsPage::updateButtons()
 void TorrentsPage::updateEmptyText()
 {
     if (!m_emptyText) return;
+    showAway();
     const bool builtin = m_engine == m_lt;
     QString text;
     if (m_connecting) text = builtin ? QStringLiteral("Starting the Engine…") : QStringLiteral("Connecting to qBittorrent…");
@@ -1926,6 +2043,7 @@ QString TorrentsPage::statusText() const
 {
     const bool builtin = m_engine == m_lt;
     if (m_connecting) return builtin ? QStringLiteral("● Starting") : QStringLiteral("● Connecting");
+    if (m_start.isWaiting()) return QStringLiteral("● Starting qBittorrent");
     if (!m_connected) return builtin ? QStringLiteral("● Engine Stopped") : QStringLiteral("● Not Connected");
     if (builtin && m_lt->waitingForVpn()) return QStringLiteral("● Waiting for the VPN");
     if (builtin) return m_s.torrentVpnOnly ? QStringLiteral("● Built-In Engine, Through the VPN") : QStringLiteral("● Built-In Engine");

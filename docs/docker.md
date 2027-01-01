@@ -11,7 +11,7 @@ installed or opened on the server for it: Packrat asks the server's own `docker`
 ## Connecting
 
 1. The server has to be in Packrat already: [Files and your server](server.md).
-2. Open **Docker**, choose the server and press **Connect**. From then on the page connects by itself when you open it.
+2. Open **Docker**, choose the server and press **Connect**. From then on the page connects automatically when you open it.
    The phone uses the server you're connected to.
 3. If it says that your user name may not use Docker, run this once on the server, and connect again:
 
@@ -25,7 +25,7 @@ installed or opened on the server for it: Packrat asks the server's own `docker`
 
 | Part | What you can do |
 |---|---|
-| **Containers** | See which run, how busy they are and which are in trouble. Start, stop, restart, pause; read the log; open the program's web page; update; a console inside; its variables; when it starts again by itself; rename and remove |
+| **Containers** | See which run, how busy they are and which are in trouble. Start, stop, restart, pause; read the log; open the program's web page; update; a console inside; its variables; when it starts again automatically; rename and remove |
 | **Stacks** | What a compose file describes, as one thing: start, stop, restart, update or take down; edit its file; one log of all its containers; make a new one |
 | **Images** | What's downloaded, how big it is and who uses it. Download, bring up to date, remove |
 | **Volumes** | Where programs keep their own data: who uses them, their sizes. Make and remove |
@@ -42,15 +42,15 @@ nothing. **Update…** on a container or a stack then downloads the newest image
 folders and volumes stay, so the program keeps its settings.
 
 - An image with a fixed version, such as `gluetun:v3.40`, stays on that version until you change it in the stack's file.
-- A container made by hand, without a compose file, can't be updated here: only its maker knows how it was made.
-- Docker Hub limits how often it can be asked. "Too many requests" goes away by itself within a few hours.
+- A container made manually, without a compose file, can't be updated here: only its maker knows how it was made.
+- Docker Hub limits how often it can be asked. "Too many requests" goes away automatically within a few hours.
 
 ## Containers behind a VPN container
 
 A download program often goes online through a VPN container such as gluetun (`network_mode: "container:gluetun"`). Docker
-cuts it off when that one is updated or restarted. Packrat brings it back by itself: it restarts the containers behind it,
+cuts it off when that one is updated or restarted. Packrat brings it back automatically: it restarts the containers behind it,
 or makes them again when the VPN container is a new one, also when they belong to another stack. The question before it
-names them. Only one made by hand can't be made again here, and the question says so.
+names them. Only one made manually can't be made again here, and the question says so.
 
 ## If the connection breaks meanwhile
 
@@ -61,7 +61,7 @@ is. Once an update has begun to replace a container it isn't stopped any more, b
 ## Changing a stack's file
 
 **Edit File** opens the compose file. **Check** has Docker look for mistakes without changing anything, and saving does
-that by itself on the PC. The version before stays beside the file, so a save can be undone. Containers whose part changed
+that automatically on the PC. The version before stays beside the file, so a save can be undone. Containers whose part changed
 are made again when the stack starts; the others go on.
 
 A `docker-compose.override.yml` beside the file counts too, as it does when you start the stack in a terminal.

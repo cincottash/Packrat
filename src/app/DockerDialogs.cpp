@@ -258,7 +258,7 @@ DockerLog::DockerLog(DockerHost& d, const QString& title, Command command, QWidg
     m_times->setToolTip(QStringLiteral("When each line was written."));
     m_times->setVisible(times);
     m_follow = new QCheckBox(QStringLiteral("Follow"));
-    m_follow->setToolTip(QStringLiteral("New lines appear by themselves."));
+    m_follow->setToolTip(QStringLiteral("New lines appear automatically."));
     m_follow->setChecked(true);
     top->addWidget(m_lines);
     top->addWidget(m_only, 1);

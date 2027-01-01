@@ -90,7 +90,11 @@ void Jobs::end(const QString& id, State how, const QString& detail, const QStrin
 }
 
 void Jobs::done(const QString& id, const QString& detail, const QString& headline) { end(id, State::Done, detail, headline); }
-void Jobs::failed(const QString& id, const QString& sentence, const QString& headline) { end(id, State::Failed, sentence, headline); }
+void Jobs::failed(const QString& id, const QString& sentence, const QString& headline, const fixes::Place& place)
+{
+    if (const auto it = m_hands.find(id); it != m_hands.end()) it->place = place;
+    end(id, State::Failed, sentence, headline);
+}
 
 void Jobs::drop(const QString& id)
 {
@@ -146,6 +150,22 @@ const Jobs::Hands* Jobs::hands(const cj::Job& j) const
     return it != m_hands.cend() && it->page ? &*it : nullptr;
 }
 
+fixes::Place Jobs::placeOf(const cj::Job& j) const
+{
+    if (j.state != State::Failed) return {};
+    const auto it = m_hands.constFind(j.id);
+    fixes::Place p = it != m_hands.cend() && it->place ? it->place : fixes::find(j.detail);
+    if (p.text.isEmpty()) p.text = j.detail;
+    if (p.hint.isEmpty()) p.hint = j.server;
+    return p;
+}
+
+fixes::Place Jobs::placeOf(qint64 number) const
+{
+    const cj::Job* j = m_book.numbered(number);
+    return j ? placeOf(*j) : fixes::Place();
+}
+
 bool Jobs::can(qint64 number, Action a) const
 {
     const cj::Job* j = m_book.numbered(number);
@@ -157,7 +177,7 @@ bool Jobs::can(qint64 number, Action a) const
     case Stop: return h && !j->ended() && h->job.stop;
     case Start: return h && j->state == State::Waiting && h->job.start;
     case Again: return h && j->state == State::Failed && h->job.again;
-    case Show: return (h && h->job.show) || !j->page.isEmpty();
+    case Show: return (h && h->job.show) || !j->page.isEmpty() || placeOf(*j);
     }
     return false;
 }
@@ -167,6 +187,7 @@ void Jobs::run(qint64 number, Action a)
     if (!can(number, a)) return;
     const cj::Job j = *m_book.numbered(number);   // (what is called changes the list)
     const Hands* h = hands(j);
+    if (const fixes::Place p = a == Show ? placeOf(j) : fixes::Place()) return fixes::go(p);
     Do f;
     if (a == Again) m_before.remove(j.id);     // (asked for: how it ends is told)
     if (h) f = a == Pause ? h->job.pause : a == Resume ? h->job.resume : a == Stop ? h->job.stop : a == Start ? h->job.start : a == Again ? h->job.again : h->job.show;
@@ -336,6 +357,7 @@ void Jobs::sayNow()
         n.open = [this, j, show = s.show] {
             emit windowWanted();
             if (show) show();
+            else if (const fixes::Place p = placeOf(j)) fixes::go(p);
             else if (const Hands* h = hands(j); h && h->job.show) h->job.show();
             else emit wanted(j.page, QString(), QString());
         };

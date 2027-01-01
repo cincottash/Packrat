@@ -4,9 +4,29 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QSet>
+
+#include <algorithm>
+
+namespace {
+QSet<const SshConnection*>& all()                         // (made, asked and gone on the window's thread)
+{
+    static QSet<const SshConnection*> l;
+    return l;
+}
+}  // namespace
+
+bool SshConnection::isAnyOpen(const core::SshProfile& p)
+{
+    return std::any_of(all().cbegin(), all().cend(), [&p](const SshConnection* c) {
+        const core::SshProfile& o = c->m_profile;
+        return c->m_open && o.name == p.name && o.host == p.host && o.tailscaleHost == p.tailscaleHost && o.port == p.port && o.user == p.user;
+    });
+}
 
 SshConnection::SshConnection(QObject* parent) : QObject(parent), m_session(std::make_shared<core::SshSession>())
 {
+    all().insert(this);
     m_worker = new QObject;
     m_worker->moveToThread(&m_thread);
     connect(&m_thread, &QThread::finished, m_worker, &QObject::deleteLater);
@@ -15,6 +35,7 @@ SshConnection::SshConnection(QObject* parent) : QObject(parent), m_session(std::
 
 SshConnection::~SshConnection()
 {
+    all().remove(this);
     *m_stop = true;
     // A call still waiting on the network (a server that stopped answering) fails at once, so the thread ends and
     // the app can quit (it was destroyed while still running and the app crashed, 2026-12-21).

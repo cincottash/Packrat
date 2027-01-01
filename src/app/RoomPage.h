@@ -57,6 +57,7 @@ public:
     ~RoomPage() override;
 
     QString key() const override { return QStringLiteral("room"); }
+    QString serverInUse() const override;
     QString title() const override { return QString::fromUtf8(core::room::kPageTitle); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)

@@ -48,7 +48,7 @@ QString iconOf(const QString& text)
         add("archive", {"Compress", "To a .zip File", "To a .tar.gz File"});
         add("extract", {"Extract Here", "Extract to a Folder"});
         add("tab", {"Tabs"});
-        add("grid", {"View", "Customize Cards", "Customize"});
+        add("grid", {"View", "Customize Cards", "Customize", "Snap Cards to Each Other"});
         add("console", {"Open Console Here", "Console Inside", "Open Folder in Console", "Open in Console", "Show Why in the Console"});
         add("back", {"Back", "Previous Tab"});
         add("forward", {"Forward", "Go", "Next Tab"});

@@ -113,6 +113,7 @@ struct Run {
     bool left = false;                    // left out: the one before was still running
     bool now = false;                     // still running ...
     bool cut = false;                     // ... or it was, when the server went off
+    bool stopped = false;                 // ended by Stop
     QString output;                       // its last lines
     bool operator==(const Run&) const = default;
 };

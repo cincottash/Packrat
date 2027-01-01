@@ -4,6 +4,7 @@
 // under the grid's key; in a narrow window the cards are placed in half as many columns, with a layout of its own.
 #pragma once
 
+#include "CardSnap.h"
 #include "Settings.h"
 #include "core/GridLayout.h"
 
@@ -30,7 +31,7 @@ class DashGrid : public QWidget {
     Q_OBJECT
 public:
     static constexpr int kColumns = 12;                  // (setFine(): more)
-    static constexpr int kGap = 12;
+    static constexpr int kGap = gaps::kCards;
 
     struct Kind {
         QString id;                                      // in the settings: "drives"
@@ -76,6 +77,7 @@ public:
     bool isAway(const QString& id) const { return !m_customizing && m_away.contains(id); }
     bool isFolded(const QString& id) const;
     void setFolded(const QString& id, bool folded);
+    void openFor(const QWidget* inside);                 // the card this is in: shown, and not folded
     bool isCardLocked(const QString& id) const;
     void setCardLocked(const QString& id, bool locked);
     void setLocked(bool locked);                         // Lock Cards
@@ -98,7 +100,7 @@ public:
     core::grid::Layout layoutNow() const { return m_now; }
     int columns() const { return m_columns; }
     void setSlideMs(int ms) { m_slideMs = ms; }          // tests: 0
-    void setTitle(const QString& id, const QString& text);   // in capitals, as all titles are
+    void setTitle(const QString& id, const QString& text, bool asTyped = false);   // in capitals, as all titles are, or as it is
     QToolButton* link(const QString& id) const { return m_cards.value(id).link; }   // null: it has none, or wasn't shown yet
     void setLink(const QString& id, const QString& text, const QString& whyNot = {});   // empty: not there now; whyNot: greyed out
     QSize sizeHint() const override { return {600, 400}; }
@@ -130,11 +132,13 @@ public:
         bool operator==(const Edge&) const = default;
     };
     QList<Edge> edges() const;                           // the ones that can be dragged now
+    QList<QRect> snapLines() const { return m_lines.shown(); }   // along what the held card lines up with
 
 private:
     struct Card {
         QFrame* frame = nullptr;
-        QWidget *head = nullptr, *body = nullptr, *corner = nullptr;
+        QWidget *head = nullptr, *body = nullptr;
+        CardCorner* corner = nullptr;
         QLabel* title = nullptr;
         CardGrip* grip = nullptr;
         QToolButton *more = nullptr, *show = nullptr, *link = nullptr;
@@ -178,6 +182,16 @@ private:
     void scroll();
     void grow();
     void keepBar(bool keep);
+    // Snapping, in cells: two cards that look lined up are, to the pixel. upright: lines from top to bottom (where a card
+    // begins or ends from left to right).
+    bool snaps() const { return cardsnap::on(m_s, m_alt); }
+    double pitch(bool upright) const;                    // a cell with its gap, in pixels
+    // Where other cards begin and end that is within reach of this place (in cells, the nearest first).
+    QList<int> borders(bool upright, double at, const core::grid::Layout& l, const QStringList& without, const QList<int>& more = {}) const;
+    // The lines along what one border of these cards has in common with others; none: nothing.
+    QList<QRect> linesAt(bool upright, int cell, const core::grid::Layout& l, const QStringList& own, bool ends) const;
+    QList<QRect> sameSize(bool upright, const core::grid::Layout& l, const QString& id) const;   // as wide (high) as a card beside it
+    core::grid::Layout sizedTo(int w, int h) const;      // the held card with so many cells, and the others where they are then
     void land();                                         // the dragged card is at its place at once
     QWidget* view() const { return parentWidget(); }     // the scroll area's viewport
 
@@ -217,6 +231,8 @@ private:
     bool m_tooSmall = false;                             // the corner is held where the card can't get smaller
     core::grid::Layout m_before, m_asked;                // the layout when it was picked up; the one the pointer asked for last
     QRect m_spot;                                        // where it lands
+    SnapLines m_lines{this};
+    bool m_alt = false;                                  // held while dragging: snapping the other way round
     QTimer m_scrollTimer;
     QList<Step> m_steps;                                 // before each change, the last one at the end
     struct Folding {                                     // a card was folded, and others went to where it made room

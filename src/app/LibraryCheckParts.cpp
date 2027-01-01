@@ -130,7 +130,7 @@ QString cardAbout(Kind k)
     case Kind::Names: return q("Files whose names don't say which film or episode they are.");
     case Kind::Facts: return q("Films and shows that Jellyfin shows without a picture or a text.");
     case Kind::Episodes: return q("Gaps in a season that has other episodes.");
-    case Kind::Twice: return q("One film in two files, and how much room the other one takes.");
+    case Kind::Twice: return q("One film or episode in two files, and how much room the other one takes.");
     case Kind::LeftOver: return q("Empty folders, half downloads, samples, and pictures without a film.");
     case Kind::Subtitles: return q("Films and episodes without subtitles in your languages.");
     case Kind::Heavy: return q("Files that most devices can't play as they are.");

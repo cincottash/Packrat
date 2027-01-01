@@ -54,6 +54,7 @@ public:
     QByteArray table() const;
     const QList<Row>& rows() const { return m_rows; }
     const Row* row(const QString& key) const;
+    bool hasName(const QString& name, const QString& but) const;      // another job than this one is named so
     int failedOnes() const;                       // for the sidebar: of every server that was looked at
     QList<const Row*> failedRows() const;         // of the chosen one, not looked at yet
 

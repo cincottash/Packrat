@@ -33,7 +33,7 @@ const QString kOther = QStringLiteral("?");
 
 QString settingsText(const Settings& s)
 {
-    if (!s.autoCheck) return QStringLiteral("now by hand");
+    if (!s.autoCheck) return QStringLiteral("now manually");
     if (s.autoCheckHours == 24) return QStringLiteral("now every day");
     return s.autoCheckHours == 1 ? QStringLiteral("now every hour") : QStringLiteral("now every %1 hours").arg(s.autoCheckHours);
 }
@@ -197,7 +197,7 @@ void ChannelChecksDialog::fillPlans(int i)
     const QSignalBlocker quiet(b);
     b->clear();
     b->add(QStringLiteral("As in Settings"), QString(), settingsText(m_s));
-    b->add(QStringLiteral("By Hand"), QStringLiteral("hand"));
+    b->add(QStringLiteral("Manually"), QStringLiteral("hand"));
     QStringList all{QStringLiteral("hours 6"), QStringLiteral("day 03:00"), QStringLiteral("week 64 08:00")};
     if (now.isOwn() && !all.contains(now.text())) all << now.text();
     for (const QString& p : std::as_const(all)) b->add(core::times::label(Plan::of(p)), p);
@@ -217,7 +217,7 @@ void ChannelChecksDialog::fillNews(int i)
     b->add(QStringLiteral("Download"), QStringLiteral("download"));
     b->choose(r.news == NewVideos::Download || bySettings ? QStringLiteral("download") : QStringLiteral("tick"));
     b->setToolTip(bySettings ? QStringLiteral("The check in Settings downloads what is ticked. Only Tick leaves this channel out of that.")
-                             : QStringLiteral("Only Tick: they are ticked in the list, and Start Download brings them.\nDownload: each check of this channel, also one by hand, downloads the new videos it finds."));
+                             : QStringLiteral("Only Tick: they are ticked in the list, and Start Download brings them.\nDownload: each check of this channel, also one manually, downloads the new videos it finds."));
 }
 
 void ChannelChecksDialog::planChosen(int i)

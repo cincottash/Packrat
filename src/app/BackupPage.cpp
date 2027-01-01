@@ -1,5 +1,6 @@
 #include "BackupPage.h"
 
+#include "CardSnap.h"
 #include "Asks.h"
 #include "BackupDialogs.h"
 #include "BackupParts.h"
@@ -77,8 +78,7 @@ BackupPage::BackupPage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_r
     v->setSpacing(0);
     auto* body = new QWidget;
     auto* b = new QVBoxLayout(body);
-    b->setContentsMargins(12, 12, 12, 12);
-    b->setSpacing(10);
+    gaps::page(b);
     v->addWidget(body, 1);
     m_notice = new Notice;
     b->addWidget(m_notice, 1);
@@ -331,7 +331,7 @@ void BackupPage::makeWhen(QVBoxLayout* b)
         box->setMinimumContentsLength(10);
     }
     m_when->setToolTip(q("Packrat makes them while it runs, also from its icon beside the clock. One that was missed is made at the next start."));
-    m_keep->setToolTip(q("How many of those that were made by themselves stay, of this server."));
+    m_keep->setToolTip(q("How many of those that were made automatically stay, of this server."));
     m_tell->setToolTip(q("When a message in the corner of the screen says how a backup went."));
     f->addRow(q("Server"), m_server);
     f->addRow(q("Folder"), folder);
@@ -564,7 +564,7 @@ void BackupPage::showWhen()
     m_tell->addItem(q("Never"), q("never"));
     m_tell->setCurrentIndex(qMax(0, m_tell->findData(m_s.backupTell)));
 
-    m_note->setText(m_s.backupKeep > 0 ? q("Older ones go to the Recycle Bin. One that was made by hand stays until it is removed by hand.") : q("No backup is removed by itself."));
+    m_note->setText(m_s.backupKeep > 0 ? q("Older ones go to the Recycle Bin. One that was made manually stays until it is removed manually.") : q("No backup is removed automatically."));
     QString next, tone;
     const QDateTime now = m_runner->now();
     if (!m_runner->sample() && !m_runner->folder().isEmpty() && !QFileInfo(m_runner->folder()).isDir()) {

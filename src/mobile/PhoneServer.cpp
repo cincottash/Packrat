@@ -102,7 +102,7 @@ core::SshProfile PhoneServer::signInProfile() const
 
 QString PhoneServer::error() const
 {
-    if (m_state == State::Failed && m_retry.isActive()) return m_error + QStringLiteral(" It's tried again by itself.");
+    if (m_state == State::Failed && m_retry.isActive()) return m_error + QStringLiteral(" It's tried again automatically.");
     return m_error;
 }
 

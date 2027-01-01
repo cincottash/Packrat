@@ -20,6 +20,7 @@
 #include "ReadOnly.h"
 #include "RemotePreview.h"
 #include "RenameInList.h"
+#include "MediaFoldersBox.h"
 #include "ServerDialog.h"
 #include "SidePanels.h"
 #include "SshConnection.h"
@@ -1491,7 +1492,7 @@ void ServerPage::buildMenu()
     m_menu->setToolTipsVisible(true);
     QAction* connectAct = m_menu->addAction(QStringLiteral("&Connect"), this, &ServerPage::connectCurrent);
     QAction* disconnectAct = m_menu->addAction(QStringLiteral("&Disconnect"), this, [this] { if (leaveJobs(QStringLiteral("Disconnect"))) disconnect(); });
-    m_menu->addAction(QStringLiteral("&Add a Server…"), this, &ServerPage::addServer);
+    m_menu->addAction(QStringLiteral("&Add a Server…"), this, [this] { addServer(); });
     QAction* phoneAct = m_menu->addAction(QStringLiteral("Add to &Phone…"), this, &ServerPage::addToPhone);
     m_lockAct = m_menu->addAction(QStringLiteral("Read Onl&y"));
     m_lockAct->setCheckable(true);
@@ -1775,7 +1776,7 @@ bool ServerPage::refused()
 {
     const QString why = lockedWhy();
     if (why.isEmpty()) return false;
-    tell(why, QStringLiteral("warn"), QStringLiteral("Server Settings…"), [this] { editServer(); });
+    tell(why, QStringLiteral("warn"), QStringLiteral("Server Settings…"), [this] { editServerAt({}, fixes::At::ServerReadOnly); });
     return true;
 }
 
@@ -1825,10 +1826,11 @@ static QStringList namesExcept(const QList<core::SshProfile>& list, const QStrin
     return n;
 }
 
-void ServerPage::addServer()
+void ServerPage::addServerOver(QWidget* over)
 {
     core::SshProfile p;
-    ServerDialog d(p, namesExcept(m_s.servers, QString()), this);
+    ServerDialog d(p, namesExcept(m_s.servers, QString()), over ? over : this);
+    if (m_libraries) d.media()->setLibraries(m_libraries());
     if (d.exec() != QDialog::Accepted) return;
     p = d.profile();
     if (d.secretTyped() && !d.secret().isEmpty()) secrets::save(serverSecretName(p), d.secret());
@@ -1852,7 +1854,7 @@ void ServerPage::addServer()
     updateButtons();
 }
 
-void ServerPage::editServer(const QString& name)
+void ServerPage::editServerAt(const QString& name, fixes::At field, QWidget* over)
 {
     const core::SshProfile* cur = currentProfile();
     for (const core::SshProfile& x : std::as_const(m_s.servers))
@@ -1860,7 +1862,9 @@ void ServerPage::editServer(const QString& name)
     if (!cur) return;
     const bool shown = cur->name == m_s.currentServer;   // (another page asked for another one)
     const core::SshProfile old = *cur;
-    ServerDialog d(old, namesExcept(m_s.servers, old.name), this);
+    ServerDialog d(old, namesExcept(m_s.servers, old.name), over ? over : this);
+    if (m_libraries) d.media()->setLibraries(m_libraries());
+    d.showField(field);
     if (d.exec() != QDialog::Accepted) return;
     core::SshProfile p = d.profile();
     // Another name or media folder leaves the connection alone; another way in needs a new one.
@@ -1907,23 +1911,27 @@ void ServerPage::editServer(const QString& name)
     updateButtons();
 }
 
-void ServerPage::removeServer()
+void ServerPage::removeServer(const QString& which, QWidget* over)
 {
     const core::SshProfile* cur = currentProfile();
+    for (const core::SshProfile& x : std::as_const(m_s.servers))
+        if (!which.isEmpty() && x.name == which) cur = &x;
     if (!cur) return;
-    const QString name = cur->name;
-    if (!asks::sure(this, {QStringLiteral("Remove %1 from the list?").arg(name), QStringLiteral("Its tabs, pinned folders and saved password go too. Nothing on the server changes."),
+    const core::SshProfile old = *cur;
+    const QString name = old.name;
+    const bool shown = name == m_s.currentServer;
+    if (!asks::sure(over ? over : this, {QStringLiteral("Remove %1 from the list?").arg(name), QStringLiteral("Its tabs, pinned folders and saved password go too. Nothing on the server changes."),
                            QStringLiteral("Remove"), true, QStringLiteral("Remove Server")}) ||
-        !leaveJobs(QStringLiteral("Remove the Server")))
+        (shown && !leaveJobs(QStringLiteral("Remove the Server"))))
         return;
-    if (m_conn->isOpen()) disconnect();
-    secrets::remove(serverSecretName(*cur));
-    forgetTypedSecret(*cur);
+    if (shown && m_conn->isOpen()) disconnect();
+    secrets::remove(serverSecretName(old));
+    forgetTypedSecret(old);
     for (int i = 0; i < m_s.servers.size(); ++i)
         if (m_s.servers.at(i).name == name) m_s.servers.removeAt(i--);
-    m_s.currentServer = m_s.servers.isEmpty() ? QString() : m_s.servers.first().name;
+    if (shown) m_s.currentServer = m_s.servers.isEmpty() ? QString() : m_s.servers.first().name;
     m_s.filesServerTabs.removeIf([&name](const QString& l) { return l.startsWith(name + QLatin1Char('\t')); });
-    m_connectError.clear();   // it was about the one that is gone
+    if (shown) m_connectError.clear();   // it was about the one that is gone
     refreshServerButtons();
     fillPlaces();
     saveSettingsSoon();
@@ -2156,12 +2164,14 @@ void ServerPage::refreshStatus()
 {
     const core::SshProfile* p = currentProfile();
     if (!p) return;
-    const QString media = p->mediaFolder.isEmpty() ? QStringLiteral("/") : p->mediaFolder;
+    const QStringList media = p->media().isEmpty() ? QStringList{QStringLiteral("/")} : p->mediaPaths();
+    QString paths;
+    for (const QString& f : media) paths += QLatin1Char(' ') + core::shellQuote(f);
     // One command for all of it; each part says nothing if its tool isn't there.
     const QString cmd = QStringLiteral(
-        "echo DISK; df -kP %1 2>/dev/null | tail -n 1; echo UP; uptime -p 2>/dev/null; echo JF; "
+        "echo DISK; df -kP%1 2>/dev/null | tail -n +2; echo UP; uptime -p 2>/dev/null; echo JF; "
         "(systemctl is-active jellyfin 2>/dev/null || docker ps --filter name=jellyfin --format '{{.Status}}' 2>/dev/null) | head -n 1")
-                            .arg(core::shellQuote(media));
+                            .arg(paths);
     struct Status {
         QString out;
         int ping = -1;
@@ -2184,14 +2194,15 @@ void ServerPage::refreshStatus()
     }, [this, media](const Status& r) {
         if (!m_conn->isOpen()) return;
         m_ping = r.ping;
-        QString disk, up, jf, section;
+        QString up, jf, section;
+        QStringList disks;                                    // a drive once, however many of the folders are on it
         for (const QString& line : r.out.split(QLatin1Char('\n'))) {
             const QString l = line.trimmed();
             if (l == QLatin1String("DISK") || l == QLatin1String("UP") || l == QLatin1String("JF")) { section = l; continue; }
             if (l.isEmpty()) continue;
             if (section == QLatin1String("DISK")) {
                 const QStringList f = l.split(QLatin1Char(' '), Qt::SkipEmptyParts);   // Filesystem Size Used Avail Use% Mounted
-                if (f.size() >= 6) disk = QStringLiteral("%1 free of %2 (%3 used) on %4").arg(core::fmt::size(f.at(3).toLongLong() * 1024), core::fmt::size(f.at(1).toLongLong() * 1024), f.at(4), QStringList(f.mid(5)).join(QLatin1Char(' ')));
+                if (f.size() >= 6) disks << QStringLiteral("%1 free of %2 (%3 used) on %4").arg(core::fmt::size(f.at(3).toLongLong() * 1024), core::fmt::size(f.at(1).toLongLong() * 1024), f.at(4), QStringList(f.mid(5)).join(QLatin1Char(' ')));
             } else if (section == QLatin1String("UP")) {
                 up = l;
             } else if (section == QLatin1String("JF")) {
@@ -2203,7 +2214,9 @@ void ServerPage::refreshStatus()
         }
         QStringList lines;
         lines << QStringLiteral("Connected to %1%2").arg(m_conn->profile().name, wayText());
-        lines << (disk.isEmpty() ? QStringLiteral("Disk space of %1: unknown").arg(media) : QStringLiteral("Media drive: %1").arg(disk));
+        disks.removeDuplicates();
+        for (const QString& disk : std::as_const(disks)) lines << QStringLiteral("Media drive: %1").arg(disk);
+        if (disks.isEmpty()) lines << QStringLiteral("Disk space of %1: unknown").arg(media.join(QStringLiteral(", ")));
         lines << (jf.isEmpty() ? QStringLiteral("Jellyfin: not found as a service or Docker container") : QStringLiteral("Jellyfin: %1").arg(jf));
         if (!up.isEmpty()) lines << QStringLiteral("Server: %1").arg(up);
         m_statusLines = lines.join(QLatin1Char('\n'));

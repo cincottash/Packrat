@@ -29,6 +29,7 @@
 #include <QScopeGuard>
 #include <QStandardPaths>
 #include <QThread>
+#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <memory>
@@ -247,9 +248,51 @@ void SshProfile::takeApart()
     }
 }
 
+namespace {
+QString tidyFolder(QString path)
+{
+    path = path.trimmed();
+    while (path.size() > 1 && path.endsWith(QLatin1Char('/'))) path.chop(1);
+    return path;
+}
+QString knownHolds(const QString& h) { return h == QLatin1String("movies") || h == QLatin1String("tv") || h == QLatin1String("music") ? h : QString(); }
+}  // namespace
+
+QList<MediaFolder> SshProfile::media() const
+{
+    QList<MediaFolder> all;
+    const auto add = [&all](const QString& path, const QString& holds) {
+        const QString tidy = tidyFolder(path);
+        if (!tidy.isEmpty() && std::none_of(all.cbegin(), all.cend(), [&](const MediaFolder& m) { return m.path == tidy; })) all << MediaFolder{tidy, knownHolds(holds)};
+    };
+    add(mediaFolder, mediaHolds);
+    for (const MediaFolder& m : moreMedia) add(m.path, m.holds);
+    return all;
+}
+
+void SshProfile::setMedia(const QList<MediaFolder>& folders)
+{
+    SshProfile p;                                             // (each once, without empty ones)
+    p.moreMedia = folders;
+    moreMedia = p.media();
+    const MediaFolder first = moreMedia.isEmpty() ? MediaFolder() : moreMedia.takeFirst();
+    mediaFolder = first.path;
+    mediaHolds = first.holds;
+}
+
+QStringList SshProfile::mediaPaths() const
+{
+    QStringList l;
+    for (const MediaFolder& m : media()) l << m.path;
+    return l;
+}
+
 QJsonObject SshProfile::toJson() const
 {
-    return QJsonObject{{QStringLiteral("tailscale_host"), tailscaleHost}, {QStringLiteral("through"), through},
+    QJsonArray more;
+    for (const MediaFolder& m : moreMedia) more << QJsonObject{{QStringLiteral("path"), m.path}, {QStringLiteral("holds"), m.holds}};
+    return QJsonObject{{QStringLiteral("media_holds"), mediaHolds}, {QStringLiteral("more_media"), more},
+                       {QStringLiteral("tailscale_host"), tailscaleHost}, {QStringLiteral("through"), through},
                        {QStringLiteral("trusted_key"), trustedKey},
                        {QStringLiteral("name"), name},   {QStringLiteral("host"), host},       {QStringLiteral("port"), port},
                        {QStringLiteral("user"), user},   {QStringLiteral("auth"), auth},       {QStringLiteral("key_file"), keyFile},
@@ -273,6 +316,9 @@ SshProfile SshProfile::fromJson(const QJsonObject& o)
     if (p.auth != QLatin1String("password") && p.auth != QLatin1String("agent")) p.auth = QStringLiteral("key");
     p.keyFile = o.value(QLatin1String("key_file")).toString();
     p.mediaFolder = o.value(QLatin1String("media_folder")).toString();
+    p.mediaHolds = knownHolds(o.value(QLatin1String("media_holds")).toString());
+    for (const QJsonValue& v : o.value(QLatin1String("more_media")).toArray())
+        p.moreMedia << MediaFolder{v.toObject().value(QLatin1String("path")).toString(), knownHolds(v.toObject().value(QLatin1String("holds")).toString())};
     p.wslKey = o.value(QLatin1String("wsl_key")).toBool();
     p.readOnly = o.value(QLatin1String("read_only")).toBool();
     for (const QJsonValue& v : o.value(QLatin1String("pinned")).toArray()) p.pinned << v.toString();

@@ -20,7 +20,14 @@ namespace core::commands {
 
 QString newId() { return QStringLiteral("%1").arg(QRandomGenerator::system()->generate(), 8, 16, QLatin1Char('0')); }
 
-QList<Command> starters(const QString& media)
+static QString spaced(const QStringList& folders)
+{
+    QStringList l;
+    for (const QString& f : folders) l << quoted(f);
+    return l.join(QLatin1Char(' '));
+}
+
+QList<Command> starters(const QStringList& media)
 {
     const QString updates = QStringLiteral("Updates"), docker = QStringLiteral("Docker"), drives = QStringLiteral("Drives");
     const auto one = [](const char* id, const QString& name, const QString& line, const QString& folder, bool asks) {
@@ -31,7 +38,7 @@ QList<Command> starters(const QString& media)
             one("00000003", QStringLiteral("Show a Container’s Log"), QStringLiteral("docker logs --tail {Lines} {Container}"), docker, false),
             one("00000004", QStringLiteral("Start Everything Again"), QStringLiteral("docker compose up -d"), docker, true),
             one("00000005", QStringLiteral("Free Up Space"), QStringLiteral("docker image prune -f"), docker, true),
-            one("00000006", QStringLiteral("Free Space"), media.isEmpty() ? QStringLiteral("df -h") : QStringLiteral("df -h ") + quoted(media), drives, false),
+            one("00000006", QStringLiteral("Free Space"), media.isEmpty() ? QStringLiteral("df -h") : QStringLiteral("df -h ") + spaced(media), drives, false),
             one("00000007", QStringLiteral("Health of a Drive"), QStringLiteral("sudo smartctl -H {Drive}"), drives, false)};
 }
 
@@ -41,7 +48,7 @@ int missingStarters(const Store& s)
     return int(std::count_if(all.cbegin(), all.cend(), [&s](const Command& c) { return !s.find(c.id); }));
 }
 
-void bringBack(Store* s, const QString& media)
+void bringBack(Store* s, const QStringList& media)
 {
     for (const Command& c : starters(media)) {
         if (s->find(c.id)) continue;
@@ -67,7 +74,7 @@ QJsonObject Store::toJson() const
     return {{QStringLiteral("folders"), QJsonArray::fromStringList(folders)}, {QStringLiteral("folded"), QJsonArray::fromStringList(folded)}, {QStringLiteral("commands"), list}};
 }
 
-Store Store::fromJson(const QJsonObject& o, const QString& media)
+Store Store::fromJson(const QJsonObject& o, const QStringList& media)
 {
     Store s;
     if (!o.contains(QLatin1String("commands"))) {
@@ -310,7 +317,7 @@ QString tidy(const QString& pasted)
 QString lineProblem(const QString& line)
 {
     if (line.trimmed().isEmpty()) return QStringLiteral("There is no command yet.");
-    if (line.contains(QLatin1Char('\n')) || line.contains(QLatin1Char('\r'))) return QStringLiteral("One line only, so that nothing runs by itself: put “&&” or “;” between its parts.");
+    if (line.contains(QLatin1Char('\n')) || line.contains(QLatin1Char('\r'))) return QStringLiteral("One line only, so that nothing runs automatically: put “&&” or “;” between its parts.");
     if (std::any_of(line.cbegin(), line.cend(), isHidden)) return QStringLiteral("There is a letter in it that can't be seen or typed. Type the line instead of pasting it.");
     if (line.size() > 8000) return QStringLiteral("It is too long for one line: save it as a script on the server and run that.");
     Walk w;

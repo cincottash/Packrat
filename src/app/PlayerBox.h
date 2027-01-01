@@ -40,6 +40,7 @@ public:
 
 protected:
     void resizeEvent(QResizeEvent*) override;
+    void keepPlace();                                        // where the corner player is, and how large
     void paintEvent(QPaintEvent*) override;
     void keyPressEvent(QKeyEvent* e) override;
     void mousePressEvent(QMouseEvent* e) override;

@@ -5,6 +5,7 @@
 #include "SyncPair.h"
 #include "core/Commands.h"
 #include "core/Library.h"
+#include "core/Repeat.h"
 #include "core/Ssh.h"
 
 #include <QList>
@@ -25,6 +26,7 @@ struct Settings {
     QStringList stagingLeftCards;        // Staging page
     QStringList stagingRightCards;
     bool lockCards = false;              // View > Lock Cards (and the box in the header): no card can be dragged
+    bool snapCards = true;               // View > Snap Cards to Each Other: sized or moved, a card jumps to the edges of others
     QStringList lockedCards;             // cards locked one by one (their padlock), as page/TITLE
     QStringList guideTicks;              // steps of the guide ticked off by hand, as article/step
     bool sidebarHidden = false;          // the sidebar folded away (the header's panel button, View > Show Sidebar)
@@ -181,7 +183,8 @@ struct Settings {
     QString checkLookIn;                 // only this library, by its name; empty: all of them
     QStringList checkLanguages{QStringLiteral("English")};   // of the subtitles; none: not looked for
     bool checkForeignOnly = false;       // ... only where the sound is in another language
-    QString checkWhen = QStringLiteral("hand");              // hand, day, week
+    QString checkWhen = QStringLiteral("hand");              // hand, day, week, custom
+    core::Repeat checkRepeat;            // ... and that custom one; kept while another choice is in use
     int checkKeep = 0;                   // which of a film's two files is chosen first (core::check::Keep)
     int checkLoad = 1;                   // how hard the server may work to convert a film (core::convert::Load)
 

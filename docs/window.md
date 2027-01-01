@@ -28,14 +28,28 @@ box, or the Go menu.
 
 - **Hide** / **Show** folds a card.
 - Drag a card by its top, where the pointer turns into a hand, to another place or into the other column.
-- On the Overview, VPN, Media Inspection, Storage Analyzer and Task Scheduler pages the cards are on a grid: they can also be made larger or
-  smaller at their lower right corner, and **Customize** chooses which ones there are.
+- Drag a card's lower right corner to size it. Everything that can be sized shows a small mark there while the pointer is on
+  it. In a page with two columns that is the card's height, and for a card at the left the width of its column too; a
+  double-click on the mark brings the usual size back. A locked card has no mark.
+- **Snap Cards to Each Other** (in the View menu, in a card's right-click menu and in Customize): a card that is sized or
+  moved jumps to the edges and sizes of the cards near it, and a thin line shows what it lines up with. Holding Alt does
+  the opposite for that moment.
+- On the Overview, VPN, Media Inspection, Storage Analyzer and Task Scheduler pages the cards are on a grid, in any size, and
+  **Customize** chooses which ones there are.
 - The padlock locks one card in place; **Lock Cards** in the header (or the View menu) keeps them all in place; turned
   off, each card's own padlock counts again.
 - **Reset Layout** beside it (also in the View menu) puts the cards of the page shown back as they were at first: their
   places and sizes, open and unlocked. **Undo** brings yours back.
 
 <br clear="right">
+
+## Messages that lead on
+
+What didn't work is said in a red bubble at the bottom of the page. It goes away after about 10 seconds, or stays while the
+pointer is on it. If something can be set or done about it, the whole bubble can be clicked, and a link in it says where it
+leads: **Add Media Folder…** opens that server's settings at the list of its media folders, **Sign In to Jellyfin** the Jellyfin
+page, **Choose Folder on This PC…** the settings. The same goes for every line on a page that names such a place: it is underlined
+while the pointer is on it. A message with nothing to set stays plain text.
 
 ## Jobs
 
@@ -45,13 +59,13 @@ box, or the Go menu.
 
 - **Sidebar:** the panel button at the top left (or Ctrl+B) folds it away and brings it back. Its picture shows which:
   with a filled panel while the sidebar is there, with an arrow while it's folded away.
-- **Panels:** drag the edge between the columns, or the sidebar's edge; double-click it for the usual width.
+- **Panels:** drag the edge between the columns, or the sidebar's edge or corner; double-click it for the usual width.
 - **Files page:** Places and the details can be at either side of the folder: drag them by the strip at their top, which
   shows when the pointer is over them. Their padlock, or Lock Cards, keeps them there.
 - **Lists:** drag a column's edge to resize it, its heading to move it, click a heading to sort. Right-click a
   heading for **Reset Column Widths**.
 - **Window size:** everything follows it. The page's main list gets the wide column, wherever its card is. In a narrow
-  window the sidebar and the other column get narrower first; then the sidebar folds away by itself, and comes back when
+  window the sidebar and the other column get narrower first; then the sidebar folds away automatically, and comes back when
   there's room.
 
 ## Keyboard shortcuts

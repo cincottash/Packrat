@@ -5,6 +5,7 @@ for: pc, phone
 
 ## Only Away from Home
 Tailscale is off on one side. Open **Tailscale** and look for the dot beside your server. Grey means the server is off, or its sign-in ended.
+pc: If Tailscale isn't started on this computer, **Start Tailscale** is on that page, and where the connection failed.
 phone: Android runs one VPN at a time: another VPN app may have switched Tailscale off.
 open: tailscale
 ## At Home Too

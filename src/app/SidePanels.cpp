@@ -146,7 +146,30 @@ SidePanels::SidePanels(Settings& s, const QString& key, QWidget* page) : QObject
 QWidget* SidePanels::add(const QString& id, const QString& name, QWidget* panel, QSplitter* split, std::function<void(QMenu*)> more)
 {
     auto* strip = new SideStrip(this, id, panel);
-    m_panels.insert(id, {name, panel, split, strip, false, std::move(more)});
+    // Its corner does what the edge beside it does: the splitter's own handle gets the mouse.
+    auto* corner = new CardCorner(panel);
+    corner->setWays(Qt::Horizontal);
+    corner->setWhat(QStringLiteral("panel"));
+    const auto send = [split](QEvent::Type t, const QPoint& at) {
+        QWidget* handle = split->handle(1);
+        QMouseEvent e(t, handle->mapFromGlobal(QPointF(at)), QPointF(at), t == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton, t == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+        QCoreApplication::sendEvent(handle, &e);
+    };
+    corner->pressed = [this, split, send](const QPoint& at) {
+        m_sizes = split->sizes();
+        m_cornerAt = at;
+        send(QEvent::MouseButtonPress, at);
+    };
+    corner->moving = [this, send](const QPoint& at, bool) {
+        m_cornerAt = at;
+        send(QEvent::MouseMove, at);
+    };
+    corner->done = [this, split, send](bool back) {
+        send(QEvent::MouseButtonRelease, m_cornerAt);
+        if (back) split->setSizes(m_sizes);
+    };
+    corner->follow([this, id, split] { return canMove(id) && split->count() > 1; });
+    m_panels.insert(id, {name, panel, split, strip, corner, false, std::move(more)});
     return strip;
 }
 
@@ -172,6 +195,7 @@ void SidePanels::place(const Panel& p, bool right)
     p.split->insertWidget(right ? 1 : 0, p.widget);
     std::reverse(sizes.begin(), sizes.end());
     p.split->setSizes(sizes);                              // each keeps its width
+    p.corner->setAtLeft(right);
 }
 
 bool SidePanels::makeWay(const QPoint& global)
@@ -282,6 +306,12 @@ void SidePanels::update(const QString& id)
 {
     const Panel p = m_panels.value(id);
     p.strip->show(p.name, isPanelLocked(id), m_all);
+    p.corner->setAtLeft(onRight(id));
+    p.corner->look();
+    if (QWidget* handle = p.split->count() > 1 ? p.split->handle(1) : nullptr) {      // locked: its width too
+        handle->setEnabled(canMove(id));
+        handle->setCursor(canMove(id) ? Qt::SplitHCursor : Qt::ArrowCursor);
+    }
 }
 
 QWidget* SidePanels::strip(const QString& id) const { return m_panels.value(id).strip; }

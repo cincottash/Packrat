@@ -10,6 +10,7 @@
 #include "SchedulerParts.h"
 #include "Themes.h"
 #include "core/Commands.h"
+#include "core/MediaFolders.h"
 
 #include <QApplication>
 #include <QClipboard>
@@ -157,7 +158,7 @@ JobDialog::JobDialog(Scheduler& jobs, const QString& key, const Scheduler::Row* 
     for (const auto& [text, id] : std::as_const(saved)) from->addItem(text, q("saved/") + id);
     from->insertSeparator(from->count());
     const core::SshProfile* server = jobs.server();
-    for (const cron::Example& e : cron::examples(server ? server->mediaFolder : QString())) from->addItem(q("Example: %1").arg(e.name), q("example/") + e.name);
+    for (const cron::Example& e : cron::examples(server ? core::mediafolders::startFor(server->media(), q("movies")) : QString())) from->addItem(q("Example: %1").arg(e.name), q("example/") + e.name);
     from->setToolTip(q("What the fields below begin with. Saved commands that ask for a value aren't here: those go on a schedule in the Console."));
     from->setMaxVisibleItems(20);
     if (!row) f->addRow(q("Start From"), from);
@@ -316,7 +317,7 @@ JobDialog::JobDialog(Scheduler& jobs, const QString& key, const Scheduler::Row* 
 
     tryIt = new QPushButton(q("Try It Once…"));
     tryIt->setAutoDefault(false);
-    tryIt->setToolTip(q("Runs the command on the server now and shows what it writes. The crontab isn't touched."));
+    tryIt->setToolTip(q("Runs the command on the server now and shows what it writes. A command that may change something is asked about first. The crontab isn't touched."));
     foot()->setSpacing(8);
     foot()->insertWidget(0, tryIt);
     connect(tryIt, &QPushButton::clicked, this, &JobDialog::tryOnce);
@@ -442,7 +443,7 @@ void JobDialog::start(const QVariant& what)
         }
     } else if (s.startsWith(QLatin1String("example/"))) {
         const core::SshProfile* server = m_jobs.server();
-        for (const cron::Example& e : cron::examples(server ? server->mediaFolder : QString())) {
+        for (const cron::Example& e : cron::examples(server ? core::mediafolders::startFor(server->media(), q("movies")) : QString())) {
             if (e.name != s.mid(8)) continue;
             name->setText(e.name);
             command->setPlainText(e.command);
@@ -513,7 +514,7 @@ void JobDialog::refresh()
         if (runs->currentData().toString() == QLatin1String("custom") && !l.isEmpty()) text = cron::words(w) + q(": ") + text;
     }
     next->setText(text);
-    next->setToolTip(now.offsetFromUtc() != QDateTime::currentDateTime().offsetFromUtc() && !m_jobs.sample() ? q("%1\nOn the server's clock, which is another one than this PC's.").arg(text) : text);
+    next->setToolTip(now.offsetFromUtc() != QDateTime::currentDateTime().offsetFromUtc() && !m_jobs.sample() ? q("%1\n%2").arg(text, schedparts::clockTip(now)) : text);
 
     // The line, and what becomes of the others.
     const QByteArray table = m_jobs.table();
@@ -536,6 +537,7 @@ void JobDialog::refresh()
     else if (!m_check.missing.isEmpty()) said = q("The server doesn't find “%1” the way it runs jobs. With its whole path it would.").arg(m_check.missing.join(q("”, “"))), tone = q("warn");
     else if (!m_jobs.cronRuns()) said = q("Cron isn't running on %1 now, so nothing starts the job.").arg(m_jobs.name()), tone = q("warn");
     else if (runs->currentData().toString() == QLatin1String("month") && day->currentData().toInt() > 28) said = q("In a month without a %1 it doesn't run.").arg(cron::ordinal(day->currentData().toInt())), tone = q("warn");
+    else if (m_jobs.hasName(d.name, m_key)) said = q("There is another job named “%1”.").arg(d.name), tone = q("warn");
     if (note->text() != said || note->property("tone").toString() != tone) fields::say(note, said, tone);
     setReady(no.isEmpty(), no);
     const QString noTry = m_line ? q("Run Now runs the line as cron does. Save it first.") : !problem.isEmpty() ? problem : m_jobs.whyNoChange();

@@ -45,6 +45,7 @@ public:
     SchedulerPage(Settings& s, CommandHost& host, QWidget* parent = nullptr);
 
     QString key() const override { return QStringLiteral("scheduler"); }
+    QString serverInUse() const override;
     QString title() const override { return QString::fromUtf8(kSchedulerTitle); }
     QMenu* toolsMenu() override { return m_menu; }
     QString badge() const override;
@@ -111,6 +112,12 @@ private:
     Settings& m_s;
     Scheduler* m_jobs;
     QMenu* m_menu = nullptr;
+    QString m_stopping;                          // the run that was told to stop: its job and start
+    QString m_runOf, m_pickedOf;
+    qint64 m_picked = 0;                         // the older run that was clicked: its start
+    bool m_ran = false;                          // the button at the bottom was Stop
+    QTimer m_rest;                               // it has just become Run Now, and doesn't answer yet
+    bool m_runHeld = false;                      // Run Now had the keyboard when it was greyed out
     QString m_gone;                              // the job that was deleted last, chosen again after Undo
     QString m_key;
     bool m_filling = false;

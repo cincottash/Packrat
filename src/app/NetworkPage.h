@@ -33,6 +33,7 @@ public:
     ~NetworkPage() override;
 
     QString key() const override { return QStringLiteral("network"); }
+    bool leadTo(const fixes::Place& p) override;              // (FixPlaces.cpp)
     QString title() const override { return QStringLiteral("Network"); }
     QMenu* toolsMenu() override { return m_menu; }
     QString statusText() const override;
@@ -64,7 +65,7 @@ private:
              std::function<void(int code, QString out, QString err)> done);
     void tailscaleStatus();
     void tailscaleUpDown(bool up);
-    void tailscaleStartService();
+    void showTailscaleStart();          // Start Tailscale, or Stop Waiting while it starts
     void useForServer(const QString& server, const QString& machine, const QString& address);   // without an address: not through Tailscale
     void fillMachines(QMenu* m, const core::SshProfile& server);          // Use for Server: the machines it can be
     QList<core::TailscaleDevice> couldBeServers() const;                  // the others, without the phones
@@ -96,7 +97,7 @@ private:
     QPushButton* m_tsService = nullptr;
     QToolButton* m_tsUse = nullptr;
     QLabel* m_tsServer = nullptr;
-    int m_serviceTries = 0;             // after Start the Tailscale Service: looks again until it answers
+    bool m_startedHere = false;         // Start Tailscale was clicked on this page: what came of it is said here
     ListTable* m_devices = nullptr;
     QStandardItemModel* m_deviceModel = nullptr;
     pagetable::EmptyText* m_devicesEmpty = nullptr;

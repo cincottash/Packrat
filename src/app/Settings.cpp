@@ -20,6 +20,7 @@ void fields(Settings& s, F&& f)
     f("left_cards", s.leftCards);
     f("right_cards", s.rightCards);
     f("lock_cards", s.lockCards);
+    f("snap_cards", s.snapCards);
     f("locked_cards", s.lockedCards);
     f("board_cards", s.boardCards);
     f("guide_ticks", s.guideTicks);
@@ -153,6 +154,7 @@ void fields(Settings& s, F&& f)
     f("check_languages", s.checkLanguages);
     f("check_foreign_only", s.checkForeignOnly);
     f("check_when", s.checkWhen);
+    f("check_repeat", s.checkRepeat);
     f("check_keep", s.checkKeep);
     f("check_load", s.checkLoad);
     f("docker_connects", s.dockerConnects);
@@ -234,6 +236,8 @@ void get(const QJsonObject& o, const char* k, std::map<QString, QByteArray>& v)
     for (auto it = all.begin(); it != all.end(); ++it) v[it.key()] = QByteArray::fromBase64(it.value().toString().toLatin1());
 }
 
+void get(const QJsonObject& o, const char* k, core::Repeat& v) { if (o.value(QLatin1String(k)).isObject()) v = core::Repeat::fromJson(o.value(QLatin1String(k)).toObject()); }
+void put(QJsonObject& o, const char* k, const core::Repeat& v) { o[QLatin1String(k)] = v.toJson(); }
 void put(QJsonObject& o, const char* k, const QString& v) { o[QLatin1String(k)] = v; }
 void put(QJsonObject& o, const char* k, bool v) { o[QLatin1String(k)] = v; }
 void put(QJsonObject& o, const char* k, int v) { o[QLatin1String(k)] = v; }
@@ -285,9 +289,9 @@ bool Settings::load(const QString& path)
         const SyncPair p = SyncPair::fromJson(v.toObject());
         if (!p.id.isEmpty() && std::none_of(syncPairs.cbegin(), syncPairs.cend(), [&p](const SyncPair& q) { return q.id == p.id; })) syncPairs << p;
     }
-    QString media;                       // the ones the app comes with are about the server's own folder
+    QStringList media;                   // the ones the app comes with are about the server's own folders
     for (const core::SshProfile& p : std::as_const(servers))
-        if (media.isEmpty() || p.name == currentServer) media = p.mediaFolder;
+        if (media.isEmpty() || p.name == currentServer) media = p.mediaPaths();
     savedCommands = core::commands::Store::fromJson(o.value(QLatin1String("saved_commands")).toObject(), media);
     schedulerJobs.clear();
     const QJsonObject jobs = o.value(QLatin1String("scheduler_jobs")).toObject();
@@ -363,6 +367,7 @@ void Settings::resetView()
     filesColumnsOff.clear();
     filesActivity = d.filesActivity;
     lockCards = d.lockCards;
+    snapCards = d.snapCards;
     lockedCards = d.lockedCards;
     sidebarHidden = d.sidebarHidden;
     detailedLog = d.detailedLog;

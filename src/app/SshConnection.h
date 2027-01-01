@@ -56,6 +56,7 @@ public:
     // fails at once, and what follows it too, until open() is called again.
     void cut();
     bool isOpen() const { return m_open; }
+    static bool isAnyOpen(const core::SshProfile& p);      // another page is connected there right now
     bool busy() const { return m_pending > 0; }
     const core::SshProfile& profile() const { return m_profile; }
     void setProfile(const core::SshProfile& p) { m_profile = p; }   // another name or media folder: the same connection

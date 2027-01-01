@@ -370,7 +370,7 @@ std::optional<NewPassword> newPassword(QWidget* parent, bool another)
     QLabel* again = d.row(f, q("Repeat"), two);
     auto* keep = new QCheckBox(q("Keep It in %1").arg(secrets::where()));
     keep->setChecked(false);
-    keep->setToolTip(q("Without this, Packrat asks for it again after its next start, and backups made by themselves leave this part out until then."));
+    keep->setToolTip(q("Without this, Packrat asks for it again after its next start, and backups made automatically leave this part out until then."));
     d.body()->addWidget(keep);
     d.say(q("Without this, it has to be set again after the next start, before this part goes in."), true);
     const auto check = [&] {
@@ -569,7 +569,7 @@ void FilesDialog::fill()
         i->setData(Qt::UserRole + 1, e.isDir);
         if (e.isDir) continue;
         const bool itself = m_itself.contains(path), added = m_paths.contains(path);
-        const QString no = itself ? q("It goes in by itself.") : e.broken ? q("It points to a file that isn't there.") : whyNot(e.name, e.size);
+        const QString no = itself ? q("It goes in automatically.") : e.broken ? q("It points to a file that isn't there.") : whyNot(e.name, e.size);
         Qt::ItemFlags flags = Qt::ItemIsSelectable | Qt::ItemIsUserCheckable;
         if (no.isEmpty() || added) flags |= Qt::ItemIsEnabled;
         i->setFlags(flags);

@@ -7,6 +7,7 @@
 #include "FilesChrome.h"
 #include "Jobs.h"
 #include "LimitCombo.h"
+#include "MenuHelp.h"
 #include "Net.h"
 #include "PathField.h"
 #include "Notice.h"
@@ -16,9 +17,11 @@
 #include "core/Folders.h"
 #include "core/JobBook.h"
 #include "core/Library.h"
+#include "core/MediaFolders.h"
 #include "core/Naming.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
@@ -34,7 +37,10 @@
 #include <QMessageBox>
 #include <QPointer>
 #include <QPushButton>
-#include <QTabWidget>
+#include <QListWidget>
+#include <QPainter>
+#include <QStackedWidget>
+#include <QStyledItemDelegate>
 #include <QTableWidget>
 #include <QToolButton>
 #include <QTreeWidget>
@@ -139,6 +145,38 @@ QComboBox* choice(const QList<QPair<QString, QString>>& items, const QString& cu
     return c;
 }
 
+constexpr int kPageRole = Qt::UserRole + 1, kUnderRole = Qt::UserRole + 2;
+
+// A cell with a muted second line: a server's name, and its address under it.
+class TwoLineDelegate : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    void paint(QPainter* p, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        const QString under = index.data(kUnderRole).toString();
+        if (under.isEmpty()) return QStyledItemDelegate::paint(p, option, index);
+        QStyleOptionViewItem o = option;
+        initStyleOption(&o, index);
+        const QString name = std::exchange(o.text, QString());
+        const QStyle* s = o.widget ? o.widget->style() : QApplication::style();
+        s->drawControl(QStyle::CE_ItemViewItem, &o, p, o.widget);
+        QFont little = o.font;
+        little.setPointSizeF(little.pointSizeF() * 0.9);
+        const QFontMetrics big(o.font), low(little);
+        const QRect in = o.rect.adjusted(10, 0, -8, 0);
+        const int top = in.top() + (in.height() - big.height() - low.height() - 1) / 2;
+        const bool on = o.state & QStyle::State_Selected;
+        p->save();
+        p->setFont(o.font);
+        p->setPen(o.palette.color(on ? QPalette::HighlightedText : QPalette::Text));
+        p->drawText(QRect(in.left(), top, in.width(), big.height()), Qt::AlignLeft | Qt::AlignVCenter, big.elidedText(name, Qt::ElideRight, in.width()));
+        p->setFont(little);
+        if (!on) p->setPen(o.palette.color(QPalette::PlaceholderText));
+        p->drawText(QRect(in.left(), top + big.height() + 1, in.width(), low.height()), Qt::AlignLeft | Qt::AlignVCenter, low.elidedText(under, Qt::ElideMiddle, in.width()));
+        p->restore();
+    }
+};
+
 }  // namespace
 
 const QList<QPair<QString, QString>>& qualityChoices()
@@ -184,24 +222,45 @@ SettingsDialog::SettingsDialog(Settings& s, bool sample, std::function<void()> o
     if (!m_sample) m_key = m_keyAtStart = secrets::load();
     setWindowTitle(QStringLiteral("Settings"));
     auto* lay = new QVBoxLayout(this);
-    m_tabs = new QTabWidget;
-    m_tabs->addTab(libraryPage(), QStringLiteral("Library"));
-    m_tabs->addTab(newChannelsPage(), QStringLiteral("New Channels"));
-    m_tabs->addTab(downloadsPage(), QStringLiteral("Downloads"));
-    m_tabs->addTab(playingPage(), QStringLiteral("Playing"));
-    m_tabs->addTab(jellyfinPage(), QStringLiteral("Jellyfin Server"));
-    m_tabs->addTab(signInPage(), QStringLiteral("YouTube Sign-In"));
-    m_tabs->addTab(toolsPage(), QStringLiteral("Download Tools"));
-    m_tabs->addTab(notificationsPage(), QStringLiteral("Notifications"));
-    m_tabs->addTab(shortcutsPage(), QStringLiteral("Keyboard Shortcuts"));
-    lay->addWidget(m_tabs, 1);
-    connect(m_tabs, &QTabWidget::currentChanged, this, [this] { m_message->hide(); });
+    m_list = new QListWidget;
+    m_list->setObjectName(QStringLiteral("settingsPages"));
+    m_list->setAccessibleName(QStringLiteral("Settings Pages"));
+    m_list->setFixedWidth(190);
+    m_list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_pages = new QStackedWidget;
+    for (QWidget* w : {serversPage(), folderPage(), newChannelsPage(), downloadsPage(), signInPage(), toolsPage(), jellyfinPage(), playingPage(), notificationsPage(), shortcutsPage()})
+        m_pages->addWidget(w);
+    for (int i = 0; i < PageCount; ++i) {
+        const auto add = [this](const QString& text, int page) {
+            auto* it = new QListWidgetItem(text, m_list);
+            it->setData(kPageRole, page);
+            it->setSizeHint(QSize(0, qMax(30, fontMetrics().height() + 12)));
+        };
+        if (i == FolderPage) add(QStringLiteral("YouTube"), -1);                 // it opens its first part
+        add((isYouTubes(Page(i)) ? QStringLiteral("      ") : QString()) + pageName(Page(i)), i);
+    }
+    auto* both = new QHBoxLayout;
+    both->setSpacing(18);
+    both->addWidget(m_list);
+    both->addWidget(m_pages, 1);
+    lay->addLayout(both, 1);
+    connect(m_list, &QListWidget::currentRowChanged, this, [this, was = 0](int row) mutable {
+        if (row < 0) return;
+        int page = m_list->item(row)->data(kPageRole).toInt();
+        if (page < 0) {                                                          // from below with the keys: on to the one above
+            const bool up = was == row + 1 && QApplication::mouseButtons() == Qt::NoButton;
+            return m_list->setCurrentRow(up ? row - 1 : row + 1);
+        }
+        was = row;
+        m_pages->setCurrentIndex(page);
+        if (m_message) m_message->hide();
+    });
     // Reset to Defaults… at the left, OK and Cancel at the right. What Reset does, Cancel undoes too.
     auto* bottom = new QHBoxLayout;
     auto* reset = new QPushButton(QStringLiteral("Reset to Defaults…"));
     reset->setObjectName(QStringLiteral("resetDefaults"));
     reset->setToolTip(QStringLiteral("Every option in this window goes back to its default, keyboard shortcuts included. The "
-                                     "library folder, a saved Jellyfin key and the download tools stay."));
+                                     "servers, the folder on this PC, a saved Jellyfin key and the download tools stay."));
     connect(reset, &QPushButton::clicked, this, [this] { resetToDefaults(true); });
     bottom->addWidget(reset);
     // Between the buttons, so that nothing moves when there is something to say.
@@ -215,16 +274,29 @@ SettingsDialog::SettingsDialog(Settings& s, bool sample, std::function<void()> o
     bottom->addLayout(say, 1);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     buttons->button(QDialogButtonBox::Cancel)->setToolTip(
-        QStringLiteral("Puts back the settings as they were when this window opened. A saved Jellyfin key and downloaded "
-                       "tools stay."));
+        QStringLiteral("Puts back the settings as they were when this window opened. Changes to the servers, a saved Jellyfin "
+                       "key and downloaded tools stay."));
     connect(buttons, &QDialogButtonBox::accepted, this, &SettingsDialog::accept);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     bottom->addWidget(buttons);
     lay->addLayout(bottom);
-    resize(1050, 560);   // the nine pages' names in one row
+    resize(880, 580);
+    showPage(ServersPage);
 }
 
-void SettingsDialog::showPage(Page p) { m_tabs->setCurrentIndex(int(p)); }
+QString SettingsDialog::pageName(Page p)
+{
+    static const char* const names[] = {"Servers", "Folder on This PC", "New Channels", "Downloads", "Sign-In", "Download Tools", "Jellyfin", "Playback", "Notifications", "Keyboard Shortcuts"};
+    return p >= 0 && p < PageCount ? QString::fromLatin1(names[p]) : QString();
+}
+
+SettingsDialog::Page SettingsDialog::page() const { return Page(m_pages->currentIndex()); }
+
+void SettingsDialog::showPage(Page p)
+{
+    for (int i = 0; i < m_list->count(); ++i)
+        if (m_list->item(i)->data(kPageRole).toInt() == int(p)) m_list->setCurrentRow(i);
+}
 
 // The controls that hold an option: those with a label beside them (Rows) and the boxes to tick.
 static QList<QPair<QString, QWidget*>> optionsOn(const QWidget* page)
@@ -240,7 +312,7 @@ static QList<QPair<QString, QWidget*>> optionsOn(const QWidget* page)
 
 void SettingsDialog::showOption(const QString& name)
 {
-    for (const auto& [n, w] : optionsOn(m_tabs->currentWidget())) {
+    for (const auto& [n, w] : optionsOn(m_pages->currentWidget())) {
         if (n != name) continue;
         QWidget* field = w->focusPolicy() != Qt::NoFocus ? w : w->findChild<QLineEdit*>();
         if (field) field->setFocus(Qt::TabFocusReason);
@@ -254,10 +326,10 @@ QList<SettingsDialog::Option> SettingsDialog::options(const Settings& s)
     Settings copy = s;
     const SettingsDialog d(copy, true, {}, nullptr, nullptr);
     QList<Option> l;
-    for (int i = 0; i < d.m_tabs->count(); ++i) {
-        const QString page = d.m_tabs->tabText(i);
+    for (int i = 0; i < PageCount; ++i) {
+        const QString page = (isYouTubes(Page(i)) ? QStringLiteral("YouTube, ") : QString()) + pageName(Page(i));
         l << Option{i, page, {}, {}};
-        for (const auto& [name, w] : optionsOn(d.m_tabs->widget(i))) {
+        for (const auto& [name, w] : optionsOn(d.m_pages->widget(i))) {
             QString value;
             if (const auto* c = qobject_cast<QComboBox*>(w)) value = c->currentText();
             else if (const auto* b = qobject_cast<QCheckBox*>(w)) value = b->isChecked() ? QStringLiteral("On") : QStringLiteral("Off");
@@ -277,11 +349,11 @@ void SettingsDialog::accept()
         QString problem;
     };
     const QString folder = m_folder->text().trimmed();
-    for (const Check& c : {Check{LibraryPage, m_folder, folder.isEmpty() ? QString() : core::folderProblem(folder)},
+    for (const Check& c : {Check{FolderPage, m_folder, folder.isEmpty() ? QString() : core::folderProblem(folder)},
                            Check{JellyfinPage, m_address, addressProblem(m_address->text())}}) {
         markBad(c.field, !c.problem.isEmpty());
         if (c.problem.isEmpty()) continue;
-        m_tabs->setCurrentIndex(int(c.page));
+        showPage(c.page);
         showMessage(c.problem, true);
         c.field->setFocus();
         c.field->selectAll();
@@ -307,7 +379,7 @@ void SettingsDialog::resetToDefaults(bool ask)
     if (ask) {
         QMessageBox box(QMessageBox::Question, QStringLiteral("Reset to Defaults"),
                         QStringLiteral("Put every option in this window back to its default?"), QMessageBox::NoButton, this);
-        box.setInformativeText(QStringLiteral("Keyboard shortcuts too. The library folder, the channels and their own options, "
+        box.setInformativeText(QStringLiteral("Keyboard shortcuts too. The servers, the folder on this PC, the channels and their own options, "
                                               "a saved Jellyfin key and the download tools stay as they are. Cancel in this "
                                               "window still puts everything back."));
         QPushButton* go = box.addButton(QStringLiteral("Reset to Defaults"), QMessageBox::AcceptRole);
@@ -325,26 +397,24 @@ void SettingsDialog::resetToDefaults(bool ask)
 
 void SettingsDialog::rebuildPages()
 {
-    const int at = m_tabs->currentIndex();
-    const QSignalBlocker block(m_tabs);
+    const int at = m_pages->currentIndex();
     using Builder = QWidget* (SettingsDialog::*)();
-    const QList<QPair<int, Builder>> builders = {{LibraryPage, &SettingsDialog::libraryPage}, {NewChannelsPage, &SettingsDialog::newChannelsPage},
+    const QList<QPair<int, Builder>> builders = {{FolderPage, &SettingsDialog::folderPage}, {NewChannelsPage, &SettingsDialog::newChannelsPage},
                                                  {DownloadsPage, &SettingsDialog::downloadsPage}, {PlayingPage, &SettingsDialog::playingPage},
                                                  {JellyfinPage, &SettingsDialog::jellyfinPage}, {SignInPage, &SettingsDialog::signInPage},
                                                  {NotificationsPage, &SettingsDialog::notificationsPage}};
     for (const auto& [i, builder] : builders) {
-        QWidget* old = m_tabs->widget(i);
-        const QString title = m_tabs->tabText(i);
-        m_tabs->removeTab(i);
+        QWidget* old = m_pages->widget(i);
+        m_pages->removeWidget(old);
         delete old;
-        m_tabs->insertTab(i, (this->*builder)(), title);
+        m_pages->insertWidget(i, (this->*builder)());
     }
     if (m_autoUpdate) {
         const QSignalBlocker b(m_autoUpdate);
         m_autoUpdate->setChecked(m_s.autoUpdateTools);
     }
     fillShortcuts();
-    m_tabs->setCurrentIndex(at);
+    m_pages->setCurrentIndex(at);
 }
 
 void SettingsDialog::showMessage(const QString& text, bool problem)
@@ -363,19 +433,147 @@ void SettingsDialog::changed()
     if (m_changed) m_changed();
 }
 
-QWidget* SettingsDialog::libraryPage()
+// ---------------------------------------------------------------------------------------------------------------
+// The servers
+
+void SettingsDialog::setServerWork(const ServerWork& w)
+{
+    m_work = w;
+    updateServerButtons();
+}
+
+QWidget* SettingsDialog::serversPage()
 {
     auto* page = new QWidget;
     auto* v = new QVBoxLayout(page);
     v->setSpacing(10);
-    v->addWidget(heading(QStringLiteral("LIBRARY FOLDER")));
-    v->addWidget(note(QStringLiteral("The folder Jellyfin reads, for example a YouTube folder on the media drive. Each "
-                                     "channel gets a folder of its own inside it. New channels start with this folder; "
-                                     "each channel's own folder can be changed in its Channel Settings.")));
+    v->addWidget(heading(QStringLiteral("SERVERS")));
+    v->addWidget(note(QStringLiteral("The machines with your films, shows and music. Packrat's pages start with the one in use. What is changed here "
+                                     "is kept at once, and Cancel doesn't undo it.")));
+    m_servers = new QTableWidget(0, 3);
+    m_servers->setObjectName(QStringLiteral("servers"));
+    m_servers->setAccessibleName(QStringLiteral("Servers"));
+    m_servers->setHorizontalHeaderLabels({QStringLiteral("Name"), QStringLiteral("Media Folders"), QStringLiteral("Status")});
+    m_servers->setItemDelegateForColumn(0, new TwoLineDelegate(m_servers));
+    m_servers->verticalHeader()->hide();
+    m_servers->verticalHeader()->setDefaultSectionSize(qMax(46, 2 * fontMetrics().height() + 12));
+    m_servers->setShowGrid(false);
+    m_servers->setWordWrap(false);
+    m_servers->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_servers->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_servers->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_servers->setTabKeyNavigation(false);
+    m_servers->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_servers->horizontalHeader()->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    m_servers->horizontalHeader()->setHighlightSections(false);
+    m_servers->horizontalHeader()->setSectionsClickable(false);
+    m_servers->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+    m_servers->setColumnWidth(1, 120);
+    m_servers->setColumnWidth(2, 150);
+    v->addWidget(m_servers, 1);
+    m_addServer = new QPushButton(QStringLiteral("Add…"));
+    m_editServer = new QPushButton(QStringLiteral("Edit…"));
+    m_removeServer = new QPushButton(QStringLiteral("Remove…"));
+    m_useServer = new QPushButton(QStringLiteral("Use This Server"));
+    for (QPushButton* b : {m_addServer, m_editServer, m_removeServer, m_useServer}) b->setAutoDefault(false);
+    v->addWidget(row({m_addServer, m_editServer, m_removeServer, m_useServer}));
+    connect(m_servers, &QTableWidget::itemSelectionChanged, this, &SettingsDialog::updateServerButtons);
+    const auto edit = [this] {
+        const QString name = chosenServer();
+        if (name.isEmpty() || !m_work.edit) return;
+        const int at = m_servers->currentRow();
+        m_work.edit(name, this);
+        fillServers();
+        m_servers->selectRow(at);                                                // (it may have another name now)
+    };
+    connect(m_editServer, &QPushButton::clicked, this, edit);
+    connect(m_servers, &QTableWidget::cellDoubleClicked, this, edit);
+    connect(m_addServer, &QPushButton::clicked, this, [this] {
+        const qsizetype before = m_s.servers.size();
+        m_work.add(this);
+        fillServers();
+        if (m_s.servers.size() > before) m_servers->selectRow(m_servers->rowCount() - 1);
+    });
+    connect(m_removeServer, &QPushButton::clicked, this, [this] {
+        m_work.remove(chosenServer(), this);
+        fillServers();
+    });
+    connect(m_useServer, &QPushButton::clicked, this, [this] {
+        m_work.use(chosenServer());
+        fillServers();
+    });
+    fillServers();
+    return page;
+}
+
+QString SettingsDialog::chosenServer() const
+{
+    return m_servers->selectedItems().isEmpty() || m_s.servers.isEmpty() ? QString() : m_s.servers.value(m_servers->currentRow()).name;
+}
+
+void SettingsDialog::fillServers()
+{
+    const QString was = chosenServer().isEmpty() ? m_s.currentServer : chosenServer();
+    {
+        const QSignalBlocker quiet(m_servers);
+        m_servers->clearSpans();
+        m_servers->clearContents();
+        m_servers->setRowCount(int(qMax(qsizetype(1), m_s.servers.size())));
+        m_servers->setSelectionMode(m_s.servers.isEmpty() ? QAbstractItemView::NoSelection : QAbstractItemView::SingleSelection);
+        if (m_s.servers.isEmpty()) {
+            auto* none = new QTableWidgetItem(QStringLiteral("No server yet."));
+            none->setForeground(palette().color(QPalette::PlaceholderText));
+            m_servers->setItem(0, 0, none);
+            m_servers->setSpan(0, 0, 1, 3);
+        }
+        for (int i = 0; i < m_s.servers.size(); ++i) {
+            const core::SshProfile& p = m_s.servers.at(i);
+            auto* name = new QTableWidgetItem(p.name);
+            name->setData(kUnderRole, p.address());
+            name->setToolTip(QStringLiteral("%1\n%2@%3").arg(p.name, p.user, p.address()));
+            auto* media = new QTableWidgetItem(p.media().isEmpty() ? QStringLiteral("None") : QString::number(p.media().size()));
+            QStringList each;
+            for (const core::MediaFolder& m : p.media()) each << QStringLiteral("%1: %2").arg(core::mediafolders::holdsText(m.holds), m.path);
+            media->setToolTip(each.isEmpty() ? QStringLiteral("Edit… adds the folders with your films and shows.") : each.join(QLatin1Char('\n')));
+            QStringList state;
+            if (p.name == m_s.currentServer) state << QStringLiteral("In Use");
+            if (p.readOnly) state << QStringLiteral("Read Only");
+            m_servers->setItem(i, 0, name);
+            m_servers->setItem(i, 1, media);
+            m_servers->setItem(i, 2, new QTableWidgetItem(state.join(QStringLiteral(", "))));
+            if (p.name == was) m_servers->selectRow(i);
+        }
+    }
+    updateServerButtons();
+}
+
+void SettingsDialog::updateServerButtons()
+{
+    const QString name = chosenServer();
+    const QString none = !m_work.edit ? QStringLiteral("Servers are managed in the main window's Settings window.") : m_s.servers.isEmpty() ? QStringLiteral("There is no server yet.")
+                         : name.isEmpty() ? QStringLiteral("Choose a server in the list first.") : QString();
+    menus::setAvailable(m_addServer, bool(m_work.add), none);
+    menus::setAvailable(m_editServer, none.isEmpty(), none);
+    menus::setAvailable(m_removeServer, none.isEmpty(), none);
+    const QString use = !none.isEmpty() ? none : name == m_s.currentServer ? QStringLiteral("It is in use already.") : QString();
+    menus::setAvailable(m_useServer, use.isEmpty(), use);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// YouTube
+
+QWidget* SettingsDialog::folderPage()
+{
+    auto* page = new QWidget;
+    auto* v = new QVBoxLayout(page);
+    v->setSpacing(10);
+    v->addWidget(heading(QStringLiteral("FOLDER ON THIS PC")));
+    v->addWidget(note(QStringLiteral("YouTube downloads go to this folder on this PC; it isn't a folder on the server. Each new channel "
+                                     "gets a folder of its own inside it, and its Channel Settings can choose another place.")));
     auto* folder = new PathField(QDir::toNativeSeparators(m_s.defaults.folder));
     m_folder = folder;
-    folder->setProperty("option", QStringLiteral("Library Folder"));
-    folder->setPlaceholderText(QStringLiteral("Choose the Library Folder"));
+    folder->setProperty("option", QStringLiteral("Folder on This PC"));
+    folder->setPlaceholderText(QStringLiteral("Choose a Folder"));
     auto* browse = new QPushButton(QStringLiteral("Choose…"));
     auto* fr = new QHBoxLayout;
     fr->addWidget(folder, 1);
@@ -388,7 +586,7 @@ QWidget* SettingsDialog::libraryPage()
         changed();
     });
     connect(browse, &QPushButton::clicked, this, [this, folder] {
-        const QString f = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose the Library Folder"), folder->text(),
+        const QString f = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose a Folder on This PC"), folder->text(),
                                                             filedialogs::options(QFileDialog::ShowDirsOnly));
         if (!f.isEmpty()) folder->setText(QDir::toNativeSeparators(f));
     });
@@ -475,7 +673,7 @@ QWidget* SettingsDialog::newChannelsPage()
          QStringLiteral("Sponsor segments as marked by SponsorBlock's community: kept, marked as chapters, or cut out."));
     bind(QStringLiteral("When Added, Choose"),
          {{QStringLiteral("all"), QStringLiteral("All Videos")}, {QStringLiteral("newest10"), QStringLiteral("Newest 10 Videos")},
-          {QStringLiteral("newest50"), QStringLiteral("Newest 50 Videos")}, {QStringLiteral("none"), QStringLiteral("None (Choose by Hand)")}},
+          {QStringLiteral("newest50"), QStringLiteral("Newest 50 Videos")}, {QStringLiteral("none"), QStringLiteral("None (Choose Manually)")}},
          m_s.startWith, QStringLiteral("Which of a newly added channel's videos are ticked to start with."));
     v->addLayout(form);
 
@@ -541,7 +739,7 @@ QWidget* SettingsDialog::downloadsPage()
     v->addWidget(heading(QStringLiteral("CHECKING FOR NEW VIDEOS")));
     form = new Rows;
     bind(QStringLiteral("Check for New Videos"), numbers({0, 1, 3, 6, 12, 24, 72, 168}, m_s.autoCheck ? m_s.autoCheckHours : 0, [](int h) {
-             if (h == 0) return QStringLiteral("By Hand Only");
+             if (h == 0) return QStringLiteral("Manually Only");
              if (h == 168) return QStringLiteral("Every Week");
              if (h % 24 == 0) return h == 24 ? QStringLiteral("Every Day") : QStringLiteral("Every %1 Days").arg(h / 24);
              return h == 1 ? QStringLiteral("Every Hour") : QStringLiteral("Every %1 Hours").arg(h);
@@ -614,7 +812,7 @@ QWidget* SettingsDialog::jellyfinPage()
     auto* page = new QWidget;
     auto* v = new QVBoxLayout(page);
     v->setSpacing(10);
-    v->addWidget(heading(QStringLiteral("JELLYFIN SERVER")));
+    v->addWidget(heading(QStringLiteral("JELLYFIN")));
     v->addWidget(note(QStringLiteral("Optional. Jellyfin is asked to look at the library right after downloads, so new videos show up at once "
                                      "instead of at its next scan. If you are signed in on the Jellyfin page, that is enough. Otherwise it "
                                      "needs the server's address and an API key.")));
@@ -679,6 +877,7 @@ QWidget* SettingsDialog::jellyfinPage()
             result->setProperty("tone", QStringLiteral("err"));
             result->setText(QStringLiteral("Paste an API key first."));
             result->style()->polish(result);
+            showOption(QStringLiteral("API Key"));
             return;
         }
         test->setEnabled(false);
@@ -835,7 +1034,7 @@ QWidget* SettingsDialog::notificationsPage()
          {always, {QStringLiteral("1"), QStringLiteral("Only After 1 Minute or More")}, {QStringLiteral("5"), QStringLiteral("Only After 5 Minutes or More")},
           {QStringLiteral("30"), QStringLiteral("Only After 30 Minutes or More")}, never},
          m_s.tellDone, QStringLiteral("How long a job has to take before its end is told. Told only while Packrat isn't the window in front."));
-    bind(QStringLiteral("Files That Need a Look"), "tellLook", {always, never}, m_s.tellLook, QStringLiteral("Files that came into Staging and that Packrat can't name by itself. Told only while Packrat isn't the window in front."));
+    bind(QStringLiteral("Files That Need a Look"), "tellLook", {always, never}, m_s.tellLook, QStringLiteral("Files that came into Staging and that Packrat can't name automatically. Told only while Packrat isn't the window in front."));
     QList<QPair<QString, QString>> hours{{QString(), QStringLiteral("None")}};
     QStringList usual{QStringLiteral("20-8"), QStringLiteral("21-8"), QStringLiteral("22-7"), QStringLiteral("23-7"), QStringLiteral("0-8")};
     if (!m_s.quietHours.isEmpty() && !usual.contains(m_s.quietHours)) usual << m_s.quietHours;
@@ -849,7 +1048,7 @@ QWidget* SettingsDialog::notificationsPage()
     watch->setObjectName(QStringLiteral("healthOn"));
     watch->setChecked(m_s.healthOn);
     v->addWidget(watch);
-    auto* watched = note(QStringLiteral("Every 2 minutes Packrat asks your servers how they are, and only reads. Which servers, which rules and what is told: Overview > Health and Alerts. Off: it doesn't connect to a server by itself for this."));
+    auto* watched = note(QStringLiteral("Every 2 minutes Packrat asks your servers how they are, and only reads. Which servers, which rules and what is told: Overview > Health and Alerts. Off: it doesn't connect to a server automatically for this."));
     watched->setContentsMargins(24, 0, 0, 0);
     watched->setMaximumWidth(640);
     v->addWidget(watched);

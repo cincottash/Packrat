@@ -1,4 +1,4 @@
-// The user's own VPNs (VPN page > My VPNs): WireGuard and OpenVPN files added there, and the VPNs that are set up in
+// The user's own VPNs (VPN page > Custom VPNs): WireGuard and OpenVPN files added there, and the VPNs that are set up in
 // Windows or in Linux' NetworkManager. The connecting is done by their own free programs: WireGuard for Windows, OpenVPN,
 // Windows' rasdial, or nmcli. The files stay where they are; the app keeps only their names and places.
 #pragma once

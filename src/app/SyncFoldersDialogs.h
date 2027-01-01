@@ -7,11 +7,13 @@
 #include "TailscaleDialogs.h"
 #include "core/Ssh.h"
 
+#include <QAbstractButton>
 #include <QDialog>
 #include <functional>
 
 class ElideLabel;
 class PathBar;
+class QCheckBox;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -48,12 +50,32 @@ private:
     bool m_connected = false;
 };
 
+// One of several choices, as a panel: its name, and under it what it means. Side by side in one parent only one is on.
+class ChoicePanel : public QAbstractButton {
+    Q_OBJECT
+public:
+    ChoicePanel(const QString& title, const QString& about, QWidget* parent = nullptr);
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int w) const override;
+    QSize sizeHint() const override { return {480, heightForWidth(qMax(width(), 480))}; }
+
+protected:
+    void paintEvent(QPaintEvent*) override;
+    void enterEvent(QEnterEvent*) override { update(); }
+    void leaveEvent(QEvent*) override { update(); }
+
+private:
+    QFont bold() const;
+    const QString m_about;
+};
+
 class PairDialog : public AskDialog {
     Q_OBJECT
 public:
     // from: the pair to change; without an id, a new one.
     PairDialog(SyncFolders* tab, const SyncPair& from, QWidget* parent);
     SyncPair pair() const;
+    syncpair::How how() const;
 
 signals:
     void done(const SyncPair& p);
@@ -63,7 +85,9 @@ private:
     SyncFolders* m_tab;
     SyncPair m_from;
     QLineEdit *m_name, *m_pc, *m_folder;
-    QComboBox *m_server, *m_direction;
+    QComboBox* m_server;
+    QList<ChoicePanel*> m_hows;         // in the order of syncpair::hows()
+    QCheckBox* m_trash;
     QPushButton* m_choose;
     QLabel *m_nameLine, *m_pcLine, *m_folderLine;
     bool m_named = false;               // the name was typed, so it doesn't follow the folder

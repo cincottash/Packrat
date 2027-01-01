@@ -78,6 +78,7 @@ struct Input {
     QString readOnly;                             // why nothing may be changed there; empty: it may
     QList<check::Finding> findings;               // of the last check, without what is ignored
     QList<check::FilmFiles> films;
+    QList<check::File> copies;                    // of films that are there more than once, as the check saw them
     QStringList folders;                          // the libraries and download folders that were looked through
     QString home;                                 // of the user signed in on the server
     QList<Use> uses;
@@ -86,6 +87,10 @@ struct Input {
     QString drive;                                // only what is on this one (where it is mounted); empty: all
 };
 QString whyNever(const QString& path, const QStringList& folders, const QString& home);   // why it is never offered; empty: it may be
+// The list of a check after some files were put back: what it had said of them stands in it again. before: its findings as
+// they were before files went, away: those that are still gone, back: those that came back.
+QStringList pathsOf(const check::Finding& f);
+QList<check::Finding> listedAgain(QList<check::Finding> now, const QList<check::Finding>& before, const QSet<QString>& away, const QStringList& back);
 QStringList toLookAt(const Input& in);            // everything that could be offered, for nowCommand()
 struct Found {
     QList<Offer> offers;                          // each kind's together, the largest first

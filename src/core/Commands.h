@@ -41,7 +41,7 @@ struct Store {
 
     QJsonObject toJson() const;
     // Nothing kept yet (an empty object): the ones the app comes with. media: the server's media folder.
-    static Store fromJson(const QJsonObject& o, const QString& media = {});
+    static Store fromJson(const QJsonObject& o, const QStringList& media = {});
     Command* find(const QString& id);
     const Command* find(const QString& id) const;
     QList<Command> in(const QString& folder) const;
@@ -54,9 +54,9 @@ struct Store {
 };
 
 QString newId();
-QList<Command> starters(const QString& media);
+QList<Command> starters(const QStringList& media);      // media: the server's media folders
 int missingStarters(const Store& s);
-void bringBack(Store* s, const QString& media);   // the app's own that were removed; the others stay as they are
+void bringBack(Store* s, const QStringList& media);   // the app's own that were removed; the others stay as they are
 
 // ---- What a line is ----
 

@@ -64,7 +64,7 @@ QString daysText(int days)
 QString label(const Plan& p)
 {
     switch (p.how) {
-    case Plan::Hand: return QStringLiteral("By Hand");
+    case Plan::Hand: return QStringLiteral("Manually");
     case Plan::Day: return QStringLiteral("Every Day at %1").arg(clock(p.at));
     case Plan::Week: return QStringLiteral("%1 at %2").arg(daysText(p.days), clock(p.at));
     case Plan::Hours: return p.hours == 1 ? QStringLiteral("Every Hour") : QStringLiteral("Every %1 Hours").arg(p.hours);

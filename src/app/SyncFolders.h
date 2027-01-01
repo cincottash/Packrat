@@ -1,4 +1,4 @@
-// Sync Folders, the Transfer page's second tab: pairs of a folder on this PC and one on a server that are kept the same.
+// Sync Folders, the Transfer page's second tab: pairs of a folder on this PC and one on a server, and which files go where.
 // A card for each pair with its folders and rules; Compare… lists what differs and runs what is chosen there; a pair can
 // also run by itself while Packrat is open, and then stops and asks here when more than a little would go to the Trash.
 #pragma once
@@ -49,6 +49,7 @@ public:
     void serversChanged();
     void addPair();                         // Add Pair…
     void editPair(const QString& id);
+    fixes::Place placeFor(const SyncPair& p) const;   // where its problem is put right: the pair's window; Nowhere: it has none
     void removePair(const QString& id);     // asks; both folders stay as they are
     void store(const SyncPair& p);          // a new pair, or one with other folders
     void compare(const QStringList& ids);   // the Compare window for these pairs

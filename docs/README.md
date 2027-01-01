@@ -13,15 +13,15 @@ first screen.
 | Page | What's in it |
 |---|---|
 | **[Getting started](getting-started.md)** | The first start, the window, and the first download in four steps |
-| **[YouTube](youtube.md)** | Channels, what to include, naming, Shorts, deleted videos, new videos by themselves |
-| **[Staging and Transfer](staging-and-transfer.md)** | Jellyfin names for downloaded films and shows, sending them to the server, and folders kept the same on both sides |
+| **[YouTube](youtube.md)** | Channels, what to include, naming, Shorts, deleted videos, new videos automatically |
+| **[Staging and Transfer](staging-and-transfer.md)** | Jellyfin names for downloaded films and shows, sending them to the server, and folders whose new files are sent automatically |
 | **[Media Inspection](library-check.md)** | Finding wrong names, missing posters and episodes, doubles and left-over files |
 | **[Overview](overview.md)** | How your server is doing: a dashboard you put together yourself |
 | **[Health and Alerts](health.md)** | What needs attention: full or failing drives, stopped containers, a server that is gone |
 | **[Files and your server](server.md)** | Saved SSH servers, signing in with a key, the file manager, the console, saved commands and their schedules |
 | **[Storage Analyzer](space.md)** | The biggest folders and files of a server, by type and as a map |
 | **[Storage Cleanup](storage-cleanup.md)** | Half downloads, samples and second copies on a full drive, with an exact list before anything moves |
-| **[Task Scheduler](scheduler.md)** | The jobs a server runs by itself at set times: the next 24 hours, how they went, adding your own |
+| **[Task Scheduler](scheduler.md)** | The jobs a server runs automatically at set times: the next 24 hours, how they went, adding your own |
 | **[Server Config Backup](backup.md)** | The files that make a server what it is, copied to the PC, compared and put back |
 | **[Torrents](torrents.md)** | qBittorrent or the built-in engine, VPN only, searching torrent sites |
 | **[Automatic Downloads](automatic-downloads.md)** | Feeds and rules for new episodes and films, limits, a time for each YouTube channel |
@@ -31,7 +31,7 @@ first screen.
 | **[Jellyfin](jellyfin.md)** | Your films and shows, playing them, their posters and details, and the whole admin panel |
 | **[VPN](vpn.md)** | ExpressVPN, the free Windscribe, and your own WireGuard, OpenVPN and Windows VPNs |
 | **[Network](network.md)** | DuckDNS, Nginx Proxy Manager, and the server's two addresses |
-| **[On the Way to Jellyfin](on-the-way.md)** | From a finished download to a title in Jellyfin in four steps, each by hand or by itself |
+| **[On the Way to Jellyfin](on-the-way.md)** | From a finished download to a title in Jellyfin in four steps, each manually or automatically |
 | **[Jobs and notifications](jobs.md)** | Everything that runs in one list, what is told, running on with the window closed |
 | **[The window](window.md)** | Go to Anything, cards, panels, lists, shortcuts, themes |
 | **[Reference](reference.md)** | Command line, where things are kept, credits |

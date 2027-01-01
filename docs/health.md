@@ -50,7 +50,7 @@ second question before it answered the first.
 
 A rule that can't say anything is grey, and its line says why: no sensor on the server, no right to read its log.
 
-- A container you stop in Packrat isn't an alert. One that stops by itself is.
+- A container you stop in Packrat isn't an alert. One that stops on its own is.
 - Something that comes and goes doesn't fill the history: a rule has to be broken for its whole time, a drive has to fall a bit
   below its limit again, and what is back within half an hour goes on as the same line.
 - When this PC slept or has no network, nothing is said about the servers.
@@ -78,7 +78,7 @@ warning, so this is no replacement for a backup.
 
 `smartctl` needs the administrator. The **Drives** card has the commands to copy when something is missing: one that installs
 it, and one that allows your user name exactly this question for exactly these drives, as a file in `/etc/sudoers.d`. Packrat
-never runs them by itself. To take the right away again, run `sudo rm /etc/sudoers.d/packrat-drives` on the server.
+never runs them automatically. To take the right away again, run `sudo rm /etc/sudoers.d/packrat-drives` on the server.
 
 ## What is kept
 

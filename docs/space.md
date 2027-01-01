@@ -17,8 +17,11 @@ a block as large as the file is.
 A scan only reads: it's one `find` on the server, at the lowest priority, over the same SSH connection as everything else.
 Nothing has to be installed. A film library takes seconds, a drive with a million small files some minutes.
 
-A scan never starts by itself. The last one is kept in the [app data folder](reference.md#the-app-data-folder) and shown with
+A scan never starts automatically. The last one is kept in the [app data folder](reference.md#the-app-data-folder) and shown with
 its age, also after a restart and while the server is off. If a scan is stopped or the connection breaks, the one before stays.
+
+The drop-down beside the server lists the whole server, each drive and each [media folder](server.md#media-folders).
+**Choose Folder…** scans any other folder.
 
 ## Tree View
 
@@ -47,7 +50,7 @@ and **Move to Trash…** moves it to the Trash of its drive. Packrat asks first,
 size, and **Undo** puts it back. The drive has the room once the Trash is emptied, on the [Files](server.md) page.
 
 What belongs to the server's system (`/etc`, `/usr`, `/var` and the like) can't be moved from here, nor a whole drive, your
-home folder or your media folder itself. On a server that's set to **Read Only** nothing can.
+home folder or one of your media folders itself. On a server that's set to **Read Only** nothing can.
 
 ## Good to know
 

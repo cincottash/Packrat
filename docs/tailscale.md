@@ -21,7 +21,7 @@ names and rules, the **Tailscale** page can do too, on the PC and on the phone.
 2. **On the PC and the phone**, install Tailscale from [tailscale.com/download](https://tailscale.com/download) or the
    phone's store, and sign in to the **same account**.
 3. **In Packrat**, give the server its Tailscale address: on the PC, right-click the machine on the Tailscale page and
-   choose **Use for Server**. The phone app finds it by itself once it has reached the server at home.
+   choose **Use for Server**. The phone app finds it automatically once it has reached the server at home.
 4. **Keep the server signed in.** A sign-in ends after 180 days, and the server is then out of reach until somebody signs
    in on it again. **Sign-In Never Ends** in the server's menu (on the phone: a switch) prevents that.
 
@@ -64,6 +64,7 @@ editing, Packrat doesn't write over them.
 | What you see | What helps |
 |---|---|
 | The phone can't reach the server away from home | Tailscale may be off on the phone: the Tailscale screen says so at the top and turns it on. Android runs one VPN at a time, so another VPN app switches Tailscale off. |
+| **Not Started** at the top of the page | Tailscale isn't running on this PC. **Start Tailscale** starts it in the background (only its icon beside the clock shows it) and connects. The same button is on the [Network](network.md) page, and where a server couldn't be reached because of it. Windows asks for permission only if Tailscale's service was stopped too. On Linux: `sudo systemctl start tailscaled`. |
 | The server is grey on the page | Its sign-in ended, or it is off. On the server: `sudo tailscale up`, and open the link. |
 | `tailscale up` asks to mention all non-default flags | It lists the options the server already has. Run the command it suggests, with all of them. |
 | "Tailscale doesn't take the key" | It ran out or was taken back. Make a new one and enter it with **Use Another Key…** in the key's menu. |

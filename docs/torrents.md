@@ -9,18 +9,26 @@
 Choose the **Engine**:
 
 - **qBittorrent Web UI:** in qBittorrent, open **Tools ▸ Options ▸ Web UI**, tick **Web User Interface**, set a user
-  name and password, and leave qBittorrent running. In Packrat, type the address (`http://localhost:8080` on the same
-  PC), the user name and the password, and press **Connect**. Works with qBittorrent 4 and 5.
+  name and password. In Packrat, type the address (`http://localhost:8080` on the same PC), the user name and the
+  password, and press **Connect**. Works with qBittorrent 4 and 5. When qBittorrent isn't running on this PC, the list
+  says so: **Start qBittorrent** starts it in the background and connects.
 - **Built-In Engine:** press **Start Engine**. Torrents download while the app runs and carry on where they stopped
   when it starts again. **Connection: Only Through the VPN** keeps them on the VPN's connection, links to `.torrent`
   files included; while the VPN is off nothing is sent.
 
-When qBittorrent doesn't connect, the line under the button says why:
+**In the background** means minimized (Windows): with qBittorrent's own option **Minimize qBittorrent to notification
+area** only its icon beside the clock is left, otherwise it has a button in the taskbar too. Its window comes up as ever
+when you click one of them, or start qBittorrent yourself. On Linux its window opens, because qBittorrent can't be told
+otherwise from outside.
+
+When qBittorrent doesn't connect, the list's place and the line under the button say why:
 
 | It says | What to do |
 |---|---|
 | **… refused the user name or password** | Type them again as set in qBittorrent's **Web UI** options. |
-| **… Web UI doesn't answer at this address** | Start qBittorrent, tick **Web User Interface**, and compare the port. |
+| **qBittorrent Isn't Started** | Click **Start qBittorrent**. |
+| **qBittorrent's Web UI Doesn't Answer** | qBittorrent runs. Tick **Web User Interface** there, and compare the port. |
+| **Couldn't Connect to qBittorrent** | It's on another computer: start it there, and switch its Web UI on. |
 | **… blocked this computer for a while** | Too many wrong passwords. Start qBittorrent again, then connect. |
 | **Another program answers at this address** | Give qBittorrent's Web UI another port, and use it in the address. |
 

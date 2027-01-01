@@ -58,7 +58,7 @@ WayRunner::WayRunner(Settings& s, StagingPage* page) : QObject(page), m_s(s), m_
     m_keepsOld = f.exists() && !f.open(QIODevice::ReadOnly);     // another program holds it: it isn't written over then
     if (m_keepsOld) {
         QTimer::singleShot(0, this, [this] {
-            m_page->log(QStringLiteral("On its way: the file way.json in the app data folder can't be read now, so every step is by hand until the next start."));
+            m_page->log(QStringLiteral("On its way: the file way.json in the app data folder can't be read now, so every step is manual until the next start."));
         });
     } else if (f.isOpen() && !m_book.fromJson(f.readAll())) {
         f.close();

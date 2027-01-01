@@ -1,6 +1,7 @@
 #include "CronJobs.h"
 
 #include "Commands.h"
+#include "MediaFolders.h"
 #include "Ssh.h"
 
 #include <QCryptographicHash>
@@ -449,7 +450,7 @@ QString shortWords(const Job& j)
     }
     if (time.isEmpty()) return title(words(w));
     QString day;
-    if (allDays && allWeek && allYear) day = often ? QString() : QStringLiteral("Daily");
+    if (allDays && allWeek && allYear) day = often ? QString() : QStringLiteral("Every Day");
     else if (allDays && allYear && weekdays.size() == 1) day = english().dayName(weekdays.at(0) ? weekdays.at(0) : 7) + QLatin1Char('s');
     else if (allDays && allYear && weekdays == QList<int>{1, 2, 3, 4, 5}) day = QStringLiteral("Monday to Friday");
     else if (allDays && allYear && weekdays == QList<int>{0, 6}) day = QStringLiteral("Weekends");
@@ -535,7 +536,7 @@ qint64 usually(const QList<Run>& runs)
 {
     QList<qint64> good, all;
     for (const Run& r : runs) {
-        if (r.now || r.left || r.cut || r.end < r.start) continue;
+        if (r.now || r.left || r.cut || r.stopped || r.end < r.start) continue;
         all << r.end - r.start;
         if (r.code == 0) good << r.end - r.start;
     }
@@ -809,9 +810,12 @@ QString startLineCommand(const QByteArray& table, const Job& j)
     const QString inner = QStringLiteral(
         ": @NAME@ @ID@ ;\n"                               // (seen in its command line: whose run it is)
         "b=$(date +%s); echo \"$b $$\" > \"$o/.now\"\n"
-        "{ { printf %s \"$t\" | env -i HOME=\"$h\" LOGNAME=\"$u\" USER=\"$u\" SHELL=\"$sh\" PATH=\"$p\"@MORE@ \"$sh\" -c \"$c\" 2>&1; echo $? > \"$o/.code\"; } | tail -c 16000 > \"$o/.text\"; }\n"
-        "{ echo \"$(date +%s) $(cat \"$o/.code\" 2>/dev/null || echo 255)\"; cat \"$o/.text\"; } > \"$o/.new\" && mv -f \"$o/.new\" \"$o/$b\"\n"
-        "rm -f \"$o/.now\" \"$o/.code\" \"$o/.text\"\n"
+        "k=; trap 'k=1' TERM; rm -f \"$o/.code\" \"$o/.stop\"\n"
+        "{ { printf %s \"$t\" | env -i HOME=\"$h\" LOGNAME=\"$u\" USER=\"$u\" SHELL=\"$sh\" PATH=\"$p\"@MORE@ \"$sh\" -c \"$c\" 2>&1; echo $? > \"$o/.code\"; } | (trap '' TERM; exec tail -c 16000 > \"$o/.text\"); }\n"
+        "r=$(cat \"$o/.code\" 2>/dev/null || echo 255)\n"
+        "if [ -n \"$k\" ] && [ \"$r\" != 0 ]; then r=cut; [ -e \"$o/.stop\" ] && r=stop; fi\n"
+        "{ echo \"$(date +%s) $r\"; cat \"$o/.text\"; } > \"$o/.new\" && mv -f \"$o/.new\" \"$o/$b\"\n"
+        "rm -f \"$o/.now\" \"$o/.code\" \"$o/.text\" \"$o/.stop\"\n"
         "ls \"$o\" | sort -rn | sed 1,10d | while read -r f; do rm -f \"$o/$f\"; done\n").replace(QLatin1String("@NAME@"), QLatin1String(kRunsLine)).replace(QLatin1String("@ID@"), j.id).replace(QLatin1String("@MORE@"), more);
     QString s = QStringLiteral("umask 077\no=$HOME/.local/share/packrat/results/@ID@\nmkdir -p \"$o\" || exit 73\n").replace(QLatin1String("@ID@"), j.id);
     s += QString::fromLatin1(kDetached);
@@ -831,7 +835,7 @@ QString placeCommand(const QString& id, const QString& file)
 QString dropCommand(const QString& id)
 {
     return script(QStringLiteral("d=$HOME/.local/share/packrat\nrm -f \"$d/commands/%1\"\no=$d/results/%1\n"
-                                 "[ ! -d \"$o\" ] || { rm -f \"$o\"/[0-9]* \"$o/.lock\" \"$o/.wait\" \"$o/.once\" \"$o/.now\" \"$o/.code\" \"$o/.text\" \"$o/.new\"; rmdir \"$o\" 2>/dev/null; }\nexit 0\n").arg(id));
+                                 "[ ! -d \"$o\" ] || { rm -f \"$o\"/[0-9]* \"$o/.lock\" \"$o/.wait\" \"$o/.once\" \"$o/.now\" \"$o/.code\" \"$o/.text\" \"$o/.stop\" \"$o/.new\"; rmdir \"$o\" 2>/dev/null; }\nexit 0\n").arg(id));
 }
 
 QString stopCommand(const QString& id)
@@ -847,6 +851,7 @@ QString stopCommand(const QString& id)
                                  "i=%1\n"
                                  "{ read -r b p < \"$HOME/.local/share/packrat/results/$i/.now\"; } 2>/dev/null || exit 0\n"
                                  "ours \"$p\" \"$i\" || exit 0\n"
+                                 ": > \"$HOME/.local/share/packrat/results/$i/.stop\"\n"   // (so the run says that it was stopped, and not cut off)
                                  "g=$(group \"$p\")\n"
                                  "if [ \"$g\" != \"$(group $$)\" ] && ours \"$g\" \"$i\"; then kill -s TERM -- \"-$g\" 2>/dev/null && exit 0; fi\n"
                                  "if [ -r /proc/$$/stat ]; then t=$(cat /proc/[0-9]*/stat 2>/dev/null | sed -n 's/^\\([0-9]*\\) (.*) [A-Za-z] \\([0-9]*\\) .*/\\1 \\2/p')\n"
@@ -867,7 +872,8 @@ QList<Example> examples(const QString& mediaFolder)
 {
     const QString media = mediaFolder.trimmed().isEmpty() ? QStringLiteral("/media/films") : mediaFolder.trimmed();
     const QString at = commands::quoted(media).isEmpty() ? shellQuote(media) : commands::quoted(media);
-    const QString photos = commands::quoted((media.endsWith(QLatin1Char('/')) ? media : media + QLatin1Char('/')) + QStringLiteral("Photos/"));
+    const QString around = mediafolders::guessHolds(media).isEmpty() ? media : parentRemote(media);      // (photos aren't in the folder of the films)
+    const QString photos = commands::quoted((around.endsWith(QLatin1Char('/')) ? around : around + QLatin1Char('/')) + QStringLiteral("Photos/"));
     return {
         {.name = QStringLiteral("Check Films for Damage"),
          .command = QStringLiteral("cd %1\nsha256sum --quiet -c films.sha256").arg(at),

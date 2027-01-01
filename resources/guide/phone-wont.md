@@ -7,7 +7,7 @@ for: pc, phone
 Turn on Tailscale on the phone. The Tailscale screen of the app says at the top whether it's on, and which other VPN is in its way. Android runs one at a time.
 phone: open: tailscale
 ## The Code Can't Be Scanned
-Make the window with the code bigger, or type the server in by hand: its address and your user name are all it needs.
+Make the window with the code bigger, or type the server in manually: its address and your user name are all it needs.
 phone: open: add-server
 ## The Password Is Refused
 It's the password of your user on the server, not Jellyfin's and not the phone's.

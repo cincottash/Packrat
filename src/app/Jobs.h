@@ -15,6 +15,7 @@
 // Nothing here starts, pauses or stops anything by itself: it only calls the page's functions, and none of a page that is gone.
 #pragma once
 
+#include "Fixes.h"
 #include "core/JobBook.h"
 
 #include <QHash>
@@ -47,7 +48,9 @@ public:
     void set(QObject* page, const Job& job);
     // How it ended. headline: what a notification says in bold ("Bonanza, Season 2 has arrived"); without one it is made of the title.
     void done(const QString& id, const QString& detail = {}, const QString& headline = {});
-    void failed(const QString& id, const QString& sentence, const QString& headline = {});
+    // One that can be put right somewhere (Fixes.h): its row and its notification open that place, the one given or the one the
+    // sentence has. Else they open the page, as ever.
+    void failed(const QString& id, const QString& sentence, const QString& headline = {}, const fixes::Place& place = {});
     void drop(const QString& id);              // stopped by the user, or not worth a word
     // All jobs whose id begins with group, as they are now: those of them that aren't in the list any more are dropped.
     void all(QObject* page, const QString& group, const QList<Job>& now);
@@ -65,6 +68,7 @@ public:
     bool can(qint64 number, Action a) const;
     void run(qint64 number, Action a);         // what the page gave for it; nothing if the page is gone
     QString stopTip(qint64 number) const;
+    fixes::Place placeOf(qint64 number) const;  // where a failed one is put right
     // Everything that runs and can be paused. What came of it, as a sentence: also what goes on because it can't be.
     QString pauseAll(bool onlyWhatGoesOn = false);
     QString resumeAll();
@@ -99,8 +103,10 @@ private:
     struct Hands {
         QPointer<QObject> page;
         Job job;                               // its functions
+        fixes::Place place;                    // given when it failed
     };
     const Hands* hands(const core::jobs::Job& j) const;
+    fixes::Place placeOf(const core::jobs::Job& j) const;
     void touch(bool ended = false);
     void end(const QString& id, State how, const QString& detail, const QString& headline);
     void tell(core::jobs::Kind kind, const core::jobs::Job& job, const QString& headline, Do show = {});

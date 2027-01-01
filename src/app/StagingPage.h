@@ -114,6 +114,7 @@ public:
     ~StagingPage() override;
 
     QString key() const override { return QStringLiteral("staging"); }
+    bool leadTo(const fixes::Place& p) override;              // (FixPlaces.cpp)
     QString title() const override { return QStringLiteral("Staging"); }
     void setPlayer(Player* p) override { m_player = p; }
     void play(const QString& path);                       // a video of the list: here, or in VLC (Settings > Playing)

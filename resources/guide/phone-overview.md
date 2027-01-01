@@ -9,7 +9,7 @@ for: phone
 - [Your server](#phone) is saved in the app. Nothing has to be installed on it.
 
 ## What Needs Attention
-A drive that is over 90% full, a container that stopped by itself, a service that failed, security updates that have waited for a week: each has a line of its own here, with the buttons that help.
+A drive that is over 90% full, a container that stopped on its own, a service that failed, security updates that have waited for a week: each has a line of its own here, with the buttons that help.
 open: overview
 - **Start** starts a container again, after a question. **Show Log** says why it stopped.
 - **Show in Files** opens the drive that is getting full.

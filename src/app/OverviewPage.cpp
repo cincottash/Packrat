@@ -1,5 +1,6 @@
 #include "OverviewPage.h"
 
+#include "CardSnap.h"
 #include "Alerts.h"
 #include "AppData.h"
 #include "ReadOnly.h"
@@ -10,6 +11,7 @@
 #include "Net.h"
 #include "Notice.h"
 #include "PathCombo.h"
+#include "ScrollArea.h"
 #include "ServerDialog.h"
 #include "SshConnection.h"
 #include "core/Format.h"
@@ -106,8 +108,7 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_stack->addWidget(m_health);
 
     auto* b = new QVBoxLayout(first);
-    b->setContentsMargins(12, 12, 12, 12);
-    b->setSpacing(10);
+    gaps::page(b);
 
     auto* top = new QFrame;
     top->setObjectName(QStringLiteral("card"));
@@ -144,7 +145,7 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     m_customize = new QPushButton(QStringLiteral("Customize"));
     m_customize->setToolTip(QStringLiteral("Choose which cards there are, and move and size them."));
     m_refresh = new QPushButton(QStringLiteral("Refresh"));
-    m_refresh->setToolTip(QStringLiteral("Asks the server again (F5). The page also does by itself while it's open."));
+    m_refresh->setToolTip(QStringLiteral("Asks the server again (F5). The page also does this automatically while it's open."));
     h->addWidget(m_dot);
     h->addWidget(m_name);
     h->addWidget(m_about, 1);
@@ -188,6 +189,7 @@ OverviewPage::OverviewPage(Settings& s, QWidget* parent) : Page(parent), m_s(s),
     addCards();
     m_board->start();
     b->addWidget(m_board, 1);
+    LineUp::with(this, {top});
     connect(m_board, &Dashboard::changed, this, &OverviewPage::saveSettingsSoon);
     connect(m_board, &Dashboard::customizingChanged, this, [this](bool on) {
         m_customize->setText(on ? QStringLiteral("Done") : QStringLiteral("Customize"));
@@ -322,7 +324,7 @@ void OverviewPage::addCards()
 
     // Server
     m_board->add(Kind{.id = q("drives"), .name = q("Drives"), .group = server, .usual = QRect(0, 0, 6, 2), .least = QSize(3, 2), .fill = list(&m_drives, Rows::Bars),
-                      .tip = q("Every drive in the server with its free space. A new one shows up by itself."), .opens = page("server"), .page = q("Files")});
+                      .tip = q("Every drive in the server with its free space. A new one shows up automatically."), .opens = page("server"), .page = q("Files")});
     m_board->add(Kind{.id = q("cpu"), .name = q("Processor"), .group = server, .usual = QRect(6, 0, 3, 2), .fill = [this](QVBoxLayout* l) {
                           l->addWidget(m_cpu = new Number, 1);
                           m_busiest = rowsCard(l, Rows::Facts);
@@ -585,7 +587,7 @@ void OverviewPage::showAll()
     const bool there = m_facts.ok && (m_connectedHere || m_sample);
     const core::SshProfile* p = server();
     m_banner->setVisible(there && !m_error.isEmpty());
-    m_bannerText->setText(m_connecting ? QStringLiteral("The connection broke. Connecting again…") : QStringLiteral("%1 What's shown is from before; it's tried again by itself.").arg(m_error));
+    m_bannerText->setText(m_connecting ? QStringLiteral("The connection broke. Connecting again…") : QStringLiteral("%1 What's shown is from before; it's tried again automatically.").arg(m_error));
     m_board->setVisible(there);
     m_notice->setVisible(!there);
     m_name->parentWidget()->setVisible(p || m_sample);   // (without a server the page says so once, in its middle)

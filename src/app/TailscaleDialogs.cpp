@@ -602,7 +602,7 @@ AskDialog* address(Tailnet& net, const core::ts::Machine& m, QWidget* parent, co
     const QString hint = QStringLiteral("Between 100.64.0.0 and 100.127.255.255.");
     QLabel* under = d->row(d->form(), QStringLiteral("IPv4 Address"), e, hint);
     d->say(QStringLiteral("Everything connected to it now is cut off, and whatever has the old address needs the new one.")
-               + (server.isEmpty() ? QString() : QStringLiteral(" %1 gets it in " APP_NAME " by itself.").arg(server)), true);
+               + (server.isEmpty() ? QString() : QStringLiteral(" %1 gets it in " APP_NAME " automatically.").arg(server)), true);
     auto check = [=, &net] {
         const QString a = e->text().trimmed();
         QString bad = core::ts::addressProblem(a);

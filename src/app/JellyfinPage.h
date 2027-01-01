@@ -38,6 +38,7 @@ public:
     Dashboard* board() const { return m_board; }
     void opened();                                                // looks for servers, the first time
     void fill(const QString& server, const QString& name, const QString& password);   // pictures and tests
+    void askName(bool address);                                   // the keyboard goes to what is missing: the address, the name or the password
     void press(bool quick);                                       // Sign In, or Use Quick Connect
     QPushButton* signInButton() const { return m_in; }
     QPushButton* quickButton() const { return m_quick; }
@@ -79,6 +80,7 @@ public:
     ~JellyfinPage() override;
 
     QString key() const override { return QStringLiteral("jellyfin"); }
+    bool leadTo(const fixes::Place& p) override;              // (FixPlaces.cpp)
     QString title() const override { return QStringLiteral("Jellyfin"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)

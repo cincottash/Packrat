@@ -120,7 +120,7 @@ KindRow::KindRow(const QString& icon, const QString& title) : m_icon(icon)
     setAutoExclusive(true);
     setCursor(Qt::PointingHandCursor);
     setFocusPolicy(Qt::StrongFocus);
-    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 
 void KindRow::show(const QString& under, const QString& size, const QString& state, double share, bool off)
@@ -183,7 +183,7 @@ void KindRow::paintEvent(QPaintEvent*)
     }
     const QFont small = smaller(font());
     const QFontMetrics fm(font()), sm(small);
-    const int top = 11, left = 45, right = width() - 12;
+    const int top = 11 + qMax(0, height() - sizeHint().height()) / 2, left = 45, right = width() - 12;
     const QColor words = m_off ? quiet : ink;
     icons::paint(&p, m_icon, QRectF(13, top, 17, 17), isChecked() ? ink : quiet);
     p.setFont(font());
@@ -210,14 +210,15 @@ RoomBar::RoomBar()
 
 QSize RoomBar::sizeHint() const { return {300, 12 + 7 + QFontMetrics(smaller(font())).height()}; }
 
-void RoomBar::show(const QList<Part>& parts, qint64 all)
+void RoomBar::show(const QList<Part>& parts, qint64 all, const QString& none)
 {
     m_parts = parts;
+    m_none = none;
     m_all = all;
     QStringList said;
     for (const Part& p : parts) said << p.tip;
     setAccessibleName(q("Chosen So Far"));
-    setAccessibleDescription(said.join(q(", ")));
+    setAccessibleDescription(said.isEmpty() ? none : said.join(q(", ")));
     update();
 }
 
@@ -258,7 +259,7 @@ void RoomBar::paintEvent(QPaintEvent*)
     QStringList names;
     bool each = true;
     for (int i = 0; i < l.size(); ++i) {
-        names << l.at(i).second.name;
+        names << l.at(i).second.whole;
         each = each && fits(i);
     }
     const double end = l.isEmpty() ? 0 : l.last().first.right();
@@ -273,9 +274,10 @@ void RoomBar::paintEvent(QPaintEvent*)
         p.restore();
         if (row || !fits(i)) continue;
         p.setPen(palette().color(QPalette::Active, QPalette::PlaceholderText));
-        p.drawText(QRectF(at.left(), 19, roomFor(i), sm.height()), int(Qt::AlignLeft | Qt::AlignVCenter), sm.elidedText(l.at(i).second.name, Qt::ElideRight, int(roomFor(i))));
+        p.drawText(QRectF(at.left(), 19, roomFor(i), sm.height()), int(Qt::AlignLeft | Qt::AlignVCenter), sm.elidedText(sm.horizontalAdvance(l.at(i).second.whole) <= roomFor(i) ? l.at(i).second.whole : l.at(i).second.name, Qt::ElideRight, int(roomFor(i))));
     }
-    if (!row) return;
+    if (l.isEmpty()) names << m_none;
+    else if (!row) return;
     p.setPen(palette().color(QPalette::Active, QPalette::PlaceholderText));
     p.drawText(QRectF(0, 19, width(), sm.height()), int(Qt::AlignLeft | Qt::AlignVCenter), sm.elidedText(names.join(q(", ")), Qt::ElideRight, width()));
 }

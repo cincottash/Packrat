@@ -215,7 +215,7 @@ StepMark::StepMark(int number, State state, bool byItself, QWidget* parent) : QA
     setFocusPolicy(byItself ? Qt::NoFocus : Qt::TabFocus);
     setAttribute(Qt::WA_TransparentForMouseEvents, false);
     if (!byItself) setCursor(Qt::PointingHandCursor);
-    setToolTip(byItself ? QStringLiteral("%1 sees by itself that this is done.").arg(QStringLiteral(APP_NAME))
+    setToolTip(byItself ? QStringLiteral("%1 sees automatically that this is done.").arg(QStringLiteral(APP_NAME))
                : state == Done ? QStringLiteral("Ticked off. Click to take the tick away.") : QStringLiteral("Click to tick it off."));
     setAccessibleName(state == Done ? QStringLiteral("Step %1, done").arg(number) : QStringLiteral("Step %1: tick it off").arg(number));
 }

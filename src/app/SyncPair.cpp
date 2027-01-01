@@ -36,6 +36,7 @@ Rules SyncPair::rules() const
     r.direction = direction;
     r.deletions = deletions;
     r.conflict = conflict;
+    r.newOnly = newOnly;
     return r;
 }
 
@@ -45,7 +46,7 @@ QJsonObject SyncPair::toJson() const
     return QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("name"), name}, {QStringLiteral("pc"), pc}, {QStringLiteral("server"), server},
                        {QStringLiteral("server_folder"), serverFolder}, {QStringLiteral("direction"), text(kDirections, direction)},
                        {QStringLiteral("deletions"), text(kDeletions, deletions)}, {QStringLiteral("conflict"), text(kConflicts, conflict)},
-                       {QStringLiteral("when"), when}, {QStringLiteral("looked"), time(looked)}, {QStringLiteral("differ"), differ},
+                       {QStringLiteral("new_only"), newOnly}, {QStringLiteral("when"), when}, {QStringLiteral("repeat"), repeat.toJson()}, {QStringLiteral("looked"), time(looked)}, {QStringLiteral("differ"), differ},
                        {QStringLiteral("clashes"), clashes}, {QStringLiteral("gone"), gone}, {QStringLiteral("ran"), time(ran)}};
 }
 
@@ -62,7 +63,10 @@ SyncPair SyncPair::fromJson(const QJsonObject& o)
     p.direction = value(kDirections, s("direction"));
     p.deletions = value(kDeletions, s("deletions"));
     p.conflict = value(kConflicts, s("conflict"));
+    p.newOnly = o.value(QLatin1String("new_only")).toBool();
+    p.repeat = core::Repeat::fromJson(o.value(QLatin1String("repeat")).toObject());
     const QString w = s("when");
+    if (w == QLatin1String("custom") && p.repeat.isValid()) p.when = w;
     for (const syncpair::When& known : syncpair::whens())
         if (known.key == w) p.when = w;
     p.looked = time("looked");
@@ -77,7 +81,7 @@ namespace syncpair {
 
 const QList<When>& whens()
 {
-    static const QList<When> list{{QStringLiteral("hand"), QStringLiteral("By Hand")},
+    static const QList<When> list{{QStringLiteral("hand"), QStringLiteral("Manually")},
                                   {QStringLiteral("quarter"), QStringLiteral("Every 15 Minutes")},
                                   {QStringLiteral("hour"), QStringLiteral("Every Hour")},
                                   {QStringLiteral("six"), QStringLiteral("Every 6 Hours")},
@@ -86,8 +90,50 @@ const QList<When>& whens()
     return list;
 }
 
-QDateTime nextRun(const QString& when, const QDateTime& ran, const QDateTime& now)
+const QList<HowText>& hows()
 {
+    static const QList<HowText> list{
+        {How::SendNew, QStringLiteral("Send New Files Only"), QStringLiteral("Sends what the server doesn't have yet. Nothing is ever deleted or overwritten, and files you clear from the PC stay on the server."), QStringLiteral("forward"), QStringLiteral("Never changes or deletes anything")},
+        {How::SendChanged, QStringLiteral("Send New and Changed Files"), QStringLiteral("Also replaces a file on the server when yours is newer. The older one goes to the server's Trash."), QStringLiteral("forward"), QStringLiteral("Nothing changes on the PC")},
+        {How::Get, QStringLiteral("Get New Files From the Server"), QStringLiteral("The other direction: the PC receives new and changed files, also those you cleared from it, and the server stays as it is."), QStringLiteral("back"), QStringLiteral("Nothing changes on the server")},
+        {How::Same, QStringLiteral("Keep Both Sides the Same"), QStringLiteral("New and changed files go both ways. Deleted files go to the Trash on the other side only if you also turn that on."), QStringLiteral("transfer"), QStringLiteral("Each side gets what's new on the other")}};
+    return list;
+}
+
+const HowText& text(How h) { return hows().at(int(h)); }
+
+How howOf(const SyncPair& p)
+{
+    if (p.direction == Direction::ToPc) return How::Get;
+    if (p.direction == Direction::Both) return How::Same;
+    return p.newOnly ? How::SendNew : How::SendChanged;
+}
+
+void give(SyncPair* p, How h)
+{
+    p->direction = h == How::Get ? Direction::ToPc : h == How::Same ? Direction::Both : Direction::ToServer;
+    p->newOnly = h == How::SendNew;
+    if (!canTrash(h)) p->deletions = Deletions::Never;
+}
+
+bool canTrash(How h) { return h != How::SendNew; }
+bool canClash(How h) { return h != How::SendNew; }
+QString trashText() { return QStringLiteral("Move Deleted Files to the Trash on the Other Side"); }
+
+QString trashTip(How h)
+{
+    const QString what = h == How::Same ? QStringLiteral("A file that's deleted on one side goes to the Trash on the other.")
+                         : h == How::Get ? QStringLiteral("A file that's deleted on the server goes to this PC's Trash.") : QStringLiteral("A file that's deleted on the PC goes to the server's Trash.");
+    return what + QStringLiteral(" It can be put back from there.");
+}
+
+QDateTime nextRun(const QString& when, const QDateTime& ran, const QDateTime& now, const core::Repeat& r)
+{
+    if (when == QLatin1String("custom")) {
+        // One that was missed is made up for, once, a minute from now: not in the middle of the start.
+        const QDateTime at = r.due(ran, now);
+        return at.isValid() && at <= now ? now.addSecs(60) : at;
+    }
     const int minutes = when == QLatin1String("quarter") ? 15 : when == QLatin1String("hour") ? 60 : when == QLatin1String("six") ? 360 : 0;
     if (minutes > 0) {
         // One that's overdue (Packrat was closed) runs a minute from now, not in the middle of the start. (A time that

@@ -130,6 +130,11 @@ QString Scheduler::problem() const
     return !st ? QString() : !st->looked ? st->problem : st->look.problem;
 }
 
+bool Scheduler::hasName(const QString& name, const QString& but) const
+{
+    return std::any_of(m_rows.cbegin(), m_rows.cend(), [&](const Row& r) { return r.job.isOwn() && r.job.id != but && r.job.name.compare(name, Qt::CaseInsensitive) == 0; });
+}
+
 bool Scheduler::known() const { return !m_sample && m_s.schedulerKnown.contains(name()); }
 bool Scheduler::looking() const { return !m_sample && m_around.value(name()).looking; }
 
@@ -422,7 +427,9 @@ void Scheduler::tellRuns(const QString& server)
             if (first || (w.tell != QLatin1String("always") && !(bad && w.tell == QLatin1String("fail")))) continue;
             ++more;
             if (!text.isEmpty() && !(bad && tone == QLatin1String("ok"))) continue;
-            text = q("“%1” ran on %2, %3: %4.").arg(r.job.name, server, cron::shortMoment(QDateTime::fromSecsSinceEpoch(one.start, zone), QDateTime::currentDateTimeUtc().toTimeZone(zone)), res.text);
+            QString when = cron::shortMoment(QDateTime::fromSecsSinceEpoch(one.start, zone), QDateTime::currentDateTimeUtc().toTimeZone(zone));   // "Today, 7:17 AM"
+            when = when.startsWith(QLatin1String("Today")) || when.startsWith(QLatin1String("Yesterday")) ? when.left(1).toLower() + when.mid(1) : q("on ") + when;
+            text = q("“%1” ran on %2 %3. %4.").arg(r.job.name, server, when.replace(q(", "), q(" at ")), res.text);
             tone = res.tone;
             key = r.job.key;
         }

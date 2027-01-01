@@ -21,8 +21,9 @@ done: server-key
 Click **Connect** on the Files page. Your server's folders appear, and at the left every drive with its free space.
 open: server
 done: connected
-### Choose the media folder
-Click the server's name on the Files page, choose **Edit…**, and set **Media Folder** to where Jellyfin's films and shows are. **Transfer** sends new ones there.
+### Add the media folders
+Open **Settings**, **Servers** and choose **Edit…**. Under **Media Folders**, add every folder with films, shows or music, on whichever drive it is. **Look for Folders** suggests the ones it finds on the server, and **Add** puts them into the list.
+note: Shows on two drives are two folders in the list. Packrat treats a show with seasons in both as one.
 done: media-folder
 ### Protect the server, if you like
 In the same window, turn on **Read Only**. Packrat can then look at this server and copy from it, but can't change or delete anything on it. It works at once, and the padlock beside the server's name shows that it's on.

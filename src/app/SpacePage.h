@@ -51,6 +51,7 @@ public:
     ~SpacePage() override;
 
     QString key() const override { return QStringLiteral("space"); }
+    QString serverInUse() const override;
     QString title() const override { return QStringLiteral("Storage Analyzer"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)

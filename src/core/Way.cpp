@@ -929,7 +929,7 @@ QString Book::nowText(const File& f, const World& w, const QDateTime& now) const
 
 QString Book::headText(const File& f, const World& w, const QDateTime& now) const
 {
-    if (f.before) return QStringLiteral("This file was here before the first look, so it doesn't go on its way by itself.");
+    if (f.before) return QStringLiteral("This file was here before the first look, so it doesn't go on its way automatically.");
     if (f.leftOut) return QStringLiteral("Left out: nothing happens with this file until it is put back.");
     if (f.state == State::Look && !f.arrived()) {
         if (f.trouble == Trouble::NoMatch) return QStringLiteral("Stopped at Named: no film or show has this name, so Jellyfin couldn't show it.");
@@ -951,13 +951,13 @@ QString Book::moreText(const File& f, const World& w, const QDateTime& now) cons
         case Trouble::TakenOut: return QStringLiteral("Add to Ready Folder makes it again. ") + others;
         case Trouble::SameName: return QStringLiteral("Leave out one of the two, and the other goes on. The downloads stay as they are.");
         case Trouble::Different: return QStringLiteral("Nothing was replaced. Look at both files on the Transfer page, or leave this one out. ") + others;
-        case Trouble::Room: return QStringLiteral("It goes on by itself when there is room again.");
+        case Trouble::Room: return QStringLiteral("It goes on automatically when there is room again.");
         case Trouble::Away:
-        case Trouble::Cut: return QStringLiteral("It is tried again every 15 minutes, and goes on by itself when %1 answers.").arg(w.server);
-        case Trouble::SignIn: return QStringLiteral("It goes on by itself after a sign-in to %1.").arg(w.server);
+        case Trouble::Cut: return QStringLiteral("It is tried again every 15 minutes, and goes on automatically when %1 answers.").arg(w.server);
+        case Trouble::SignIn: return QStringLiteral("It goes on automatically after a sign-in to %1.").arg(w.server);
         case Trouble::NotSeen: return QStringLiteral("The file is on the server. Jellyfin is asked again every 15 minutes.");
         case Trouble::NotSent: return QStringLiteral("The file stays in the ready folder. ") + others;
-        case Trouble::Method: return QStringLiteral("Choose Built-In Copy as the method on the Transfer page, and it goes on by itself. ") + others;
+        case Trouble::Method: return QStringLiteral("Choose Built-In Copy as the method on the Transfer page, and it goes on automatically. ") + others;
         default: return QStringLiteral("The download stays as it is. ") + others;
         }
     }

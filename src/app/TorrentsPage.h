@@ -5,6 +5,7 @@
 
 #include "GoSource.h"
 #include "Page.h"
+#include "QuietStart.h"
 #include "Settings.h"
 #include "core/Services.h"
 #include "core/TorrentSearch.h"
@@ -30,6 +31,7 @@ class QTabBar;
 class QTableView;
 class AutoDownloads;
 class AutoTab;
+class Notice;
 class BuiltinTorrents;
 class DropZone;
 class LimitCombo;
@@ -93,6 +95,7 @@ public:
     ~TorrentsPage() override;
 
     QString key() const override { return QStringLiteral("torrents"); }
+    bool leadTo(const fixes::Place& p) override;              // (FixPlaces.cpp)
     QString title() const override { return QStringLiteral("Torrents"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
@@ -114,6 +117,7 @@ public:
     void connectEngine();                  // sign in to qBittorrent, or start the built-in engine
     void disconnectEngine();
     void startIfChosen();                   // at the app's start: the chosen engine connects by itself
+    void startQbt();                        // qBittorrent on this PC, in the background; connects once its Web UI answers
     // The names of those in all, but not in sel, that have files of t too: with t they aren't deleted.
     static QStringList sharingFiles(const core::QbtTorrent& t, const QList<core::QbtTorrent>& sel, const QList<core::QbtTorrent>& all);
     void setEngine(const QString& key);     // "qbittorrent" or "builtin"
@@ -181,6 +185,12 @@ private:
     void evenLabels();                      // the fields of both engines begin at the same place
     void updateButtons();
     void updateEmptyText();
+    // qBittorrent can't be reached: why, as far as it can be seen from here. The list's place says it, with what helps.
+    enum class Away { No, Off, NoWebUi, NotInstalled, Elsewhere };
+    void qbtAway(const QString& error, bool byItself);
+    void qbtStarted(QuietStart::End end, const QString& why);
+    void showAway();
+    QString awayText() const;
     void updateSearchText();
     void saveSettingsSoon();
     void applyBuiltinOptions();
@@ -198,6 +208,10 @@ private:
     QAction* m_removeAct = nullptr;         // Remove…: the Tools menu's and the list's (Delete there)
     bool m_connected = false;
     bool m_connecting = false;
+    Away m_away = Away::No;
+    QString m_awayError;
+    bool m_waited = false;                  // it was started from here, and its Web UI still doesn't answer
+    QuietStart m_start;
     bool m_byItself = false;                // it connects at the app's start: nobody clicked, so nothing is red
     QList<std::function<void()>> m_afterConnect;
     QString m_defaultSave;
@@ -231,6 +245,7 @@ private:
     QSortFilterProxyModel* m_filter = nullptr;
     SteadyLines* m_summary = nullptr;
     pagetable::EmptyText* m_emptyText = nullptr;
+    Notice* m_notice = nullptr;             // in the list's place while qBittorrent can't be reached
     ActivityLog* m_log = nullptr;
     QPushButton* m_pauseBtn = nullptr;
     QPushButton* m_resumeBtn = nullptr;

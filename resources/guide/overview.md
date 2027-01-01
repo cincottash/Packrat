@@ -17,6 +17,7 @@ done: connected
 Click **Customize**. The list at the right has every card: tick the ones you want. Some have parts of their own, such as single drives or the busiest programs.
 ### Put them in place
 Drag a card by its top, where the pointer turns into a hand. Pull its lower right corner to make it larger or smaller. The others make room.
+tip: Cards jump to each other's edges, and a thin line shows what they line up with. **Snap Cards to Each Other** in the View menu turns that off; holding Alt does the opposite for that moment.
 ### Lock them
 The padlock on a card keeps it where it is. **Lock Cards** at the top locks them all.
 tip: **Reset Layout**, beside Lock Cards on every page with cards, puts the page back to how it was at the start. **Undo** brings yours back.

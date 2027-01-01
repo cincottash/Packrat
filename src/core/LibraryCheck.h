@@ -134,6 +134,8 @@ struct Input {
 };
 QList<Finding> look(const Input& in);
 QList<FilmFiles> filmFiles(const Input& in);
+// The files of films that are there more than once, as the check saw them: known without Jellyfin too.
+QList<File> copyFiles(const QList<Finding>& findings, const Listing& seen);
 QString guessText(Guess g);                   // "Sure", "Likely", "Needs a Match"
 
 // "Metropolis (1927) - 4K.mkv": "4K"; the film's cut or 3D too: "1080p 3D", "4K Extended".
@@ -234,6 +236,7 @@ struct Report {                               // the last check of one server
     QList<Finding> findings;
     bool hasFilms = false;                    // whole is known (a check of an earlier version didn't keep it)
     QList<FilmFiles> whole;                   // every film with its files
+    QList<File> copies;                       // copyFiles()
     QJsonObject toJson() const;
     static Report fromJson(const QJsonObject& o);
 };

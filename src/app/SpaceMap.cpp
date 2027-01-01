@@ -15,6 +15,7 @@
 #include <QThreadPool>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 using namespace core::space;
@@ -23,7 +24,7 @@ using namespace core::space;
 // The colors
 
 namespace {
-constexpr QRgb kColors[] = {0xff338ced, 0xffe76624, 0xff00a888, 0xffe24d8b, 0xffd28e05, 0xff0aac23, 0xff9887ef, 0xffeb6263};
+constexpr QRgb kColors[] = {0xff1c96ff, 0xfff07818, 0xff14c6a6, 0xffe63ad2, 0xffd6ca00, 0xff22b234, 0xffa044f0, 0xfff82828};
 // The endings that people know by a color of their own take it if it is free.
 int usualColor(const QString& ending)
 {
@@ -92,56 +93,44 @@ struct Canvas {
         const int x = qRound(r.left() * dpr), y = qRound(r.top() * dpr);
         return QRect(QPoint(qMax(0, x), qMax(0, y)), QPoint(qMin(width, qRound(r.right() * dpr)) - 1, qMin(height, qRound(r.bottom() * dpr)) - 1));
     }
-    // How much of the pixel is inside a corner rounded by r (0 to 256): dx, dy from the corner.
-    static int cover(int dx, int dy, double r)
+    void fill(const QRect& r, QRgb color)
     {
-        const double x = r - dx - 0.5, y = r - dy - 0.5;
-        if (x <= 0 || y <= 0) return 256;
-        return int(256 * std::clamp(r - std::sqrt(x * x + y * y) + 0.5, 0.0, 1.0));
-    }
-    static QRgb blend(QRgb under, QRgb over, int part)
-    {
-        const auto one = [&](int shift) { return (((under >> shift) & 0xff) * uint(256 - part) + ((over >> shift) & 0xff) * uint(part)) >> 8; };
-        return 0xff000000u | one(16) << 16 | one(8) << 8 | one(0);
-    }
-    // shades: 256 of them, from the upper left corner to the lower right one.
-    void fill(const QRect& r, const QRgb* shades, double radius)
-    {
-        const int w = r.width(), h = r.height();
-        if (w <= 0 || h <= 0) return;
-        const int stepX = (128 << 16) / w, stepY = (128 << 16) / h;
-        const int corner = radius > 0 ? int(std::ceil(radius)) : 0;
-        for (int y = 0; y < h; ++y) {
-            QRgb* to = line(r.top() + y) + r.left();
-            int t = y * stepY;
-            const int dy = std::min(y, h - 1 - y);
-            for (int x = 0; x < w; ++x, t += stepX) {
-                const QRgb c = shades[std::min(t >> 16, 255)];
-                if (dy < corner && std::min(x, w - 1 - x) < corner) to[x] = blend(to[x], c, cover(std::min(x, w - 1 - x), dy, radius));
-                else to[x] = c;
-            }
-        }
+        for (int y = r.top(); y <= r.bottom(); ++y) std::fill_n(line(y) + r.left(), std::max(0, r.width()), color);
     }
 };
 
-// Light from the upper left, as on WizTree's blocks: a soft highlight, the color itself, and darker towards the lower right.
-std::array<QRgb, 256> shades(const QColor& c, double strength)
-{
-    std::array<QRgb, 256> out;
-    for (int i = 0; i < 256; ++i) {
-        const double t = i / 255.0;
-        const double light = t < 0.42 ? 0.15 * (1 - t / 0.42) : 0, band = std::exp(-std::pow((t - 0.58) / 0.07, 2)) * 0.035, dark = t > 0.6 ? 0.26 * (t - 0.6) / 0.4 : 0;
-        QColor s = mixed(c, Qt::white, (light + band) * strength);
-        s = mixed(s, Qt::black, dark * strength);
-        out[size_t(i)] = s.rgb();
+// The cushions of a tree map (van Wijk and van de Wetering, 1999): every folder is an arch over its blocks and every block
+// an arch of its own on top of that, and light from the upper right shades their sum. So a folder's blocks belong together
+// at a glance, without a line between them.
+struct Cushion {
+    double xx = 0, x = 0, yy = 0, y = 0;                   // the surface: xx*px*px + x*px, and the same downwards
+
+    void arch(const QRect& r, double height)
+    {
+        if (r.width() <= 0 || r.height() <= 0) return;
+        const double across = 4 * height / r.width(), down = 4 * height / r.height();
+        x += across * (2 * r.left() + r.width());
+        xx -= across;
+        y += down * (2 * r.top() + r.height());
+        yy -= down;
     }
-    return out;
-}
-std::array<QRgb, 256> flat(const QColor& c)
+};
+constexpr double kBlock = 0.30, kFolder = 0.12, kFlatter = 0.8;   // the height of a block's arch, of a folder's, and of each folder inside it
+constexpr double kLight[] = {0.2702, -0.7105, 0.6505}, kDark = 0.28;
+
+void cushion(Canvas& to, const QRect& r, const Cushion& c, const QColor& color, double strength)
 {
-    std::array<QRgb, 256> out;
-    out.fill(c.rgb());
-    return out;
+    const double red = color.red(), green = color.green(), blue = color.blue();
+    for (int y = r.top(); y <= r.bottom(); ++y) {
+        QRgb* line = to.line(y);
+        const double ny = -(2 * c.yy * (y + 0.5) + c.y), ly = ny * kLight[1] + kLight[2], yy = ny * ny + 1;
+        double nx = -(2 * c.xx * (r.left() + 0.5) + c.x);
+        for (int x = r.left(); x <= r.right(); ++x, nx -= 2 * c.xx) {
+            const double lit = (nx * kLight[0] + ly) / std::sqrt(nx * nx + yy), light = std::min(1.0, (lit + std::sqrt(lit * lit + 0.02)) / 2);   // (no edge where the light ends)
+            const double s = 1 - strength * (1 - (kDark + (1 - kDark) * light));
+            line[x] = qRgb(int(red * s), int(green * s), int(blue * s));
+        }
+    }
 }
 }  // namespace
 
@@ -156,83 +145,86 @@ QImage SpaceMap::draw(const Tree& t, const Map& m, const SpaceColors& colors, co
     }
     Canvas c(image, dpr);
     const QColor gap = look.value(QStringLiteral("gap"));
-    const auto top = flat(look.value(QStringLiteral("top"))), title = flat(look.value(QStringLiteral("title"))), inside = flat(gap);
-    // One table of shades for each color there is.
-    QHash<QRgb, std::array<QRgb, 256>> tables;
-    std::vector<const QRgb*> ofType(t.types().size());
-    for (size_t i = 0; i < ofType.size(); ++i) {
-        QColor color = SpaceColors::shade(colors.of(int(i)));
-        if (lit >= 0 && int(i) != lit) color = mixed(color, gap, 0.8);
-        if (!tables.contains(color.rgb())) tables.insert(color.rgb(), shades(color, lit >= 0 && int(i) != lit ? 0.4 : 1));
-    }
-    for (size_t i = 0; i < ofType.size(); ++i) {
-        QColor color = SpaceColors::shade(colors.of(int(i)));
-        if (lit >= 0 && int(i) != lit) color = mixed(color, gap, 0.8);
-        ofType[i] = tables.constFind(color.rgb())->data();
-    }
+    const QRgb frame = look.value(QStringLiteral("frame")).rgb();
     const Look sizes = SpaceMap::sizes(font);
-    const double round = 3 * dpr;
     const int line = std::max(1, qRound(dpr));
+    std::vector<QColor> ofType(t.types().size());
+    for (size_t i = 0; i < ofType.size(); ++i) {
+        ofType[i] = colors.of(int(i));
+        if (lit >= 0 && int(i) != lit) ofType[i] = mixed(ofType[i], gap, 0.8);
+    }
     std::vector<quint32> words;                            // the blocks with something written in them
+    std::array<Cushion, 256> under;                        // the arches around the blocks of a depth
+    const auto high = [](int depth) { return kFolder * std::pow(kFlatter, std::min(depth, 12)); };
+    std::array<int, 256> arches{};                         // how many those are
+    under[1].arch(c.px(m.blocks[0].rect()), high(0));
+    arches[1] = 1;
     for (size_t i = 1; i < m.blocks.size(); ++i) {
         const Block& b = m.blocks[i];
         QRect r = c.px(b.rect());
-        if (b.kind == Block::Plain) continue;
-        if (b.kind == Block::Titled) {
+        const int inner = std::min(b.depth + 1, 255);
+        if (b.kind == Block::Plain) {
+            under[size_t(inner)] = under[b.depth];
+            under[size_t(inner)].arch(r, high(arches[b.depth]));
+            arches[size_t(inner)] = arches[b.depth] + 1;
+            continue;
+        }
+        if (b.kind == Block::Titled) {                     // a frame: the light begins anew in it
             r.adjust(0, 0, -line, -line);
-            c.fill(r, b.depth == 1 ? top.data() : title.data(), round);
-            const double strip = b.depth == 1 ? sizes.top : sizes.title;
-            if (b.end > i + 1) c.fill(c.px(b.rect().adjusted(sizes.edge, strip, -sizes.edge, -sizes.edge)).adjusted(-line, -line, 0, 0), inside.data(), round);
+            c.fill(r, frame);
+            under[size_t(inner)] = {};
+            under[size_t(inner)].arch(c.px(b.rect().adjusted(sizes.edge, b.depth == 1 ? sizes.top : sizes.title, -sizes.edge, -sizes.edge)), high(0));
+            arches[size_t(inner)] = 1;
             words.push_back(quint32(i));
             continue;
         }
-        if (r.width() > 2 * line) r.adjust(0, 0, -line, 0);
-        if (r.height() > 2 * line) r.adjust(0, 0, 0, -line);
         if (r.width() <= 0 || r.height() <= 0) continue;
-        const int least = std::min(r.width(), r.height());
-        c.fill(r, ofType[b.type < ofType.size() ? b.type : 0], least >= 14 * dpr ? round : least >= 6 * dpr ? 1.6 * dpr : 0);
-        if (b.w >= 52 && b.h >= 26) words.push_back(quint32(i));
+        Cushion own = under[b.depth];
+        own.arch(r, kBlock);
+        const int type = b.type < ofType.size() ? b.type : 0;
+        cushion(c, r, own, ofType[size_t(type)], lit >= 0 && type != lit ? 0.45 : 1);
+        if (b.w >= 40 && b.h >= 20) words.push_back(quint32(i));
     }
     image.setDevicePixelRatio(dpr);
 
     QPainter p(&image);
     p.setRenderHint(QPainter::TextAntialiasing);
-    QFont small = font, bold = font, number = font;
+    QFont small = font;
     small.setPointSizeF(font.pointSizeF() - 1);
-    bold.setPointSizeF(font.pointSizeF() - 1);
-    bold.setWeight(QFont::DemiBold);
-    number.setPointSizeF(font.pointSizeF() - 1.5);
-    const QFontMetricsF fs(small, &image), fb(bold, &image), fn(number, &image);
-    const QColor text = look.value(QStringLiteral("text")), muted = look.value(QStringLiteral("muted"));
+    const QFontMetricsF fm(small, &image);
+    const QColor text = look.value(QStringLiteral("text"));
+    p.setFont(small);
     for (const quint32 i : words) {
         const Block& b = m.blocks[i];
-        const QString bytes = core::fmt::size(t.at(b.node).size);
-        if (b.kind != Block::Titled) {
-            if (b.kind != Block::File) continue;
-            const double w = fn.horizontalAdvance(bytes);
-            if (w + 10 > b.w || fn.height() + 6 > b.h) continue;
-            p.setFont(number);
-            p.setPen(lit >= 0 && b.type != lit ? QColor(255, 255, 255, 90) : QColor(255, 255, 255, 235));
-            p.drawText(QPointF(b.x + 6, b.y + 4 + fn.ascent()), bytes);
-            continue;
-        }
-        const bool first = b.depth == 1;
-        const QFontMetricsF& fm = first ? fb : fs;
-        const double strip = first ? sizes.top : sizes.title, room = b.w - 10, base = b.y + (strip - fm.height()) / 2 + fm.ascent();
+        const bool folder = b.kind == Block::Titled;
+        if (!folder && b.kind != Block::File) continue;
+        const QString bytes = QStringLiteral("(%1)").arg(core::fmt::size(t.at(b.node).size));
+        const double strip = b.depth == 1 ? sizes.top : sizes.title, room = b.w - 10, space = fm.horizontalAdvance(QLatin1Char(' ')), wb = fm.horizontalAdvance(bytes);
+        if (!folder && fm.height() + 6 > b.h) continue;
         QString name = t.name(b.node);
         for (QChar& ch : name)
             if (ch < QLatin1Char(' ')) ch = QLatin1Char(' ');
         static const QRegularExpression trash(QStringLiteral("^\\.Trash-\\d+$")), year(QStringLiteral(" \\(\\d{4}\\)$"));
         if (trash.match(name).hasMatch()) name = QStringLiteral("Trash");
-        if (fm.horizontalAdvance(name) > room) name.remove(year);   // "The Kid" says more than "The Kid (…"
-        const double w = fm.horizontalAdvance(name), wb = fs.horizontalAdvance(bytes);
-        p.setFont(first ? bold : small);
-        p.setPen(text);
-        p.drawText(QPointF(b.x + 5, base), w <= room ? name : fm.elidedText(name, Qt::ElideRight, room));
-        if (w + 7 + wb > room) continue;
-        p.setFont(small);
-        p.setPen(muted);
-        p.drawText(QPointF(b.x + 5 + w + 7, base), bytes);
+        if (folder && fm.horizontalAdvance(name) + space + wb > room) name.remove(year);   // "The Kid" says more than "The Kid (…"
+        // The size stays as long as there's room for a bit of the name beside it: "Movi… (1.2 TB)".
+        const double w = fm.horizontalAdvance(name), forName = room - space - wb;
+        QString words;
+        if (w <= forName) words = name + QLatin1Char(' ') + bytes;
+        else if (forName >= (folder ? 34 : 60)) words = fm.elidedText(name, Qt::ElideRight, forName) + QLatin1Char(' ') + bytes;
+        else if (folder) words = fm.elidedText(name, Qt::ElideRight, room);
+        else if (wb <= room) words = bytes.mid(1, bytes.size() - 2);
+        else continue;
+        const QPointF at(b.x + 5, folder ? b.y + (strip - fm.height()) / 2 + fm.ascent() : b.y + 3 + fm.ascent());
+        if (folder) {
+            p.setPen(text);
+        } else {
+            const bool dim = lit >= 0 && b.type != lit;
+            p.setPen(QColor(0, 0, 0, dim ? 40 : 150));     // (a yellow block is as light as the letters)
+            p.drawText(at + QPointF(0.8, 0.8), words);
+            p.setPen(QColor(255, 255, 255, dim ? 90 : 245));
+        }
+        p.drawText(at, words);
     }
     return image;
 }
@@ -261,8 +253,7 @@ QHash<QString, QColor> SpaceMap::look() const
     const QColor card = c("card", QPalette::Base), text = c("text", QPalette::Text), bg = c("bg", QPalette::Window);
     const bool dark = card.lightness() < 128;
     return {{QStringLiteral("gap"), dark ? mixed(bg, Qt::black, 0.12) : mixed(card, text, 0.30)},
-            {QStringLiteral("top"), mixed(card, text, dark ? 0.075 : 0.10)},
-            {QStringLiteral("title"), mixed(card, text, dark ? 0.045 : 0.045)},
+            {QStringLiteral("frame"), mixed(card, text, dark ? 0.11 : 0.08)},
             {QStringLiteral("text"), text},
             {QStringLiteral("muted"), c("muted", QPalette::PlaceholderText)}};
 }

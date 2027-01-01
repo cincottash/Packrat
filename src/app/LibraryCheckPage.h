@@ -53,6 +53,9 @@ public:
     ~LibraryCheckPage() override;
 
     QString key() const override { return QStringLiteral("librarycheck"); }
+    // By the "When" of the settings; last: the last check, not valid: there was none.
+    static bool isDue(const Settings& s, const QDateTime& last, const QDateTime& now);
+    QString serverInUse() const override;
     QString title() const override { return QStringLiteral("Media Inspection"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
@@ -199,6 +202,9 @@ private:
     bool m_connecting = false, m_connectedHere = false, m_firstTime = false, m_asksSecret = false, m_sample = false;
     bool m_quiet = false;                                               // a check by itself: it doesn't say how it went
     QString m_error;                                                    // why it couldn't be connected
+    void sayWrong(const QString& text);
+    static constexpr int kWrongStays = 10000;                           // ms
+    QTimer m_wrongGoes;
     QString m_wrong;                                                    // why the last check came to nothing
     std::function<void(bool)> m_then;
     QPointer<QWidget> m_askOn;

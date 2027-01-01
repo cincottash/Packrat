@@ -33,7 +33,7 @@ done: server-in
 ### Give Packrat the new address
 pc: Open **Tailscale**, right-click your server and choose **Use for Server**. Packrat still tries the home address first, so nothing gets slower at home.
 pc: open: tailscale
-phone: While the server is connected, Packrat finds the new address by itself. Tap **Use It for This Server** once it stands here. The home address is still tried first.
+phone: While the server is connected, Packrat finds the new address automatically. Tap **Use It for This Server** once it stands here. The home address is still tried first.
 phone: open: network
 done: server-address
 ### pc: Install Tailscale on your phone

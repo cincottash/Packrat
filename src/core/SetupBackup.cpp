@@ -572,7 +572,7 @@ QString keyOf(const When& w) { return w.byHand() ? q("hand") : q("%1@%2").arg(w.
 
 QString textOf(const When& w)
 {
-    if (w.byHand()) return q("By Hand");
+    if (w.byHand()) return q("Manually");
     return q("Every %1 at %2").arg(w.day == 0 ? q("Day") : words().dayName(w.day), QLocale::system().toString(w.at, QLocale::ShortFormat));
 }
 
@@ -797,9 +797,9 @@ QString momentText(const QDateTime& t, const QDateTime& now)
 
 QString howText(const QString& how)
 {
-    if (how == QLatin1String("itself")) return q("By Itself");
+    if (how == QLatin1String("itself")) return q("Automatically");
     if (how == QLatin1String("before")) return q("Before a Restore");
-    return q("By Hand");
+    return q("Manually");
 }
 
 }  // namespace core::backup

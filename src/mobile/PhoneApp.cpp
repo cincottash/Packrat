@@ -1,5 +1,7 @@
 #include "PhoneApp.h"
 
+#include "core/MediaFolders.h"
+
 #include "AndroidSystem.h"
 #include "SavedFiles.h"
 #include "app/Themes.h"
@@ -410,13 +412,33 @@ QVariantList PhoneApp::servers() const
     return l;
 }
 
+// The form's list of media folders: [{path, holds}]. (One path alone is understood too.)
+static QVariantList mediaFields(const core::SshProfile& p)
+{
+    QVariantList l;
+    for (const core::MediaFolder& m : p.media()) l << QVariantMap{{QStringLiteral("path"), m.path}, {QStringLiteral("holds"), m.holds}};
+    return l;
+}
+
+static QList<core::MediaFolder> mediaTyped(const QVariant& v)
+{
+    QList<core::MediaFolder> l;
+    if (v.typeId() == QMetaType::QString) return {{core::mediafolders::tidy(v.toString()), {}}};
+    for (const QVariant& x : v.toList())
+        l << core::MediaFolder{core::mediafolders::tidy(x.toMap().value(QStringLiteral("path")).toString()), x.toMap().value(QStringLiteral("holds")).toString()};
+    return l;
+}
+
+QString PhoneApp::holdsText(const QString& holds) const { return core::mediafolders::holdsText(holds); }
+QString PhoneApp::guessHolds(const QString& folder) const { return core::mediafolders::guessHolds(folder); }
+
 QVariantMap PhoneApp::serverFields(const QString& name) const
 {
     const core::SshProfile p = m_store.server(name);
     // Nobody typed a name: it was called by its address, and is called by the new one when that is changed.
     const QString typed = p.name == p.host || p.name == p.tailscaleHost ? QString() : p.name;
     return {{QStringLiteral("name"), typed}, {QStringLiteral("host"), p.host}, {QStringLiteral("tailscale"), p.tailscaleHost},
-            {QStringLiteral("user"), p.user}, {QStringLiteral("port"), QString::number(p.port)}, {QStringLiteral("media"), p.mediaFolder},
+            {QStringLiteral("user"), p.user}, {QStringLiteral("port"), QString::number(p.port)}, {QStringLiteral("media"), mediaFields(p)},
             {QStringLiteral("trusted"), p.trustedKey}};
 }
 
@@ -440,8 +462,16 @@ QVariantMap PhoneApp::checkServer(const QVariantMap& f) const
     bool number = true;
     const int port = get("port").isEmpty() ? 22 : get("port").toInt(&number);
     if (!number || port < 1 || port > 65535) wrong.insert(QStringLiteral("port"), QStringLiteral("The port is a number from 1 to 65535 (usually 22)."));
-    if (!get("media").isEmpty() && !get("media").startsWith(QLatin1Char('/')))
-        wrong.insert(QStringLiteral("media"), QStringLiteral("The media folder is a full path, starting with a slash."));
+    const QList<core::MediaFolder> media = mediaTyped(f.value(QStringLiteral("media")));
+    for (qsizetype i = 0; i < media.size(); ++i) {                 // (an empty one is left out)
+        if (media.at(i).path.isEmpty()) continue;
+        const QString no = media.at(i).path.startsWith(QLatin1Char('/')) ? core::mediafolders::problem(media.at(i).path, media.mid(0, i))
+                                                                         : QStringLiteral("The media folder is a full path, starting with a slash.");
+        if (no.isEmpty()) continue;
+        wrong.insert(QStringLiteral("media"), no);
+        if (i > 0) wrong.insert(QStringLiteral("mediaAt"), int(i));
+        break;
+    }
     return wrong;
 }
 
@@ -457,8 +487,7 @@ QString PhoneApp::saveServer(const QVariantMap& f, const QString& old)
     p.host = get("host");
     p.tailscaleHost = get("tailscale");
     p.user = get("user");
-    p.mediaFolder = get("media");
-    while (p.mediaFolder.size() > 1 && p.mediaFolder.endsWith(QLatin1Char('/'))) p.mediaFolder.chop(1);
+    p.setMedia(mediaTyped(f.value(QStringLiteral("media"))));
     p.port = get("port").isEmpty() ? 22 : get("port").toInt();
     p.takeApart();
     if (old.isEmpty()) p.trustedKey = get("trusted");
@@ -528,7 +557,7 @@ void PhoneApp::link(const QString& code)
     }
     // Only filled in: a link from anywhere never makes the app connect by itself.
     emit codeRead({{QStringLiteral("name"), p.name}, {QStringLiteral("host"), p.host}, {QStringLiteral("tailscale"), p.tailscaleHost},
-                   {QStringLiteral("user"), p.user}, {QStringLiteral("port"), QString::number(p.port)}, {QStringLiteral("media"), p.mediaFolder},
+                   {QStringLiteral("user"), p.user}, {QStringLiteral("port"), QString::number(p.port)}, {QStringLiteral("media"), mediaFields(p)},
                    {QStringLiteral("trusted"), p.trustedKey}});
 }
 

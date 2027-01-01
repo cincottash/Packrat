@@ -1,5 +1,6 @@
 #include "SpacePage.h"
 
+#include "CardSnap.h"
 #include "AppData.h"
 #include "Asks.h"
 #include "Dashboard.h"
@@ -12,6 +13,7 @@
 #include "PathCombo.h"
 #include "ReadOnly.h"
 #include "RemoteProperties.h"
+#include "ScrollArea.h"
 #include "ServerDialog.h"
 #include "SpaceLists.h"
 #include "SpaceSample.h"
@@ -19,6 +21,7 @@
 #include "TextWindow.h"
 #include "Themes.h"
 #include "core/Format.h"
+#include "core/MediaFolders.h"
 
 #include <QApplication>
 #include <QBoxLayout>
@@ -268,12 +271,6 @@ bool isSystemFolder(const QString& top)
     return all.contains(top);
 }
 
-QString trimmed(QString folder)
-{
-    while (folder.size() > 1 && folder.endsWith(QLatin1Char('/'))) folder.chop(1);
-    return folder;
-}
-
 bool isBelow(const QString& path, const QString& folder)
 {
     return !folder.isEmpty() && (folder == QLatin1String("/") ? path.size() > 1 : path.startsWith(folder + QLatin1Char('/')));
@@ -307,8 +304,7 @@ SpacePage::SpacePage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_con
     v->setSpacing(0);
     auto* body = new QWidget;
     auto* b = new QVBoxLayout(body);
-    b->setContentsMargins(12, 12, 12, 12);
-    b->setSpacing(10);
+    gaps::page(b);
     v->addWidget(body, 1);
 
     auto* top = new QFrame;
@@ -346,6 +342,7 @@ SpacePage::SpacePage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_con
     h->addWidget(m_free);
     h->addWidget(m_total);
     b->addWidget(top);
+    LineUp::with(this, {top});
     connect(m_servers, &QComboBox::activated, this, [this] {
         const QString name = m_servers->currentData().toString();
         if (const core::SshProfile* p = server(); p && p->name == name) return;
@@ -493,6 +490,7 @@ void SpacePage::makeBoards()
     };
     m_treeBoard = board(QStringLiteral("space_tree"));
     m_fileBoard = board(QStringLiteral("space_files"));
+    m_fileBoard->grid()->setWindowRows(96);               // (one card as high as the window: its corner makes it lower and higher, not the rows)
 
     // The lists and the map live from the start, also while their cards aren't there.
     m_folderRows = new spacelist::TreeModel(this);
@@ -912,6 +910,15 @@ void SpacePage::fillPlaces()
         const int i = m_places->count() - 1;
         m_places->setItemData(i, QStringLiteral("%1 free of %2").arg(fmt::size(d.free), fmt::size(d.total)), kDetailRole);
         m_places->setItemData(i, d.mount, Qt::ToolTipRole);
+    }
+    if (const core::SshProfile* p = m_sample ? nullptr : server()) {
+        const QStringList all = p->mediaPaths();
+        for (const core::MediaFolder& m : p->media()) {
+            if (m_places->findData(m.path) >= 0) continue;            // (a whole drive)
+            m_places->addItem(core::mediafolders::title(m.path, all), m.path);
+            m_places->setItemData(m_places->count() - 1, core::mediafolders::holdsText(m.holds), kDetailRole);
+            m_places->setItemData(m_places->count() - 1, m.path, Qt::ToolTipRole);
+        }
     }
     if (m_places->findData(now.path) < 0) {   // a folder, or a drive while it isn't known yet
         m_places->addItem(now.title, now.path);
@@ -1366,7 +1373,8 @@ QString SpacePage::whyNoTrash(const std::vector<quint32>& nodes) const
     if (m_scanning) return QStringLiteral("A scan is running: when it is done, or stopped.");
     if (m_moving || m_changing) return QStringLiteral("Something is being moved right now.");
     const core::SshProfile* p = server();
-    const QString own = home(), media = p ? trimmed(p->mediaFolder) : QString();
+    const QString own = home();
+    const QStringList media = p ? p->mediaPaths() : QStringList();
     for (quint32 n : nodes) {
         const QString path = m_tree->path(n), name = nameOf(n);
         if (!m_tree->isThere(n)) return QStringLiteral("It isn't there any more.");
@@ -1375,9 +1383,10 @@ QString SpacePage::whyNoTrash(const std::vector<quint32>& nodes) const
         for (const QString& part : {QStringLiteral("/.Trash-"), QStringLiteral("/.Trash/"), QStringLiteral("/.local/share/Trash")})
             if ((path + QLatin1Char('/')).contains(part)) return QStringLiteral("%1 is in the Trash already. The Files page empties it, or puts it back.").arg(name);
         if (path == own || isBelow(own, path)) return QStringLiteral("The home folder is in %1.").arg(path).replace(QStringLiteral("is in %1.").arg(own), QStringLiteral("itself stays where it is."));
-        if (!media.isEmpty() && (path == media || isBelow(media, path))) return path == media ? QStringLiteral("The media folder itself stays where it is.") : QStringLiteral("The media folder is in %1.").arg(path);
+        for (const QString& m : media)
+            if (path == m || isBelow(m, path)) return path == m ? QStringLiteral("The media folder itself stays where it is.") : QStringLiteral("The media folder %1 is in %2.").arg(m, path);
         if (std::any_of(m_drives.begin(), m_drives.end(), [&](const Drive& d) { return d.mount == path || isBelow(d.mount, path); })) return QStringLiteral("%1 is a drive, not a folder on one.").arg(name);
-        if (isBelow(path, own) || isBelow(path, media)) continue;
+        if (isBelow(path, own) || std::any_of(media.cbegin(), media.cend(), [&path](const QString& m) { return isBelow(path, m); })) continue;
         const QString top = path.section(QLatin1Char('/'), 1, 1);
         if (isSystemFolder(top)) return QStringLiteral("%1 belongs to the server's system and stays where it is.").arg(name);
         if (path.count(QLatin1Char('/')) < 2) return QStringLiteral("%1 is at the very top of the server and stays where it is.").arg(name);

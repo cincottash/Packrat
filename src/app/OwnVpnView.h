@@ -1,4 +1,4 @@
-// VPN page > My VPNs: the list of the user's own VPNs (OwnVpns), each with its state and a Connect button, what was done
+// VPN page > Custom VPNs: the list of the user's own VPNs (OwnVpns), each with its state and a Connect button, what was done
 // under it, and beside it everything about the chosen one. All are cards: dragged, sized, folded and locked as on the other
 // pages (CardBoard).
 #pragma once

@@ -40,6 +40,7 @@ public:
     ~OverviewPage() override;
 
     QString key() const override { return QStringLiteral("overview"); }
+    QString serverInUse() const override;
     QString title() const override { return QStringLiteral("Overview"); }
     QMenu* toolsMenu() override { return m_menu; }
     QString statusText() const override;

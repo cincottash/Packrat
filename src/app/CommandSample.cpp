@@ -30,7 +30,7 @@ void sampleCommands(Settings& s, CommandHost& host)
 {
     if (s.servers.isEmpty()) return;
     const QString server = s.servers.first().name;
-    s.savedCommands = core::commands::Store::fromJson({}, QStringLiteral("/srv/media"));
+    s.savedCommands = core::commands::Store::fromJson({}, QStringList{QStringLiteral("/srv/media")});
     CommandHost::State st;
     st.looked = st.look.ok = true;
     st.look.zone = QString::fromLatin1(QTimeZone::systemTimeZoneId());

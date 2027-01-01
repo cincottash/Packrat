@@ -593,17 +593,94 @@ private:
     // ---- missing episodes ----
     struct Season {
         QSet<int> there, told;                            // told: Jellyfin says that it is missing
+        QString in;                                       // the show's folder that holds it: a file of it
     };
     struct Show {
         QString id, name, path, item;
         int year = 0;
         std::map<int, Season> seasons;
     };
+    // A show can lie in two of the folders, because one drive is full: it is one show all the same. Here under one key each:
+    // Jellyfin's id of the first one, or the path of its first folder.
+    QHash<QString, QString> sameShows() const
+    {
+        QHash<QString, QString> to, first;
+        if (m_in.hasMedia) {
+            for (const Media& m : m_in.media) {
+                if (m.item.type != QLatin1String("Series")) continue;
+                QStringList keys;
+                for (const char* site : {"Tvdb", "Tmdb", "Imdb"})
+                    if (const QString id = m.item.ids.value(q(site)); !id.isEmpty()) keys << q(site) + QLatin1Char(':') + id + QLatin1Char('|') + normalizeTitle(m.item.name);      // (two shows with one id: one of them is matched wrongly)
+                if (const QString t = normalizeTitle(m.item.name); m.item.year > 0 && !t.isEmpty()) keys << t + QLatin1Char('|') + QString::number(m.item.year);
+                QString one = m.item.id;
+                for (const QString& k : std::as_const(keys))
+                    if (first.contains(k)) { one = first.value(k); break; }
+                for (const QString& k : std::as_const(keys))
+                    if (!first.contains(k)) first.insert(k, one);
+                to.insert(m.item.id, one);
+            }
+            return to;
+        }
+        struct Place { QString path; int year, root; };
+        QHash<QString, QList<Place>> titles;
+        for (int d = 0; d < m_tree.dirs.size(); ++d) {
+            if (m_tree.isRoot(d) || !m_tree.isRoot(m_tree.dirs.at(d).parent) || !holdsFilms(m_tree.kind(d)) || m_tree.kind(d) == QLatin1String("movies")) continue;
+            const QString& path = m_tree.dirs.at(d).path;
+            QStringView t = nameOf(path);
+            int year = 0;
+            titleYear(t, &t, &year);
+            if (const QString key = normalizeTitle(t.toString()); !key.isEmpty()) titles[key] << Place{path, year, m_tree.dirs.at(d).root};
+        }
+        for (const QList<Place>& all : std::as_const(titles))
+            for (qsizetype i = 1; i < all.size(); ++i) {
+                const Place& x = all.at(i);
+                // The same year; or one of them has none, and no other one could be meant.
+                const auto p = std::find_if(all.cbegin(), all.cbegin() + i, [&x](const Place& o) { return o.root != x.root && o.year == x.year; });
+                if (p != all.cbegin() + i) to.insert(x.path, to.value(p->path, p->path));
+                else if (all.size() == 2 && all.at(0).root != x.root && (all.at(0).year == 0 || x.year == 0)) to.insert(x.path, all.at(0).path);
+            }
+        return to;
+    }
+
+    // An episode in two of the folders is there twice. (Two files of it in one folder can be parts or two cuts: left alone.)
+    struct Group {
+        QString id, name, item;
+        int year = 0;
+        jelly::Picture poster;
+        QList<Version> versions;
+        QString type = q("Movie");
+    };
+    QList<Group> m_double;
+    QHash<QString, int> m_doubleAt;
+    void episodeFile(const QString& show, const QString& name, const jelly::Item& e, Version v)
+    {
+        const QString key = show + QLatin1Char('|') + QString::number(e.season) + QLatin1Char('|') + QString::number(e.episode) + QLatin1Char('|') + QString::number(qMax(e.episode, e.episodeEnd));
+        int at = m_doubleAt.value(key, -1);
+        if (at < 0) {
+            at = int(m_double.size());
+            m_doubleAt.insert(key, at);
+            m_double << Group{key, name, e.id, 0, e.poster, {}, q("Episode")};
+        }
+        for (const Version& o : std::as_const(m_double.at(at).versions))
+            if (o.paths.contains(v.path())) return;
+        withParts(v);
+        m_double[at].versions << v;
+    }
+    int rootOf(const QString& path) const
+    {
+        int best = -1;
+        for (int i = 0; i < m_in.folders.size(); ++i)
+            if (path.startsWith(m_in.folders.at(i).path + QLatin1Char('/')) && (best < 0 || m_in.folders.at(i).path.size() > m_in.folders.at(best).path.size())) best = i;
+        return best;
+    }
+
     void episodes()
     {
         QHash<QString, Show> shows;
         QStringList order;
-        const auto show = [&](const QString& id) -> Show& {
+        const QHash<QString, QString> same = sameShows();
+        const auto show = [&](const QString& path) -> Show& {
+            const QString id = same.value(path, path);
             if (!shows.contains(id)) order << id;
             return shows[id];
         };
@@ -612,6 +689,7 @@ private:
             for (const Media& m : m_in.media) {
                 if (m.item.type == QLatin1String("Series")) {
                     Show& s = show(m.item.id);
+                    if (same.value(m.item.id, m.item.id) != m.item.id) continue;
                     s.name = m.item.name;
                     s.year = m.item.year;
                     s.path = m.item.path;
@@ -619,7 +697,13 @@ private:
                 } else if (m.item.type == QLatin1String("Episode") && m.item.season > 0 && m.item.episode >= 0 && !m.item.seriesId.isEmpty()) {
                     Show& s = show(m.item.seriesId);
                     if (s.name.isEmpty()) s.name = m.item.series;
-                    s.item = m.item.seriesId;
+                    if (s.item.isEmpty()) s.item = same.value(m.item.seriesId, m.item.seriesId);
+                    if (!m.missing)
+                        for (const Version& v : m.versions)
+                            if (!gone(v.path())) {
+                                episodeFile(s.item, jelly::fullName(m.item), m.item, v);
+                                if (s.seasons[m.item.season].in.isEmpty()) s.seasons[m.item.season].in = v.path();
+                            }
                     if (m.missing && (!m.item.premiered.isValid() || m.item.premiered > now)) continue;      // not there for anybody yet
                     Season& n = s.seasons[m.item.season];
                     for (int e = m.item.episode; e <= qMax(m.item.episode, qMin(m.item.episodeEnd, m.item.episode + 50)); ++e) (m.missing ? n.told : n.there).insert(e);
@@ -651,6 +735,20 @@ private:
                         w.path = path;
                     }
                     for (int e = a; e <= qMin(b, a + 50); ++e) w.seasons[s].there.insert(e);
+                    if (w.seasons[s].in.isEmpty()) w.seasons[s].in = file(i).path;
+                    if (file(i).type != 'f' || isExtraFile(base)) continue;
+                    jelly::Item it;
+                    it.type = q("Episode");
+                    it.series = w.name;
+                    it.season = s;
+                    it.episode = a;
+                    it.episodeEnd = b;
+                    Version v;
+                    v.paths = {file(i).path};
+                    v.size = file(i).size;
+                    v.container = m_tree.endings.at(i);
+                    v.added = QDateTime::fromSecsSinceEpoch(file(i).modified);
+                    episodeFile(w.path, jelly::fullName(it), it, v);
                 }
             }
         }
@@ -677,6 +775,10 @@ private:
                 f.year = s.year;
                 f.what = QStringLiteral("Season %1").arg(number);
                 f.path = s.path;
+                if (const int r = rootOf(n.in); r >= 0 && r != rootOf(s.path + q("/-"))) {      // this season is in the other folder
+                    const QString& root = m_in.folders.at(r).path;
+                    f.path = root + QLatin1Char('/') + n.in.mid(root.size() + 1).section(QLatin1Char('/'), 0, 0);
+                }
                 f.item = s.item;
                 f.itemType = s.item.isEmpty() ? QString() : q("Series");
                 f.count = int(gone.size());
@@ -696,12 +798,6 @@ private:
     // ---- the same film twice ----
     void twice()
     {
-        struct Group {
-            QString id, name, item;
-            int year = 0;
-            jelly::Picture poster;
-            QList<Version> versions;
-        };
         QList<Group> groups;
         QHash<QString, int> at;
         if (m_in.hasMedia) {
@@ -718,7 +814,7 @@ private:
                         if (g < 0) g = at.value(k, -1);
                     if (g < 0) {
                         g = int(groups.size());
-                        groups << Group{jelly::plainId(m.item.id), m.item.name, m.item.id, m.item.year, m.item.poster, {}};
+                        groups << Group{jelly::plainId(m.item.id), m.item.name, m.item.id, m.item.year, m.item.poster, {}, q("Movie")};
                     }
                     for (const QString& k : std::as_const(keys)) at.insert(k, g);
                     if (known && !same(m.item).isEmpty() && !at.contains(same(m.item))) at.insert(same(m.item), g);
@@ -754,7 +850,7 @@ private:
                     if (g < 0) {
                         g = int(groups.size());
                         at.insert(k, g);
-                        groups << Group{k, name, {}, year, {}, {}};
+                        groups << Group{k, name, {}, year, {}, {}, q("Movie")};
                     }
                     Version v;
                     v.paths = {file(i).path};
@@ -767,6 +863,11 @@ private:
                 }
             }
         }
+        for (const Group& g : std::as_const(m_double)) {
+            QSet<int> in;
+            for (const Version& v : g.versions) in.insert(rootOf(v.path()));
+            if (in.size() > 1 && !in.contains(-1)) groups << g;
+        }
         for (Group& g : groups) {
             if (g.versions.size() < 2) continue;
             for (Version& v : g.versions)                     // (a file that was replaced since Jellyfin's last scan: as large as it is now)
@@ -777,7 +878,7 @@ private:
             f.name = g.name;
             f.year = g.year;
             f.item = g.item;
-            f.itemType = g.item.isEmpty() ? QString() : q("Movie");
+            f.itemType = g.item.isEmpty() ? QString() : g.type;
             f.poster = g.poster;
             f.path = g.versions.first().path();
             place(f);
@@ -1574,7 +1675,7 @@ Plan renamePlan(const QList<Finding>& wanted, const QList<File>& all)
         const Finding* of;
         QString to;                                        // its place afterwards
     };
-    QHash<QString, QList<Step>> byFolder;                  // by the title's own folder now; empty: it is in none
+    QHash<QString, QList<Step>> byFolder;                  // by the title's own folder now; with a slash at its end: it is in none
     QStringList order;
     for (const Finding& w : wanted) {
         const QString name = newName(w);
@@ -1589,7 +1690,7 @@ Plan renamePlan(const QList<Finding>& wanted, const QList<File>& all)
         }
         const QString below = w.path.mid(w.root.size() + 1);
         const QString own = below.contains(QLatin1Char('/')) ? w.root + QLatin1Char('/') + below.section(QLatin1Char('/'), 0, 0) : QString();
-        const QString k = own.isEmpty() ? QString() : own;
+        const QString k = own.isEmpty() ? w.root + QLatin1Char('/') : own;       // (loose in this folder: each has its own)
         if (!byFolder.contains(k)) order << k;
         byFolder[k] << Step{&w, to};
     }
@@ -1627,8 +1728,9 @@ Plan renamePlan(const QList<Finding>& wanted, const QList<File>& all)
         return true;
     };
 
-    for (const QString& own : std::as_const(order)) {
-        const QList<Step>& steps = byFolder[own];
+    for (const QString& k : std::as_const(order)) {
+        const QList<Step>& steps = byFolder[k];
+        const QString own = k.endsWith(QLatin1Char('/')) ? QString() : k;
         const QString root = steps.first().of->root;
         const auto titleOf = [&root](const Step& s) { return root + QLatin1Char('/') + s.to.mid(root.size() + 1).section(QLatin1Char('/'), 0, 0); };
         const QString title = titleOf(steps.first());
@@ -1887,16 +1989,29 @@ QList<FilmFiles> filmFiles(const Input& in)
     return out;
 }
 
+QList<File> copyFiles(const QList<Finding>& findings, const Listing& seen)
+{
+    QSet<QString> wanted;
+    for (const Finding& f : findings)
+        if (f.kind == Kind::Twice)
+            for (const Version& v : f.versions) wanted += QSet<QString>(v.paths.cbegin(), v.paths.cend());
+    QList<File> out;
+    for (const File& f : seen.files)
+        if (f.type == 'f' && f.size > 0 && wanted.contains(f.path)) out << f;
+    return out;
+}
+
 QJsonObject Report::toJson() const
 {
-    QJsonArray f, d;
+    QJsonArray f, d, c;
+    for (const File& one : copies) c << QJsonArray{one.path, double(one.size), double(one.modified)};
     QJsonArray w;
     for (const FilmFiles& one : whole) w << one.toJson();
     for (const Finding& one : findings) f << one.toJson();
     for (const Folder& one : folders) d << QJsonObject{{q("path"), one.path}, {q("kind"), one.kind}, {q("name"), one.name}};
     return {{q("server"), server}, {q("at"), at.toString(Qt::ISODate)}, {q("files"), files}, {q("media"), media}, {q("no_files"), noFiles}, {q("no_media"), noMedia}, {q("where"), where}, {q("notes"), list(notes)},
             {q("films"), films}, {q("shows"), shows}, {q("file_count"), fileCount}, {q("folders"), d}, {q("findings"), f},
-            {q("has_films"), hasFilms}, {q("whole"), w}};
+            {q("has_films"), hasFilms}, {q("whole"), w}, {q("copies"), c}};
 }
 Report Report::fromJson(const QJsonObject& o)
 {
@@ -1919,6 +2034,10 @@ Report Report::fromJson(const QJsonObject& o)
     for (const QJsonValue& v : o.value(q("findings")).toArray()) r.findings << Finding::fromJson(v.toObject());
     r.hasFilms = o.value(q("has_films")).toBool();
     for (const QJsonValue& v : o.value(q("whole")).toArray()) r.whole << FilmFiles::fromJson(v.toObject());
+    for (const QJsonValue& v : o.value(q("copies")).toArray()) {
+        const QJsonArray a = v.toArray();
+        r.copies << File{a.at(0).toString(), qint64(a.at(1).toDouble()), qint64(a.at(2).toDouble()), 'f', {}};
+    }
     return r;
 }
 

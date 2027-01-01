@@ -5,12 +5,14 @@
 #include "FilesChrome.h"
 #include "PathField.h"
 #include "ReadOnly.h"
+#include "RepeatDialog.h"
 #include "SyncFoldersDialogs.h"
 #include "Themes.h"
 #include "core/Folders.h"
 #include "core/Format.h"
 
 #include <QAbstractItemView>
+#include <QCheckBox>
 #include <QDir>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -73,8 +75,6 @@ public:
         p->restore();
     }
 };
-
-QString iconOf(Direction d) { return d == Direction::Both ? QStringLiteral("transfer") : d == Direction::ToServer ? QStringLiteral("forward") : QStringLiteral("back"); }
 
 // "today at 9:00 AM", "December 21": as a part of a sentence.
 QString whenWords(const QDateTime& t)
@@ -225,19 +225,28 @@ PairCard::PairCard(SyncFolders* tab, const QString& id, QLabel* title) : m_tab(t
         return r.box;
     };
     m_filling = true;
-    RuleCombo* c = rule(QStringLiteral("Direction"), 240, QStringLiteral("Which side gets the other one's files."));
-    c->add(QStringLiteral("Both Ways"), int(Direction::Both), QStringLiteral("Each side gets what's new on the other"), iconOf(Direction::Both));
-    c->add(QStringLiteral("PC to Server"), int(Direction::ToServer), QStringLiteral("Nothing changes on the PC"), iconOf(Direction::ToServer));
-    c->add(QStringLiteral("Server to PC"), int(Direction::ToPc), QStringLiteral("Nothing changes on the server"), iconOf(Direction::ToPc));
-    c = rule(QStringLiteral("Deletions"), 314, QStringLiteral("What happens to a file that was deleted on one side since the last sync."));
-    c->add(QStringLiteral("Never Delete"), int(Deletions::Never), QStringLiteral("The other side keeps the file"));
-    c->add(QStringLiteral("Move to Trash on the Other Side"), int(Deletions::Trash), QStringLiteral("It can be put back from there"));
+    RuleCombo* c = rule(QStringLiteral("How to Sync"), 314, QStringLiteral("Which files are copied, and where to."));
+    for (const syncpair::HowText& t : syncpair::hows()) c->add(t.title, int(t.how), t.brief, t.icon);
     c = rule(QStringLiteral("Changed on Both Sides"), 240, QStringLiteral("What happens to a file that was changed on both sides since the last sync."));
     c->add(QStringLiteral("Keep the Newer"), int(Conflict::Newer), QStringLiteral("The older goes to the Trash"));
     c->add(QStringLiteral("Ask Me"), int(Conflict::Ask), QStringLiteral("Nothing is copied until then"));
     c->add(QStringLiteral("Keep Both"), int(Conflict::Both), QStringLiteral("The older gets its date in the name"));
-    c = rule(QStringLiteral("When"), 240, QStringLiteral("When it syncs by itself. That works only while " APP_NAME " is running."));
+    c = rule(QStringLiteral("When"), 240, QStringLiteral("When it syncs automatically. That works only while " APP_NAME " is running."));
     for (const syncpair::When& w : syncpair::whens()) c->add(w.text, w.key);
+    disconnect(c, &QComboBox::currentIndexChanged, this, &PairCard::ruleChanged);      // (it says itself what was chosen)
+    m_custom = new CustomWhen(c, QStringLiteral(APP_NAME " syncs while it's open; a sync that was missed runs at the next start."));
+    connect(m_custom, &CustomWhen::picked, this, [this](const QString& when, const core::Repeat& r) {
+        const SyncPair* now = m_tab->pair(m_id);
+        if (!now || m_filling) return;
+        SyncPair p = *now;
+        p.when = when;
+        p.repeat = r;
+        m_tab->store(p);
+    });
+    m_about = small({}, this);
+    m_about->setWordWrap(true);
+    m_trash = new QCheckBox(syncpair::trashText(), this);
+    connect(m_trash, &QCheckBox::toggled, this, &PairCard::ruleChanged);
     m_filling = false;
 
     m_compare = new QPushButton(QStringLiteral("Compare…"), this);
@@ -285,7 +294,7 @@ PairCard::PairCard(SyncFolders* tab, const QString& id, QLabel* title) : m_tab(t
 
 QSize PairCard::minimumSizeHint() const
 {
-    int least = 0;
+    int least = m_trash->sizeHint().width();
     for (const Rule& r : m_rules) least = qMax(least, r.box->leastWidth());
     return {qMax(least, 240), arrange(QWIDGETSIZE_MAX, false)};       // (as low as it can be; heightForWidth() has the rest. More, and the page scrolls with nothing below)
 }
@@ -320,35 +329,46 @@ int PairCard::arrange(int w, bool really) const
         put(m_rules.at(i).name, left, y, width, name);
         put(m_rules.at(i).box, left, y + name + kLine, width, box);
     };
-    const int all = least.at(0) + least.at(1) + least.at(2) + least.at(3) + 3 * kGap;
+    QList<int> on;                                                  // those that matter for the choice
+    int all = -kGap, half1 = 0;
+    for (int i = 0; i < m_rules.size(); ++i)
+        if (m_rules.at(i).on) on << i, all += least.at(i) + kGap, half1 = qMax(half1, least.at(i));
     if (all + 2 * kGap + button <= w) {
         // Each as wide as it likes to be, and with less room each gives the same share of what it can.
         int spare = w - all - 2 * kGap - button, wish = 0, left = 0;
-        for (int i = 0; i < 4; ++i) wish += qMax(0, m_rules.at(i).wide - least.at(i));
+        for (const int i : on) wish += qMax(0, m_rules.at(i).wide - least.at(i));
         spare = qMin(spare, wish);
-        for (int i = 0; i < 4; ++i) {
+        for (const int i : on) {
             const int width = least.at(i) + (wish > 0 ? int(qint64(qMax(0, m_rules.at(i).wide - least.at(i))) * spare / wish) : 0);
             rule(i, left, width);
             left += width + kGap;
         }
         put(m_compare, w - button, y + name + kLine, button, box);
         y += one;
-    } else if (const int two = qMax(least.at(0), least.at(2)), three = qMax(least.at(1), least.at(3)); two + three + 2 * kGap + button <= w) {
-        const int share = (w - button - 2 * kGap - two - three) / 2;
-        rule(0, 0, two + share);
-        rule(1, two + share + kGap, three + share);
-        y += one + kBetween;
-        rule(2, 0, two + share);
-        rule(3, two + share + kGap, three + share);
+    } else if (2 * half1 + 2 * kGap + button <= w) {
+        const int width = (w - button - 2 * kGap) / 2;
+        for (qsizetype k = 0; k < on.size(); ++k) {
+            if (k == 2) y += one + kBetween;
+            rule(on.at(k), k % 2 ? width + kGap : 0, width);
+        }
         put(m_compare, w - button, y + name + kLine, button, box);
         y += one;
     } else {
-        for (int i = 0; i < 4; ++i) {
+        for (const int i : on) {
             rule(i, 0, w);
             y += one + kBetween;
         }
         put(m_compare, w - button, y, button, box);
         y += box;
+    }
+    y += kLine;
+    const int lines = m_about->heightForWidth(w);
+    put(m_about, 0, y, w, lines);
+    y += lines;
+    if (syncpair::canTrash(m_how)) {
+        const int h = m_trash->sizeHint().height();
+        put(m_trash, 0, y + kLine, qMin(w, m_trash->sizeHint().width()), h);
+        y += kLine + h;
     }
     put(m_run, 0, rulesTop, w, y - rulesTop);
     if (!m_problem->text().isEmpty()) {
@@ -376,7 +396,7 @@ void PairCard::applyLook()
     const qreal dpr = devicePixelRatioF();
     m_pcIcon->setPixmap(icons::pixmap(QStringLiteral("device"), themed(QStringLiteral("muted")), 16, dpr));
     m_serverIcon->setPixmap(icons::pixmap(QStringLiteral("drive"), themed(QStringLiteral("muted")), 16, dpr));
-    m_arrow->setPixmap(icons::pixmap(iconOf(m_direction), themed(QStringLiteral("accent")), 24, dpr));
+    m_arrow->setPixmap(icons::pixmap(syncpair::text(m_how).icon, themed(QStringLiteral("accent")), 24, dpr));
     for (const Rule& r : m_rules) r.box->applyLook();
     m_status->update();
 }
@@ -392,19 +412,24 @@ void PairCard::show(const SyncPair& p, const SyncFolders::Now& n)
     m_serverName->setText(QStringLiteral("Folder on %1").arg(on));
     if (!m_pc->hasFocus()) m_pc->setText(QDir::toNativeSeparators(p.pc));
     if (!m_server->hasFocus()) m_server->setText(p.serverFolder);
-    if (m_direction != p.direction) {
-        m_direction = p.direction;
-        m_arrow->setPixmap(icons::pixmap(iconOf(m_direction), themed(QStringLiteral("accent")), 24, devicePixelRatioF()));
+    const syncpair::How how = syncpair::howOf(p);
+    const bool other = how != m_how || m_about->text().isEmpty();
+    if (other) {
+        m_how = how;
+        m_arrow->setPixmap(icons::pixmap(syncpair::text(m_how).icon, themed(QStringLiteral("accent")), 24, devicePixelRatioF()));
+        m_about->setText(syncpair::text(m_how).about);
+        m_trash->setToolTip(syncpair::trashTip(m_how));
+        m_rules[1].on = syncpair::canClash(m_how);
     }
     m_arrow->setToolTip(p.direction == Direction::Both ? QStringLiteral("Files are copied both ways.") : p.direction == Direction::ToServer ? QStringLiteral("Files are only copied to the server.") : QStringLiteral("Files are only copied to this PC."));
-    m_rules.at(0).box->choose(int(p.direction));
-    m_rules.at(1).box->choose(int(p.deletions));
-    m_rules.at(2).box->choose(int(p.conflict));
-    m_rules.at(3).box->choose(p.when);
+    m_rules.at(0).box->choose(int(how));
+    m_rules.at(1).box->choose(int(p.conflict));
+    m_custom->show(p.when, p.repeat);
+    m_trash->setChecked(p.deletions == Deletions::Trash);
 
-    // A server that's Read Only: only Server to PC works.
+    // A server that's Read Only: only what changes nothing there works.
     const QString locked = ReadOnly::why(p.server);
-    for (const int i : {0, 1}) m_rules.at(0).box->setAllowed(i, locked.isEmpty(), locked);
+    for (const int i : {int(syncpair::How::SendNew), int(syncpair::How::SendChanged), int(syncpair::How::Same)}) m_rules.at(0).box->setAllowed(i, locked.isEmpty(), locked);
 
     const bool works = n.phase != Now::Idle;
     const QString wait = QStringLiteral("Wait until it's done, or stop it.");
@@ -422,9 +447,11 @@ void PairCard::show(const SyncPair& p, const SyncFolders::Now& n)
     // In the rules' place: how far it is.
     m_working = works;
     for (const Rule& r : m_rules) {
-        r.name->setVisible(!works);
-        r.box->setVisible(!works);
+        r.name->setVisible(!works && r.on);
+        r.box->setVisible(!works && r.on);
     }
+    m_about->setVisible(!works);
+    m_trash->setVisible(!works && syncpair::canTrash(m_how));
     m_compare->setVisible(!works);
     m_run->setVisible(works);
     QString status, tone = QStringLiteral("busy");
@@ -475,7 +502,8 @@ void PairCard::show(const SyncPair& p, const SyncFolders::Now& n)
         status = p.looked.isValid() ? QStringLiteral("Other rules now, compare again") : QStringLiteral("Not compared yet");
         tone = QStringLiteral("idle");
     } else if (p.differ + p.clashes + p.gone == 0) {
-        status = QStringLiteral("The same, %1").arg(whenWords(p.looked));
+        // (One way: the side that's copied to may have files of its own.)
+        status = (m_how == syncpair::How::Same ? QStringLiteral("The same, %1") : m_how == syncpair::How::Get ? QStringLiteral("Nothing to get, %1") : QStringLiteral("Nothing to send, %1")).arg(whenWords(p.looked));
         tone = QStringLiteral("ok");
     } else {
         QStringList parts;
@@ -500,7 +528,12 @@ void PairCard::show(const SyncPair& p, const SyncFolders::Now& n)
         m_problem->style()->unpolish(m_problem);
         m_problem->style()->polish(m_problem);
         m_problem->setText(say);
+        fixes::Labels::mark(m_problem, m_tab->placeFor(p));
         m_problem->setVisible(!say.isEmpty());
+        updateGeometry();
+        arrange(width(), true);
+    }
+    if (other) {
         updateGeometry();
         arrange(width(), true);
     }
@@ -550,9 +583,10 @@ void PairCard::ruleChanged()
     const SyncPair* now = m_tab->pair(m_id);
     if (!now || m_filling) return;
     SyncPair p = *now;
-    p.direction = Direction(m_rules.at(0).box->currentData().toInt());
-    p.deletions = Deletions(m_rules.at(1).box->currentData().toInt());
-    p.conflict = Conflict(m_rules.at(2).box->currentData().toInt());
-    p.when = m_rules.at(3).box->currentData().toString();
+    const auto how = syncpair::How(m_rules.at(0).box->currentData().toInt());
+    // What is deleted is a question of its own for each choice: another one starts without it.
+    p.deletions = m_trash->isChecked() && how == m_how ? Deletions::Trash : Deletions::Never;
+    syncpair::give(&p, how);
+    p.conflict = Conflict(m_rules.at(1).box->currentData().toInt());
     m_tab->store(p);
 }

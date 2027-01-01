@@ -6,6 +6,7 @@
 #include <QEvent>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QStyle>
 #include <QToolButton>
@@ -32,6 +33,7 @@ Bubble::Bubble(QWidget* page) : QFrame(page), m_page(page)
     m_text = new QLabel;
     m_text->setObjectName(QStringLiteral("bubbleText"));
     m_text->setTextFormat(Qt::PlainText);
+    m_text->setProperty("noPlace", true);      // (the whole bubble leads there, not only its words)
     m_text->setWordWrap(true);
     m_link = new QToolButton;
     m_link->setObjectName(QStringLiteral("link"));
@@ -46,11 +48,7 @@ Bubble::Bubble(QWidget* page) : QFrame(page), m_page(page)
     h->addWidget(m_link, 0, Qt::AlignTop);
     h->addWidget(m_close, 0, Qt::AlignTop);
     connect(m_close, &QToolButton::clicked, this, &QWidget::hide);
-    connect(m_link, &QToolButton::clicked, this, [this] {
-        const auto run = m_says.run;
-        hide();
-        if (run) run();
-    });
+    connect(m_link, &QToolButton::clicked, this, &Bubble::follow);
     m_timer.setSingleShot(true);
     connect(&m_timer, &QTimer::timeout, this, [this] {
         if (underMouse()) m_timer.start(1500);   // being read
@@ -79,6 +77,24 @@ void Bubble::clear(QWidget* page)
 
 QString Bubble::text() const { return m_says.text; }
 
+void Bubble::follow()
+{
+    const auto run = m_says.run;
+    hide();
+    if (run) run();
+}
+
+void Bubble::mousePressEvent(QMouseEvent* e)
+{
+    m_pressed = e->button() == Qt::LeftButton && isWhole();
+    e->setAccepted(m_pressed);
+}
+
+void Bubble::mouseReleaseEvent(QMouseEvent* e)
+{
+    if (std::exchange(m_pressed, false) && e->button() == Qt::LeftButton && rect().contains(e->position().toPoint())) follow();
+}
+
 int Bubble::stays() const
 {
     const int read = int(m_says.text.size()) * 55;
@@ -98,6 +114,9 @@ void Bubble::start(const Says& what)
     if (!sign.isEmpty()) m_sign->setPixmap(icons::pixmap(sign, color(what.tone.toLatin1().constData()), 18, devicePixelRatioF()));
     m_link->setVisible(what.run && !what.action.isEmpty());
     m_link->setText(what.action);
+    if (isWhole()) setCursor(Qt::PointingHandCursor);
+    else unsetCursor();
+    m_close->setCursor(Qt::ArrowCursor);
     m_close->setVisible(bad);
     m_close->setIcon(icons::icon(QStringLiteral("close"), color("err"), 14));
     for (QWidget* w : {static_cast<QWidget*>(this), static_cast<QWidget*>(m_text)}) {

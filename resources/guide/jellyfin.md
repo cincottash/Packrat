@@ -19,7 +19,7 @@ note: The password goes only to your server. Packrat keeps the sign-in, not the 
 Click a film, then **Play**. It plays right there, and goes on in a small player in the corner while you look at other pages. The first time, Packrat fetches its player: 50 MB, only once.
 tip: Space pauses, the arrow keys go back and forward, and F fills the screen.
 ### Play it somewhere else
-The arrow beside **Play** opens the film once in VLC, in the browser, or on a device where Jellyfin is open. **Settings**, **Playing** changes what **Play** does every time.
+The arrow beside **Play** opens the film once in VLC, in the browser, or on a device where Jellyfin is open. **Settings**, **Playback** changes what **Play** does every time.
 note: In VLC, Jellyfin doesn't learn how far you watched. Everywhere else it does.
 
 ## Pictures and Details

@@ -1,5 +1,6 @@
 #include "NetworkPage.h"
 
+#include "CardSnap.h"
 #include "ActivityLog.h"
 #include "FilesChrome.h"
 #include "ReadOnly.h"
@@ -13,6 +14,7 @@
 #include "PageTable.h"
 #include "RowList.h"
 #include "RunTool.h"
+#include "TailscaleStart.h"
 #include "ScrollArea.h"
 #include "core/Format.h"
 #include "core/Services.h"
@@ -121,8 +123,7 @@ NetworkPage::NetworkPage(Settings& s, QWidget* parent) : Page(parent), m_s(s)
     v->setSpacing(0);
     auto* columns = new QWidget;
     auto* h = new QHBoxLayout(columns);
-    h->setContentsMargins(12, 12, 12, 12);
-    h->setSpacing(12);
+    gaps::page(h);
     QWidget* left = buildLeft();
     QWidget* right = buildRight();
     h->addWidget(left, 0);
@@ -152,7 +153,7 @@ QWidget* NetworkPage::buildLeft()
     auto* col = new CardColumn;
     auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(12);
+    lay->setSpacing(gaps::kCards);
     QVBoxLayout* b = nullptr;
     // A card whose name is cut at its end when it doesn't fit: it is the same every time, not a file's.
     const auto card = [this, &b](const QString& title) {
@@ -177,8 +178,7 @@ QWidget* NetworkPage::buildLeft()
     r3->addWidget(m_tsDown);
     r3->addStretch();
     b->addLayout(r3);
-    m_tsService = new QPushButton(QStringLiteral("Start the Tailscale Service"));
-    m_tsService->setToolTip(QStringLiteral("Starts Tailscale's Windows service and lets it start with Windows. Windows asks for permission."));
+    m_tsService = new QPushButton(QStringLiteral("Start Tailscale"));
     m_tsService->setObjectName(QStringLiteral("primary"));
     m_tsService->hide();
     b->addWidget(m_tsService, 0, Qt::AlignLeft);
@@ -196,7 +196,21 @@ QWidget* NetworkPage::buildLeft()
     r3b->addWidget(m_tsUse);
     r3b->addStretch();
     b->addLayout(r3b);
-    connect(m_tsService, &QPushButton::clicked, this, &NetworkPage::tailscaleStartService);
+    connect(m_tsService, &QPushButton::clicked, this, [this] {
+        TailscaleStart* t = TailscaleStart::it();
+        if (t->isWaiting()) return t->stopWaiting();
+        m_startedHere = true;
+        log(QStringLiteral("Starting Tailscale in the background…"));
+        t->start();
+    });
+    connect(TailscaleStart::it(), &TailscaleStart::changed, this, &NetworkPage::showTailscaleStart);
+    connect(TailscaleStart::it(), &TailscaleStart::ended, this, [this](bool ok, const QString& why) {
+        if (std::exchange(m_startedHere, false)) {
+            if (ok) tell(QStringLiteral("Tailscale is connected."), QStringLiteral("ok"));
+            else if (!why.isEmpty()) fail(why);
+        }
+        if (isVisible()) tailscaleStatus();
+    });
     connect(m_tsUse->menu(), &QMenu::aboutToShow, this, [this, m = m_tsUse->menu()] {
         m->clear();
         for (QMenu* old : m->findChildren<QMenu*>(Qt::FindDirectChildrenOnly)) old->deleteLater();
@@ -294,7 +308,7 @@ QWidget* NetworkPage::buildRight()
     auto* col = new CardColumn;
     auto* lay = new CardStack(col);
     lay->setContentsMargins(0, 0, 0, 0);
-    lay->setSpacing(12);
+    lay->setSpacing(gaps::kCards);
     QVBoxLayout* b = nullptr;
     QLabel* label = nullptr;
     // (The words of the Tailscale page. The card's own name stays: its place is kept under it.)
@@ -495,43 +509,35 @@ void NetworkPage::tailscaleStatus()
 void NetworkPage::showTailscale(const core::TailscaleStatus& status)
 {
     m_ts = status;
-    const bool noService = !m_ts.ok && m_ts.error.contains(QLatin1String("isn't running"));
-#ifdef Q_OS_WIN
-    m_tsService->setVisible(noService);
-#endif
-    if (noService && m_serviceTries > 0) {   // it was just started: it takes a few seconds
-        --m_serviceTries;
-        QTimer::singleShot(2000, this, &NetworkPage::tailscaleStatus);
-    } else {
-        m_serviceTries = 0;
-    }
+    using State = TailscaleStart::State;
+    const State state = TailscaleStart::of(m_ts);
+    TailscaleStart::it()->saw(m_ts);
+    showTailscaleStart();
+    if (TailscaleStart::it()->isWaiting()) return;         // (the card says that it starts)
     if (!m_ts.ok) {
-        const QString why = m_serviceTries > 0 ? QStringLiteral("Starting Tailscale's service…")
-                            : noService        ? QStringLiteral("Tailscale's service isn't running on this computer.")
-                                               : m_ts.error;
+        const QString more = TailscaleStart::more(state), why = more.isEmpty() ? m_ts.error : more;
         sayTailscale(why, why);
-        m_tsService->setEnabled(m_serviceTries == 0);
         m_deviceModel->setRowCount(0);
         m_devicesEmpty->show(QStringLiteral("No Machines Yet\n\nThey are listed here once Tailscale answers."), true);
         showServerLink();
         emit statusChanged();
         return;
     }
-    const bool running = m_ts.state == QLatin1String("Running");
-    const bool signIn = m_ts.state == QLatin1String("NeedsLogin");
+    const bool running = state == State::On;
+    const bool signIn = state == State::SignIn;
     QStringList lines;
-    m_tsTone = running ? QStringLiteral("ok") : signIn ? QStringLiteral("warn") : QStringLiteral("muted");
-    lines << (running ? QStringLiteral("Connected")
-              : signIn ? QStringLiteral("Not signed in: open the Tailscale app and sign in.")
-              : m_ts.state == QLatin1String("Stopped") ? QStringLiteral("Disconnected") : m_ts.state);
+    m_tsTone = running ? QStringLiteral("ok") : signIn || state == State::Approval ? QStringLiteral("warn") : QStringLiteral("muted");
+    lines << TailscaleStart::words(state);
+    if (const QString more = TailscaleStart::more(state); !more.isEmpty()) lines << more;
     if (!m_ts.self.ip.isEmpty()) lines << QStringLiteral("This computer: %1 (%2)").arg(m_ts.self.name, m_ts.self.ip);
     int online = 0;
     for (const core::TailscaleDevice& d : m_ts.peers) online += d.online;
     if (running) lines << QStringLiteral("%1, %2 connected").arg(core::fmt::countOf(m_ts.peers.size(), QStringLiteral("other machine"), QStringLiteral("other machines"))).arg(online);
     m_tsLines = lines;
     applyLook();
-    m_tsUp->setEnabled(!running && !signIn);
-    m_tsUp->setToolTip(running ? QStringLiteral("Tailscale is connected already.") : signIn ? QStringLiteral("Sign in to the Tailscale app first.") : QString());
+    m_tsUp->setEnabled(state == State::Off || state == State::Unknown);
+    m_tsUp->setToolTip(running ? QStringLiteral("Tailscale is connected already.") : signIn ? QStringLiteral("Sign in to the Tailscale app first.")
+                       : state == State::NoApp ? QStringLiteral("Start Tailscale first.") : state == State::Starting ? QStringLiteral("Tailscale is starting.") : TailscaleStart::more(state));
     m_tsDown->setEnabled(running);
     m_tsDown->setToolTip(running ? QString() : QStringLiteral("Tailscale isn't connected."));
     // As the Tailscale page writes them. While this computer isn't connected, nothing is known of the others.
@@ -665,20 +671,14 @@ void NetworkPage::useForServer(const QString& server, const QString& machine, co
     }
 }
 
-void NetworkPage::tailscaleStartService()
+void NetworkPage::showTailscaleStart()
 {
-    const bool started = runElevated(QStringLiteral("C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"),
-                                     {QStringLiteral("-NoProfile"), QStringLiteral("-Command"),
-                                      QStringLiteral("Set-Service Tailscale -StartupType Automatic; Start-Service Tailscale")});
-    if (!started) {
-        fail(QStringLiteral("Tailscale's service wasn't started: Windows' permission is needed for it."));
-        return;
-    }
-    log(QStringLiteral("Starting Tailscale's service…"));
-    m_serviceTries = 10;
-    m_tsService->setEnabled(false);
-    sayTailscale(QStringLiteral("Starting Tailscale's service…"), QStringLiteral("Tailscale's service is starting."));
-    QTimer::singleShot(1500, this, &NetworkPage::tailscaleStatus);
+    const TailscaleStart* t = TailscaleStart::it();
+    const bool waiting = t->isWaiting();
+    m_tsService->setVisible(waiting || TailscaleStart::canStart(t->state()));
+    m_tsService->setText(waiting ? QStringLiteral("Stop Waiting") : QStringLiteral("Start Tailscale"));
+    m_tsService->setToolTip(waiting ? QStringLiteral("Tailscale goes on starting.") : TailscaleStart::tip(t->state()));
+    if (waiting) sayTailscale(TailscaleStart::waitingText(), QStringLiteral("Tailscale is starting."));
 }
 
 void NetworkPage::tailscaleUpDown(bool up)

@@ -11,6 +11,7 @@
 #include <QNetworkReply>
 #include <QPointer>
 #include <QProcess>
+#include <QTimer>
 
 void Page::unitsChanged()
 {
@@ -27,15 +28,34 @@ void Page::setCardsLocked(bool locked)
 
 void Page::tell(const QString& text, const QString& tone, const QString& action, std::function<void()> run)
 {
-    Bubble::say(this, {text, tone, action, std::move(run)});
+    const fixes::Place p = action.isEmpty() && !run && tone != QLatin1String("ok") ? placeFor(text, {}) : fixes::Place();
+    if (p) Bubble::say(this, {text, tone, fixes::words(p.at), [p, me = QPointer<Page>(this)] { fixes::go(p, me); }, true});
+    else Bubble::say(this, {text, tone, action, std::move(run)});
 }
 
-void Page::fail(const QString& text)
+fixes::Place Page::placeFor(const QString& text, fixes::Place given) const
+{
+    fixes::Place p = given ? std::move(given) : fixes::find(text);
+    if (p.text.isEmpty()) p.text = text;
+    if (p.hint.isEmpty()) p.hint = serverInUse();
+    return p;
+}
+
+void Page::reveal(QWidget* field)
+{
+    for (Cards* c : findChildren<Cards*>()) c->openFor(field);
+    for (DashGrid* g : findChildren<DashGrid*>()) g->openFor(field);
+    QTimer::singleShot(0, field, [field] { fixes::focus(field); });   // once it is laid out
+}
+
+void Page::failAt(const QString& text, const fixes::Place& place)
 {
     m_tone = QStringLiteral("err");
     log(text);
     m_tone.clear();
-    Bubble::say(this, {text, QStringLiteral("err")});
+    const fixes::Place p = placeFor(text, place);
+    if (p) Bubble::say(this, {text, QStringLiteral("err"), fixes::words(p.at), [p, me = QPointer<Page>(this)] { fixes::go(p, me); }, true});
+    else Bubble::say(this, {text, QStringLiteral("err")});
 }
 
 void Page::untell() { Bubble::clear(this); }

@@ -515,7 +515,7 @@ std::optional<QString> write(const QString& typed, const Left& l, Kind kind, boo
         return v;
     case Style::Single:
         if (yaml) return v.replace(QLatin1Char('\''), QLatin1String("''"));
-        if (v.contains(QLatin1Char('\''))) return no(QStringLiteral("It has a ' in it, which can't stand at this place in the file. Change the file by hand."));
+        if (v.contains(QLatin1Char('\''))) return no(QStringLiteral("It has a ' in it, which can't stand at this place in the file. Change the file manually."));
         return v;
     case Style::Block: return v;
     case Style::Plain:
@@ -535,7 +535,7 @@ std::optional<QString> write(const QString& typed, const Left& l, Kind kind, boo
         return v;
     }
     }
-    return no(QStringLiteral("It has signs in it that can't stand at this place in the file. Change the file by hand."));
+    return no(QStringLiteral("It has signs in it that can't stand at this place in the file. Change the file manually."));
 }
 
 static QJsonValue without(const QJsonValue& v, const QString& name, int* n)

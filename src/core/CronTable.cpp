@@ -347,7 +347,7 @@ QString dayAndTime(const QDateTime& t)
 
 QString took(qint64 s)
 {
-    if (s < 60) return s <= 0 ? QStringLiteral("Under 1 second") : s == 1 ? QStringLiteral("1 second") : QStringLiteral("%1 seconds").arg(s);
+    if (s < 60) return s <= 0 ? QStringLiteral("Under 1 s") : QStringLiteral("%1 s").arg(s);
     if (s < 3600) return s % 60 ? QStringLiteral("%1 min %2 s").arg(s / 60).arg(s % 60) : QStringLiteral("%1 min").arg(s / 60);
     return s % 3600 / 60 ? QStringLiteral("%1 h %2 min").arg(s / 3600).arg(s % 3600 / 60) : QStringLiteral("%1 h").arg(s / 3600);
 }
@@ -576,12 +576,15 @@ QByteArray runner()
              "    [ -n \"$LANG\" ] && export LANG\n"
              "fi\n"
              "cd \"$HOME\" || exit 73\n"
-             "rm -f \"$o/.code\"\n"
-             "{ { \"$s\" -l -c \"$(cat \"$d/commands/$id\")\" </dev/null 2>&1; echo $? > \"$o/.code\"; } | tail -c 16000 > \"$o/.text\"; } 9>&-\n"
+             "rm -f \"$o/.code\" \"$o/.stop\"\n"
+             // Told to end (by Stop, which leaves .stop, or because the server goes off), it still writes down what there was.
+             "k=; trap 'k=1' TERM\n"
+             "{ { \"$s\" -l -c \"$(cat \"$d/commands/$id\")\" </dev/null 2>&1; echo $? > \"$o/.code\"; } | (trap '' TERM; exec tail -c 16000 > \"$o/.text\"); } 9>&-\n"
              "e=$(date +%s)\n"
              "c=$(cat \"$o/.code\" 2>/dev/null)\n"
+             "if [ -n \"$k\" ] && [ \"$c\" != 0 ]; then c=cut; [ -e \"$o/.stop\" ] && c=stop; fi\n"
              "{ echo \"$e ${c:-255}\"; cat \"$o/.text\"; } > \"$o/.new\" && mv -f \"$o/.new\" \"$o/$b\"\n"
-             "rm -f \"$o/.now\" \"$o/.code\" \"$o/.text\"\n"
+             "rm -f \"$o/.now\" \"$o/.code\" \"$o/.text\" \"$o/.stop\"\n"
              "ls \"$o\" | sort -rn | sed 1,10d | while read -r f; do rm -f \"$o/$f\"; done\n"
              "[ -d \"$o/.locked\" ] && { rm -f \"$o/.locked/pid\"; rmdir \"$o/.locked\"; }\n"
              "exit 0\n";
@@ -694,7 +697,7 @@ QString writeCommand(const Write& w)
     } else {
         s += QStringLiteral("crontab \"$w/after\" >&2 </dev/null || exit 76\n"
                             "rm -f %1\n").arg(file);
-        if (w.forget) s += QStringLiteral("o=$d/results/%1; [ ! -d \"$o\" ] || { rm -f \"$o\"/[0-9]* \"$o/.lock\" \"$o/.wait\" \"$o/.once\" \"$o/.now\" \"$o/.code\" \"$o/.text\" \"$o/.new\"; rmdir \"$o\" 2>/dev/null; }\n").arg(w.id);
+        if (w.forget) s += QStringLiteral("o=$d/results/%1; [ ! -d \"$o\" ] || { rm -f \"$o\"/[0-9]* \"$o/.lock\" \"$o/.wait\" \"$o/.once\" \"$o/.now\" \"$o/.code\" \"$o/.text\" \"$o/.stop\" \"$o/.new\"; rmdir \"$o\" 2>/dev/null; }\n").arg(w.id);
     }
     return script(s + QStringLiteral("exit 0\n"));
 }
@@ -763,6 +766,7 @@ QHash<QString, QList<Run>> parseRuns(const QByteArray& out)
             r.end = head.at(0).toLongLong();
             r.left = head.at(1) == "left";
             r.cut = head.at(1) == "cut";
+            r.stopped = head.at(1) == "stop";
             r.code = head.at(1).toInt();
             r.output = first < 0 ? QString() : clean(text.mid(first + 1));
             all[id] << r;
@@ -776,6 +780,7 @@ Result resultOf(const Run& r)
     const QString warn = QStringLiteral("warn"), ok = QStringLiteral("ok");
     if (r.now) return {QStringLiteral("accent"), QStringLiteral("Runs now")};
     if (r.left) return {warn, QStringLiteral("Left out: the last one still ran")};
+    if (r.stopped) return {QStringLiteral("muted"), QStringLiteral("Stopped")};
     if (r.cut) return {warn, QStringLiteral("Cut off before its end")};
     const QString& o = r.output;
     const auto has = [&o](const char* s) { return o.contains(QLatin1String(s), Qt::CaseInsensitive); };

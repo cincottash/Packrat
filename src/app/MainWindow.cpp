@@ -14,12 +14,14 @@
 #include "IconButton.h"
 #include "Jobs.h"
 #include "JobsView.h"
+#include "CardSnap.h"
 #include "LayoutWatch.h"
 #include "MenuHelp.h"
 #include "Page.h"
 #include "PlayerCards.h"
 #include "PanelEdge.h"
 #include "SchedulerName.h"
+#include "ServerPage.h"
 #include "SettingsDialog.h"
 #include "Shortcuts.h"
 #include "StagingPage.h"
@@ -327,6 +329,16 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     m_sidebarEdge->moving = [this](int px) { setSidebarWidth(px, false); };
     m_sidebarEdge->done = [this](int px) { setSidebarWidth(px, true); };
     m_sidebarEdge->reset = [this] { setSidebarWidth(usualSidebarWidth(), true); };
+    // ... and its corner, as a card has one.
+    auto* corner = new CardCorner(m_sidebarHolder);
+    corner->setWays(Qt::Horizontal);
+    corner->setWhat(QStringLiteral("sidebar"));
+    const auto from = std::make_shared<QPoint>();            // the pointer, and the width then
+    corner->pressed = [this, from](const QPoint& at) { *from = QPoint(at.x(), m_sidebarHolder->width()); };
+    corner->moving = [this, from](const QPoint& at, bool) { setSidebarWidth(from->y() + at.x() - from->x(), false); };
+    corner->done = [this, from](bool back) { setSidebarWidth(back ? from->y() : m_sidebarHolder->width(), true); };
+    corner->reset = m_sidebarEdge->reset;
+    corner->follow([] { return true; });
     v->addWidget(body, 1);
     setCentralWidget(central);
     m_jobsView = new JobsView(central, m_jobsBtn);
@@ -339,6 +351,9 @@ MainWindow::MainWindow(Settings& s, YouTubePage* youtube, StagingPage* staging, 
     connect(m_player, &Player::filmChanged, this, [this] {
         if (!m_player->film() && m_film && m_stack->currentWidget() == m_film) pageChanged();   // closed: back to the list
     });
+
+    new fixes::Labels(this);
+    fixes::setOpener(this, [this](const fixes::Place& p) { goTo(p); });
 
     QList<Page*> all = {m_youtube, m_staging};
     all << more;
@@ -513,6 +528,11 @@ void MainWindow::addPage(Page* page, QListWidgetItem* item)
         connect(c, &Cards::needChanged, this, [this] { m_fitSidebarSoon.start(); });   // not in the middle of a page's own layout
     page->setPlayer(m_player);
     connect(page, &Page::settingsWanted, this, [this](int at) { m_youtube->openSettings(at); });
+    if (auto* files = qobject_cast<ServerPage*>(page))
+        m_youtube->setServerWork({[files](QWidget* over) { files->addServerOver(over); },
+                                  [files](const QString& name, QWidget* over) { files->editServerAt(name, fixes::At::Nowhere, over); },
+                                  [files](const QString& name, QWidget* over) { files->removeServer(name, over); },
+                                  [files](const QString& name) { files->chooseServer(name); }});
     connect(page, &Page::badgeChanged, this, &MainWindow::updateBadges);
     connect(page, &Page::statusChanged, this, &MainWindow::updateHeader);
     connect(page, &Page::partOpened, this, [this, page] {
@@ -524,6 +544,58 @@ void MainWindow::addPage(Page* page, QListWidgetItem* item)
             m_showLogAct->setChecked(shown);
         }
     });
+}
+
+void MainWindow::goTo(const fixes::Place& place)
+{
+    using fixes::At;
+    fixes::Place p = place;
+    const auto page = [this](const char* key) -> Page* {
+        for (Page* x : std::as_const(m_pages))
+            if (x->key() == QLatin1String(key)) return x;
+        return nullptr;
+    };
+    const auto on = [&](const char* key) {                           // that page is opened, and shows it
+        Page* x = page(key);
+        if (!x) return;
+        showPage(x->key());
+        x->leadTo(p);
+    };
+    if (fixes::isServers(p.at) || p.at == At::ServerSignIn) {
+        p.server = fixes::serverOf(p, m_s.servers, m_s.currentServer);
+        if (p.server.isEmpty()) p.at = At::AddServer;
+    }
+    if (fixes::isServers(p.at) || p.at == At::AddServer) {           // a window of its own, over whatever page is open
+        if (Page* x = page("server")) x->leadTo(p);
+        return;
+    }
+    switch (p.at) {
+    case At::ServerSignIn: return on("server");
+    case At::LibraryFolder: return m_youtube->openSettings(SettingsDialog::FolderPage, QStringLiteral("Folder on This PC"));
+    case At::YouTubeSignIn: return m_youtube->openSettings(SettingsDialog::SignInPage, QStringLiteral("Use the Sign-In From"));
+    case At::DownloadTools: return m_youtube->openSettings(SettingsDialog::ToolsPage, QStringLiteral("Keep yt-dlp Up to Date"));
+    case At::JellyfinKey: return m_youtube->openSettings(SettingsDialog::JellyfinPage, QStringLiteral("API Key"));
+    case At::JellyfinSignIn:
+    case At::JellyfinAddress: return on("jellyfin");
+    case At::AddChannel:
+    case At::ChannelFolder: return on("youtube");
+    case At::StagingFolder:
+    case At::ReadyFolder: return on("staging");
+    case At::TorrentSignIn:
+    case At::TorrentPort:
+    case At::TorrentSaveTo:
+    case At::TorrentConnection:
+    case At::TorrentFeeds: return on("torrents");
+    case At::TransferMethod:
+    case At::SyncPair: return on("transfer");
+    case At::ProxySignIn:
+    case At::DuckDns: return on("network");
+    case At::TailscaleKey: return on("tailscale");
+    case At::VpnSignIn: return on("vpn");
+    case At::BackupFolder:
+    case At::BackupPassword: return on("backup");
+    default: return;
+    }
 }
 
 void MainWindow::showPage(const QString& key)
@@ -741,6 +813,11 @@ void MainWindow::buildMenus()
         showReset();
         saveSettingsSoon();
     });
+    m_snapAct = cardsnap::addTo(m_viewMenu, m_s);
+    connect(LayoutWatch::it(), &LayoutWatch::snapping, this, [this](bool on) {
+        m_snapAct->setChecked(on);
+        saveSettingsSoon();
+    });
     m_viewMenu->addSeparator();
     m_resetAct = m_viewMenu->addAction(QStringLiteral("Reset La&yout"), this, &MainWindow::resetLayout);
     m_viewMenu->addAction(QStringLiteral("&Reset View Options…"), this, &MainWindow::resetView)
@@ -790,11 +867,14 @@ void MainWindow::buildMenus()
     // Settings: one item per page of the Settings window, in its order, and nothing else (Reset to Defaults… is
     // in the window).
     QMenu* settings = mb->addMenu(QStringLiteral("&Settings"));
-    const QStringList pages = {QStringLiteral("&Library…"), QStringLiteral("&New Channels…"), QStringLiteral("&Downloads…"),
-                               QStringLiteral("&Playing…"), QStringLiteral("&Jellyfin Server…"), QStringLiteral("&YouTube Sign-In…"), QStringLiteral("Download &Tools…"),
+    const QStringList pages = {QStringLiteral("&Servers…"), QStringLiteral("&Folder on This PC…"), QStringLiteral("&New Channels…"), QStringLiteral("&Downloads…"),
+                               QStringLiteral("&Sign-In…"), QStringLiteral("Download &Tools…"), QStringLiteral("&Jellyfin…"), QStringLiteral("&Playback…"),
                                QStringLiteral("N&otifications…"), QStringLiteral("&Keyboard Shortcuts…")};
+    QMenu* youtube = nullptr;
     for (int i = 0; i < pages.size(); ++i) {
-        QAction* a = settings->addAction(pages.at(i), this, [this, i] { m_youtube->openSettings(i); });
+        const bool part = SettingsDialog::isYouTubes(SettingsDialog::Page(i));
+        if (part && !youtube) youtube = settings->addMenu(QStringLiteral("&YouTube"));
+        QAction* a = (part ? youtube : settings)->addAction(pages.at(i), this, [this, i] { m_youtube->openSettings(i); });
         if (i == 0) a->setShortcut(QKeySequence(QStringLiteral("Ctrl+,")));
     }
 

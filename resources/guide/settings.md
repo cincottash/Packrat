@@ -12,6 +12,8 @@ Open **View** and point at a theme to see it on the whole window. Click to keep 
 ## Keys
 Right-click any command in a menu to give it another shortcut. **Settings**, **Keyboard Shortcuts** lists them all.
 Useful from the start: Ctrl+K goes to anything, Ctrl+1 to Ctrl+9 open the pages, Ctrl+B folds the sidebar away, and F1 opens the guide for the page you're on.
+## Servers and YouTube
+**Settings**, **Servers** lists your servers: add, edit or remove one, or choose the one Packrat uses. **Settings**, **YouTube** has everything about downloads from there, and **Folder on This PC** is where they go. That one isn't on the server.
 ## Cards and Lists
 Drag a card by its top, where the pointer turns into a hand, to another place, or fold it with **Hide**. The padlock keeps it where it is. Drag a list's headings to move or resize its columns.
 tip: **View**, **Reset View Options…** puts everything back. Only the theme stays.

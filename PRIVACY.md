@@ -50,7 +50,7 @@ everything. To end the phone's access to a server, also remove its line from `~/
   phone and Packrat gets only the code's text. Google collects diagnostic data about the scanner's use (information
   about the device and the app, identifiers of the installation, performance figures) as it describes for
   [ML Kit](https://developers.google.com/ml-kit/android-data-disclosure), under
-  [Google's privacy policy](https://policies.google.com/privacy). Typing the server in by hand avoids it.
+  [Google's privacy policy](https://policies.google.com/privacy). Typing the server in manually avoids it.
 - **Links and other apps.** Tailscale's buttons open the Tailscale app, its page in the store or Tailscale's website, and
   Privacy Policy opens this page in your browser. Those have their own policies.
 
@@ -79,7 +79,7 @@ in Windows Credential Manager, or on Linux in a file that only your user can rea
 - **Saved Commands** are kept on your computer. A command that you put on a schedule is also written to your server, under
   your own user: its lines in the server's timetable (crontab), the command, and what its last ten runs said. The
   [reference](docs/reference.md#on-your-server) says where.
-- **Task Scheduler** shows the jobs in your user's timetable (crontab) on the server and what the system runs by itself. It
+- **Task Scheduler** shows the jobs in your user's timetable (crontab) on the server and what the system runs automatically. It
   reads them; nothing is scheduled until you add a job. A job you add or change is written to your server, under your own
   user: its line in the crontab, its commands, what its last ten runs said, and the last five versions of the crontab.
 - **Jobs** keeps the last 200 finished downloads, uploads, scans and other jobs on your computer: their names, when they

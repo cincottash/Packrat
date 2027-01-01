@@ -28,7 +28,7 @@ phone: done: connected
 
 ## If It Doesn't Work
 ### The code can't be scanned
-Make the window with the code bigger, or type the server in by hand: its address and your user name are all it needs.
+Make the window with the code bigger, or type the server in manually: its address and your user name are all it needs.
 ### The phone asks for the password again
 The server refuses it. It's the password of your user on the server, not Jellyfin's and not the phone's.
 

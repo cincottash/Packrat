@@ -843,7 +843,7 @@ QString fileWarning(const QString& text, const Host& h, const QString& stack)
             for (const Container& c : h.containers)
                 if (c.name == m.captured(1) && (stack.isEmpty() || c.stack != stack))
                     return QStringLiteral("Line %1: the name %2 is taken already, by %3. Choose another container_name.")
-                        .arg(n).arg(c.name, c.stack.isEmpty() ? QStringLiteral("a container made by hand") : QStringLiteral("a container of the stack %1").arg(c.stack));
+                        .arg(n).arg(c.name, c.stack.isEmpty() ? QStringLiteral("a container made manually") : QStringLiteral("a container of the stack %1").arg(c.stack));
         const QString bare = line.trimmed();
         if (bare.isEmpty() || bare.startsWith(QLatin1Char('#'))) continue;
         const qsizetype indent = line.indexOf(bare.at(0));
@@ -888,7 +888,7 @@ QString errorText(const QString& output, const QString& user, const Host* h)
         // (a stack was started: "Container app  Error response from daemon: Conflict...")
         const Container* c = h ? h->container(name) : nullptr;
         return QStringLiteral("The name %1 is taken already, by %2. Choose another container_name in the file.")
-            .arg(name, !c ? QStringLiteral("another container") : c->stack.isEmpty() ? QStringLiteral("a container made by hand") : QStringLiteral("a container of the stack %1").arg(c->stack));
+            .arg(name, !c ? QStringLiteral("another container") : c->stack.isEmpty() ? QStringLiteral("a container made manually") : QStringLiteral("a container of the stack %1").arg(c->stack));
     }
     static const QRegularExpression outside(QStringLiteral("(network|volume) \"?([^\\s\"]+)\"? (?:declared as external, but could not be found|not found)"));
     if (const auto m = outside.match(all); m.hasMatch() && has("external"))
@@ -1099,7 +1099,7 @@ QString networkText(const Network& n)
     if (n.name == QLatin1String("bridge")) return QStringLiteral("For containers that name no other one");
     if (n.name == QLatin1String("host")) return QStringLiteral("The server's own network");
     if (n.name == QLatin1String("none")) return QStringLiteral("For containers without any network");
-    return n.driver.isEmpty() || n.driver == QLatin1String("bridge") ? QStringLiteral("Made by hand") : QStringLiteral("Made by hand, %1").arg(n.driver);
+    return n.driver.isEmpty() || n.driver == QLatin1String("bridge") ? QStringLiteral("Made manually") : QStringLiteral("Made manually, %1").arg(n.driver);
 }
 
 QString portsText(const Container& c)
@@ -1116,10 +1116,10 @@ QString portsText(const Container& c)
 QList<Policy> policies()
 {
     return {{QStringLiteral("unless-stopped"), QStringLiteral("Always, Unless You Stopped It"), QStringLiteral("After an error and when the server starts. One you stopped stays off."),
-             QStringLiteral("%1 starts by itself from now on, unless you stopped it.")},
-            {QStringLiteral("always"), QStringLiteral("Always"), QStringLiteral("After an error and when the server starts, also one you had stopped."), QStringLiteral("%1 always starts by itself from now on.")},
-            {QStringLiteral("on-failure"), QStringLiteral("After an Error"), QStringLiteral("Not when the server starts after it had ended well."), QStringLiteral("%1 starts by itself after an error from now on.")},
-            {QStringLiteral("no"), QStringLiteral("Never"), QStringLiteral("It stays off until somebody starts it."), QStringLiteral("%1 doesn't start by itself any more.")}};
+             QStringLiteral("%1 starts automatically from now on, unless you stopped it.")},
+            {QStringLiteral("always"), QStringLiteral("Always"), QStringLiteral("After an error and when the server starts, also one you had stopped."), QStringLiteral("%1 always starts automatically from now on.")},
+            {QStringLiteral("on-failure"), QStringLiteral("After an Error"), QStringLiteral("Not when the server starts after it had ended well."), QStringLiteral("%1 starts automatically after an error from now on.")},
+            {QStringLiteral("no"), QStringLiteral("Never"), QStringLiteral("It stays off until somebody starts it."), QStringLiteral("%1 doesn't start automatically any more.")}};
 }
 QString restartText(const QString& policy)
 {
@@ -1150,7 +1150,7 @@ QList<QPair<QString, QString>> facts(const Container& c, const Host& h, const QD
     add("Why", c.running() || c.error.isEmpty() ? QString() : errorText(c.error, QString(), &h));
     add("Image", c.image);
     if (const Image* i = h.image(c.imageId); i && i->created.isValid()) add("Image Date", i->created.toLocalTime().toString(QStringLiteral("M/d/yyyy")));
-    add("Stack", c.stack.isEmpty() ? QStringLiteral("None (made by hand)") : c.service.isEmpty() || c.service == c.name ? c.stack : QStringLiteral("%1 (service %2)").arg(c.stack, c.service));
+    add("Stack", c.stack.isEmpty() ? QStringLiteral("None (made manually)") : c.service.isEmpty() || c.service == c.name ? c.stack : QStringLiteral("%1 (service %2)").arg(c.stack, c.service));
     add("Ports", portsText(c));
     if (!c.networkOf.isEmpty()) {
         const Container* o = h.container(c.networkOf);
@@ -1272,8 +1272,8 @@ QString madeAgain(const Followers& l)
     for (const auto& f : l) (f.first->canBeMadeAgain() ? can : byHand) << f.first->name;
     QString t;
     if (!can.isEmpty()) t += QStringLiteral(" %1 %2 made again after it, because the network goes through %3.").arg(listOf(can), isAre(can), throughWhat(l));
-    if (byHand.size() == 1) t += QStringLiteral("\n\n%1 was made by hand and has no network after this, because it goes through %2: you'd have to make it again yourself.").arg(byHand.first(), throughWhat(l));
-    if (byHand.size() > 1) t += QStringLiteral("\n\n%1 were made by hand and have no network after this, because it goes through %2: you'd have to make them again yourself.").arg(listOf(byHand), throughWhat(l));
+    if (byHand.size() == 1) t += QStringLiteral("\n\n%1 was made manually and has no network after this, because it goes through %2: you'd have to make it again yourself.").arg(byHand.first(), throughWhat(l));
+    if (byHand.size() > 1) t += QStringLiteral("\n\n%1 were made manually and have no network after this, because it goes through %2: you'd have to make them again yourself.").arg(listOf(byHand), throughWhat(l));
     return t;
 }
 // ... that is off for a while, ...
@@ -1324,7 +1324,7 @@ ts::Ask askRemove(const Container& c, const Host& h, bool through)
     QString t = c.alive() ? QStringLiteral("It's stopped and removed.") : QStringLiteral("It's removed.");
     t += QStringLiteral(" Its volumes, its folders on the server and its image stay; what it wrote anywhere else inside itself is gone.");
     t += namelessOf({&c});
-    t += c.stack.isEmpty() ? QStringLiteral("\n\nIt was made by hand (docker run). This app can't make it again the same way.")
+    t += c.stack.isEmpty() ? QStringLiteral("\n\nIt was made manually (docker run). This app can't make it again the same way.")
          : c.canBeMadeAgain() ? QStringLiteral("\n\nIt belongs to the stack %1: starting the stack makes it again.").arg(c.stack)
                               : QStringLiteral("\n\nIt belongs to the stack %1, whose file isn't known here: this app can't make it again.").arg(c.stack);
     t += cutOff(followersOf(c, h));
@@ -1384,7 +1384,7 @@ ts::Ask askRemove(const Network& n)
 
 QString whyNotUpdate(const Container& c, const Host& h)
 {
-    if (c.stack.isEmpty()) return QStringLiteral("It was made by hand (docker run), so this app doesn't know how to make it again. Download its image under Images, then make it again with the command you used.");
+    if (c.stack.isEmpty()) return QStringLiteral("It was made manually (docker run), so this app doesn't know how to make it again. Download its image under Images, then make it again with the command you used.");
     if (!c.madeByCompose()) return QStringLiteral("Docker doesn't say which file its stack was made from.");
     if (c.filesGone) return QStringLiteral("Its stack's file can't be read on the server: %1.").arg(c.files.first());
     if (h.cli.compose.isEmpty()) return QStringLiteral("Docker Compose isn't installed on the server.");

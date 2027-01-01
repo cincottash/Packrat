@@ -83,6 +83,7 @@ public:
     void ignoreAgain(const QList<core::check::Ignored>& l);            // Undo
     void stopIgnoring(const QStringList& ids);
     void setMatch(const QString& id, const core::MediaMatch& m, const core::Release& r);   // chosen by hand
+    QList<core::check::Folder> ownFolders() const;                     // without Jellyfin: the server's media folders
     QList<core::check::Folder> folders() const;                        // that can be looked through, as far as is known
     void show(const core::check::Report& r, const QList<core::check::Ignored>& ignored);   // pictures and tests
 

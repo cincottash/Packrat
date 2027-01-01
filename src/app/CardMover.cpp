@@ -438,6 +438,7 @@ void CardMover::start(QFrame* card, const QPointF& pressGlobal)
     m_originStretch = col.layout->stretch(at);
     m_spot->setParent(col.widget);
     static_cast<Place*>(m_spot)->standFor(card);
+    m_spot->setProperty("cardHeight", card->property("cardHeight"));
     col.layout->removeWidget(card);
     col.layout->insertWidget(at, m_spot, m_originStretch);
     // No scroll bar comes or goes while a card is held: the cards would get another width under the hand.

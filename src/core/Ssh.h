@@ -23,6 +23,13 @@ struct SshRoute {
     bool tailscale = false;
 };
 
+// A folder on a server that holds films, shows or music. A library can lie in several of them: shows on two drives, say.
+struct MediaFolder {
+    QString path;
+    QString holds;                      // movies, tv, music; empty: everything
+    bool operator==(const MediaFolder&) const = default;
+};
+
 // A server as the user set it up (Files page). Passwords and key passphrases live in the credential store.
 struct SshProfile {
     QString name;                       // shown: "Media Server"
@@ -33,7 +40,9 @@ struct SshProfile {
     QString user;
     QString auth = QStringLiteral("key");   // key, password, agent
     QString keyFile;                    // private key (empty: the usual ones in ~/.ssh)
-    QString mediaFolder;                // where the Jellyfin library is on the server, e.g. /srv/media
+    QString mediaFolder;                // where the Jellyfin library is on the server, e.g. /srv/media: the first of media()
+    QString mediaHolds;                 // what that one holds
+    QList<MediaFolder> moreMedia;       // the others
     bool wslKey = false;                // Set Up Key Sign-In put a copy of the key in WSL: rsync signs in with it
     QStringList pinned;                 // folders pinned to Places
     QStringList recent;                 // folders opened lately, newest first (8 at most)
@@ -48,6 +57,9 @@ struct SshProfile {
     bool isValid() const { return !routes().isEmpty() && !user.isEmpty(); }
     // The addresses to try, in order. One of them is always there when the server has any address at all.
     QList<SshRoute> routes() const;
+    QList<MediaFolder> media() const;   // all of its media folders, each once
+    void setMedia(const QList<MediaFolder>& folders);
+    QStringList mediaPaths() const;
     QString address() const { return host.isEmpty() ? tailscaleHost : host; }   // the one shown in lists
     // Addresses typed or pasted with more in them ("sam@media:2222", "ssh -p 2222 sam@media", "ssh://media/"): the port and,
     // if there is none yet, the user go to their own fields.

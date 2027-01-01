@@ -320,10 +320,12 @@ void JobRow::setJob(const cj::Job& j, const QDateTime& now)
 {
     Jobs* all = Jobs::it();
     const QString detail = cj::detailText(j, now);
-    const bool first = m_job.number != j.number, words = first || detail != m_detail || j.title != m_job.title;
+    const QString fix = fixes::words(all->placeOf(j.number).at);
+    const bool first = m_job.number != j.number, words = first || detail != m_detail || j.title != m_job.title || fix != m_fix;
     const bool other = words || j.state != m_job.state || int(j.share * 1000) != int(m_job.share * 1000) || j.icon != m_job.icon;
     m_job = j;
     m_detail = detail;
+    m_fix = fix;
     const auto set = [](QAbstractButton* b, bool shown, const QString& tip, const QString& name) {
         b->setVisible(shown);
         if (b->toolTip() != tip) b->setToolTip(tip);
@@ -344,7 +346,7 @@ void JobRow::setJob(const cj::Job& j, const QDateTime& now)
     if (j.state == State::Done) m_show->setIconName(!j.place.isEmpty() ? QStringLiteral("folder") : QStringLiteral("into"));
     set(m_show, j.state == State::Done && all->can(j.number, Jobs::Show), !j.place.isEmpty() ? QStringLiteral("Show in Folder") : QStringLiteral("Open Its Page"),
         QStringLiteral("Show %1").arg(j.title));
-    if (words) setAccessibleName(m_job.title + QStringLiteral(", ") + m_detail);
+    if (words) setAccessibleName(m_job.title + QStringLiteral(", ") + m_detail + (m_fix.isEmpty() ? QString() : QStringLiteral(" ") + m_fix));
     placeButtons();
     if (other) update();
 }
@@ -435,8 +437,19 @@ void JobRow::paintEvent(QPaintEvent*)
     }
     p.setFont(small);
     p.setPen(failed ? err : muted);
-    const int dw = right - kText;
-    p.drawText(QRectF(kText, top + tm.height() + gap, dw, sm.height()), Qt::AlignLeft | Qt::AlignVCenter, sm.elidedText(m_detail, Qt::ElideRight, dw));
+    // Where it is put right stands whole behind what went wrong, which gives way.
+    const int fw = m_fix.isEmpty() ? 0 : sm.horizontalAdvance(m_fix) + 1;
+    const int dw = right - kText - (fw ? fw + 10 : 0);
+    const QString said = sm.elidedText(m_detail, Qt::ElideRight, dw);
+    const QRectF line(kText, top + tm.height() + gap, dw, sm.height());
+    p.drawText(line, Qt::AlignLeft | Qt::AlignVCenter, said);
+    if (fw) {
+        QFont link = small;
+        link.setUnderline(underMouse());
+        p.setFont(link);
+        p.setPen(accent);
+        p.drawText(QRectF(kText + sm.horizontalAdvance(said) + 10, line.y(), fw, line.height()), Qt::AlignLeft | Qt::AlignVCenter, m_fix);
+    }
 }
 
 bool JobRow::event(QEvent* e)
@@ -444,7 +457,7 @@ bool JobRow::event(QEvent* e)
     if (e->type() == QEvent::ToolTip) {
         // What didn't fit, whole.
         const QFontMetrics tm(sized(font(), 10)), sm(sized(font(), 9));
-        const int w = textRight() - kText;
+        const int w = textRight() - kText - (m_fix.isEmpty() ? 0 : sm.horizontalAdvance(m_fix) + 11);
         QStringList l;
         if (tm.horizontalAdvance(m_job.title) > w - 50) l << m_job.title;
         if (sm.horizontalAdvance(m_detail) > w) l << m_detail;
@@ -490,6 +503,13 @@ void JobRow::open()
     Jobs::it()->run(n, Jobs::Show);
 }
 
+void JobRow::openPage()
+{
+    const cj::Job j = m_job;
+    emit opened();
+    emit Jobs::it()->wanted(j.page, QString(), QString());
+}
+
 void JobRow::menu(const QPoint& at)
 {
     Jobs* j = Jobs::it();
@@ -498,7 +518,10 @@ void JobRow::menu(const QPoint& at)
     m->setAttribute(Qt::WA_DeleteOnClose);
     const QPointer<JobRow> me(this);
     const auto add = [&](const char* icon, const QString& text, std::function<void()> f) { m->add(QString::fromLatin1(icon), text, std::move(f)); };
-    if (j->can(n, Jobs::Show)) add(m_job.state == State::Done && !m_job.place.isEmpty() ? "folder" : "forward", m_job.state == State::Done && !m_job.place.isEmpty() ? QStringLiteral("Show in Folder") : QStringLiteral("Open Its Page"), [me] { if (me) me->open(); });
+    const bool fix = !m_fix.isEmpty();
+    if (fix) add("settings", m_fix, [me] { if (me) me->open(); });
+    if (fix && !m_job.page.isEmpty()) add("forward", QStringLiteral("Open Its Page"), [me] { if (me) me->openPage(); });
+    else if (!fix && j->can(n, Jobs::Show)) add(m_job.state == State::Done && !m_job.place.isEmpty() ? "folder" : "forward", m_job.state == State::Done && !m_job.place.isEmpty() ? QStringLiteral("Show in Folder") : QStringLiteral("Open Its Page"), [me] { if (me) me->open(); });
     if (j->can(n, Jobs::Pause)) add("pause", QStringLiteral("Pause"), [j, n] { j->run(n, Jobs::Pause); });
     if (j->can(n, Jobs::Resume)) add("play", QStringLiteral("Resume"), [j, n] { j->run(n, Jobs::Resume); });
     if (j->can(n, Jobs::Start)) add("play", QStringLiteral("Start Now"), [j, n] { j->run(n, Jobs::Start); });

@@ -1,4 +1,4 @@
-title: Download New Episodes by Themselves
+title: Download New Episodes Automatically
 name: Automatic Downloads
 info: Feeds, rules, limits
 intro: Give Packrat a feed and a rule. It downloads what fits, once, and nothing before you turn the rule on.
@@ -35,7 +35,7 @@ With **Connection** set to **Only Through the VPN**, the feeds are read through 
 ### A rule turned itself off
 A rule that was changed is off again, so nothing comes that you haven't seen. Click **Turn On Rule…**.
 ### A feed says No answer
-Packrat tries again by itself, less and less often. The three dots beside the feed have **Look Now** and **Edit Address…**.
+Packrat tries again automatically, less and less often. The three dots beside the feed have **Look Now** and **Edit Address…**.
 
 ## Next Steps
 - staging

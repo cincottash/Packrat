@@ -1,5 +1,7 @@
 #include "VpnView.h"
 
+#include "CardSnap.h"
+
 #include "ActivityLog.h"
 #include "Asks.h"
 #include "DashParts.h"
@@ -169,13 +171,7 @@ void VpnView::showTab(const QString& id)
 void VpnView::resizeEvent(QResizeEvent* e)
 {
     QWidget::resizeEvent(e);
-    // As in ExpressVPN's window the cards stay away from the edges, where there is room for that, and together in a very
-    // wide one. (From the page's own width: what is in it is laid out after this.)
-    const int room = width() - 90;
-    for (int i = 0; i < m_margins.size(); ++i) {
-        const int side = m_tabs.at(i) == QLatin1String("vpn") && room > 860 ? qMax(40, (room - 1280) / 2) : 14;
-        m_margins.at(i)->setContentsMargins(side, 12, side, 14);
-    }
+    for (QLayout* l : std::as_const(m_margins)) l->setContentsMargins(gaps::kCards, gaps::kCards, gaps::kCards, gaps::kCards);   // as on every page
     m_hero->setCompact(height() < 640);                   // in a low window the cards get the room
 }
 
@@ -273,6 +269,8 @@ void VpnView::addLine(const QStringList& all, const QString& text, const QString
 void VpnView::power()
 {
     const VpnClient::State& s = m_c->state();
+    if (s.starting) return;
+    if (s.installed && !s.running && !m_c->app().isEmpty()) return pass([this] { m_c->startAndConnect(); });
     if (!s.installed || !s.running || !s.signedIn || s.expired) {
         act();
         return;
@@ -330,6 +328,7 @@ void VpnView::act()
 {
     const VpnClient::State& s = m_c->state();
     if (!s.installed) QDesktopServices::openUrl(QUrl(m_c->site()));
+    else if (s.starting) m_c->stopStarting();
     else if (!s.running) m_c->startApp();
     else if (!s.signedIn) showTab(q("account"));
     else if (s.expired) QDesktopServices::openUrl(QUrl(m_c->account()));
@@ -764,7 +763,7 @@ void VpnView::addAccount()
                     show();
                     other->setText(q("Use ExpressVPN's Window"));
                     other->setToolTip(q("Opens ExpressVPN's own app: it can sign in with the browser too."));
-                    connect(other, &QToolButton::clicked, m_c, &VpnClient::startApp);
+                    connect(other, &QToolButton::clicked, m_c, &VpnClient::openApp);
                 } else {
                     m_wrong = new QLabel;
                     m_second = new QLineEdit;
@@ -811,7 +810,7 @@ void VpnView::addAccount()
                 l->addLayout(row);
                 l->addStretch(1);
                 connect(m_openApp, &QPushButton::clicked, this, [this] {
-                    if (m_c->state().installed) m_c->startApp();
+                    if (m_c->state().installed) m_c->openApp();
                     else act();
                 });
                 connect(site, &QPushButton::clicked, this, [this] { QDesktopServices::openUrl(QUrl(m_c->account())); });
@@ -840,6 +839,7 @@ void VpnView::showAccount()
         const bool in = s.known && s.signedIn;
         m_accountText->setText(!s.installed    ? QStringLiteral("%1 isn't installed on this computer.").arg(m_c->name())
                                : s.signingIn   ? q("Signing in…")
+                               : s.starting    ? QStringLiteral("Starting %1…").arg(m_c->name())
                                : !s.running    ? QStringLiteral("The %1 app isn't running.").arg(m_c->name())
                                : !s.known      ? QStringLiteral("Asking %1…").arg(m_c->name())
                                : s.expired     ? q("The subscription has ended.")
@@ -874,7 +874,7 @@ void VpnView::showAccount()
         const QString name = m_c->name();
         QList<Rows::Row> l{{.name = q("On This Computer"), .text = !s.installed ? q("Not Installed") : s.version.isEmpty() ? q("Installed") : QStringLiteral("Version %1").arg(s.version)}};
         if (!s.update.isEmpty()) l << Rows::Row{.name = q("Update"), .text = QStringLiteral("Version %1").arg(s.update), .tone = q("warn")};
-        if (s.installed) l << Rows::Row{.name = QStringLiteral("%1 App").arg(name), .text = s.running ? q("Ready") : q("Not Running"), .tone = s.running ? q("ok") : q("warn")};
+        if (s.installed) l << Rows::Row{.name = QStringLiteral("%1 App").arg(name), .text = s.starting ? q("Starting…") : s.running ? q("Ready") : q("Not Running"), .tone = s.running ? q("ok") : q("warn")};
         l << Rows::Row{.name = q("Locations"), .text = m_c->places().isEmpty() ? q("–") : QString::number(m_c->places().size())};
         m_about->setRows(l);
         const bool can = !s.installed || !m_c->app().isEmpty() || m_c->isSample();
@@ -964,7 +964,7 @@ void VpnView::addSettings()
                     row->addWidget(open);
                     l->addLayout(row);
                     l->addStretch(1);
-                    connect(open, &QPushButton::clicked, m_c, &VpnClient::startApp);
+                    connect(open, &QPushButton::clicked, m_c, &VpnClient::openApp);
                 }});
     }
     d->start();
@@ -982,9 +982,13 @@ void VpnView::refresh()
     const auto capital = [](const QString& t) { return t.left(1).toUpper() + t.mid(1); };
     Hero::Says top{.phase = Phase::Off, .text = q("Not Protected"), .open = true};
     if (!s.installed) {
-        top = {.text = q("Not Installed"), .hint = QStringLiteral("%1's own app does the connecting. Install it and sign in, and this page controls it.").arg(name), .action = express() ? q("Get ExpressVPN") : q("Get Windscribe (Free)")};
+        top = {.text = q("Not Installed"), .hint = QStringLiteral("%1's own app does the connecting. Install it and sign in, and this page controls it.").arg(name), .action = express() ? q("Get ExpressVPN") : q("Get Windscribe")};
+    } else if (s.starting) {
+        top = {.phase = Phase::Connecting, .text = QStringLiteral("Starting %1…").arg(name),
+               .hint = (QuietStart::isQuiet(m_c->program()) ? q("It starts in the background. That can take up to %1 seconds.") : q("Its window opens too. That can take up to %1 seconds.")).arg(QuietStart::seconds()), .action = q("Stop Waiting")};
     } else if (!s.running) {
-        top.hint = QStringLiteral("The %1 app isn't running, and it does the connecting.").arg(name);
+        top.hint = !s.error.isEmpty() ? s.error : QStringLiteral("The %1 app isn't running, and it does the connecting.").arg(name);
+        top.bad = !s.error.isEmpty();
         if (!m_c->app().isEmpty()) top.action = QStringLiteral("Start %1").arg(name);
     } else if (!s.known) {
         top = {.phase = s.phase, .text = QStringLiteral("Asking %1…").arg(name), .hint = !s.error.isEmpty() ? s.error : s.note, .bad = !s.error.isEmpty()};
@@ -1037,7 +1041,7 @@ void VpnView::refresh()
     m_hero->button()->setEnabled(s.installed);
     for (const auto& [either, why] : std::as_const(m_missing)) {
         either->setCurrentIndex(s.installed ? 0 : 1);
-        if (!s.installed) why->say(QStringLiteral("%1 Isn't Installed").arg(name), QStringLiteral("Its own app does the connecting. Install it and sign in, and this page controls it."), {{express() ? q("Get ExpressVPN") : q("Get Windscribe (Free)"), [this] { act(); }, q("Opens its download page in the browser.")}});
+        if (!s.installed) why->say(QStringLiteral("%1 Isn't Installed").arg(name), QStringLiteral("Its own app does the connecting. Install it and sign in, and this page controls it."), {{express() ? q("Get ExpressVPN") : q("Get Windscribe"), [this] { act(); }, q("Opens its download page in the browser.")}});
     }
 
     const Place chosen = m_c->place(s.chosen), here = m_c->place(s.here);
@@ -1091,7 +1095,8 @@ void VpnView::refresh()
         m_list->setEmptyText(q("Asking for the locations…"));
         // Without a list there is nothing to search either: why, and what to do about it.
         const bool none = m_c->places().isEmpty() && (!s.running || (s.known && !s.signedIn));
-        if (none && !s.running) m_noPlaces->say(QStringLiteral("%1 Isn't Running").arg(name), q("Its app lists the locations, and it does the connecting."), {{QStringLiteral("Start %1").arg(name), [this] { m_c->startApp(); }}});
+        if (none && s.starting) m_noPlaces->say(QStringLiteral("Starting %1…").arg(name), q("The locations are listed as soon as it answers."));
+        else if (none && !s.running) m_noPlaces->say(QStringLiteral("%1 Isn't Running").arg(name), q("Its app lists the locations, and it does the connecting."), {{QStringLiteral("Start %1").arg(name), [this] { m_c->startApp(); }}});
         else if (none) m_noPlaces->say(q("Not Signed In"), QStringLiteral("Sign in to see %1's locations.").arg(name), {{q("Sign In…"), [this] { act(); }}});
         m_places->setCurrentIndex(none ? 1 : 0);
     }
