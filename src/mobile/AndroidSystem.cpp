@@ -252,6 +252,16 @@ void letGoOfFilesBut(const QStringList& needed)
         if (!needed.contains(f)) letGoOfFile(f);
 }
 
+void endAlerts()
+{
+    const QJniObject a = activity();
+    if (!a.isValid()) return;
+    QJniObject::callStaticMethod<void>(kSystem, "endAlerts", "(Landroid/content/Context;)V", a.object());
+    failed();
+}
+
+bool alertsEndedForTests() { return false; }
+
 bool mayNotify()
 {
     const QJniObject a = activity();
@@ -395,6 +405,11 @@ void onStayEnded(std::function<void()> ended) { g_stayEnded = std::move(ended); 
 void letGoOfFile(const QString&) {}
 void letGoOfFilesBut(const QStringList&) {}
 bool hasNetwork() { return false; }
+namespace {
+bool g_alertsEnded = false;
+}
+void endAlerts() { g_alertsEnded = true; }
+bool alertsEndedForTests() { return g_alertsEnded; }
 bool mayNotify() { return true; }
 void askToNotify(bool) {}
 

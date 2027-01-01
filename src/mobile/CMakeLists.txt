@@ -7,13 +7,16 @@ qt_add_executable(phone
     main.cpp
     AndroidSystem.cpp
     IconImages.cpp
+    JellyImages.cpp
     PhoneApp.cpp
     PhoneConfigs.cpp
     PhoneConsole.cpp
     PhoneDocker.cpp
     PhoneFiles.cpp
     PhoneGuide.cpp
+    PhoneJellyfin.cpp
     PhoneNetwork.cpp
+    PhoneOverview.cpp
     PhoneServer.cpp
     PhoneServices.cpp
     PhoneStay.cpp
@@ -26,6 +29,8 @@ qt_add_executable(phone
     TwoFingers.cpp
     ../app/DockerHost.cpp
     ../app/DockerSample.cpp
+    ../app/JellyfinClient.cpp
+    ../app/JellyfinSample.cpp
     ../app/ShellSession.cpp
     ../app/SshConnection.cpp
     ../app/Tailnet.cpp
@@ -33,17 +38,22 @@ qt_add_executable(phone
     ../app/TerminalScreen.cpp
     ../app/ThemeData.cpp
     ../app/Thumbs.cpp
+    ../core/Commands.cpp
     ../core/ConfigFiles.cpp
     ../core/Docker.cpp
     ../core/FileKinds.cpp
     ../core/Format.cpp
     ../core/Guide.cpp
+    ../core/Health.cpp
+    ../core/Jellyfin.cpp
+    ../core/JobBook.cpp
     ../core/KeptFile.cpp
     ../core/RemoteOps.cpp
     ../core/ServerCare.cpp
     ../core/ServerFacts.cpp
     ../core/ServerJob.cpp
     ../core/Services.cpp
+    ../core/Smart.cpp
     ../core/Ssh.cpp
     ../core/SshKeys.cpp
     ../core/Tailscale.cpp
@@ -56,7 +66,7 @@ set(SCREENS
     PropertiesDialog Toast LockPage HomePage FilesPage ConfigsPage EditorPage ConsolePage NetworkPage ServicesPage LogPage
     ServersPage ServerForm SettingsPage ThemesPage Choice Tag TailscalePage TailscaleMachine TailscaleForm TailscaleKey
     FactRow ThingCard ChipRow TabChips CommandBox AskingBar Thumb Tick FileRow FileTile BarButton DockerPage DockerContainer DockerStack DockerVariables DockerClean DockerWatch GuidePage GuideTopic GuideArticle GuideWords GuideStep GuideBlock
-    LockPill LockLine)
+    LockPill LockLine OverviewPage Meter JellyfinPage JellyfinList JellyfinTitle JellyPicture JellyPoster NewKeyPage)
 set(SCREEN_FILES "")
 foreach(name IN LISTS SCREENS)
     # In the module's own folder (not its qml/): only there do the files see App and Theme without importing them.
@@ -76,7 +86,9 @@ qt_add_qml_module(phone
         PhoneDocker.h
         PhoneFiles.h
         PhoneGuide.h
+        PhoneJellyfin.h
         PhoneNetwork.h
+        PhoneOverview.h
         PhoneServer.h
         PhoneServices.h
         PhoneStore.h

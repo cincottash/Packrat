@@ -1,4 +1,4 @@
-title: See What Takes Up Space
+title: Find Out What Fills a Drive
 intro: One scan adds up every folder of your server. You see the biggest ones, the file types, and a map of all files.
 minutes: 3
 for: pc
@@ -8,7 +8,7 @@ for: pc
 
 ## Steps
 ### Choose what to scan
-Open **What Takes Up Space** and choose the server. In the box beside it, take **Whole Server**, one of its drives, or **Choose Folder…** for a part of one.
+Open **Storage Analyzer** and choose the server. In the box beside it, take **Whole Server**, one of its drives, or **Choose Folder…** for a part of one.
 open: space
 ### Scan
 Click **Scan**. It only reads, and lets everything else on the server go first. A few thousand films take seconds; a drive with a million small files takes some minutes. You can go on with other pages meanwhile, and **Stop** ends it.

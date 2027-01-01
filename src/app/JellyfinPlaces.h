@@ -12,9 +12,11 @@
 #include <QWidget>
 
 #include <functional>
+#include <memory>
 
 class AskDialog;
 class Dashboard;
+class QFrame;
 class QMenu;
 
 class JellyActions : public QObject {
@@ -38,6 +40,9 @@ public:
     void refresh(const core::jelly::Item& i);
     void fixMatch(const core::jelly::Item& i);
     void showInFiles(const core::jelly::Item& i);
+    void deleteSet(const core::jelly::Item& i);                   // asks first, and offers Undo. Only a collection: its films stay
+    QString readOnly() const;                                     // why nothing may be changed there: its server is Read Only
+    QString whyNotEdit() const;                                   // why Pictures and Details can't be opened; empty: it can
     void openInBrowser(const QString& id);
     static bool canMatch(const core::jelly::Item& i);
     static QString playerName();                                  // VLC or mpv on this computer; empty: neither
@@ -50,7 +55,11 @@ signals:
     void said(const QString& text, bool problem);
     void changed(const core::jelly::Item& item);                  // watched, a favorite
     void renewed(const QString& id);                              // another match, or looked up again
+    void undoable(const QString& text, const QString& what, std::function<void()> undo);   // what: "Deleting Silent Nights"
+    void setsChanged();                                           // a collection was made, changed or deleted
+    void setGone(const QString& id);                              // this one was deleted: its page goes too
     void openWanted(const core::jelly::Item& item);
+    void detailsWanted(const core::jelly::Item& item);            // Pictures and Details of it
     void fileWanted(const QString& path);
     void playHere(const QList<core::jelly::Item>& items, double at);   // seconds
     void leftHere(bool gone);                                     // it goes on elsewhere; false: only its page was opened there
@@ -59,6 +68,12 @@ signals:
 private:
     void start(const QList<core::jelly::Item>& items, const QString& where, qint64 at);
     void inPlayer(const QList<core::jelly::Item>& items, qint64 at);
+    struct KeptSet;                                               // a collection that was deleted, for Undo
+    void keepPictures(std::shared_ptr<KeptSet> k, QStringList kinds, JellyfinClient::Done then);
+    void bringBackSet(std::shared_ptr<KeptSet> k);
+    void fillSet(std::shared_ptr<KeptSet> k, const QString& id, QStringList ids);
+    void dressSet(std::shared_ptr<KeptSet> k, const QString& id);
+    void picturesBack(std::shared_ptr<KeptSet> k, const QString& id, int from);
     JellyfinClient& m_c;
     Settings& m_s;
     QWidget* m_page;
@@ -79,6 +94,7 @@ public:
     virtual void refill() {}                                      // shows what the client knows now
     virtual bool focusSearch() { return false; }                  // false: it has none of its own
     virtual bool isBusy() const { return false; }                 // something typed here isn't saved yet
+    virtual QFrame* foot() const { return nullptr; }              // its row at the bottom of the page, shown with it
     void tick();                                                  // every second while it's shown
 
 signals:

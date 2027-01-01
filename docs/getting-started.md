@@ -46,8 +46,8 @@ Everything else about channels: **[YouTube](youtube.md)**.
 | **[Staging](staging-and-transfer.md#staging)** | Jellyfin-named copies of downloaded films and shows |
 | **[Transfer](staging-and-transfer.md#transfer)** | Sending them to the server, and folders kept the same on both sides |
 | **[Files](server.md)** and **[Console](server.md#console)** | A full file manager on your server, and terminal tabs |
-| **[Library Check](library-check.md)** | What needs attention among your films and shows: names, posters, gaps, doubles, left-over files |
-| **[What Takes Up Space](space.md)** | The biggest folders and files on your server, by type and as a map, and moving them to the Trash |
+| **[Media Inspection](library-check.md)** | What needs attention among your films and shows: names, posters, gaps, doubles, left-over files |
+| **[Storage Analyzer](space.md)** | The biggest folders and files on your server, by type and as a map, and moving them to the Trash |
 | **[Overview](overview.md)** | How your server is doing: drives, load, copies, who is watching, on cards you choose |
 | **[Docker](docker.md)** | The server's containers and stacks: how they are, updates, logs, compose files |
 | **[Network](network.md)** | Tailscale, DuckDNS and Nginx Proxy Manager in one place |

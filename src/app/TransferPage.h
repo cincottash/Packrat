@@ -155,7 +155,7 @@ private:
     QStringList tops(bool going = false) const;               // the folders at the top of what is in the list
     QRect fieldAt(const QWidget* field, const QWidget* button) const;   // a folder's field with its name and its button
     bool overSendTo(const QPoint& at) const;
-    void markKnown();                       // the files that went there before
+    void markKnown(bool onlyWaiting = false);                       // the files that went there before
     void markHalves();                      // ... and those that are still being downloaded: they are never sent
     QString halfStatus(int row, bool own, QString* why);
     QStringList halves() const;
@@ -207,6 +207,8 @@ private:
     QByteArray m_buf;
     QStringList m_errors;
     QStringList m_wouldSend;
+    QSet<QString> m_wereTaken;                                 // before this run: another file had their names there
+    QSet<QString> m_told;                                      // what rsync said something about, there already or not
     QStringList m_leftOut;                  // taken out of the list: rsync leaves them out too
     qint64 m_total = 0;
     QString m_sending;                      // the file on its way, and how fast it all goes (doing())

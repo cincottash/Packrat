@@ -29,6 +29,7 @@ public:
     void addFile(const QString& torrentFile, const QString& savePath, std::function<void(bool, QString)> done) override;
     void addSearchResult(const core::search::Result& result, const QString& savePath, std::function<void(bool, QString)> done) override;
     void defaultSavePath(std::function<void(QString)> done) override;
+    void filesGo(std::function<void(FilesGo)> done) override;   // qBittorrent's own option, from its version 5 on
 
     void freeSpace(std::function<void(qint64 bytes)> done);   // of the drive with its default folder; -1: it didn't say
 

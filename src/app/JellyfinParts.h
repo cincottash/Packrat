@@ -54,6 +54,7 @@ public:
     void choose(const QString& id);                               // and scrolled to
     void chooseFirst();                                           // the first one as they are sorted now
     void focusSearch();
+    void searchFor(const QString& text);                          // as if it was typed there
     bool hasSearch() const { return m_search != nullptr; }
     QHBoxLayout* top() const { return m_top; }                    // beside the search field: buttons
     std::function<QMenu*(const QString& id)> menuFor;
@@ -143,7 +144,7 @@ void setAt(QJsonObject& o, const QString& path, const QJsonValue& v);
 class Watching : public QWidget {
     Q_OBJECT
 public:
-    explicit Watching(JellyfinClient& c, QWidget* parent = nullptr);
+    explicit Watching(JellyfinClient& c, QWidget* parent = nullptr, bool quiet = false);   // quiet: no buttons, and what is converted in a sentence
     void refresh();
     QStringList texts() const;                                    // tests: "The General | sam on Living Room TV | 26:10 of 1:18:00 | Plays directly | ..."
     QToolButton* button(const QString& session, const QString& what) const;   // "pause", "stop", "message"
@@ -158,6 +159,7 @@ private:
     QVBoxLayout* m_v;
     QLabel* m_none;
     QList<Line*> m_lines;
+    bool m_quiet;
 };
 
 vpnparts::SwitchLine* switchLine(const QString& title, const QString& note = {});   // its switch is in line with the boxes under it

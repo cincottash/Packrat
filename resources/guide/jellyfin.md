@@ -22,12 +22,23 @@ tip: Space pauses, the arrow keys go back and forward, and F fills the screen.
 The arrow beside **Play** opens the film once in VLC, in the browser, or on a device where Jellyfin is open. **Settings**, **Playing** changes what **Play** does every time.
 note: In VLC, Jellyfin doesn't learn how far you watched. Everywhere else it does.
 
+## Pictures and Details
+Right-click a film, show, season, episode or album and choose **Pictures and Details…**. There you choose another poster, backdrop or logo, change its title, year, overview and tags, and tick the collections it is in. **Own Picture…** takes a picture from this computer; dragging the file onto the pictures does the same. To remove a picture that is in use, right-click it and choose **Take This One Away**.
+
+Nothing is sent before you press **Save** (`Ctrl+S`). A dot marks what you changed, and **Undo** brings back what was there before, the old pictures too. The film file itself is never touched. Only administrators can do this.
+
+To delete a collection, right-click it and choose **Delete Collection…**. Its films stay where they are, and **Undo** in the **Edit** menu makes it again. Packrat never deletes a film or a show in Jellyfin.
+
 ## The Admin Panel
 As an administrator you also have **Dashboard**, **Users**, **Libraries** and the other pages Jellyfin has in the browser. After sending new films, **Libraries** and **Scan All Libraries** makes them appear.
+
+**Watch Statistics** shows who watched what, the hours of each week, and the films nobody has ever started. Jellyfin remembers 30 days of it unless you choose **Keep a Year…** there.
 
 ## If It Doesn't Work
 ### The server isn't found
 It only finds servers on the same network. Type the address, with the port at its end: usually `:8096`.
+### There are no posters to choose from
+Your Jellyfin server looks for them on the web. It finds none when it can't reach the internet, or when it doesn't know which film it has: **Fix Match…** in the film's menu tells it. **Own Picture…** works all the same.
 ### There is no admin panel
 Your user isn't an administrator. Whoever set the server up can change that under **Users**.
 

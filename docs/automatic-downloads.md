@@ -39,7 +39,7 @@ or Atom feed: a site's own, or one of [Jackett](https://github.com/Jackett/Jacke
 like it.
 
 What the library has comes from Jellyfin when you are signed in on the Jellyfin page. Otherwise the last
-[Library Check](library-check.md) says which episodes are missing; the line under the rule tells which of the two it is.
+[Media Inspection](library-check.md) says which episodes are missing; the line under the rule tells which of the two it is.
 
 ## Turning a rule on
 

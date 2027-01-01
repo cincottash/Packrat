@@ -33,6 +33,7 @@ void SshConnection::open(const core::SshProfile& p, const QString& secret, const
     run<Opened>([p, secret, knownHosts, acceptNewKey](core::SshSession& s) {
         Opened o;
         o.ok = s.connect(p, secret, knownHosts, acceptNewKey, &o.error, &o.hostKey, &o.fingerprint);
+        o.keyBefore = s.keyBefore();
         o.refused = s.refused();
         o.route = s.route();
         if (o.ok) {

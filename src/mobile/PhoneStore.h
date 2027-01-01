@@ -1,6 +1,6 @@
 // What the phone app keeps, in its own folder: the servers and the settings (phone.json), and the secrets sealed by
-// Android's key store (secrets.json): this phone's SSH key, DuckDNS's token, Nginx Proxy Manager's password. A server's
-// password is never kept.
+// Android's key store (secrets.json): this phone's SSH key, DuckDNS's token, Nginx Proxy Manager's password, the sign-in of
+// each server's Jellyfin. A server's password is never kept, nor Jellyfin's.
 #pragma once
 
 #include "core/Ssh.h"
@@ -89,6 +89,7 @@ signals:
 
 private:
     int indexOf(const QString& name) const;
+    void partsOf(const QString& server, const QString& now);        // what the screens keep of it goes along with its new name; empty: is forgotten
     void forgetUploads(const std::function<bool(const UnfinishedUpload&)>& which);
     void letGoOf(const QList<UnfinishedUpload::File>& files);       // Android's permission to read them, unless another one needs it
     void load();

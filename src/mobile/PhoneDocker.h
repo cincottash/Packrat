@@ -103,6 +103,10 @@ public:
     Q_INVOKABLE void refreshLog();
     Q_INVOKABLE void copyLog();
 
+    // For the Overview screen, which knows a container by its name only
+    void startByName(const QString& name, std::function<void(bool under_way)> then);   // after a question; then(false): it is over, whatever came of it
+    void showLogOf(const QString& name);
+
     // A compose file in the editor
     Q_INVOKABLE bool knows(const QString& path) const;               // may Docker be asked about this file?
     Q_INVOKABLE void check(const QString& path, const QString& text);
@@ -136,6 +140,7 @@ signals:
 
 private:
     void connectToServer();
+    void whenKnown(std::function<void()> then);                      // once Docker has said what is there
     void fill();
     void fillLists();
     void fillLoads();

@@ -41,6 +41,7 @@ public:
         QString error;
         core::SshSession::HostKey hostKey = core::SshSession::HostKey::Known;
         QString fingerprint;
+        QString keyBefore;          // hostKey is Changed: the fingerprint that was known
         QString home;
         bool refused = false;       // the server didn't accept the password or key
         core::SshRoute route;       // the address in use

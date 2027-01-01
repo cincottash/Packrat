@@ -3,13 +3,18 @@
 #include "DashParts.h"
 #include "Dashboard.h"
 #include "MenuHelp.h"
+#include "ReadOnly.h"
 #include "TailscaleDialogs.h"
+#include "core/Format.h"
+#include "core/JellyDetails.h"
 
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -217,6 +222,22 @@ void JellyActions::inPlayer(const QList<Item>& items, qint64 at)
     });
 }
 
+QString JellyActions::readOnly() const
+{
+    const QString host = QUrl(m_c.address()).host();
+    for (const core::SshProfile& p : m_s.servers)
+        if (!host.isEmpty() && (p.host.compare(host, Qt::CaseInsensitive) == 0 || p.tailscaleHost.compare(host, Qt::CaseInsensitive) == 0))
+            if (const QString why = ReadOnly::why(p.name); !why.isEmpty()) return why;
+    return {};
+}
+
+QString JellyActions::whyNotEdit() const
+{
+    if (!m_c.isSignedIn()) return q("Sign in first.");
+    if (!m_c.isAdmin()) return q("Only administrators can do that.");
+    return readOnly();
+}
+
 void JellyActions::openInBrowser(const QString& id) { browse(QUrl(m_c.pageAddress(id))); }
 
 void JellyActions::showInFiles(const Item& i)
@@ -299,7 +320,7 @@ QMenu* JellyActions::menuFor(const Item& i)
     auto* m = new QMenu(m_page);
     const QPointer<JellyActions> self(this);
     m->addAction(q("&Open"), m, [this, i] { emit openWanted(i); });
-    const bool plays = i.plays() || isSeries(i) || isMany(i);
+    const bool plays = i.plays() || isSeries(i) || (isMany(i) && !i.empty);
     if (plays) {
         m->addAction(i.at > 0 ? QStringLiteral("&Continue at %1").arg(clock(i.at)) : isSeries(i) ? q("&Play the Next Episode") : q("&Play"), m, [this, i] { play(i); });
         if (i.at > 0) m->addAction(q("Play From the &Start"), m, [this, i] { play(i, {}, true); });
@@ -309,7 +330,7 @@ QMenu* JellyActions::menuFor(const Item& i)
     }
     m->addSeparator();
     if (i.type != QLatin1String("Person")) {
-        if (i.type != QLatin1String("MusicArtist") && i.type != QLatin1String("Playlist")) m->addAction(i.type == QLatin1String("MusicAlbum") || i.type == QLatin1String("Audio") ? i.played ? q("Mark as &Not Played") : q("Mark as &Played") : i.played ? q("Mark as &Unwatched") : q("Mark as &Watched"), m, [this, i] { setPlayed(i, !i.played); });
+        if (i.type != QLatin1String("MusicArtist") && i.type != QLatin1String("Playlist") && !i.empty) m->addAction(i.type == QLatin1String("MusicAlbum") || i.type == QLatin1String("Audio") ? i.played ? q("Mark as &Not Played") : q("Mark as &Played") : i.played ? q("Mark as &Unwatched") : q("Mark as &Watched"), m, [this, i] { setPlayed(i, !i.played); });
         m->addAction(i.favorite ? q("Remove From &Favorites") : q("Add to &Favorites"), m, [this, i] { setFavorite(i, !i.favorite); });
         m->addSeparator();
         add(m, q("Show in F&iles"), m_c.isAdmin() || !i.path.isEmpty() ? QString() : q("Jellyfin tells the folder only to administrators."), [this, i] { showInFiles(i); }, q("Opens its folder on the Files page."));
@@ -322,8 +343,10 @@ void JellyActions::addOthers(QMenu* m, const Item& i)
 {
     const QString admin = m_c.isAdmin() ? QString() : q("Only administrators can do that.");
     if (canMatch(i)) add(m, q("Fix &Match…"), admin, [this, i] { fixMatch(i); }, q("Choose which title this is, when Jellyfin took it for another one."));
+    if (details::offered(i.type)) add(m, q("Pictures and &Details…"), whyNotEdit(), [this, i] { emit detailsWanted(i); }, q("Another poster, title or text, and the collections it is in."));
     if (i.type != QLatin1String("Person")) {
         add(m, q("&Refresh…"), admin, [this, i] { refresh(i); }, q("Jellyfin looks for its facts and pictures again."));
+        if (i.type == QLatin1String("BoxSet")) add(m, q("&Delete Collection…"), whyNotEdit(), [this, i] { deleteSet(i); }, q("Only the collection goes. Its films stay."));
         m->addSeparator();
     }
     m->addAction(q("Open in &Browser"), m, [this, i] { openInBrowser(i.id); });
@@ -356,6 +379,156 @@ void JellyActions::refresh(const Item& i)
                    });
     });
     d->open();
+}
+
+// ---- a collection is deleted, and made again ----
+
+struct JellyActions::KeptSet {
+    struct One {
+        QString kind;                                             // "Primary", "Backdrop/1"
+        QByteArray bytes, type;
+    };
+    QJsonObject item;
+    QStringList ids, types;                                       // of what was in it
+    QList<One> pictures;
+    QStringList missing;                                          // what couldn't be brought back
+    QString name() const { return item.value(q("Name")).toString(); }
+    QString films() const { return details::membersText(int(ids.size()), types); }
+};
+
+void JellyActions::deleteSet(const Item& i)
+{
+    if (i.type != QLatin1String("BoxSet") || !whyNotEdit().isEmpty()) return;
+    const QPointer<JellyActions> self(this);
+    m_c.askCollection(i.id, [self, i = i](bool may, const QString& why, const QJsonObject& now, const QJsonArray& members) mutable {
+        if (!self) return;
+        if (const QString name = now.value(q("Name")).toString(); !name.isEmpty()) i.name = name;
+        if (!may) return void(emit self->said(QStringLiteral("%1 can't be deleted. %2").arg(i.name, why), true));
+        QStringList types;
+        for (const QJsonValue& v : members)
+            if (const QString t = v.toObject().value(q("Type")).toString(); !types.contains(t)) types << t;
+        auto* d = new AskDialog(q("Delete Collection"), q("Delete Collection"), self->m_page->window(), true);
+        d->setObjectName(q("deleteSet"));
+        d->setBusyText(q("Keeping its pictures for Undo, then deleting it…"));
+        d->question(QStringLiteral("Delete the collection %1?").arg(i.name),
+                    members.isEmpty() ? q("Nothing is in it. Undo makes it again.")
+                                      : QStringLiteral("Only the collection goes. %1, with everything Jellyfin knows about %2. Undo makes it again with the same titles, texts and pictures.")
+                                            .arg(members.size() == 1 ? QStringLiteral("Its %1 stays").arg(details::membersText(1, types).section(QLatin1Char(' '), 1)) : QStringLiteral("Its %1 stay").arg(details::membersText(int(members.size()), types)), members.size() == 1 ? q("it") : q("them")));
+        d->setWork([self, i](JellyfinClient::Done done) {
+            if (!self) return;
+            auto k = std::make_shared<KeptSet>();
+            const auto go = [self, i, k, done] {
+                if (!self) return;
+                self->m_c.deleteCollection(i.id, [self, i, k, done](bool ok, const QString& no, const QJsonObject& item, const QJsonArray& in) {
+                    if (!self) return;
+                    if (!ok) return done(false, no);
+                    k->item = item;
+                    for (const QJsonValue& v : in) {
+                        k->ids << v.toObject().value(q("Id")).toString();
+                        if (const QString t = v.toObject().value(q("Type")).toString(); !k->types.contains(t)) k->types << t;
+                    }
+                    done(true, {});
+                    emit self->setGone(i.id);
+                    emit self->setsChanged();
+                    emit self->undoable(QStringLiteral("The collection %1 is deleted. %2").arg(i.name, k->ids.isEmpty() ? q("Nothing was in it.") : k->ids.size() == 1 ? q("What was in it stays.") : QStringLiteral("The %1 stay.").arg(k->films())),
+                                        QStringLiteral("Deleting %1").arg(i.name), [self, k] { if (self) self->bringBackSet(k); });
+                });
+            };
+            // Its own pictures first: they go with it, and without them Undo would bring back less than there was.
+            self->m_c.get(q("/Items/") + i.id, {{q("userId"), self->m_c.userId()}}, [self, i, k, go, done](const JellyfinClient::Answer& a) {
+                if (!self) return;
+                if (!a.ok()) return done(false, a.error);
+                k->item = a.json().object();
+                QStringList kinds = k->item.value(q("ImageTags")).toObject().keys();
+                const qsizetype backs = details::backdropsOf(k->item).size();
+                for (qsizetype n = 0; n < backs; ++n) kinds << QStringLiteral("Backdrop/%1").arg(n);
+                self->keepPictures(k, kinds, [go, done](bool ok, const QString& no) { ok ? go() : done(false, q("Its pictures couldn't be kept for Undo, so it stays. ") + no); });
+            });
+        });
+        d->open();
+    });
+}
+
+void JellyActions::keepPictures(std::shared_ptr<KeptSet> k, QStringList kinds, JellyfinClient::Done then)
+{
+    if (kinds.isEmpty()) return then(true, {});
+    const QString kind = kinds.takeFirst(), id = k->item.value(q("Id")).toString();
+    m_c.pictureFile({id, kind, details::tagOf(k->item, kind.section(QLatin1Char('/'), 0, 0))}, [self = QPointer<JellyActions>(this), k, kinds, kind, then](const JellyfinClient::Answer& a, const QByteArray& type) {
+        if (!self) return;
+        if (!a.ok()) return then(false, a.error);
+        k->pictures << KeptSet::One{kind, a.body, type.isEmpty() ? QByteArray("image/jpeg") : type};
+        self->keepPictures(k, kinds, then);
+    });
+}
+
+void JellyActions::bringBackSet(std::shared_ptr<KeptSet> k)
+{
+    if (const QString why = whyNotEdit(); !why.isEmpty()) return void(emit said(why, true));
+    k->missing.clear();
+    m_c.send("POST", q("/Collections"), {{q("name"), k->name()}}, {}, [self = QPointer<JellyActions>(this), k](const JellyfinClient::Answer& a) {
+        if (!self) return;
+        const QString id = a.json().object().value(q("Id")).toString();
+        if (!a.ok() || id.isEmpty()) {
+            emit self->undoable(QStringLiteral("The collection %1 couldn't be made again. %2").arg(k->name(), a.ok() ? q("Jellyfin's answer couldn't be read.") : a.error), QStringLiteral("Deleting %1").arg(k->name()), [self, k] { if (self) self->bringBackSet(k); });
+            return;
+        }
+        self->fillSet(k, id, k->ids);
+    }, 60000);
+}
+
+// Forty at a time (they stand in the address of the call). One that Jellyfin doesn't have any more lets the whole call fail: then
+// each is sent alone.
+void JellyActions::fillSet(std::shared_ptr<KeptSet> k, const QString& id, QStringList ids)
+{
+    if (ids.isEmpty()) return dressSet(k, id);
+    const QStringList now = ids.mid(0, 40);
+    m_c.send("POST", QStringLiteral("/Collections/%1/Items").arg(id), {{q("ids"), now.join(QLatin1Char(','))}}, {}, [self = QPointer<JellyActions>(this), k, id, now, rest = ids.mid(40)](const JellyfinClient::Answer& a) {
+        if (!self) return;
+        if (a.ok()) return self->fillSet(k, id, rest);
+        const auto lost = std::make_shared<int>(0), left = std::make_shared<int>(int(now.size()));
+        for (const QString& one : now)
+            self->m_c.send("POST", QStringLiteral("/Collections/%1/Items").arg(id), {{q("ids"), one}}, {}, [self, k, id, rest, lost, left](const JellyfinClient::Answer& b) {
+                if (!b.ok()) ++*lost;
+                if (--*left > 0 || !self) return;
+                if (*lost > 0) k->missing << core::fmt::countOf(*lost, q("title"), q("titles"));
+                self->fillSet(k, id, rest);
+            }, 60000);
+    }, 60000);
+}
+
+// Its texts, as they were.
+void JellyActions::dressSet(std::shared_ptr<KeptSet> k, const QString& id)
+{
+    m_c.get(q("/Items/") + id, {{q("userId"), m_c.userId()}}, [self = QPointer<JellyActions>(this), k, id](const JellyfinClient::Answer& a) {
+        if (!self) return;
+        const QJsonObject fresh = a.json().object(), whole = details::likeBefore(fresh, k->item);
+        if (!a.ok() || fresh.isEmpty()) {
+            k->missing << q("its texts");
+            return self->picturesBack(k, id, 0);
+        }
+        if (whole == fresh) return self->picturesBack(k, id, 0);
+        self->m_c.send("POST", q("/Items/") + id, {}, QJsonDocument(whole).toJson(QJsonDocument::Compact), [self, k, id](const JellyfinClient::Answer& b) {
+            if (!self) return;
+            if (!b.ok()) k->missing << q("its texts");
+            self->picturesBack(k, id, 0);
+        }, 60000);
+    });
+}
+
+void JellyActions::picturesBack(std::shared_ptr<KeptSet> k, const QString& id, int from)
+{
+    if (from >= k->pictures.size()) {
+        emit said(k->missing.isEmpty() ? QStringLiteral("The collection %1 is back%2.").arg(k->name(), k->ids.isEmpty() ? QString() : QStringLiteral(", with %1").arg(k->films()))
+                                       : QStringLiteral("The collection %1 is back, but without %2.").arg(k->name(), details::list(k->missing)), !k->missing.isEmpty());
+        emit setsChanged();
+        return;
+    }
+    const KeptSet::One& one = k->pictures.at(from);
+    m_c.sendPicture(id, one.kind.section(QLatin1Char('/'), 0, 0), one.type, one.bytes, [self = QPointer<JellyActions>(this), k, id, from](bool ok, const QString&) {
+        if (!self) return;
+        if (!ok && !k->missing.contains(q("all of its pictures"))) k->missing << q("all of its pictures");
+        self->picturesBack(k, id, from + 1);
+    });
 }
 
 bool JellyActions::canMatch(const Item& i) { return i.type == QLatin1String("Movie") || i.type == QLatin1String("Series") || i.type == QLatin1String("MusicAlbum") || i.type == QLatin1String("MusicArtist") || i.type == QLatin1String("BoxSet"); }
@@ -433,7 +606,7 @@ void JellyActions::fixMatch(const Item& i)
                          it->setToolTip(m.about);
                      }
                      if (!a.ok()) return wrong(a.error);
-                     state->setText(!matches->isEmpty() ? q("Choose the right one.") : byId ? q("Nothing has this IMDb ID.") : byYear ? q("Nothing was found. Try less of the name, or leave the year out.") : q("Nothing was found. Try less of the name."));
+                     state->setText(!matches->isEmpty() ? q("Choose the right one.") : (byId ? q("Nothing was found for this IMDb ID.") : byYear ? q("Nothing was found. Try less of the name, or leave the year out.") : q("Nothing was found. Try less of the name.")) + q(" Or look at Admin > Logs: a source may not have answered."));
                  }, 60000);
     };
     connect(look, &QPushButton::clicked, d, search);

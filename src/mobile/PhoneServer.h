@@ -41,6 +41,9 @@ class PhoneServer : public QObject {
     Q_PROPERTY(QVariantMap status READ status NOTIFY statusChanged)
     Q_PROPERTY(bool statusOld READ statusOld NOTIFY statusChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    // The server showed another key than the known one, so it isn't connected: address, before, now (the fingerprints), and
+    // tailscale (it's the address there, which nobody else can have). Otherwise nothing.
+    Q_PROPERTY(QVariantMap newKey READ newKey NOTIFY changed)
     Q_PROPERTY(QString readOnly READ readOnly NOTIFY changed)        // Read Only is on: why nothing there can be changed; otherwise nothing
 public:
     enum class State { None, Off, Connecting, On, Failed };
@@ -61,6 +64,7 @@ public:
     bool statusOld() const { return m_statusOld; }
     QVariantList drives() const { return m_status.value(QStringLiteral("drives")).toList(); }   // all it has, found by themselves
     bool busy() const { return m_busy > 0; }
+    QVariantMap newKey() const;
     QString homeFolder() const { return m_home; }
     core::SshProfile profile() const { return m_store.server(m_store.current()); }
 
@@ -98,6 +102,7 @@ public:
     Q_INVOKABLE void disconnectNow();
     Q_INVOKABLE void use(const QString& name);                       // switches to another server and connects
     Q_INVOKABLE void refreshStatus();
+    Q_INVOKABLE void trustNewKey();                                  // asks once more, then connects with newKey()
     void connectWith(const QString& name, const QString& password);  // a server just added
     void appActive(bool active);                                     // the app came to the front, or went away
     void reconnect();                                                // the way to the server was changed
@@ -113,6 +118,7 @@ signals:
     void busyChanged();
     void connected();
     void disconnected();        // by the user: what uses its own connection ends too
+    void keyChanged();          // newKey() is one that wasn't shown yet
     void said(const QString& text);
 
 private:
@@ -127,8 +133,18 @@ private:
     void takeStatus(const QVariantMap& status, bool old);
     QVariantMap lastStatus() const;
 
+    // Of which server, at which address.
+    struct NewKey {
+        QString server, address, before, now;
+        bool tailscale = false;
+        bool same(const NewKey& o) const { return server == o.server && address == o.address && now == o.now; }
+    };
+
     PhoneStore& m_store;
     std::function<void(const Question&, Answer)> m_ask;
+    NewKey m_newKey;                                                 // the last one that was shown
+    bool m_keyIsNew = false;                                         // it is why the last try failed
+    NewKey m_trust;                                                  // the user said yes to it; kept (Ssh.h) once the sign-in with it worked
     SshConnection m_conn;
     State m_state = State::None;
     QString m_error, m_home;

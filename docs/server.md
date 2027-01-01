@@ -57,6 +57,7 @@ or a quiet one with just your files. In the quiet one a bar comes up when someth
   home folder's drive), so deleting a season takes no time and no room elsewhere. Where the user may not make a folder at
   a drive's top there can't be one: then the app says how much would have to be copied to the system drive, and asks.
   An administrator can make it once: `sudo install -d -m 700 -o USER /DRIVE/.Trash-$(id -u USER)`.
+  **Restore** never writes over what has the name now: **Keep Both** puts the item beside it, with “from the Trash” in its name.
 - **With Windows:** drop files and folders from Explorer to upload them, drag items onto Explorer to download them.
 - **Playing:** opening a film or a song plays it in Packrat, straight from the server. More: [Playing](jellyfin.md#playing).
 - **Details** (Alt+P): a picture, the text of a file, what is inside a film, what's in a folder and how big it is.
@@ -67,12 +68,12 @@ or a quiet one with just your files. In the quiet one a bar comes up when someth
 
 In a folder with films or music the list has three more columns: **Picture** (4K, HDR10), **Sound** (TrueHD 7.1) and **Plays
 On**: how many of three kinds of devices (TV, phone, browser) play the file as it is. For the others Jellyfin converts it
-while it plays, which is a lot of work for the server. The rules are the ones of [Library Check](library-check.md). A
+while it plays, which is a lot of work for the server. The rules are the ones of [Media Inspection](library-check.md). A
 right-click on the headings, or **Tools ▸ Files ▸ View ▸ Columns in the List**, turns columns off and on.
 
 **Media Info…** (Ctrl+I) shows everything about one file: size, length, container, chapters, every sound track and all
 subtitles with their languages, and what exactly each device can't play. **Copy as Text** copies it all, for a forum or a bug
-report. **Convert…** makes a film play everywhere, as in [Library Check](library-check.md#converting-a-film).
+report. **Convert…** makes a film play everywhere, as in [Media Inspection](library-check.md#converting-a-film).
 [Staging and Transfer](staging-and-transfer.md) have the window for the files on this computer too.
 
 On a server, `ffprobe` reads the files: the one inside Jellyfin's Docker container, the one of an installed Jellyfin, or

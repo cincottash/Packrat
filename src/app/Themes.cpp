@@ -107,6 +107,13 @@ QLabel#value { font-weight: 600; }
 QLineEdit, QSpinBox, QDateTimeEdit, QComboBox, QKeySequenceEdit QLineEdit {
     background: @input; border: 1px solid @border; border-radius: 6px; padding: 5px 8px; }   /* as high as a button */
 QLineEdit:focus, QSpinBox:focus, QDateTimeEdit:focus, QComboBox:focus { border: 1px solid @accent; }
+QFrame#tagsEdit { background: @input; border: 1px solid @border; border-radius: 6px; }
+QFrame#tagsEdit[focus="true"] { border: 1px solid @accent; }
+QFrame#tagsEdit:disabled { background: transparent; }
+QFrame#tagsEdit QLineEdit { background: transparent; border: none; padding: 2px 0; }
+QFrame#tagChip { background: @soft; border: none; border-radius: 11px; }
+QFrame#tagChip QLabel { background: transparent; }
+QFrame#tagChip QToolButton { border: none; background: transparent; padding: 0; }
 QLineEdit[tone="err"], QLineEdit[tone="err"]:focus { border: 1px solid @err; }
 QLineEdit[wrong="true"], QPlainTextEdit[wrong="true"] { border: 1px solid @err; }
 QLineEdit:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QDateTimeEdit:disabled, QComboBox:disabled,
@@ -164,6 +171,7 @@ QToolButton#link::menu-indicator { image: none; width: 0; }
 QPlainTextEdit { background: @log_bg; border: 1px solid @border; border-radius: 6px;
     font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; padding: 4px; }
 QPlainTextEdit[words="true"] { font-family: "@family"; font-size: @sizept; }
+QPlainTextEdit#detailsText { background: @input; padding: 1px 4px; }
 QTextEdit#activity { background: @log_bg; border: 1px solid @border; border-radius: 6px;
     font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; padding: 4px; }
 QAbstractScrollArea#changedLines { background: @log_bg; border: 1px solid @border; border-radius: 6px; }
@@ -386,6 +394,7 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
         return QColor(mix(a.red(), b.red()), mix(a.green(), b.green()), mix(a.blue(), b.blue())).name();
     };
     s.replace(QStringLiteral("@soft"), over("accent", 0.28));
+    s.replace(QStringLiteral("@halfway"), over("accent", 0.55));
     s.replace(QStringLiteral("@faint_accent"), over("accent", 0.16));
     s.replace(QStringLiteral("@chosen"), fileviews::chosenColor(palette(t)).name());
     s.replace(QStringLiteral("@faint"), over("text", 0.07));

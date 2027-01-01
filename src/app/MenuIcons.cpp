@@ -53,8 +53,9 @@ QString iconOf(const QString& text)
         add("down", {"Move Down"});
         add("home", {"Home Folder", "Home"});
         add("drive", {"System Drive"});
-        add("search", {"Larger Text", "Search", "Scan and Look", "Find in This Session", "Preview", "Choose Match", "Look Up Again"});
+        add("search", {"Larger Text", "Search", "Scan and Look", "Find in This Session", "Preview", "Choose Match", "Fix Match", "Look Up Again"});
         add("video", {"Check Selected Channel Only", "Media Info"});
+        add("picture", {"Pictures and Details"});
         add("network", {"Open Web Page", "Its Settings in the Browser", "Look at the Keys on the Website", "Test the Connection", "Review Routes", "Use an Exit Node", "Open Channel on YouTube", "Open on YouTube", "Open on IMDb", "Open Its Page", "Open in Browser", "Open the Website"});
         add("play", {"Play From the Start", "Play the Next Episode", "Turn On", "Start Download", "Start Transfer", "Resume", "Turn On Rule", "Play", "Put on Its Way"});
         add("pause", {"Pause Download", "Pause", "Suspend"});
@@ -91,7 +92,7 @@ QString iconOf(const QString& text)
         add("text", {"Show Log"});
         add("play", {"Start"});
         add("console", {"Start in the Console", "Update in the Console"});
-        add("space", {"What Takes Up Space"});
+        add("space", {"Storage Analyzer"});
         add("question", {"What Helps"});
         add("overview", {"Show Dashboard"});
         add("docker", {"Show Docker"});

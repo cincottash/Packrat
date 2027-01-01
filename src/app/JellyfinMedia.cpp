@@ -61,6 +61,8 @@ Posters* MediaPlace::shelf(QVBoxLayout* into, Posters::Shape shape, Posters::Way
     return p;
 }
 
+// (sets: how many are in each: Jellyfin counts them one by one, so it is asked only where collections can come)
+Query MediaPlace::setFields() { return {{q("fields"), q("PrimaryImageAspectRatio,Genres,ChildCount")}, {q("imageTypeLimit"), q("1")}, {q("enableImageTypes"), q("Primary,Backdrop,Thumb")}}; }
 Query MediaPlace::usualFields() { return {{q("fields"), q("PrimaryImageAspectRatio,Genres")}, {q("imageTypeLimit"), q("1")}, {q("enableImageTypes"), q("Primary,Backdrop,Thumb")}}; }
 
 void MediaPlace::clear(Posters* p)
@@ -237,7 +239,7 @@ void HomePlace::look()
     fill(m_resume, q("/UserItems/Resume"), Query{user, {q("mediaTypes"), q("Video")}} + usualFields(), 24);
     fill(m_next, q("/Shows/NextUp"), Query{user} + usualFields(), 24);
     for (auto it = m_latest.cbegin(); it != m_latest.cend(); ++it) fill(it.value(), q("/Items/Latest"), Query{user, {q("parentId"), it.key()}} + usualFields(), 24);
-    fill(m_favorites, q("/Items"), Query{user, {q("recursive"), q("true")}, {q("isFavorite"), q("true")}, {q("includeItemTypes"), q("Movie,Series,MusicAlbum,BoxSet")}, {q("sortBy"), q("SortName")}} + usualFields(), 24);
+    fill(m_favorites, q("/Items"), Query{user, {q("recursive"), q("true")}, {q("isFavorite"), q("true")}, {q("includeItemTypes"), q("Movie,Series,MusicAlbum,BoxSet")}, {q("sortBy"), q("SortName")}} + setFields(), 24);
 }
 
 void HomePlace::itemChanged(const Item& i)
@@ -381,6 +383,9 @@ void LibraryPlace::fillBoxes()
     else if (shows) what = {{q("Shows"), q("Series")}, {q("Episodes"), q("Episode")}};
     else if (movies) what = {{q("Movies"), q("Movie")}};
     else if (kind == QLatin1String("musicvideos")) what = {{q("Music Videos"), q("MusicVideo")}};
+    // (asked for as a folder, Jellyfin's list of collections is an old one: a new collection is missing until the next scan. Its own
+    // page asks for the kind as well)
+    else if (kind == QLatin1String("boxsets")) what = {{q("Collections"), q("BoxSet")}};
     set(m_what, what, was.value(3));
     QList<QPair<QString, QString>> sort{{q("Name"), q("SortName")}, {q("Date Added"), q("DateCreated")}};
     if (music) sort << qMakePair(q("Artist"), q("AlbumArtist,SortName")) << qMakePair(q("Year"), q("ProductionYear,SortName"));
@@ -442,7 +447,14 @@ void LibraryPlace::ask()
     if (!genre.isEmpty()) query << qMakePair(q("genreIds"), genre);
     m_posters->setProperty("none", isFiltered() ? q("Nothing matches these filters.\n\n") : q("Nothing is in this library yet."));
     m_all->hide();
-    fill(m_posters, q("/Items"), query + usualFields(), kPage);
+    fill(m_posters, q("/Items"), query + (type == QLatin1String("BoxSet") ? setFields() : usualFields()), kPage);
+}
+
+void LibraryPlace::setsChanged()
+{
+    if (m_view.collection != QLatin1String("boxsets")) return;
+    m_when.invalidate();                                          // (asked for anew when it is opened again)
+    if (isVisible()) ask();
 }
 
 void LibraryPlace::look()
@@ -478,7 +490,7 @@ void FavoritesPlace::look()
 {
     MediaPlace::look();
     for (const auto& r : std::as_const(m_rows))
-        fill(r.second, q("/Items"), Query{{q("userId"), m_c.userId()}, {q("recursive"), q("true")}, {q("isFavorite"), q("true")}, {q("includeItemTypes"), r.first}, {q("sortBy"), q("SortName")}} + usualFields());
+        fill(r.second, q("/Items"), Query{{q("userId"), m_c.userId()}, {q("recursive"), q("true")}, {q("isFavorite"), q("true")}, {q("includeItemTypes"), r.first}, {q("sortBy"), q("SortName")}} + (r.first.contains(QLatin1String("BoxSet")) ? setFields() : usualFields()));
 }
 
 void FavoritesPlace::itemChanged(const Item& i)
@@ -521,7 +533,7 @@ void SearchPlace::look()
             continue;
         }
         if (r.first == QLatin1String("Person")) fill(r.second, q("/Persons"), Query{{q("userId"), m_c.userId()}, {q("searchTerm"), m_text}, {q("fields"), q("PrimaryImageAspectRatio")}}, 24, true);
-        else fill(r.second, q("/Items"), Query{{q("userId"), m_c.userId()}, {q("recursive"), q("true")}, {q("searchTerm"), m_text}, {q("includeItemTypes"), r.first}} + usualFields(), 40, true);
+        else fill(r.second, q("/Items"), Query{{q("userId"), m_c.userId()}, {q("recursive"), q("true")}, {q("searchTerm"), m_text}, {q("includeItemTypes"), r.first}} + (r.first.contains(QLatin1String("BoxSet")) ? setFields() : usualFields()), 40, true);
     }
 }
 
@@ -650,11 +662,11 @@ void About::set(const Item& i)
     m_overview->setText(i.overview);
     m_overview->setVisible(!i.overview.isEmpty());
     const bool plays = i.plays() || i.type == QLatin1String("Series") || i.type == QLatin1String("MusicAlbum") || i.type == QLatin1String("Playlist") || i.type == QLatin1String("BoxSet") || i.type == QLatin1String("MusicArtist");
-    m_play->setVisible(plays);
+    m_play->setVisible(plays && !i.empty);
     m_play->setText(i.at > 0 ? QStringLiteral("Continue at %1").arg(clock(i.at)) : q("Play"));
     const bool sound = i.type == QLatin1String("MusicAlbum") || i.type == QLatin1String("Audio");
     m_buttons.value(q("watched"))->setText(sound ? i.played ? q("Mark as Not Played") : q("Mark as Played") : i.played ? q("Mark as Unwatched") : q("Mark as Watched"));
-    m_buttons.value(q("watched"))->setVisible(!person && i.type != QLatin1String("Playlist") && i.type != QLatin1String("MusicArtist"));
+    m_buttons.value(q("watched"))->setVisible(!person && !i.empty && i.type != QLatin1String("Playlist") && i.type != QLatin1String("MusicArtist"));
     m_buttons.value(q("favorite"))->setText(i.favorite ? q("Remove From Favorites") : q("Add to Favorites"));
     m_buttons.value(q("favorite"))->setVisible(!person);
     m_more->setVisible(!i.id.isEmpty());

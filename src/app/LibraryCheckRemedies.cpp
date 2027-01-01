@@ -1,4 +1,4 @@
-// Library Check: what can be done about the findings. Each shows the whole list of what will change first; what goes away goes
+// Media Inspection: what can be done about the findings. Each shows the whole list of what will change first; what goes away goes
 // to the server's Trash, never further, and Undo puts it back.
 #include "LibraryCheckPage.h"
 

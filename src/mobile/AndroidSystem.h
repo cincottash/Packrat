@@ -86,6 +86,11 @@ void stay(const Stay& s);
 Stay stayForTests();                                   // the last one, on a PC
 void endStayForTests();
 void onStayEnded(std::function<void()> ended);         // Disconnect was tapped in the notification
+// Try versions of December 2026 looked at the servers every 15 minutes, by a timetable of Android's that goes on without
+// the app. Nothing does that any more: a phone that had one of them loses its job, once. Can go after 2027.
+void endAlerts();
+bool alertsEndedForTests();                            // on a PC: that it was called
+
 bool mayNotify();
 void askToNotify(bool page);                           // page: it was refused before, so Android's page of the app's notifications
 

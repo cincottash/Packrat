@@ -351,7 +351,9 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
     m_menu = new QMenu(q("Library &Check"), this);
     m_menu->addAction(q("&Check Now"), this, &LibraryCheckPage::checkNow)->setShortcut(QKeySequence(Qt::Key_F5));
     m_menu->addAction(q("&Stop"), m_checker, &LibraryChecker::stop);
-    m_menu->addAction(q("&Undo"), this, &LibraryCheckPage::undo)->setShortcut(QKeySequence::Undo);
+    QAction* undoing = m_menu->addAction(q("&Undo"), this, &LibraryCheckPage::undo);
+    undoing->setShortcut(QKeySequence::Undo);
+    undoing->setProperty("undo", true);                       // (Edit > Undo is this one)
     m_menu->addSeparator();
     m_menu->addAction(q("&Back"), m_back, &QToolButton::click)->setShortcut(QKeySequence(Qt::ALT | Qt::Key_Left));
     m_menu->addAction(q("C&ustomize Cards"), this, [this] {

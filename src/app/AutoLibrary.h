@@ -1,5 +1,5 @@
 // What the library has already, for Automatic Downloads: Jellyfin is asked for the titles of the rules (their seasons and
-// episodes, or the film), and nothing is changed there. Without a Jellyfin that is signed in, the last Library Check says at
+// episodes, or the film), and nothing is changed there. Without a Jellyfin that is signed in, the last Media Inspection says at
 // least which episodes are missing.
 #pragma once
 

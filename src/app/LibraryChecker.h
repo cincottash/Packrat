@@ -1,4 +1,4 @@
-// The work behind the Library Check page: it reads the list of files over SSH and what Jellyfin has of them, keeps what was
+// The work behind the Media Inspection page: it reads the list of files over SSH and what Jellyfin has of them, keeps what was
 // found (and what is ignored) in the app's data folder, and carries out what was confirmed: files to the Trash, new names,
 // another look-up in Jellyfin. A check only reads. One piece of work at a time; each can be stopped.
 #pragma once

@@ -280,8 +280,8 @@ QString librarySentence(const Library& l, const Read& r)
     if (l.from == Library::Check) {
         int n = 0;
         for (const QSet<int>& e : show.missing) n += int(e.size());
-        return (n > 0 ? QStringLiteral("The last Library Check found %1 of %2 missing on %3. ").arg(fmt::countOf(n, q("episode"), q("episodes")), name, l.server)
-                      : QStringLiteral("The last Library Check of %1 tells only what is missing. ").arg(l.server))
+        return (n > 0 ? QStringLiteral("The last Media Inspection found %1 of %2 missing on %3. ").arg(fmt::countOf(n, q("episode"), q("episodes")), name, l.server)
+                      : QStringLiteral("The last Media Inspection of %1 tells only what is missing. ").arg(l.server))
                + jelly;
     }
     if (name.isEmpty() || !l.asked.contains(r.plain)) return {};

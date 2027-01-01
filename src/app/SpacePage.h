@@ -1,4 +1,4 @@
-// What Takes Up Space (Tools): a drive, a folder or a whole server read with one `find`, shown as WizTree does: the folders with
+// Storage Analyzer (Tools): a drive, a folder or a whole server read with one `find`, shown as WizTree does: the folders with
 // their sums, the file types, a map of all blocks, and the biggest files. A scan starts only with the Scan button; until then
 // the last one is shown, with its age (kept in the app's data folder). Nothing on the server is changed but by Move to Trash.
 #pragma once
@@ -51,7 +51,7 @@ public:
     ~SpacePage() override;
 
     QString key() const override { return QStringLiteral("space"); }
-    QString title() const override { return QStringLiteral("What Takes Up Space"); }
+    QString title() const override { return QStringLiteral("Storage Analyzer"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)
     QString statusText() const override;

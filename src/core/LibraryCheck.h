@@ -1,4 +1,4 @@
-// Library Check: what needs attention in the media folders of a server. The list of its files and what Jellyfin has of them
+// Media Inspection: what needs attention in the media folders of a server. The list of its files and what Jellyfin has of them
 // go in, findings come out: names Jellyfin can't match, films it knows nothing about, gaps in a season, the same film twice,
 // left-over files, missing subtitles, files that have to be converted. Nothing here changes anything, and there is no
 // network and no window: the commands are only put together and their answers read.

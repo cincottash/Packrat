@@ -149,8 +149,15 @@ Rectangle {
         }
         PillButton {
             anchors.horizontalCenter: parent.horizontalCenter
-            visible: App.server.state !== "connecting"
+            visible: !!App.server.newKey.now
             primary: true
+            text: "Compare the Keys"
+            onClicked: screen.win.go("NewKeyPage")
+        }
+        PillButton {
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: App.server.state !== "connecting"
+            primary: !App.server.newKey.now
             text: App.server.state === "none" ? "Add a Server" : App.server.state === "failed" ? "Try Again" : "Connect"
             onClicked: App.server.state === "none" ? screen.win.go("ServerForm") : App.server.connectNow()
         }

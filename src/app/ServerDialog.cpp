@@ -439,6 +439,7 @@ core::SshProfile ServerDialog::profile() const
     p.mediaFolder = m_media->text().trimmed();
     p.wslKey = m_wslKey;
     p.readOnly = m_readOnly->isChecked();
+    p.takeApart();
     return p;
 }
 

@@ -733,6 +733,58 @@ void PhoneDocker::clean()
 // ---------------------------------------------------------------------------------------------------------------
 // Logs
 
+// ---------------------------------------------------------------------------------------------------------------
+// Asked for on another screen
+
+void PhoneDocker::whenKnown(std::function<void()> then)
+{
+    m_wanted = true;
+    connectToServer();
+    if (ready() || sample()) then();
+    else m_d.lookAgain(std::move(then));
+}
+
+void PhoneDocker::startByName(const QString& name, std::function<void(bool)> then)
+{
+    if (!m_server.mayChange()) return;
+    m_ask(Question{QStringLiteral("Start “%1”?").arg(name), QStringLiteral("Docker starts it on %1 as it was set up before.").arg(m_store.current()), {}, {},
+                   {QStringLiteral("Start"), QStringLiteral("Cancel")}},
+          [this, name, then](int button, const QString&) {
+              if (button != 0) return;
+              then(true);
+              m_wanted = true;
+              connectToServer();
+              // Looked at once more: it may be running again by now.
+              m_d.lookAgain([this, name, then] {
+                  const Container* c = m_d.host().container(name);
+                  if (!c || c->state == QLatin1String("running")) {
+                      emit said(!ready() ? (problem().isEmpty() ? QStringLiteral("Docker didn't answer.") : problem())
+                                : c      ? QStringLiteral("%1 is running already.").arg(name) : QStringLiteral("The server has no container with the name %1 any more.").arg(name));
+                      return then(false);
+                  }
+                  m_d.container(*c, Do::Start, [then, tell = told(QStringLiteral("%1 is started.").arg(name))](bool ok, const QString& text) {
+                      tell(ok, text);
+                      then(false);
+                  });
+              });
+          });
+}
+
+void PhoneDocker::showLogOf(const QString& name)
+{
+    m_logTitle = name;
+    m_logCommand = {};
+    m_log.clear();
+    m_logLoading = !sample();
+    emit logChanged();
+    emit pageWanted(QStringLiteral("LogPage"));
+    whenKnown([this, name, round = ++m_logRound] {
+        if (round != m_logRound) return;                              // another log was opened meanwhile
+        m_logCommand = [this, name] { return logCommand(m_d.host().cli, name, 500, false); };
+        refreshLog();
+    });
+}
+
 void PhoneDocker::openLog(const QString& title, std::function<QString()> command)
 {
     m_logTitle = title;

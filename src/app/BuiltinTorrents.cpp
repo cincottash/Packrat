@@ -23,7 +23,9 @@
 #include "BuiltinTorrents.h"
 
 #include "NetAdapters.h"
+#include "SyncFoldersRun.h"
 #include "core/Format.h"
+#include "core/TorrentBin.h"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -37,6 +39,8 @@
 #include <QSaveFile>
 #include <QSet>
 #include <QTcpServer>
+#include <QThread>
+#include <QThreadPool>
 #include <QUdpSocket>
 #include <QStandardPaths>
 
@@ -68,6 +72,19 @@ struct BuiltinTorrents::Impl {
     // Complete when they were saved: finished in an earlier run. They stay so while their files are looked at again.
     QSet<QString> before;
     QHash<QString, QSet<int>> complete;   // a torrent -> its files that were complete at the last look
+    // Removed with their files: these go to the Recycle Bin as soon as libtorrent has closed them.
+    struct Batch {
+        int left = 0;                     // torrents
+        core::torrents::Binned all;
+        Done done;
+    };
+    struct Leaving {
+        QString folder;
+        QStringList files;
+        std::shared_ptr<Batch> batch;
+    };
+    QHash<QString, Leaving> leaving;
+    QThreadPool binPool;                  // one after the other
 
     // Ends the session: waits until the trackers have been told (within stop_tracker_timeout) and everything is written.
     void end()
@@ -264,6 +281,7 @@ QString addParams(lt::session& s, lt::add_torrent_params atp, const QString& fol
 
 BuiltinTorrents::BuiltinTorrents(QObject* parent) : TorrentEngine(parent), d(std::make_unique<Impl>())
 {
+    d->binPool.setMaxThreadCount(1);
     m_saveTimer.setInterval(5 * 60 * 1000);
     connect(&m_saveTimer, &QTimer::timeout, this, [this] { saveAll(false); });
     m_netTimer.setInterval(3000);
@@ -412,7 +430,11 @@ QString BuiltinTorrents::statusLine() const
     return port > 0 ? QStringLiteral("Running, on port %1.").arg(port) : QStringLiteral("Running.");
 }
 
-BuiltinTorrents::~BuiltinTorrents() { stop(); }
+BuiltinTorrents::~BuiltinTorrents()
+{
+    stop();
+    d->binPool.waitForDone();
+}
 
 int BuiltinTorrents::freePort(bool loopback)
 {
@@ -577,6 +599,8 @@ void BuiltinTorrents::stop()
     } catch (const std::exception&) {
     }
     d->end();
+    const QStringList leaving = d->leaving.keys();
+    for (const QString& hash : leaving) binFiles(hash);
     d->flushing.clear();
     d->onDisk.clear();
     d->before.clear();
@@ -654,6 +678,7 @@ void BuiltinTorrents::drain()
             d->flushing.remove(hash);
             d->onDisk.remove(hash);
             d->before.remove(hash);
+            binFiles(hash);
             QFile::remove(d->resumeDir + QLatin1Char('/') + hash + QStringLiteral(".resume"));
         } else if (const auto* left = lt::alert_cast<lt::torrent_delete_failed_alert>(a)) {
             // Files of somebody else in its folder stay, and so does the folder: that's right, not a trouble.
@@ -761,13 +786,48 @@ void BuiltinTorrents::resume(const QStringList& hashes, Done done)
 void BuiltinTorrents::remove(const QStringList& hashes, bool deleteFiles, Done done)
 {
     if (!d->ses) return done(false, QStringLiteral("The built-in engine isn't running."));
+    const auto batch = std::make_shared<Impl::Batch>();
+    batch->done = done;
     for (const lt::torrent_handle& h : find(*d->ses, hashes)) {
         const QString hash = hexOf(h.info_hashes().get_best());
         d->complete.remove(hash);
-        d->ses->remove_torrent(h, deleteFiles ? lt::session::delete_files : lt::remove_flags_t{});
+        if (const std::shared_ptr<const lt::torrent_info> info = deleteFiles ? h.torrent_file() : nullptr) {
+            Impl::Leaving l{QDir::fromNativeSeparators(text(h.status(lt::torrent_handle::query_save_path).save_path)), {}, batch};
+            const lt::file_storage& files = info->files();
+            for (const lt::file_index_t i : files.file_range())
+                if (!files.pad_file_at(i)) l.files << QDir::fromNativeSeparators(text(files.file_path(i)));
+            ++batch->left;
+            d->leaving.insert(hash, l);
+            QTimer::singleShot(5000, this, [this, hash] { binFiles(hash); });   // (should libtorrent never say that it's gone)
+        }
+        // libtorrent itself would delete the files for good: it only takes its own file of cut-off pieces away.
+        d->ses->remove_torrent(h, deleteFiles ? lt::session::delete_partfile : lt::remove_flags_t{});
         QFile::remove(d->resumeDir + QLatin1Char('/') + hash + QStringLiteral(".resume"));
     }
-    done(true, QString());
+    if (!batch->left) done(true, QString());
+}
+
+void BuiltinTorrents::binFiles(const QString& hash)
+{
+    const auto it = d->leaving.constFind(hash);
+    if (it == d->leaving.constEnd()) return;
+    const Impl::Leaving l = it.value();
+    d->leaving.erase(it);
+    d->binPool.start([this, l] {                             // (the destructor waits for it)
+        core::torrents::Binned b = core::torrents::toBin(l.folder, l.files);
+        // A file can stay open for a moment: a virus scanner, a player that is just closing.
+        for (int again = 0; again < 5 && !b.stayed.isEmpty(); ++again) {
+            QThread::msleep(500);
+            const int went = b.went;
+            b = core::torrents::toBin(l.folder, l.files);
+            b.went += went;
+        }
+        QMetaObject::invokeMethod(this, [batch = l.batch, b] {
+            batch->all.went += b.went;
+            batch->all.stayed << b.stayed;
+            if (--batch->left == 0) batch->done(true, core::torrents::stayedText(batch->all, syncrun::pcTrash()));
+        }, Qt::QueuedConnection);
+    });
 }
 
 void BuiltinTorrents::addUrls(const QStringList& urls, const QString& savePath, Done done)

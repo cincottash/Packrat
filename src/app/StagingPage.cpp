@@ -805,6 +805,7 @@ void StagingPage::buildMenu()
     add->setShortcut(QKeySequence(QStringLiteral("Ctrl+Return")));
     QAction* undo = m_menu->addAction(QStringLiteral("&Undo Last Run"), this, [this] { onWay() ? m_wayView->undo() : undoLast(true); });
     undo->setShortcut(QKeySequence::Undo);
+    undo->setProperty("undo", true);                          // (Edit > Undo is this one)
     m_menu->addSeparator();
     QAction* choose = m_menu->addAction(QStringLiteral("&Choose Match…"), this, [this] { onWay() ? m_wayView->run(WayView::Choose) : chooseMatch(selectedSourceRows()); });
     choose->setShortcut(QKeySequence(QStringLiteral("Ctrl+M")));

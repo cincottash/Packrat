@@ -618,6 +618,30 @@ QString restoreCommand(const QList<TrashItem>& items)
     return out + QStringLiteral("exit $s");
 }
 
+QString restoreBesideCommand(const QList<TrashItem>& items)
+{
+    QString out = doers() + QStringLiteral("beside() { k_from=$1; k_in=$2; k_info=$3; shift 3; "
+                                           "if [ ! -e \"$k_in\" ] && [ ! -L \"$k_in\" ]; then echo 'not in the Trash any more' >&2; no \"$k_from\"; return; fi; "
+                                           "for k_as; do if [ ! -e \"$k_as\" ] && [ ! -L \"$k_as\" ]; then "
+                                           "if mkdir -p -- \"${k_as%/*}/\" && k_move \"$k_in\" \"$k_as\" ''; then rm -f -- \"$k_info\"; printf 'AS\\t%s\\t%s\\n' \"$k_from\" \"$k_as\"; "
+                                           "else no \"$k_from\"; fi; return; fi; done; "
+                                           "echo 'all the names for it are taken there' >&2; no \"$k_from\"; }; ");
+    for (const TrashItem& t : items) {
+        const QString folder = parentRemote(t.originalPath), name = t.originalPath.section(QLatin1Char('/'), -1);
+        const QString first = freeName(name, {}, t.isDir, true);                     // "Film (Copy).mkv"
+        QStringList names;
+        for (int i = 1; i <= 20; ++i) {
+            QString as = first;
+            const qsizetype at = as.lastIndexOf(QLatin1String("(Copy)"));
+            as.replace(at, 6, i == 1 ? QStringLiteral("(from the Trash)") : QStringLiteral("(from the Trash %1)").arg(i));
+            names << q(joinRemote(folder, as));
+        }
+        out += QStringLiteral("beside %1 %2 %3 %4; ").arg(q(t.originalPath), q(t.trashDir + QStringLiteral("/files/") + t.name),
+                                                         q(t.trashDir + QStringLiteral("/info/") + t.name + QStringLiteral(".trashinfo")), names.join(QLatin1Char(' ')));
+    }
+    return out + QStringLiteral("exit $s");
+}
+
 QString deleteFromTrashCommand(const QList<TrashItem>& items)
 {
     // --one-file-system: a drive mounted inside a folder of the Trash isn't emptied with it.

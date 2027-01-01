@@ -1,4 +1,4 @@
-// What the Set-Up Backup page does, without its looks: the connection to the server, what is there, a backup by hand or when its
+// What the Server Config Backup page does, without its looks: the connection to the server, what is there, a backup by hand or when its
 // time has come, the list of those on this PC, how the server is now, and a restore. All of it works on other threads; the
 // commands here are for the window's. The page (BackupPage) shows it and asks.
 //

@@ -93,6 +93,7 @@ void PhoneServices::actNow(const care::Service& s, care::Action a)
         emit said(QStringLiteral("Not connected."));
         return;
     }
+    if (s.docker && a == care::Action::Stop) emit stopping({s.name});
     m_working = s.name;
     emit changed();
     m_server.run<QString>([s, a](core::SshSession& ssh) {
@@ -115,8 +116,12 @@ void PhoneServices::actNow(const care::Service& s, care::Action a)
 
 void PhoneServices::openLog(int row)
 {
-    if (row < 0 || row >= m_list.size()) return;
-    m_logOf = m_list.at(row);
+    if (row >= 0 && row < m_list.size()) openLogOf(m_list.at(row));
+}
+
+void PhoneServices::openLogOf(const care::Service& s)
+{
+    m_logOf = s;
     m_log.clear();
     refreshLog();
 }

@@ -238,6 +238,12 @@ void List::focusSearch()
     m_search->selectAll();
 }
 
+void List::searchFor(const QString& text)
+{
+    if (m_show) m_show->setCurrentIndex(0);
+    if (m_search) m_search->setText(text);
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The form
 
@@ -642,15 +648,16 @@ private:
 
 class Watching::Line : public QWidget {
 public:
-    Line(Watching* owner, JellyfinClient& c) : QWidget(owner), m_owner(owner), m_c(c)
+    Line(Watching* owner, JellyfinClient& c, bool quiet) : QWidget(owner), m_owner(owner), m_c(c), m_quiet(quiet)
     {
         auto* h = new QHBoxLayout(this);
-        h->setContentsMargins(0, 6, 0, 6);
+        h->setContentsMargins(0, quiet ? 1 : 6, 0, 6);
         h->setSpacing(12);
         m_shot = new Shot(c, this);
+        if (quiet) m_shot->setFixedSize(82, 47);
         h->addWidget(m_shot, 0, Qt::AlignVCenter);
         auto* v = new QVBoxLayout;
-        v->setSpacing(5);
+        v->setSpacing(quiet ? 3 : 5);
         auto* one = new QHBoxLayout;
         one->setSpacing(10);
         auto* title = new CardTitle;
@@ -672,13 +679,14 @@ public:
         two->addWidget(m_bar, 1, Qt::AlignVCenter);
         m_time = new QLabel;
         m_time->setObjectName(QStringLiteral("muted"));
-        two->addWidget(m_time);
+        (quiet ? one : two)->addWidget(m_time);
         v->addLayout(two);
         auto* three = new QHBoxLayout;
         three->setSpacing(8);
         m_pill = new QLabel;
         m_pill->setObjectName(QStringLiteral("smallPill"));
         three->addWidget(m_pill);
+        m_pill->setVisible(!quiet);
         auto* why = new CardTitle;                                 // shortened with "…" where there's no room, whole in its tip
         why->cut = Qt::ElideRight;
         m_why = why;
@@ -688,6 +696,7 @@ public:
         three->addWidget(m_why, 1);
         v->addLayout(three);
         h->addLayout(v, 1);
+        if (quiet) return;
         m_pause = tool(h, "pause", QStringLiteral("Pause"));
         m_stop = tool(h, "stop", QStringLiteral("Stop"));
         m_message = tool(h, "message", QStringLiteral("Send a message to this device"));
@@ -712,7 +721,7 @@ public:
         m_shot->set(s.item);
         m_title->setText(fullName(s.item));
         m_title->setToolTip(fullName(s.item));
-        m_who->setText(QStringList{s.user, s.device}.join(s.user.isEmpty() || s.device.isEmpty() ? QString() : QStringLiteral(" on ")));
+        m_who->setText(QStringList{s.user, s.device}.join(s.user.isEmpty() || s.device.isEmpty() ? QString() : m_quiet ? QStringLiteral(", ") : QStringLiteral(" on ")));
         m_who->setToolTip(QStringLiteral("%1 %2%3").arg(s.client, s.version, s.address.isEmpty() ? QString() : QStringLiteral(", from %1").arg(s.address)));
         m_time->setText(s.item.ticks > 0 ? QStringLiteral("%1 of %2").arg(clock(s.at), clock(s.item.ticks)) : clock(s.at));
         m_bar->set(s.item.ticks > 0 ? double(s.at) / double(s.item.ticks) : 0, s.converted);
@@ -724,13 +733,15 @@ public:
             m_pill->style()->unpolish(m_pill);
             m_pill->style()->polish(m_pill);
         }
-        m_why->setText(why(s));
+        m_why->setText(m_quiet && s.paused ? QStringLiteral("Paused") : m_quiet ? QStringLiteral("%1: %2").arg(how(s), why(s)) : why(s));
         QString tip = m_why->text();
+        if (m_quiet) m_why->setProperty("tone", converts && !s.paused ? QVariant(QStringLiteral("warn")) : QVariant());
         if (converts) {
             const QString to = QStringList{s.videoAsIs ? QString() : codecName(s.toVideo), s.soundAsIs ? QString() : codecName(s.toSound)}.filter(QRegularExpression(QStringLiteral("."))).join(QStringLiteral(" and "));
             if (!to.isEmpty()) tip += QStringLiteral("\nConverted to %1%2, on %3.").arg(to, s.bitRate > 0 ? QStringLiteral(" at %1").arg(rate(s.bitRate)) : QString(), s.card.isEmpty() ? QStringLiteral("the processor") : QStringLiteral("the graphics card (%1)").arg(s.card));
         }
         m_why->setToolTip(tip);
+        if (m_quiet) return shade();
         const QString deaf = s.control ? QString() : QStringLiteral("This device can't be controlled from here.");
         const QString icon = s.paused ? QStringLiteral("play") : QStringLiteral("pause");
         if (m_pause->property("drawing").toString() != icon) {
@@ -750,7 +761,7 @@ protected:
     void changeEvent(QEvent* e) override
     {
         QWidget::changeEvent(e);
-        if (e->type() == QEvent::PaletteChange || e->type() == QEvent::StyleChange) tint();
+        if (e->type() == QEvent::PaletteChange || e->type() == QEvent::StyleChange) m_quiet ? shade() : tint();
     }
     void mouseReleaseEvent(QMouseEvent* e) override
     {
@@ -770,6 +781,10 @@ private:
         row->addWidget(b, 0, Qt::AlignVCenter);
         return b;
     }
+    void shade()                                                  // quiet: what is converted stands out by its color
+    {
+        jellyparts::tint(m_why, m_why->property("tone").toString());
+    }
     void tint()
     {
         const QString ink = palette().color(QPalette::WindowText).name();
@@ -783,11 +798,12 @@ private:
     Shot* m_shot;
     Bar* m_bar;
     QLabel *m_title, *m_who, *m_time, *m_pill, *m_why;
-    QToolButton *m_pause, *m_stop, *m_message;
+    QToolButton *m_pause = nullptr, *m_stop = nullptr, *m_message = nullptr;
     QString m_ink;
+    bool m_quiet;
 };
 
-Watching::Watching(JellyfinClient& c, QWidget* parent) : QWidget(parent), m_c(c)
+Watching::Watching(JellyfinClient& c, QWidget* parent, bool quiet) : QWidget(parent), m_c(c), m_quiet(quiet)
 {
     m_v = new QVBoxLayout(this);
     m_v->setContentsMargins(0, 0, 6, 0);
@@ -809,7 +825,7 @@ void Watching::refresh()
         l->deleteLater();
     }
     while (m_lines.size() < on.size()) {
-        auto* l = new Line(this, m_c);
+        auto* l = new Line(this, m_c, m_quiet);
         m_v->insertWidget(int(m_lines.size()), l);
         m_lines << l;
     }

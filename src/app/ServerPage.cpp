@@ -1544,6 +1544,7 @@ void ServerPage::buildMenu()
         tell(paths.size() > 1 ? QStringLiteral("Copied %1 paths.").arg(core::fmt::count(paths.size())) : QStringLiteral("Copied the path."), QStringLiteral("ok"));
     }, QKeySequence(QStringLiteral("Ctrl+Shift+C")));
     m_undoAct = changes(listAct(m_menu, QStringLiteral("&Undo"), [this] { undo(); }, QKeySequence::Undo));
+    m_undoAct->setProperty("undo", true);                     // (Edit > Undo is this one)
     addAction(m_undoAct);                                     // anywhere on the page: a text box keeps its own Ctrl+Z
     m_menu->addSeparator();
     changes(pageAct(m_menu, QStringLiteral("&New Folder…"), [this] { newFolder(); }, QKeySequence(QStringLiteral("Ctrl+Shift+N"))));

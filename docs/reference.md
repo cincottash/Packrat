@@ -31,15 +31,15 @@ Packrat says so.
 | Finished and failed [jobs](jobs.md#what-is-kept) (at most 200) | `jobs.json` |
 | [On the Way to Jellyfin](on-the-way.md#what-is-kept): the files, how far each is, and the switches of the four steps | `way.json` |
 | [Health and Alerts](health.md#what-is-kept): the history (at most 500 lines), the open alerts, what the drives said last | `alerts.json` |
-| The last Library Check, and what is ignored | `library_check.json` |
+| The last Media Inspection, and what is ignored | `library_check.json` |
 | [Automatic Downloads](automatic-downloads.md): the feeds and their entries, the rules, what came | `auto_downloads.json` |
 | yt-dlp, ffmpeg, Deno | `tools\` |
 | The built-in torrent engine's torrents | `torrents\` |
 | The IMDb title list | `imdb\` |
-| The last scans of What Takes Up Space (names and sizes of the files, at most 12) | `space\` |
+| The last scans of Storage Analyzer (names and sizes of the files, at most 12) | `space\` |
 | Sync Folders: how both sides of each pair looked after its last sync (names, sizes and dates), to tell a new file from a deleted one | `sync\` |
 
-[Set-Up Backup](backup.md) writes into the folder you choose for it, and nowhere else: one folder per backup, with its files and
+[Server Config Backup](backup.md) writes into the folder you choose for it, and nowhere else: one folder per backup, with its files and
 a `manifest.json`.
 
 ## On your server
@@ -55,7 +55,7 @@ For a command put [on a schedule](server.md#commands-on-a-schedule), under your 
 
 Without any command on a schedule the folder can be deleted.
 
-While and after [Convert…](library-check.md#converting-a-film) in Library Check is used,
+While and after [Convert…](library-check.md#converting-a-film) in Media Inspection is used,
 `~/.cache/packrat/convert` (`$XDG_CACHE_HOME` if it's set) has what is being converted, how far it is and how it ended. What
 is done is taken out after a week, the next time Packrat connects.
 

@@ -47,7 +47,8 @@ public:
     void torrents(std::function<void(bool ok, QList<core::QbtTorrent> list, QString error)> done) override;
     void pause(const QStringList& hashes, Done done) override;
     void resume(const QStringList& hashes, Done done) override;
-    void remove(const QStringList& hashes, bool deleteFiles, Done done) override;
+    void remove(const QStringList& hashes, bool deleteFiles, Done done) override;   // the files: to the Recycle Bin
+    void filesGo(std::function<void(FilesGo)> done) override { done(FilesGo::Bin); }
     void addUrls(const QStringList& urls, const QString& savePath, Done done) override;
     void addFile(const QString& torrentFile, const QString& savePath, Done done) override;
     void defaultSavePath(std::function<void(QString)> done) override;
@@ -61,6 +62,7 @@ signals:
     void portChanged(int port);                 // the chosen port couldn't be used: the engine moved to this one
 
 private:
+    void binFiles(const QString& hash);         // of a torrent that was just removed: its files are closed now
     void drain();                               // libtorrent's alerts: saved state, errors
     void checkNetwork();                        // only through the VPN: follow it as it comes and goes
     void applyAll();

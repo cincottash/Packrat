@@ -1225,7 +1225,13 @@ QList<remote::TrashItem> ServerPage::selectedTrash() const
 void ServerPage::restoreSelection()
 {
     if (refused()) return;
-    const QList<remote::TrashItem> t = selectedTrash();
+    restore(selectedTrash(), false);
+}
+
+// beside: under another name where something has theirs now.
+void ServerPage::restore(const QList<remote::TrashItem>& t, bool beside)
+{
+    if (refused()) return;
     if (t.isEmpty() || !m_conn->isOpen()) return;
     QStringList back, folders;
     for (const remote::TrashItem& x : t) {
@@ -1241,9 +1247,17 @@ void ServerPage::restoreSelection()
     job.icon = QStringLiteral("restore");
     job.changes = trashFiles(t) + back;
     job.quick = true;
-    job.command = remote::restoreCommand(t);
+    job.command = beside ? remote::restoreBesideCommand(t) : remote::restoreCommand(t);
     runJob(job, [this, t, back, folders](const Result& r) {
         const QStringList failed = failedLines(r.out);
+        QHash<QString, QString> as;                            // where it was -> its new name
+        QList<remote::TrashItem> taken;                        // something has their name there
+        for (const QString& l : r.out.split(QLatin1Char('\n'))) {
+            if (l.startsWith(QLatin1String("AS\t"))) as.insert(l.section(QLatin1Char('\t'), 1, 1), l.section(QLatin1Char('\t'), 2));
+            if (!l.startsWith(QLatin1String("EXISTS\t"))) continue;
+            for (const remote::TrashItem& x : t)
+                if (x.originalPath == l.mid(7)) taken << x;
+        }
         QStringList now;
         for (const QString& p : back)
             if (!failed.contains(p) && (r.code == 0 || !failed.isEmpty())) now << p;
@@ -1256,6 +1270,11 @@ void ServerPage::restoreSelection()
             s.text = QStringLiteral("Move of %1 to the Trash").arg(named(s.paths));
             if (s.trashed.isEmpty()) m_undo.removeAt(i);
         }
+        for (QString& p : now) p = as.value(p, p);
+        if (!taken.isEmpty())
+            tell(taken.size() == 1 ? QStringLiteral("%1 stays in the Trash: something has its name there now. Keep Both puts it beside that one, with “from the Trash” in its name.").arg(named({taken.first().originalPath}))
+                                   : QStringLiteral("%1 items stay in the Trash: something has their names there now. Keep Both puts them beside those, with “from the Trash” in their names.").arg(core::fmt::count(taken.size())),
+                 QStringLiteral("err"), QStringLiteral("Keep Both"), [this, taken] { restore(taken, true); });
         if (!now.isEmpty()) m_undo << UndoStep{UndoStep::Restored, {}, now, QStringLiteral("Restoring %1").arg(named(now))};
         if (!now.isEmpty() && r.code == 0)
             said(QStringLiteral("Restored %1 to %2.").arg(named(now), folders.size() == 1 ? folderName(folders.first()) : QStringLiteral("where they were")), QStringLiteral("Show"), [this, now] {

@@ -1,4 +1,4 @@
-// Set-Up Backup's side on the server: which files make it what it is, reading them, and putting some of them back.
+// Server Config Backup's side on the server: which files make it what it is, reading them, and putting some of them back.
 //
 // Looking and reading change nothing there. Only putBack() writes, and only the files it is given: each one is sent whole
 // into a file of its own, checked, written beside the old one, given the old one's owner and rights, and only then it takes

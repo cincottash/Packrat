@@ -107,7 +107,7 @@ const QString kSent = QStringLiteral("✓ Sent"), kThere = QStringLiteral("✓ A
 const QString kHalf = QStringLiteral("Still Downloading"), kPartOnly = QStringLiteral("Not Complete");
 bool hasArrived(const QString& status) { return status == kSent || status == kThere; }
 bool isHalf(const QString& status) { return status == kHalf || status == kPartOnly; }   // never sent
-const QString kTaken = QStringLiteral("Name Is Taken");   // another file is there under its name: never replaced without a word
+const QString kTaken = QStringLiteral("✕ Name Is Taken");   // another file is there under its name: never replaced without a word
 bool waits(const QString& status) { return !hasArrived(status) && !isHalf(status) && status != kTaken; }
 QString files(qsizetype n) { return core::fmt::countOf(n, QStringLiteral("file"), QStringLiteral("files")); }
 
@@ -758,10 +758,15 @@ void TransferPage::read(bool quiet)
 }
 
 // What went to this place before, with the same size. (What failed or was stopped says so until something changes.)
-void TransferPage::markKnown()
+void TransferPage::markKnown(bool onlyWaiting)
 {
     if (m_running || !m_fileModel || !m_remove) return;
     for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+        if (onlyWaiting && statusOf(i) != kWaiting) continue;
+        if (onlyWaiting && m_wereTaken.contains(pathOf(i))) {
+            setStatus(i, kTaken, takenTip());
+            continue;
+        }
         if (isHalf(statusOf(i)) || (statusOf(i) == kTaken && !SentFiles::all().wantsAgain(placeOf(pathOf(i))))) continue;
         const SentFiles::One* one = SentFiles::all().sentTo(placeOf(pathOf(i)), m_fileModel->item(i, 1)->data(kSortRole).toLongLong());
         if (one) setStatus(i, statusOf(i) == kThere ? kThere : kSent, QStringLiteral("Sent on %1.").arg(core::fmt::moment(one->when)));
@@ -1325,6 +1330,7 @@ void TransferPage::start(bool dryRun, bool ask)
     m_kept = 0;
     m_errors.clear();
     m_wouldSend.clear();
+    m_told.clear();
     m_named.clear();
     m_taken.clear();
     m_otherDate.clear();
@@ -1339,8 +1345,11 @@ void TransferPage::start(bool dryRun, bool ask)
     m_bar->setValue(0);
     m_current->setText(dryRun ? QStringLiteral("Asking rsync what it would send…") : QStringLiteral("Starting…"));
     m_stats->setText(QStringLiteral(" "));
-    for (int i = 0; i < m_fileModel->rowCount(); ++i)
+    m_wereTaken.clear();
+    for (int i = 0; i < m_fileModel->rowCount(); ++i) {
+        if (statusOf(i) == kTaken && !m_again.contains(pathOf(i))) m_wereTaken.insert(pathOf(i));
         if (!isHalf(statusOf(i))) setStatus(i, dryRun ? QStringLiteral("Checking") : kWaiting);
+    }
     updateButtons();
     reportJob();
     if (!m_rsyncNow) startSftp();
@@ -1489,7 +1498,7 @@ void TransferPage::sortOut(bool seen)
     const QDir from(m_runFrom);
     const QSet<QString> missing(m_wouldSend.cbegin(), m_wouldSend.cend());
     for (const QString& f : leftAlone()) {
-        if (!seen || missing.contains(f)) {
+        if (!seen || missing.contains(f) || !m_told.contains(f)) {   // (silence isn't "it is there")
             m_taken.remove(f);
             m_unseen.insert(f);
         } else if (!m_taken.contains(f) && m_takesOut) {
@@ -1571,6 +1580,7 @@ void TransferPage::onRsyncOutput()
         if (m_pass == Pass::Preview || m_pass == Pass::Look) {
             core::rsync::Item it;
             if (!core::rsync::parseItem(line.trimmed(), &it) || it.folder) continue;
+            m_told.insert(it.name);
             if (it.isNew || (m_pass == Pass::Preview && m_again.contains(it.name))) m_wouldSend << it.name;
             else if (it.otherSize) m_taken.insert(it.name);
             else if (it.otherDate) m_otherDate.insert(it.name);    // (not one with other rights only: that is the same file)
@@ -1788,28 +1798,33 @@ void TransferPage::stop()
 
 void TransferPage::done(bool ok, const QString& message, bool dryRun)
 {
+    if (dryRun && ok && m_told.isEmpty() && m_fileModel->rowCount() > m_halves.size())
+        return done(false, QStringLiteral("rsync said nothing about the files, so what is there already isn't known. Start Transfer looks at each one before it is sent."), true);
     m_running = false;
     if (dryRun) {
         const QSet<QString> would(m_wouldSend.cbegin(), m_wouldSend.cend());
-        int n = 0;
+        int n = 0, unknown = 0;
         const qsizetype all = m_fileModel->rowCount() - m_halves.size();
         for (int i = 0; i < m_fileModel->rowCount(); ++i) {
             if (isHalf(statusOf(i))) continue;
             const bool sends = would.contains(pathOf(i));
             const bool taken = ok && !sends && m_taken.contains(pathOf(i));
-            setStatus(i, !ok ? kWaiting : sends ? QStringLiteral("Would Send") : taken ? kTaken : kThere, taken ? takenTip() : QString());
+            const bool known = ok && m_told.contains(pathOf(i));
+            unknown += ok && !known;
+            setStatus(i, !known ? kWaiting : sends ? QStringLiteral("Would Send") : taken ? kTaken : kThere, taken ? takenTip() : QString());
             n += sends;
         }
         const qsizetype names = m_taken.size();
-        m_current->setText(!ok ? QStringLiteral("Preview failed.") : n == 0 ? (names > 0 ? QStringLiteral("Preview: nothing would be sent.") : QStringLiteral("Preview: everything is there already."))
-                           : n + names == all ? QStringLiteral("Preview: %1 would be sent.").arg(files(n))
+        m_current->setText(!ok ? QStringLiteral("Preview failed.") : n == 0 ? (names > 0 ? QStringLiteral("Preview: nothing would be sent.") : unknown > 0 ? QStringLiteral("Preview: nothing new was found.") : QStringLiteral("Preview: everything is there already."))
+                           : n + names + unknown == all ? QStringLiteral("Preview: %1 would be sent.").arg(files(n))
                                                           : QStringLiteral("Preview: %1 would be sent; the rest is already there.").arg(files(n)));
+        if (unknown > 0) m_current->setText(m_current->text() + (unknown == 1 ? QStringLiteral(" rsync said nothing about 1 file.") : QStringLiteral(" rsync said nothing about %1 files.").arg(core::fmt::count(unknown))));
         if (ok && names > 0) m_current->setText(m_current->text() + QLatin1Char(' ') + namesTaken(int(names), true));
         m_bar->setValue(0);
         if (ok) log(m_current->text());
         else if (message == QLatin1String("Stopped.")) log(QStringLiteral("The preview was stopped."));
         else fail(QStringLiteral("The preview didn't work. %1").arg(message));
-        if (!ok) markKnown();
+        if (!ok) markKnown(true);
     } else {
         const bool stopped = message == QLatin1String("Stopped.");
         const QSet<QString> named(m_named.cbegin(), m_named.cend());
@@ -1842,7 +1857,8 @@ void TransferPage::done(bool ok, const QString& message, bool dryRun)
         const QString what = job ? job->title : QString(), where = job && !job->server.isEmpty() ? QStringLiteral("Uploaded to %1").arg(job->server) : QStringLiteral("Copied to %1").arg(QDir::toNativeSeparators(target()));
         keepSent(m_runFrom);
         read(true);                                            // without what was taken out, with what came meanwhile
-        QString said;
+        if (!ok) markKnown(true);                              // (what an earlier run sent is still sent)
+        QString said, brief;                                   // brief: for the Progress card, when the message explains more
         if (ok) {
             m_bar->setValue(100);
             const QString already = there == 1 ? QStringLiteral("1 was there already") : QStringLiteral("%1 were there already").arg(core::fmt::count(there));
@@ -1851,7 +1867,10 @@ void TransferPage::done(bool ok, const QString& message, bool dryRun)
                    : sent == 0 ? QStringLiteral("Everything was there already.")
                    : there == 0 ? QStringLiteral("Done: everything has arrived.")
                                 : QStringLiteral("Done: %1 sent, %2 there already.").arg(files(sent), there == 1 ? QStringLiteral("1 was") : QStringLiteral("%1 were").arg(core::fmt::count(there)));
-            if (taken > 0) said += QLatin1Char(' ') + namesTaken(taken);
+            if (taken > 0) {
+                brief = said + QLatin1Char(' ') + (taken == 1 ? QStringLiteral("The name of 1 is taken there.") : QStringLiteral("The names of %1 are taken there.").arg(core::fmt::count(taken)));
+                said += QLatin1Char(' ') + namesTaken(taken);
+            }
             if (m_takesOut && taken == 0 && m_unseen.isEmpty())
                 said = m_fileModel->rowCount() == 0 ? QStringLiteral("Done: everything has arrived and was taken out of the folder.")
                      : m_kept > 0 ? QStringLiteral("Done: everything has arrived. %1 stayed in the folder: the server had a file of that name and size already.").arg(files(m_kept))
@@ -1872,7 +1891,7 @@ void TransferPage::done(bool ok, const QString& message, bool dryRun)
         else if (ok && taken > 0) Jobs::it()->failed(id, said, sent + there == 0 ? QStringLiteral("%1 wasn't sent").arg(what) : QStringLiteral("%1 wasn't sent completely").arg(what));
         else if (ok) Jobs::it()->done(id, sent == 0 ? QStringLiteral("Everything was there already") : what.endsWith(files(sent)) ? QStringLiteral("%1, %2").arg(where, core::fmt::size(m_moved)) : QStringLiteral("%1, %2, %3").arg(where, files(sent), core::fmt::size(m_moved)), QStringLiteral("%1 has arrived").arg(what));
         else Jobs::it()->failed(id, (m_toServer->isChecked() ? QStringLiteral("Upload: %1") : QStringLiteral("Copy: %1")).arg(said), all == 1 || failed == all || sent + there == 0 ? QStringLiteral("%1 wasn't sent").arg(what) : QStringLiteral("%1 wasn't sent completely").arg(what));
-        m_current->setText(said);
+        m_current->setText(brief.isEmpty() || !m_keptBeside.isEmpty() ? said : brief);
         m_stats->setText(m_moved > 0 ? QStringLiteral("%1 in %2").arg(core::fmt::size(m_moved), core::fmt::timeLeft(qMax<qint64>(1, m_clock.elapsed() / 1000)).remove(QLatin1Char('~')))
                                      : QStringLiteral(" "));
         if (ok || stopped) {

@@ -2,6 +2,7 @@
 
 #include "Net.h"
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QHostAddress>
 #include <QImageReader>
@@ -25,6 +26,7 @@ namespace {
 const QString kSecret = QStringLiteral("jellyfin-sign-in");
 constexpr int kDiscovery = 7359, kPicturesAtOnce = 8, kPicturesWaiting = 160;
 bool g_looks = true;
+QString g_device, g_deviceInWords = QStringLiteral("This computer");
 
 QString q(const char* s) { return QString::fromUtf8(s); }
 
@@ -79,11 +81,17 @@ bool JellyfinClient::looksAround() { return g_looks; }
 // ---------------------------------------------------------------------------------------------------------------
 // Asking
 
+void JellyfinClient::setThisDevice(const QString& name, const QString& inWords)
+{
+    g_device = name;
+    g_deviceInWords = inWords;
+}
+
 QString JellyfinClient::deviceName()
 {
     // (in a header between quotes: only what is safe there)
     QString n;
-    for (const QChar c : QSysInfo::machineHostName())
+    for (const QChar c : g_device.isEmpty() ? QSysInfo::machineHostName() : g_device)
         if (c.unicode() < 128 && (c.isLetterOrNumber() || c == QLatin1Char('-') || c == QLatin1Char('_') || c == QLatin1Char(' ') || c == QLatin1Char('.'))) n += c;
     return n.trimmed().isEmpty() ? q("Computer") : n.trimmed();
 }
@@ -152,11 +160,44 @@ JellyfinClient::Answer JellyfinClient::answerOf(QNetworkReply* r) const
     if (r->error() == QNetworkReply::TimeoutError || (r->error() == QNetworkReply::OperationCanceledError && a.status >= 200 && a.status < 300)) a.status = 0;   // (cut off in the middle)
     const QUrl u = r->request().url();
     if (!a.ok()) a.error = words(a.status, a.body, r->error(), r->errorString(), u.scheme() + q("://") + u.authority());
-    if (a.status == 0 && r->property("certificate").toBool()) a.error = QStringLiteral("This computer doesn't trust the certificate of %1. At home, type its address with http:// in front.").arg(u.authority());
+    if (a.status == 0 && r->property("certificate").toBool()) a.error = QStringLiteral("%1 doesn't trust the certificate of %2. At home, type its address with http:// in front.").arg(g_deviceInWords, u.authority());
     return a;
 }
 
-void JellyfinClient::send(const QByteArray& verb, const QString& path, const Query& query, const QByteArray& body, Then then, int timeoutMs)
+void JellyfinClient::send(const QByteArray& verb, const QString& path, const Query& query, const QByteArray& body, Then then, int timeoutMs, bool aside)
+{
+    if (deletesTitles(verb, path)) {                              // (the files would go with it)
+        Answer a;
+        a.error = q("Packrat doesn't delete films, shows or folders in Jellyfin.");
+        QTimer::singleShot(0, this, [then, a] { if (then) then(a); });
+        return;
+    }
+    sendNow(verb, path, query, body, std::move(then), timeoutMs, aside);
+}
+
+void JellyfinClient::askCollection(const QString& id, Deleted then)
+{
+    get(q("/Items/") + id, {{q("userId"), m_userId}}, [self = QPointer<JellyfinClient>(this), id, then](const Answer& a) {
+        if (!self) return;
+        if (!a.ok()) return then(false, a.status == 404 ? q("It isn't in Jellyfin any more.") : a.error, {}, {});
+        self->get(q("/Items"), {{q("userId"), self->m_userId}, {q("parentId"), id}, {q("fields"), q("Path")}, {q("enableImages"), q("false")}}, [id, then, item = a.json().object()](const Answer& b) {
+            if (!b.ok()) return then(false, b.error, {}, {});
+            const QString why = whyNotDelete(id, item, b.json().object());
+            then(why.isEmpty(), why, item, b.json().object().value(q("Items")).toArray());
+        });
+    });
+}
+
+void JellyfinClient::deleteCollection(const QString& id, Deleted then)
+{
+    askCollection(id, [self = QPointer<JellyfinClient>(this), id, then](bool may, const QString& why, const QJsonObject& item, const QJsonArray& members) {
+        if (!self) return;
+        if (!may) return then(false, why, item, members);
+        self->sendNow("DELETE", q("/Items/") + id, {}, {}, [then, item, members](const Answer& a) { then(a.ok(), a.error, item, members); }, 60000, false);
+    });
+}
+
+void JellyfinClient::sendNow(const QByteArray& verb, const QString& path, const Query& query, const QByteArray& body, Then then, int timeoutMs, bool aside)
 {
     if (m_sample) {
         Answer a;
@@ -175,7 +216,7 @@ void JellyfinClient::send(const QByteArray& verb, const QString& path, const Que
     QNetworkRequest req = request(m_address, path, query, true, timeoutMs);
     if (!body.isEmpty() || verb == "POST") req.setHeader(QNetworkRequest::ContentTypeHeader, q("application/json"));
     QNetworkReply* r = verb == "GET" ? m_net->get(req) : m_net->sendCustomRequest(req, verb, body);
-    connect(r, &QNetworkReply::finished, this, [this, r, then, verb, path, round = m_round] {
+    connect(r, &QNetworkReply::finished, this, [this, r, then, verb, path, aside, round = m_round] {
         r->deleteLater();
         Answer a = answerOf(r);
         if (round != m_round) {                                    // signed in anew meanwhile
@@ -196,7 +237,7 @@ void JellyfinClient::send(const QByteArray& verb, const QString& path, const Que
         }
         if (a.status != 0 && a.status != 503) {
             if (m_state == Away && m_info.isJellyfin()) setState(Ready);
-        } else if (m_state == Ready || m_state == Asking) {
+        } else if (!aside && (m_state == Ready || m_state == Asking)) {
             setState(Away, a.error);
         }
         then(a);
@@ -820,6 +861,48 @@ QPixmap JellyfinClient::picture(const Picture& p, QSize px)
     if (m_queue.size() > kPicturesWaiting) m_queue.resize(kPicturesWaiting);     // scrolled past long ago
     QTimer::singleShot(0, this, &JellyfinClient::nextPictures);
     return {};
+}
+
+void JellyfinClient::pictureFile(const Picture& p, std::function<void(const Answer&, const QByteArray&)> then)
+{
+    Answer a;
+    if (m_sample || m_state == SignedOut) {
+        if (const QImage img = m_sample && m_samplePictures ? m_samplePictures(p) : QImage(); !img.isNull()) {
+            QBuffer b(&a.body);
+            img.save(&b, "PNG");
+            a.status = 200;
+        } else {
+            a.error = q("Sign in first.");
+        }
+        QTimer::singleShot(0, this, [then, a] { then(a, "image/png"); });
+        return;
+    }
+    // Every kind of picture is taken: one that is asked for in a kind the file isn't would come changed into another one.
+    QNetworkRequest req = request(m_address, QStringLiteral("/Items/%1/Images/%2").arg(p.item, p.kind), {{q("quality"), q("100")}, {q("tag"), p.tag}}, true, 60000);
+    req.setRawHeader("Accept", "image/webp,image/jpeg,image/png,image/gif,image/svg+xml,*/*");
+    QNetworkReply* r = m_net->get(req);
+    connect(r, &QNetworkReply::finished, this, [this, r, then, round = m_round] {
+        r->deleteLater();
+        if (round != m_round) return;
+        Answer b = answerOf(r);
+        if (b.ok() && b.body.isEmpty()) b = Answer{0, {}, q("Jellyfin sent an empty picture.")};
+        then(b, r->header(QNetworkRequest::ContentTypeHeader).toString().section(QLatin1Char(';'), 0, 0).trimmed().toLatin1());
+    });
+}
+
+void JellyfinClient::sendPicture(const QString& item, const QString& kind, const QByteArray& type, const QByteArray& data, Done done)
+{
+    if (m_sample) return QTimer::singleShot(0, this, [done] { done(true, {}); });
+    if (m_state == SignedOut) return QTimer::singleShot(0, this, [done] { done(false, q("Sign in first.")); });
+    QNetworkRequest req = request(m_address, QStringLiteral("/Items/%1/Images/%2").arg(item, kind), {}, true, 120000);
+    req.setHeader(QNetworkRequest::ContentTypeHeader, type);
+    QNetworkReply* r = m_net->post(req, data.toBase64());          // (as text: that is how Jellyfin wants it)
+    connect(r, &QNetworkReply::finished, this, [this, r, done, round = m_round] {
+        r->deleteLater();
+        const Answer a = answerOf(r);
+        if (round != m_round) return done(false, q("You signed out meanwhile."));
+        done(a.ok(), a.error);
+    });
 }
 
 void JellyfinClient::nextPictures()

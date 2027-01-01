@@ -343,7 +343,7 @@ private:
     {
         QLayout* card = parentWidget() ? parentWidget()->layout() : nullptr;
         const QWidget* plain = findChild<QToolButton*>(QString(), Qt::FindDirectChildrenOnly);     // Hide: as high as a head without anything else
-        if (!card || !layout() || !plain) return;
+        if (isHidden() || !card || !layout() || !plain) return;      // (hidden: a card without a head)
         const int top = 10 - qBound(0, (layout()->sizeHint().height() - plain->sizeHint().height()) / 2, 6);
         QMargins m = card->contentsMargins();
         if (m.top() == top) return;

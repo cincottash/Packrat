@@ -1,4 +1,4 @@
-// Set-Up Backup on this PC: a backup is a folder of its own, named by its date and time, with the files and manifest.json,
+// Server Config Backup on this PC: a backup is a folder of its own, named by its date and time, with the files and manifest.json,
 // which says for each one where it was, how big it is, what its bytes add up to and whose it was. Here is all that needs no
 // server: writing a backup so that half of one never looks like a whole one, checking it, comparing two sets of files, when
 // the next one is due, and which old ones may go. What reads the server and writes to it: SetupServer.h.

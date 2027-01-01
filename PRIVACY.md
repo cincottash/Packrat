@@ -13,6 +13,9 @@ accounts, no ads, no analytics and no tracking, and its developer receives none 
   and your settings.
 - The app's own SSH key, and, if you enter them, your Tailscale key, your DuckDNS token and your Nginx Proxy Manager
   email and password. These are encrypted with a key that Android's Keystore holds and never gives out.
+- If you sign in to Jellyfin: its address, your user name, a random number that stands for this phone, and the sign-in that
+  Jellyfin gives the app, encrypted in the same way. Your Jellyfin password is **not** kept.
+- What the Overview last showed of each server: drives, containers, load and what needed attention.
 - This phone's own address in your Tailscale network, to mark it in the list of your machines.
 - An upload that isn't finished: which server and folder it goes to, and the address, name and size of each of its files on
   the phone, never what is in them. It is kept until the upload is done, you stop it or a file can't be read any more, so
@@ -25,8 +28,12 @@ everything. To end the phone's access to a server, also remove its line from `~/
 
 ## What the phone app sends, and to whom
 
-- **Your server.** Everything you do in Files, Config Files, Docker, Services, Console and Network goes over an encrypted
-  SSH connection from your phone straight to the server you added. There is no Packrat server in between.
+- **Your server.** Everything you do in Overview, Files, Config Files, Docker, Services, Console and Network goes over an
+  encrypted SSH connection from your phone straight to the server you added. There is no Packrat server in between.
+- **Your Jellyfin (optional).** If you sign in, your user name and password go to the address you typed, once. After that the
+  app asks your Jellyfin what is new, what is in your libraries and who is watching, and sends it what you tap (Pause, Stop,
+  Scan). If the address starts with `http://`, this connection isn't encrypted by Packrat; through Tailscale it is
+  encrypted by Tailscale.
 - **Where your Docker images come from.** When you check for updates or download an image, your server (not your phone)
   asks Docker Hub or the registry the image is from.
 - **Tailscale (optional).** Without a key, the list of your machines comes from your server. If you enter a key from
@@ -59,7 +66,7 @@ Packrat doesn't sell or share your information with anyone.
   phone's Download folder, under Packrat, or where you choose.
 - **Running in the background and notifications (optional):** only when you turn on Stay Connected in the Background. The app then keeps
   its connection to your server while another app is in front, and Android shows a notification with the server's name
-  and the progress of a transfer. Nothing else runs in the background, and nothing after you tap Disconnect.
+  and the progress of a transfer. Nothing of it goes on after you tap Disconnect.
 - It doesn't ask for the camera, your location or contacts.
 
 ## The apps for Windows and Linux
@@ -78,7 +85,7 @@ in Windows Credential Manager, or on Linux in a file that only your user can rea
   each one is, where on your server it went and its number in Jellyfin. Files go to your own server only.
 - **Automatic Downloads** keeps your feeds and rules, what was in the feeds and what came of it on your computer. The
   address of a feed that holds a key is kept like a password.
-- **Set-Up Backup** writes the compose files, settings and lists you chose from your server into a folder of your choice
+- **Server Config Backup** writes the compose files, settings and lists you chose from your server into a folder of your choice
   on your computer. Passwords in them are left out, or locked with a password of yours. A backup of Jellyfin, if you ask
   for one, is made by Jellyfin itself and holds its users with their scrambled passwords.
 - **Health and Alerts** asks the servers you let it watch every 2 minutes how they are, and once a day what their drives say
@@ -86,7 +93,7 @@ in Windows Credential Manager, or on Linux in a file that only your user can rea
   values with their serial numbers are kept on your computer. While it is on, Packrat also asks your Jellyfin whether it
   answers. Nothing of it goes anywhere else.
 - **Media Info** reads what is inside a film on your server or your computer. It isn't kept and goes nowhere else.
-- **Library Check** converts a film on your server only. The film's name and how far it is are kept there for a week, under
+- **Media Inspection** converts a film on your server only. The film's name and how far it is are kept there for a week, under
   your own user.
 - **Find Subtitles** asks your own Jellyfin, and Jellyfin asks the site of the subtitle plugin you installed there. The
   texts you look at are on your computer only while the window is open.
@@ -101,6 +108,9 @@ The apps contact these services when you use the feature:
   VPN's).
 - **Tailscale** (api.tailscale.com), if you enter a key from its website: your network's machines, users, names, rules,
   log and settings, and the changes you make.
+- The sites that hold a title's pictures (image.tmdb.org, artworks.thetvdb.com, assets.fanart.tv, m.media-amazon.com and
+  others), when you open **Pictures and Details** in Jellyfin: your Jellyfin finds them, and Packrat loads the small
+  pictures you choose from.
 - **Docker Hub** and other registries, asked by your server, when you check its Docker images for updates or download one.
 - **Your own** server, Jellyfin, qBittorrent, DuckDNS and Nginx Proxy Manager, with what you entered for them; and
   api.ipify.org, to learn your internet address.

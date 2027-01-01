@@ -161,7 +161,8 @@ Item parseItem(const QJsonObject& o)
     i.premiered = parseDate(str(o, "PremiereDate"));
     const QJsonObject own = o.value(QLatin1String("UserData")).toObject();
     i.at = big(own, "PlaybackPositionTicks");
-    i.played = yes(own, "Played");
+    i.empty = i.type == QLatin1String("BoxSet") && o.contains(QLatin1String("ChildCount")) && i.children == 0;
+    i.played = yes(own, "Played") && !i.empty;
     i.favorite = yes(own, "IsFavorite");
     i.unplayed = num(own, "UnplayedItemCount");
     i.lastPlayed = parseDate(str(own, "LastPlayedDate"));
@@ -954,6 +955,40 @@ bool fits(const QString& needs, const QString& server)
 }
 
 QString plainId(const QString& id) { return QString(id).remove(QLatin1Char('-')).toLower(); }
+
+bool deletesTitles(const QByteArray& verb, const QString& path)
+{
+    if (verb.toUpper() != "DELETE") return false;
+    const QStringList parts = path.section(QLatin1Char('?'), 0, 0).split(QRegularExpression(q("[/\\\\]")), Qt::SkipEmptyParts);
+    // ("/Items/<id>", and "/Items?ids=..." for many. "/Items/<id>/Images/Primary" is only a picture.)
+    return parts.contains(q("..")) || parts.contains(q(".")) || (!parts.isEmpty() && parts.last().compare(q("Items"), Qt::CaseInsensitive) == 0 && parts.value(0).compare(q("Collections"), Qt::CaseInsensitive) != 0)
+           || (parts.size() >= 2 && parts.at(parts.size() - 2).compare(q("Items"), Qt::CaseInsensitive) == 0);
+}
+
+QString whyNotDelete(const QString& id, const QJsonObject& item, const QJsonObject& members)
+{
+    static const QRegularExpression plain(q("^[0-9A-Za-z-]{1,64}$"));
+    if (!plain.match(id).hasMatch() || plainId(str(item, "Id")) != plainId(id)) return q("Jellyfin's answer is about something else.");
+    if (str(item, "Type") != QLatin1String("BoxSet")) return q("It isn't a collection. Packrat deletes nothing else in Jellyfin.");
+    // The collections that are made in Jellyfin lie in its own folder, "<its data>/data/collections/<name> [boxset]". A folder of films
+    // whose name ends with [boxset] is a collection for Jellyfin, too: with that one all its films would be deleted.
+    const auto tidy = [](QString p) {
+        p.replace(QLatin1Char('\\'), QLatin1Char('/'));
+        while (p.size() > 1 && p.endsWith(QLatin1Char('/'))) p.chop(1);
+        return p;
+    };
+    const QString path = tidy(str(item, "Path"));
+    const QStringList parts = path.split(QLatin1Char('/'));
+    if (path.isEmpty()) return q("Jellyfin doesn't say where this collection is kept.");
+    if (parts.size() < 4 || parts.contains(q("..")) || parts.last().isEmpty() || parts.at(parts.size() - 2).compare(q("collections"), Qt::CaseInsensitive) != 0 || parts.at(parts.size() - 3).compare(q("data"), Qt::CaseInsensitive) != 0)
+        return QStringLiteral("This collection wasn't made in Jellyfin: it is a folder on the server (%1), and what lies in it would be deleted too.").arg(path);
+    const QJsonValue list = members.value(QLatin1String("Items"));
+    if (!list.isArray() || list.toArray().size() < members.value(QLatin1String("TotalRecordCount")).toInt()) return q("Jellyfin didn't say what is in it.");
+    for (const QJsonValue& v : list.toArray())
+        if ((tidy(str(v.toObject(), "Path")) + QLatin1Char('/')).startsWith(path + QLatin1Char('/'), Qt::CaseInsensitive))
+            return QStringLiteral("%1 lies in the collection's own folder (%2) and would be deleted too.").arg(str(v.toObject(), "Name"), path);
+    return {};
+}
 
 QString librariesText(const User& u, const QList<Library>& all)
 {

@@ -164,6 +164,7 @@ public:
     // from: the folder Back goes to ("": the one shown now, and the Trash becomes a stop on the way, as a folder is)
     void openTrash(const QString& from = {}, core::FolderHistory::Step step = core::FolderHistory::Step::Go);
     void restoreSelection();                                  // in the Trash
+    void restore(const QList<core::remote::TrashItem>& items, bool beside);
     void emptyTrash();                                        // asks first
     void undo();                                              // Ctrl+Z
     QString undoText() const;                                 // what Undo would undo ("" when nothing)
@@ -186,7 +187,7 @@ public:
     void editServer(const QString& name = {});                // empty: the one shown here
     // A file or a folder by the name Jellyfin has for it: in Docker that is its container's. Connects first, if need be.
     void showJellyfinPath(const QString& path);
-    void showFileOf(const QString& server, const QString& path);   // the same on that server (Library Check)
+    void showFileOf(const QString& server, const QString& path);   // the same on that server (Media Inspection)
     // Show in Files on another page: the folder that this is in, with it chosen. Connects first where that is needed.
     void showPath(const QString& server, const QString& path);
     // This server, and this folder of it (empty: the one it opens with). Connects first where that is needed.
@@ -207,7 +208,7 @@ signals:
     void serversChanged();                                    // added, changed or removed (Transfer and Console list them)
     void openConsole(const core::SshProfile& p, const QString& folder);
     void guideWanted(const QString& topic);                   // the guide's page about connecting a server
-    void convertWanted(const QString& server, const QString& path);   // Media Info: Library Check asks and does it
+    void convertWanted(const QString& server, const QString& path);   // Media Info: Media Inspection asks and does it
     void listed();                                            // a folder's listing arrived (tests)
     void jobDone(bool ok);                                    // a copy, move, trash, archive... finished (tests)
     void previewReady();                                      // the details pane filled in (tests)

@@ -154,7 +154,8 @@ struct Settings {
     QString jellyfinDevice;              // what this app is to the server: made once
     QString jellyfinPlace;               // the place shown: "home", "dashboard", "library/<id>"...
     int jellyfinPoster = 150;            // a poster's width in a library (Ctrl + the wheel)
-    std::map<QString, QStringList> jellyfinSort;   // of each library: what it's sorted by, "down", and its Show box
+    std::map<QString, QStringList> jellyfinSort;   // of each library: what it's sorted by, "down", and its Show box;
+                                                   // of Watch Statistics ("statistics"): its drop-downs
     QString jellyfinPlayer;              // where Play played until version 0.1.6: "vlc", "browser"
 
     // Playing films and music (Settings > Playing)
@@ -173,7 +174,7 @@ struct Settings {
     // Stacks seen on each server, so that one taken down stays in the list: "server<tab>name<tab>folder<tab>files"
     QStringList dockerStacks;
 
-    // Library Check
+    // Media Inspection
     QString checkServer;                 // by name; empty: the Files page's
     bool checkConnects = false;          // the page connects by itself when it's opened (after the first time)
     QString checkLookIn;                 // only this library, by its name; empty: all of them
@@ -183,12 +184,12 @@ struct Settings {
     int checkKeep = 0;                   // which of a film's two files is chosen first (core::check::Keep)
     int checkLoad = 1;                   // how hard the server may work to convert a film (core::convert::Load)
 
-    // What Takes Up Space (its own page)
+    // Storage Analyzer (its own page)
     QString spaceServer;                 // by name; empty: the Files page's
     QStringList spacePlaces;             // what is scanned on each server: "server<tab>folder, or * for all drives<tab>its name"
     bool spaceConnects = false;          // the page connects by itself when it's opened (after the first time); it never scans by itself
     int spaceTab = 0;                    // Tree View, File View
-    QString backupServer;                // Set-Up Backup: by name; empty: the Files page's
+    QString backupServer;                // Server Config Backup: by name; empty: the Files page's
     bool backupConnects = false;         // the page connects by itself when it's opened (after the first time)
     QString backupFolder;                // on this PC; empty: none chosen yet
     QString backupWhen = QStringLiteral("hand");      // "hand", "0@04:00": every day, "7@04:00": every Sunday

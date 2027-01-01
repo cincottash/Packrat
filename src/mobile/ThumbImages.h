@@ -14,6 +14,8 @@ public:
     explicit ThumbImages(Thumbs& from);
     ~ThumbImages() override;
     QPixmap requestPixmap(const QString& id, QSize* size, const QSize& wanted) override;
+    // Its middle, as large as it takes to fill this size, with round corners; see-through when there is none.
+    static QPixmap rounded(const QPixmap& from, QSize size, double radius);
 
 private:
     QPointer<Thumbs> m_from;

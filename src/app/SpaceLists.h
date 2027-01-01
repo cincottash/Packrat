@@ -1,4 +1,4 @@
-// The lists of What Takes Up Space: the folders as a tree (each row a folder or file, opened with its arrow), the file types,
+// The lists of Storage Analyzer: the folders as a tree (each row a folder or file, opened with its arrow), the file types,
 // and the biggest files with their ticks; and how their cells are painted.
 #pragma once
 

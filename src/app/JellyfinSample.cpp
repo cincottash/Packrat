@@ -184,7 +184,8 @@ World::World(const QDateTime& t) : now(t)
         items << QJsonObject{{q("Id"), q(f.id)}, {q("Type"), q("Movie")}, {q("Name"), q(f.name)}, {q("ProductionYear"), f.year}, {q("PremiereDate"), QStringLiteral("%1-06-0%2T00:00:00.0000000Z").arg(f.year).arg(1 + n % 9)},
                              {q("RunTimeTicks"), ticks}, {q("CommunityRating"), f.rating}, {q("OfficialRating"), f.year > 1950 ? q("PG") : q("NR")}, {q("Overview"), q(f.about)}, {q("Genres"), QJsonArray{q(f.genre)}},
                              {q("Path"), folder + QStringLiteral("/%1 (%2).mkv").arg(q(f.name).remove(QLatin1Char('!'))).arg(f.year)}, {q("Container"), q("mkv")}, {q("ProviderIds"), QJsonObject{{q("Imdb"), q(f.imdb)}}},
-                             {q("DateCreated"), ago(60 * 20 * (n + 1))}, {q("ImageTags"), QJsonObject{{q("Primary"), q("t")}, {q("Thumb"), q("t")}}}, {q("PrimaryImageAspectRatio"), 2.0 / 3}, {q("ParentId"), q("movies")},
+                             // (the first ones came lately, the others over the months before)
+                             {q("DateCreated"), ago(60 * 20 * (n + 1) + 60 * 24 * 19 * qMax(0, n - 6))}, {q("ImageTags"), QJsonObject{{q("Primary"), q("t")}, {q("Thumb"), q("t")}}}, {q("PrimaryImageAspectRatio"), 2.0 / 3}, {q("ParentId"), q("movies")},
                              {q("UserData"), own(f.share, ticks, f.favorite)}, {q("People"), people}, {q("MediaSources"), media(folder + q("/film.mkv"), f.codec, f.sound, ticks, true)}};
         ++n;
     }
@@ -368,6 +369,8 @@ World::World(const QDateTime& t) : now(t)
         ages << QJsonObject{{q("Name"), q(name)}, {q("Value"), age}, {q("RatingScore"), QJsonObject{{q("score"), age}}}};
     plain[q("/Localization/ParentalRatings")] = ages;
     plain[q("/Environment/Drives")] = QJsonArray{QJsonObject{{q("Name"), q("/")}, {q("Path"), q("/")}, {q("Type"), q("Directory")}}};
+    watch();
+    dress();
 }
 
 QJsonObject World::item(const QString& id) const
@@ -375,6 +378,100 @@ QJsonObject World::item(const QString& id) const
     for (const QJsonObject& o : items)
         if (plainId(o.value(q("Id")).toString()) == plainId(id)) return o;
     return {};
+}
+
+// Four weeks of two users: what they watched and when, the starts and stops of it, and how often in all.
+// What Pictures and Details shows of a film: tags, other pictures, the collections it is in.
+void World::dress()
+{
+    for (QJsonObject& o : items) {
+        if (o.value(q("Id")) != QLatin1String("metropolis")) continue;
+        o[q("OriginalTitle")] = q("Metropolis");
+        o[q("SortName")] = q("metropolis");
+        o[q("Tags")] = QJsonArray{q("Silent"), q("Restored")};
+        o[q("LockedFields")] = QJsonArray();
+        o[q("LockData")] = false;
+        o[q("BackdropImageTags")] = QJsonArray{q("t")};
+        QJsonObject tags = o.value(q("ImageTags")).toObject();
+        tags[q("Logo")] = q("t");
+        o[q("ImageTags")] = tags;
+    }
+    const auto set = [this](const char* id, const char* name, int many, const QStringList& first) {
+        QJsonArray holds = QJsonArray::fromStringList(first);
+        for (const Film& f : kFilms)
+            if (holds.size() < many && f.id != QLatin1String("metropolis") && !first.contains(q(f.id))) holds << q(f.id);
+        sets << QJsonObject{{q("Id"), q(id)}, {q("Type"), q("BoxSet")}, {q("Name"), q(name)}, {q("IsFolder"), true}, {q("Holds"), holds}, {q("ChildCount"), many}};
+    };
+    set("set-lang", "Fritz Lang", 4, {q("metropolis"), q("lang-1"), q("lang-2"), q("lang-3")});
+    set("set-classics", "Silent Classics", 18, {q("metropolis")});
+    set("set-science", "Science Fiction", 9, {q("moon"), q("tears")});
+    set("set-together", "Seen Together", 12, {});
+}
+
+void World::watch()
+{
+    struct Line {
+        int days, at;                                             // so many days ago, at this time of day (100 * h + min)
+        const char *who, *what;
+        int left = 0;                                             // left after so many minutes; 0: watched to its end
+    };
+    static const Line lines[] = {
+        {0, 26, "sam", "general", -1},          {0, 63, "kim", "metropolis", -1},       // (still running: minutes ago)
+        {1, 2042, "kim", "bonanza-1-12"},       {1, 1305, "sam", "nosferatu"},          {2, 2130, "sam", "beyond-1-9"},         {2, 2015, "kim", "sherlock", 21},       {3, 2105, "sam", "caligari"},
+        {3, 1930, "kim", "bonanza-1-11"},       {4, 2040, "sam", "safety"},             {4, 1815, "kim", "bonanza-1-10"},       {5, 2110, "sam", "beyond-1-8"},         {5, 1500, "kim", "nosferatu"},
+        {5, 1700, "kim", "sherlock"},           {6, 2200, "sam", "pirate", 73},         {7, 1945, "kim", "bonanza-1-9"},        {8, 2030, "sam", "silent-1-8"},         {8, 2145, "kim", "bonanza-1-8"},
+        {9, 2100, "kim", "annie-1-7"},          {10, 2330, "sam", "general"},           {11, 1400, "sam", "safety"},            {11, 1630, "kim", "nosferatu"},         {12, 2020, "sam", "beyond-1-7"},
+        {12, 2110, "sam", "beyond-1-6"},        {13, 1905, "kim", "bonanza-1-7"},       {14, 2015, "sam", "silent-1-7"},        {15, 2050, "kim", "annie-1-6"},         {15, 2135, "kim", "annie-1-5"},
+        {16, 2120, "sam", "open-1-6"},          {17, 2000, "sam", "livingdead"},        {17, 2145, "kim", "sherlock"},          {18, 1310, "kim", "bonanza-1-6"},       {18, 1540, "sam", "general"},
+        {19, 2045, "sam", "beyond-1-5"},        {20, 2130, "kim", "bonanza-1-5"},       {22, 1950, "sam", "sintel"},            {22, 2015, "sam", "silent-1-6"},        {23, 2035, "kim", "safety"},
+        {24, 2100, "sam", "caligari"},          {24, 1515, "kim", "metropolis", 62},    {25, 1430, "sam", "general"},           {25, 2010, "kim", "annie-1-4"},         {26, 2140, "sam", "beyond-1-4"},
+        {27, 2005, "kim", "bonanza-1-4"},       {28, 2115, "sam", "safety"},            {29, 1900, "kim", "nosferatu"},
+    };
+    QList<QPair<QDateTime, QJsonObject>> all;
+    int id = 5000;
+    const auto event = [&](const QDateTime& at, const char* who, const QJsonObject& what, bool stop) {
+        const QString series = what.value(q("SeriesName")).toString(), name = (series.isEmpty() ? QString() : series + q(" - ")) + what.value(q("Name")).toString();
+        all << qMakePair(at, QJsonObject{{q("Id"), --id}, {q("Name"), QStringLiteral("%1 %2 %3 on %4").arg(q(who), stop ? q("has finished playing") : q("is playing"), name, !qstrcmp(who, "sam") ? q("Living Room TV") : q("Phone"))},
+                                         {q("Type"), stop ? q("VideoPlaybackStopped") : q("VideoPlayback")}, {q("UserId"), q(who)}, {q("ItemId"), what.value(q("Id"))}, {q("Severity"), q("Information")}, {q("Date"), when(at)}});
+    };
+    const auto mark = [&](const char* who, const QString& what, int times, bool done, double at, const QDateTime& last) {
+        QJsonObject& o = seen[q(who) + QLatin1Char('/') + what];
+        const bool known = !o.isEmpty();
+        o[q("PlayCount")] = o.value(q("PlayCount")).toInt() + times;
+        if (known && o.contains(q("LastPlayedDate"))) return;     // (the latest one is told first)
+        o[q("Played")] = done;
+        o[q("PlaybackPositionTicks")] = at;
+        if (last.isValid()) o[q("LastPlayedDate")] = when(last);
+    };
+    for (const Line& l : lines) {
+        const QJsonObject o = item(q(l.what));
+        const double long_ = o.value(q("RunTimeTicks")).toDouble();
+        const QDateTime from = l.left < 0 ? now.addSecs(-60LL * l.at) : QDateTime(now.toLocalTime().date().addDays(-l.days), QTime(l.at / 100, l.at % 100)).toUTC();
+        event(from, l.who, o, false);
+        if (l.left >= 0) event(from.addMSecs(qint64((l.left ? minutes(l.left) : long_) / 10000) + 95000), l.who, o, true);
+        mark(l.who, q(l.what), 1, l.left == 0, l.left > 0 ? minutes(l.left - 1) : l.left < 0 ? minutes(l.at) : 0, from);
+    }
+    // What was watched before that: Jellyfin only knows how often.
+    const auto earlier = [&](const char* who, const QString& what, int times) { mark(who, what, times, true, 0, {}); };
+    earlier("sam", q("general"), 2);
+    earlier("sam", q("safety"), 1);
+    earlier("kim", q("general"), 1);
+    earlier("sam", q("sintel"), 1);
+    earlier("kim", q("sintel"), 1);
+    for (int e = 1; e <= 12; ++e) {
+        if (e <= 9) earlier("sam", QStringLiteral("beyond-1-%1").arg(e), 1);
+        if (e <= 4) earlier("kim", QStringLiteral("beyond-1-%1").arg(e), 1);
+        if (e <= 8) earlier("sam", QStringLiteral("silent-1-%1").arg(e), 1);
+        if (e <= 6) earlier("kim", QStringLiteral("silent-1-%1").arg(e), 1);
+        if (e <= 6) earlier("sam", QStringLiteral("open-1-%1").arg(e), 1);
+        if (e <= 3) earlier("sam", QStringLiteral("early-1-%1").arg(e), 1);
+        if (e <= 7) earlier("kim", QStringLiteral("annie-1-%1").arg(e), 1);
+        if (e <= 2) earlier("sam", QStringLiteral("bonanza-1-%1").arg(e), 1);
+        earlier("kim", QStringLiteral("bonanza-1-%1").arg(e), 1);
+    }
+    all << qMakePair(now.addDays(-30), QJsonObject{{q("Id"), 1}, {q("Name"), q("sam is online from Living Room TV")}, {q("Type"), q("SessionStarted")}, {q("UserId"), q("sam")}, {q("Severity"), q("Information")}, {q("Date"), when(now.addDays(-30))}});
+    std::sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+    for (const auto& [at, o] : std::as_const(all)) watched << o;
 }
 
 QByteArray World::log(const QString& name) const
@@ -411,7 +508,14 @@ QJsonArray World::select(const JellyfinClient::Query& query, int* total) const
     };
     const QJsonArray holds = parent.isEmpty() ? QJsonArray() : item(parent).value(q("Holds")).toArray();
     QList<QJsonObject> l;
-    for (const QJsonObject& o : items) {
+    const QString who = first(query, "enableUserData") == QLatin1String("true") ? first(query, "userId") : QString(), ids = first(query, "ids");
+    const QStringList chosen = ids.split(QLatin1Char(','), Qt::SkipEmptyParts);
+    for (QJsonObject o : items) {
+        if (!who.isEmpty()) o[q("UserData")] = seen.value(who + QLatin1Char('/') + o.value(q("Id")).toString(), own(0, 0, false));
+        if (!chosen.isEmpty()) {
+            if (chosen.contains(o.value(q("Id")).toString())) l << o;
+            continue;
+        }
         const QJsonObject mine = o.value(q("UserData")).toObject();
         if (!types.isEmpty() && !types.contains(o.value(q("Type")).toString())) continue;
         if (types.isEmpty() && holds.isEmpty() && parent.isEmpty() && text.isEmpty()) continue;
@@ -439,6 +543,7 @@ QJsonArray World::select(const JellyfinClient::Query& query, int* total) const
             return x.isDouble() || y.isDouble() ? x.toDouble() < y.toDouble() : x.toString() < y.toString();
         });
     }
+    if (by == QLatin1String("PlayCount")) std::stable_sort(l.begin(), l.end(), [](const QJsonObject& a, const QJsonObject& b) { return a.value(q("UserData")).toObject().value(q("PlayCount")).toInt() < b.value(q("UserData")).toObject().value(q("PlayCount")).toInt(); });
     if (first(query, "sortOrder") == QLatin1String("Descending")) std::reverse(l.begin(), l.end());
     *total = int(l.size());
     const int from = first(query, "startIndex").toInt(), most = first(query, "limit").isEmpty() ? int(l.size()) : first(query, "limit").toInt();
@@ -451,10 +556,27 @@ QByteArray World::answer(const QString& path, const JellyfinClient::Query& query
 {
     const auto bytes = [](const QJsonValue& v) { return v.isArray() ? QJsonDocument(v.toArray()).toJson(QJsonDocument::Compact) : QJsonDocument(v.toObject()).toJson(QJsonDocument::Compact); };
     const auto list = [&](const QJsonArray& l, int total = -1) { return bytes(QJsonObject{{q("Items"), l}, {q("TotalRecordCount"), total < 0 ? int(l.size()) : total}, {q("StartIndex"), 0}}); };
+    if (path == QLatin1String("/System/ActivityLog/Entries") && first(query, "limit") == QLatin1String("1000")) {
+        const int from = first(query, "startIndex").toInt();
+        QJsonArray l;
+        for (int k = from; k < qMin(from + 1000, int(watched.size())); ++k) l << watched.at(k);
+        return list(l, int(watched.size()));
+    }
     if (plain.contains(path)) return bytes(plain.value(path));
     const int most = first(query, "limit").isEmpty() ? 1000 : first(query, "limit").toInt();
     int total = 0;
+    if (path == QLatin1String("/Items") && first(query, "includeItemTypes") == QLatin1String("BoxSet") && first(query, "limit") == QLatin1String("2000")) {
+        QJsonArray l;
+        for (const QJsonObject& o : sets) l << o;
+        return list(l);
+    }
     if (path == QLatin1String("/Items")) {
+        for (const QJsonObject& o : sets) {
+            if (first(query, "parentId") != o.value(q("Id")).toString()) continue;
+            QJsonArray l;
+            for (const QJsonValue& id : o.value(q("Holds")).toArray()) l << (item(id.toString()).isEmpty() ? QJsonObject{{q("Id"), id}, {q("Type"), q("Movie")}, {q("Name"), id}} : item(id.toString()));
+            return list(l);
+        }
         const QJsonArray l = select(query, &total);
         return list(l, total);
     }
@@ -515,6 +637,39 @@ QByteArray World::answer(const QString& path, const JellyfinClient::Query& query
         const QJsonObject o = item(of);
         return o.isEmpty() ? QByteArray() : bytes(o);
     }
+    if (parts.value(0) == QLatin1String("Items") && what == QLatin1String("RemoteImages")) {
+        const QJsonObject o = item(of);
+        if (o.isEmpty()) return {};
+        const QString kind = first(query, "type");
+        if (parts.value(3) == QLatin1String("Providers"))
+            return bytes(QJsonArray{QJsonObject{{q("Name"), q("TheMovieDb")}, {q("SupportedImages"), QJsonArray{q("Primary"), q("Backdrop"), q("Logo")}}}, QJsonObject{{q("Name"), q("The Open Movie Database")}, {q("SupportedImages"), QJsonArray{q("Primary")}}}});
+        struct Look {
+            const char* language;
+            int width, height;
+        };
+        static const Look looks[] = {{"de", 2000, 3000}, {"en", 2000, 3000}, {"en", 1400, 2100}, {"en", 1000, 1500}, {"fr", 1000, 1500}, {"de", 680, 1000}, {"", 2000, 3000}};
+        QJsonArray l;
+        const int many = kind == QLatin1String("Primary") ? 23 : kind == QLatin1String("Backdrop") ? 10 : 2;
+        for (int k = 0; k < many; ++k) {
+            const Look& x = looks[k % std::size(looks)];
+            const bool tall = kind == QLatin1String("Primary"), logo = kind == QLatin1String("Logo");
+            QJsonObject one{{q("ProviderName"), k == 3 && tall ? q("The Open Movie Database") : q("TheMovieDb")}, {q("Url"), QStringLiteral("sample:%1/%2/%3").arg(kind, of).arg(k)}, {q("Type"), kind},
+                            {q("Width"), tall ? x.width : logo ? 800 : k % 2 ? 1920 : 3840}, {q("Height"), tall ? x.height : logo ? 310 : k % 2 ? 1080 : 2160}, {q("CommunityRating"), 8.0 - 0.2 * k}, {q("VoteCount"), 40}};
+            if (const QString language = logo ? q("en") : tall ? q(x.language) : QString(); !language.isEmpty()) one[q("Language")] = language;
+            l << one;
+        }
+        return bytes(QJsonObject{{q("Images"), l}, {q("TotalRecordCount"), l.size()}, {q("Providers"), QJsonArray{q("TheMovieDb"), q("The Open Movie Database")}}});
+    }
+    if (parts.value(0) == QLatin1String("Items") && what == QLatin1String("Images") && parts.size() == 3) {
+        const QJsonObject o = item(of), tags = o.value(q("ImageTags")).toObject();
+        const bool tall = o.value(q("PrimaryImageAspectRatio")).toDouble() < 0.9;
+        QJsonArray l;
+        if (tags.contains(q("Primary"))) l << QJsonObject{{q("ImageType"), q("Primary")}, {q("ImageTag"), tags.value(q("Primary"))}, {q("Width"), 1000}, {q("Height"), tall ? 1500 : 1000}};
+        if (tags.contains(q("Logo"))) l << QJsonObject{{q("ImageType"), q("Logo")}, {q("ImageTag"), tags.value(q("Logo"))}, {q("Width"), 800}, {q("Height"), 310}};
+        int n = 0;
+        for (const QJsonValue& t : o.value(q("BackdropImageTags")).toArray()) l << QJsonObject{{q("ImageType"), q("Backdrop")}, {q("ImageIndex"), n++}, {q("ImageTag"), t}, {q("Width"), 1920}, {q("Height"), 1080}};
+        return bytes(l);
+    }
     if (parts.value(0) == QLatin1String("Items") && what == QLatin1String("Similar")) {
         const QJsonObject o = item(of);
         QJsonArray near, far;                                     // the same genre first
@@ -540,26 +695,97 @@ QByteArray World::answer(const QString& path, const JellyfinClient::Query& query
     return {};
 }
 
-QImage picture(const Picture& p)
+namespace {
+
+// A drawing in these colors: the part of it that is `box`.
+QImage drawnIn(const char* drawing, const QString& colors, const QString& box, const QSize& size)
 {
-    const auto [name, colors] = drawn(p.item);
-    const char* drawing = art(name);
-    if (!drawing) return {};
     QString svg = QString::fromUtf8(drawing);
     const QStringList c = colors.split(QLatin1Char(' '));
     for (int k = 0; k < c.size(); ++k) svg.replace(QStringLiteral("\"%1\"").arg(QChar(ushort('A' + k))), QStringLiteral("\"%1\"").arg(c.at(k)));
-    // A poster is the whole drawing; a wide picture its middle, a cover the part around that.
-    bool square = false;
-    for (const Album& a : kAlbums) square = square || p.item == QLatin1String(a.id);
-    const bool wide = p.kind != QLatin1String("Primary") || p.item.count(QLatin1Char('-')) == 2;
-    const QString box = wide ? q("0 38 120 67.5") : square ? q("0 28 120 120") : q("0 0 120 180");
-    QImage img(wide ? QSize(960, 540) : square ? QSize(600, 600) : QSize(600, 900), QImage::Format_ARGB32_Premultiplied);
+    QImage img(size, QImage::Format_ARGB32_Premultiplied);
     img.fill(Qt::black);
     QSvgRenderer r(QStringLiteral("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"%1\">%2</svg>").arg(box, svg).toUtf8());
     QPainter paint(&img);
     paint.setRenderHint(QPainter::Antialiasing);
     r.render(&paint);
     return img;
+}
+
+// A title on a picture, as wide as fits into the box.
+void titled(QImage& img, const QString& text, const QRectF& box, const QColor& ink, bool slanted)
+{
+    QPainter p(&img);
+    p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
+    QFont f(QStringLiteral("Georgia"));
+    f.setStyleHint(QFont::Serif);
+    f.setBold(true);
+    f.setItalic(slanted);
+    f.setPixelSize(100);
+    const QFontMetricsF fm(f);
+    f.setPixelSize(qBound(8, int(100 * qMin(box.width() / qMax(1.0, fm.horizontalAdvance(text)), box.height() / fm.height())), 400));
+    p.setFont(f);
+    p.setPen(ink);
+    p.drawText(box, Qt::AlignCenter, text);
+}
+
+QImage logo(const QString& title, const QColor& ink, bool slanted)
+{
+    QImage img(800, 310, QImage::Format_ARGB32_Premultiplied);
+    img.fill(Qt::transparent);
+    titled(img, title, QRectF(20, 20, 760, 270), ink, slanted);
+    return img;
+}
+
+}  // namespace
+
+QImage found(const QString& address)
+{
+    struct Look {
+        const char *art, *colors;
+        double at;                                                // where its title stands, from the top; 0: it has none
+        const char* ink;
+        bool slanted;
+    };
+    static const Look looks[] = {{"city", "#2a1712 #d98a3a #efd9a8 #7a3320", 0.905, "#f3d9a4", false}, {"face", "#c8b384 #e8dcbf #7a5a2a #a98430", 0.115, "#3b2814", false}, {"clock", "#111a20 #2f3d48 #c9a24a #e8dcbf", 0.115, "#efdfae", true},
+                                 {"rocket", "#0f3a3e #d8e4d0 #2d7a76 #e0703f", 0.92, "#0f2f33", false}, {"sun", "#7a2020 #f2c04a #3a0f12 #1c0608", 0.17, "#f2c04a", false}, {"castle", "#d8d2c2 #1d1d1d #2c2c2c #111111", 0.895, "#efe9da", false},
+                                 {"city", "#3a3e46 #aab2bf #e4e6ea #22252b", 0, "", false}};
+    const QStringList parts = address.section(QLatin1Char(':'), 1).split(QLatin1Char('/'));
+    const QString kind = parts.value(0), id = parts.value(1);
+    const int n = parts.value(2).toInt();
+    const Look& x = looks[qAbs(n) % std::size(looks)];
+    static const World all;
+    QString title = all.item(id).value(q("Name")).toString();
+    if (title.isEmpty()) title = q("Film");
+    if (kind == QLatin1String("Logo")) return logo(n % 2 ? title : title.toUpper(), n % 2 ? QColor(q("#c9a24a")) : QColor(q("#e4e6ea")), n % 2);
+    const bool tall = kind == QLatin1String("Primary");
+    // (the same seven again and again, in colors of their own)
+    QString colors = q(x.colors);
+    if (n >= int(std::size(looks))) {
+        QStringList c = colors.split(QLatin1Char(' '));
+        for (QString& one : c) {
+            const QColor was(one);
+            one = QColor::fromHsl((was.hslHue() + 360 + 47 * (n / int(std::size(looks)))) % 360, was.hslSaturation(), was.lightness()).name();
+        }
+        colors = c.join(QLatin1Char(' '));
+    }
+    QImage img = drawnIn(art(q(x.art)), colors, tall ? q("0 0 120 180") : q("0 38 120 67.5"), tall ? QSize(400, 600) : QSize(640, 360));
+    if (tall && x.at > 0) titled(img, x.slanted ? title : title.toUpper(), QRectF(28, img.height() * x.at - 34, img.width() - 56, 68), QColor(q(x.ink)), x.slanted);
+    return img;
+}
+
+QImage picture(const Picture& p)
+{
+    if (p.kind == QLatin1String("Logo")) return logo(World().item(p.item).value(q("Name")).toString().toUpper(), QColor(q("#d8b04c")), false);
+    const auto [name, colors] = drawn(p.item);
+    const char* drawing = art(name);
+    if (!drawing) return {};
+    // A poster is the whole drawing; a wide picture its middle, a cover the part around that.
+    bool square = false;
+    for (const Album& a : kAlbums) square = square || p.item == QLatin1String(a.id);
+    const bool wide = p.kind != QLatin1String("Primary") || p.item.count(QLatin1Char('-')) == 2;
+    const QString box = wide ? q("0 38 120 67.5") : square ? q("0 28 120 120") : q("0 0 120 180");
+    return drawnIn(drawing, colors, box, wide ? QSize(960, 540) : square ? QSize(600, 600) : QSize(600, 900));
 }
 
 namespace {

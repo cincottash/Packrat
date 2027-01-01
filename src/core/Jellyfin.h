@@ -43,6 +43,7 @@ struct Item {
     int year = 0, season = -1, episode = -1, episodeEnd = -1;
     qint64 ticks = 0, at = 0;                 // how long it is; where it was stopped
     bool folder = false, played = false, favorite = false;
+    bool empty = false;                       // a collection that nothing is in: Jellyfin calls it watched, which means nothing
     int unplayed = 0, children = 0;
     double rating = 0;                        // of 10
     QString age;                              // "PG-13"
@@ -237,6 +238,13 @@ QString freeName(const QString& name, const QStringList& others);
 QTime readTime(const QString& typed);
 bool isAddress(const QString& text, bool range);   // "192.168.1.20"; range: "192.168.1.0/24" too
 bool fits(const QString& needs, const QString& server);   // a plugin made for that version, on this one
+// ---- what may be deleted ----
+// Jellyfin's call for it deletes the FILES of a film, a show or a folder as well. So Packrat sends it for one thing only, a
+// collection (JellyfinClient::deleteCollection), and only after looking at how Jellyfin describes it at that moment.
+bool deletesTitles(const QByteArray& verb, const QString& path);     // would this call do it?
+// Why this can't be deleted; empty: it can. item: Jellyfin's answer about it. members: the list of what is in it.
+QString whyNotDelete(const QString& id, const QJsonObject& item, const QJsonObject& members);
+
 QString librariesText(const User& u, const QList<Library>& all);   // "All", "Movies, Shows", "None"
 QString pluginState(const QString& status);   // "Restart": "After a Restart"
 QString tone(const QString& state);           // of a plugin's, an event's level: ok, warn, err, idle

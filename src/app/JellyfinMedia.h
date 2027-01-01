@@ -37,7 +37,7 @@ protected:
     void onlyWithSomething(const QString& card, Posters* p);
     void setNothing(const QString& text);
     void startWithSomething();                                    // in place of start()
-    static JellyfinClient::Query usualFields();
+    static JellyfinClient::Query usualFields(), setFields();
 
 private:
     struct Asked {
@@ -84,6 +84,7 @@ class LibraryPlace : public MediaPlace {
     Q_OBJECT
 public:
     LibraryPlace(JellyfinClient& c, Settings& s, JellyActions& a);
+    void setsChanged();                                           // a collection was made, changed or deleted
     void openLibrary(const core::jelly::Item& view, bool newest = false);   // or a folder in one; newest: what came last at the top, this time
     void look() override;
     Posters* posters() const { return m_posters; }

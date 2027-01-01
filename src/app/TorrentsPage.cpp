@@ -12,6 +12,7 @@
 #include "FileDialogs.h"
 #include "FileDrop.h"
 #include "ShowInFolder.h"
+#include "SyncFoldersRun.h"
 #include "HalfFiles.h"
 #include "Jobs.h"
 #include "LimitCombo.h"
@@ -1587,7 +1588,9 @@ void TorrentsPage::removeSelected()
     }
     sharers.removeDuplicates();
     const bool noneToDelete = shared.size() == sel.size();
-    const QString others = sharers.size() == 1 ? QStringLiteral("“%1” uses").arg(sharers.first()) : QStringLiteral("%1 other torrents in the list use").arg(core::fmt::count(sharers.size()));
+    // (one that is called the same: its name would read as if it were this one)
+    const bool sameName = sharers.size() == 1 && std::any_of(sel.begin(), sel.end(), [&sharers](const QbtTorrent& t) { return t.name == sharers.first(); });
+    const QString others = sameName ? QStringLiteral("another torrent with the same name uses") : sharers.size() == 1 ? QStringLiteral("“%1” uses").arg(sharers.first()) : QStringLiteral("%1 other torrents in the list use").arg(core::fmt::count(sharers.size()));
     QMessageBox box(QMessageBox::Question, one ? QStringLiteral("Remove Torrent") : QStringLiteral("Remove Torrents"),
                     one ? QStringLiteral("Remove “%1” from the list?").arg(sel.first().name) : QStringLiteral("Remove these %1 torrents from the list?").arg(core::fmt::count(sel.size())),
                     QMessageBox::NoButton, this);
@@ -1596,30 +1599,60 @@ void TorrentsPage::removeSelected()
     box.setCheckBox(alsoFiles);
     if (noneToDelete) {
         alsoFiles->setEnabled(false);
-        alsoFiles->setToolTip(QStringLiteral("%1 the same files.").arg(others));
+        alsoFiles->setToolTip((sameName ? QStringLiteral("A") + others.mid(1) : others) + QStringLiteral(" the same files."));
     }
     QPushButton* yes = box.addButton(QStringLiteral("Remove"), QMessageBox::AcceptRole);
     QPushButton* no = box.addButton(QStringLiteral("Cancel"), QMessageBox::RejectRole);
     box.setEscapeButton(no);
-    // With the files something is lost for good: the button is red and says so, and Enter means Cancel.
+    // The built-in engine moves them to the Recycle Bin; qBittorrent does as its own options say. What may be lost for good
+    // has a red button that says so. With the files, Enter means Cancel either way.
+    using FilesGo = TorrentEngine::FilesGo;
+    const bool qbt = m_engine != m_lt;
+    const auto goes = std::make_shared<FilesGo>(FilesGo::Unknown);
+    const auto textFor = [&](bool files, FilesGo where) {
+        if (noneToDelete) return (one ? QStringLiteral("Its files stay: %1 them too.") : QStringLiteral("Their files stay: %1 them too.")).arg(others);
+        if (!files) return one ? QStringLiteral("Its files stay where they are.") : QStringLiteral("Their files stay where they are.");
+        const QString its = one ? QStringLiteral("its") : QStringLiteral("their");
+        QString t = where == FilesGo::ForGood ? QStringLiteral("%1 files are deleted from the disk for good").arg(one ? QStringLiteral("Its") : QStringLiteral("Their"))
+                  : where == FilesGo::Unknown ? QStringLiteral("%1 deletes %2 files, or moves them to the Recycle Bin").arg(who(), its)
+                  : qbt                       ? QStringLiteral("%1 moves %2 files to the Recycle Bin").arg(who(), its)
+                                              : QStringLiteral("%1 files go to %2").arg(one ? QStringLiteral("Its") : QStringLiteral("Their"), syncrun::pcTrash());
+        if (!shared.isEmpty()) t += QStringLiteral(", but not those of %1: %2 them too").arg(core::fmt::countOf(shared.size(), QStringLiteral("torrent"), QStringLiteral("torrents")), others);
+        return t + QLatin1Char('.');
+    };
     const auto follow = [&](bool files) {
-        QString what = files ? (one ? QStringLiteral("Its files are deleted from the disk for good.") : QStringLiteral("Their files are deleted from the disk for good."))
-                             : (one ? QStringLiteral("Its files stay where they are.") : QStringLiteral("Their files stay where they are."));
-        if (noneToDelete) what = one ? QStringLiteral("Its files stay: %1 them too.").arg(others) : QStringLiteral("Their files stay: %1 them too.").arg(others);
-        else if (files && !shared.isEmpty()) what = QStringLiteral("Their files are deleted from the disk for good, but not those of %1: %2 them too.").arg(core::fmt::countOf(shared.size(), QStringLiteral("torrent"), QStringLiteral("torrents")), others);
+        const QString what = textFor(files, *goes);
         // (On the label itself later on: setInformativeText lays the whole window out anew, and the buttons moved away.)
         if (auto* more = box.findChild<QLabel*>(QStringLiteral("qt_msgbox_informativelabel"))) more->setText(what);
         else box.setInformativeText(what);
-        yes->setText(files ? QStringLiteral("Remove and Delete") : QStringLiteral("Remove"));
-        yes->setObjectName(files ? QStringLiteral("record") : QString());
+        const bool forGood = files && *goes != FilesGo::Bin;
+        yes->setText(!files ? QStringLiteral("Remove") : forGood ? QStringLiteral("Remove and Delete") : QStringLiteral("Remove With Files"));
+        yes->setObjectName(forGood ? QStringLiteral("record") : QString());
         yes->style()->unpolish(yes);
         yes->style()->polish(yes);
         box.setDefaultButton(files ? no : yes);
     };
-    follow(true);                                          // the longer one first: the window has its room from the start
-    if (auto* more = box.findChild<QLabel*>(QStringLiteral("qt_msgbox_informativelabel"))) more->setMinimumWidth(more->fontMetrics().horizontalAdvance(more->text()) + 2);
+    follow(true);                                          // the longest one first: the window has its room from the start
+    if (auto* more = box.findChild<QLabel*>(QStringLiteral("qt_msgbox_informativelabel"))) {
+        // (Qt gives such a window at most 500 pixels: a longer text gets two lines.)
+        more->ensurePolished();                            // (its own font comes with that)
+        const QFontMetrics fm = more->fontMetrics();
+        const QList<FilesGo> all = qbt ? QList{FilesGo::Unknown, FilesGo::ForGood, FilesGo::Bin} : QList{FilesGo::Bin};
+        int w = 0, h = 0;
+        for (const FilesGo g : all) w = qMax(w, fm.horizontalAdvance(textFor(true, g)));
+        w = qMin(w + 2, 400);
+        for (const FilesGo g : all) {
+            more->setText(textFor(true, g));
+            h = qMax(h, more->heightForWidth(w));
+        }
+        more->setMinimumSize(w, h);
+    }
+    keepRoomFor(yes, {QStringLiteral("Remove"), QStringLiteral("Remove and Delete"), QStringLiteral("Remove With Files")});   // (while it's red: bold is wider)
     follow(false);
-    keepRoomFor(yes, {QStringLiteral("Remove"), QStringLiteral("Remove and Delete")});
+    m_engine->filesGo([goes, ask = QPointer<QMessageBox>(&box), alsoFiles, &follow](FilesGo where) {
+        *goes = where;
+        if (ask) follow(alsoFiles->isChecked());           // (it can be closed already: then nothing of it is there any more)
+    });
     connect(alsoFiles, &QCheckBox::toggled, &box, follow);
     box.exec();
     if (box.clickedButton() != yes) return;
@@ -1627,12 +1660,17 @@ void TorrentsPage::removeSelected()
     QStringList h;
     for (const QbtTorrent& t : sel)
         if (!files || !shared.contains(t.hash)) h << t.hash;
-    const auto gone = [this, sel, files, one](bool ok, const QString& error) {
+    const auto gone = [this, sel, files, one, qbt, goes](bool ok, const QString& error) {
         if (ok) {
-            const QString t = files ? QStringLiteral("Removed %1 and %2 files.").arg(named(sel), one ? QStringLiteral("its") : QStringLiteral("their"))
-                                    : QStringLiteral("Removed %1. %2 files stay.").arg(named(sel), one ? QStringLiteral("Its") : QStringLiteral("Their"));
+            const QString its = one ? QStringLiteral("Its") : QStringLiteral("Their");
+            // (ok with a text: some files couldn't go)
+            const QString t = !files                  ? QStringLiteral("Removed %1. %2 files stay.").arg(named(sel), its)
+                              : !error.isEmpty()      ? QStringLiteral("Removed %1. %2").arg(named(sel), error)
+                              : *goes != FilesGo::Bin ? QStringLiteral("Removed %1 and %2 files.").arg(named(sel), its.toLower())
+                              : qbt                   ? QStringLiteral("Removed %1. qBittorrent moved %2 files to the Recycle Bin.").arg(named(sel), its.toLower())
+                                                      : QStringLiteral("Removed %1. %2 files are in %3.").arg(named(sel), its, syncrun::pcTrash());
             log(t);
-            tell(t, QStringLiteral("ok"));
+            tell(t, files && !error.isEmpty() ? QStringLiteral("warn") : QStringLiteral("ok"));
         } else {
             fail(QStringLiteral("%1 didn't remove %2. %3").arg(who(), named(sel), error));
         }

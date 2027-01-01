@@ -1,4 +1,4 @@
-// What the Library Check page is made of: the list of one kind of finding with its ticks, the windows that show what will
+// What the Media Inspection page is made of: the list of one kind of finding with its ticks, the windows that show what will
 // change before it does, and the two files of a film beside each other.
 #pragma once
 

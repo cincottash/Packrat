@@ -5,6 +5,8 @@ package org.cincottash.packrat;
 import android.app.Activity;
 import android.app.Application;
 import android.app.KeyguardManager;
+import android.app.NotificationManager;
+import android.app.job.JobScheduler;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -258,6 +260,14 @@ public class PhoneSystem {
 
     private static String linkOf(Intent i) {
         return i == null || !Intent.ACTION_VIEW.equals(i.getAction()) || i.getDataString() == null ? "" : i.getDataString();
+    }
+
+    // Job 2 was the look for alerts every 15 minutes of the try versions of December 2026, "alerts" the channel of its
+    // notifications (they go with it). Android keeps both when the app is updated. Can go after 2027.
+    public static void endAlerts(Context c) {
+        JobScheduler jobs = c.getSystemService(JobScheduler.class);
+        if (jobs != null) jobs.cancel(2);
+        c.getSystemService(NotificationManager.class).deleteNotificationChannel("alerts");
     }
 
     // The link the app was started with, given out once.

@@ -681,7 +681,7 @@ void SpacePage::makeBoards()
 
 void SpacePage::makeMenu()
 {
-    m_menu = new QMenu(QStringLiteral("&What Takes Up Space"), this);
+    m_menu = new QMenu(QStringLiteral("&Storage Analyzer"), this);
     m_menu->setToolTipsVisible(true);
     QAction* scanNow = m_menu->addAction(QStringLiteral("&Scan"), this, &SpacePage::scan);
     QAction* stop = m_menu->addAction(QStringLiteral("S&top"), this, &SpacePage::stopScan);
@@ -1034,7 +1034,7 @@ void SpacePage::reportJob()
     j.id = QStringLiteral("space/%1/%2").arg(name, what.path);
     j.page = key();
     j.icon = QStringLiteral("space");
-    j.title = QStringLiteral("What Takes Up Space");
+    j.title = QStringLiteral("Storage Analyzer");
     j.detail = QStringLiteral("Scanning %1").arg(what.path == kWhole ? name : what.title);
     if (*m_found > 0) j.detail += QStringLiteral(", %1").arg(fmt::countOf(*m_found, QStringLiteral("file"), QStringLiteral("files")));
     j.stop = [this] { stopScan(); };
@@ -1668,7 +1668,7 @@ void SpacePage::showAll()
         n.firstTime = m_firstTime;
         n.asksSecret = m_asksSecret;
         n.error = m_error;
-        n.what = QStringLiteral("What Takes Up Space adds up every folder on a server and shows the biggest ones, the file types and a map of all files.");
+        n.what = QStringLiteral("Storage Analyzer adds up every folder on a server and shows the biggest ones, the file types and a map of all files.");
         n.connectNow = [this] { connectNow(); };
         n.add = [this] { emit serversWanted(); };
         n.edit = [this] { if (const core::SshProfile* q = server()) emit serverEditWanted(q->name); };
