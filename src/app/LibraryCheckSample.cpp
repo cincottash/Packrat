@@ -1,6 +1,7 @@
 #include "LibraryCheckSample.h"
 
 #include "JellyfinSample.h"
+#include "core/Duplicates.h"
 
 #include <QDateTime>
 #include <QJsonObject>
@@ -13,7 +14,7 @@ namespace librarychecksample {
 namespace {
 
 QString q(const char* s) { return QString::fromUtf8(s); }
-const QString kMovies = QStringLiteral("/srv/media/Movies"), kShows = QStringLiteral("/srv/media/TV"), kDownloads = QStringLiteral("/srv/media/Downloads");
+const QString kMovies = QStringLiteral("/srv/media/Movies"), kShows = QStringLiteral("/srv/media/TV"), kMoreShows = QStringLiteral("/srv/media2/TV"), kDownloads = QStringLiteral("/srv/media/Downloads");
 constexpr double kMB = 1024.0 * 1024, kGB = 1024 * kMB;
 
 QDateTime checkedAt() { return QDateTime(QDate::currentDate(), QTime(9, 14)); }
@@ -98,6 +99,33 @@ Finding twice(const QString& name, int year, const QList<Version>& versions)
     return f;
 }
 
+// A show on two drives: each copy with its seasons, and how many episodes each season has.
+Version copy(const QString& folder, const QList<std::pair<int, int>>& seasons, double size, const QDate& added, const QList<core::jelly::Stream>& streams)
+{
+    Version v;
+    v.folder = folder;
+    v.item = folder;
+    v.added = QDateTime(added, QTime(20, 0));
+    v.streams = streams;
+    int all = 0;
+    for (const auto& [season, episodes] : seasons) all += episodes;
+    const QString name = folder.section(QLatin1Char('/'), -1).section(q(" ("), 0, 0);
+    for (const auto& [season, episodes] : seasons)
+        for (int n = 1; n <= episodes; ++n)
+            v.episodes << Episode{season, n, n, QStringLiteral("%1/Season %2/%3 S%2E%4.mkv").arg(folder).arg(season, 2, 10, QLatin1Char('0')).arg(name).arg(n, 2, 10, QLatin1Char('0')), qint64(size * kGB / all)};
+    return v;
+}
+Finding show(const QString& name, int year, const QString& what, const QList<Version>& versions)
+{
+    Finding f = film(Kind::Twice, name, year, what);
+    f.itemType = q("Series");
+    f.root = kShows;
+    f.versions = versions;
+    f.id = key(Kind::Twice) + q(":show:") + name;
+    settle(f);
+    return f;
+}
+
 Finding named(const char* file, const QString& root, const QString& in, const char* title, int year, double gb)
 {
     Finding f = finding(Kind::Names, root, in, q(file), QString(), gb * kGB, 60);
@@ -125,7 +153,7 @@ Report report()
     r.films = 86;
     r.shows = 9;
     r.fileCount = 1214;
-    r.folders = {{kMovies, q("movies"), q("Movies")}, {kShows, q("tvshows"), q("TV")}, {kDownloads, q("?"), q("Downloads")}};
+    r.folders = {{kMovies, q("movies"), q("Movies")}, {kShows, q("tvshows"), q("TV")}, {kMoreShows, q("tvshows"), q("TV")}, {kDownloads, q("?"), q("Downloads")}};
     QList<Finding>& l = r.findings;
 
     l << named("nosferatu.1922.restored.x264-GRP.mkv", kMovies, {}, "Nosferatu", 1922, 6.4) << named("the_general_1926_final.mkv", kMovies, {}, "The General", 1926, 4.1)
@@ -153,7 +181,9 @@ Report report()
     }
 
     using S = QList<core::jelly::Stream>;
-    const QDate december(QDate::currentDate().year(), 12, 12), march(QDate::currentDate().year() - 1, 3, 3);
+    const QDate today = QDate::currentDate();
+    const int year = today.year() - (today < QDate(today.year(), 12, 12) ? 1 : 0);       // (none of them was added in the future)
+    const QDate december(year, 12, 12), march(year, 3, 3);
     l << twice(q("Metropolis"), 1927, {version(q("Metropolis (1927)"), "4K", 88.0, 8889, december, S{video("hevc", 3840, 2160, 79, 8), sound("flac", 2), subtitle("eng"), subtitle("ger"), subtitle("fre")}),
                                        version(q("Metropolis (1927)"), "1080p", 8.4, 8884, march, S{video("h264", 1920, 1080, 7.6, 8), sound("aac", 2), subtitle("eng")})})
       << twice(q("Charade"), 1963, {version(q("Charade (1963)"), "4K", 56.9, 6802, december, S{video("hevc", 3840, 2160, 62, 10), sound("truehd", 8), subtitle("eng")}),
@@ -161,7 +191,11 @@ Report report()
       << twice(q("Night of the Living Dead"), 1968, {version(q("Night of the Living Dead (1968)"), "4K", 41.4, 5790, december, S{video("hevc", 3840, 2160, 58, 8), sound("aac", 1), subtitle("eng")}),
                                                      version(q("Night of the Living Dead (1968)"), "1080p", 39.6, 5788, march, S{video("h264", 1920, 1080, 55, 8), sound("flac", 1)})})
       << twice(q("His Girl Friday"), 1940, {version(q("His Girl Friday (1940)"), "1080p", 24.8, 5520, december, S{video("h264", 1920, 1080, 35, 8), sound("aac", 1), subtitle("eng")}),
-                                            version(q("His Girl Friday (1940)"), "720p", 15.6, 5516, march, S{video("h264", 1280, 720, 23, 8), sound("aac", 1)})});
+                                            version(q("His Girl Friday (1940)"), "720p", 15.6, 5516, march, S{video("h264", 1280, 720, 23, 8), sound("aac", 1)})})
+      << show(q("Bonanza"), 1959, q("Season 1, 2 Twice"), {copy(kShows + q("/Bonanza (1959)"), {{1, 32}, {2, 34}, {3, 34}, {4, 34}}, 96.2, march, S{video("h264", 1920, 1080, 6.8, 8), sound("ac3", 2), subtitle("eng"), subtitle("ger")}),
+                                                           copy(kMoreShows + q("/Bonanza (1959) [imdbid-tt0052451]"), {{1, 32}, {2, 34}, {5, 33}}, 41.7, december, S{video("h264", 1280, 720, 3.1, 8), sound("aac", 2), subtitle("eng")})})
+      << show(q("Dragnet"), 1951, q("Season 1-3 Twice"), {copy(kShows + q("/Dragnet (1951)"), {{1, 14}, {2, 38}, {3, 23}}, 28.4, march, S{video("h264", 960, 720, 3.4, 8), sound("aac", 1)}),
+                                                          copy(kMoreShows + q("/Dragnet (1951)"), {{1, 14}, {2, 38}, {3, 23}, {4, 40}}, 35.9, december, S{video("h264", 960, 720, 2.9, 8), sound("aac", 1)})});
 
     struct Left {
         const char *name, *what;

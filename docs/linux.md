@@ -2,8 +2,8 @@
 
 [← Guide](README.md)
 
-The AppImage is built on Ubuntu 22.04, starts there, draws its window, and every part answers its self-check. It hasn't
-been used on a real Linux desktop yet: please [report](https://github.com/cincottash/Packrat/issues) what doesn't work.
+The AppImage is built on Ubuntu 22.04, starts there, draws its window, and every part answers its self-check. Nobody has
+used it on a real Linux desktop yet: please [report](https://github.com/cincottash/Packrat/issues) what doesn't work.
 
 1. Download **[Packrat-x86_64.AppImage](https://github.com/cincottash/Packrat/releases/latest/download/Packrat-x86_64.AppImage)**
    (an [AppImage](https://appimage.org): one file, nothing to install).

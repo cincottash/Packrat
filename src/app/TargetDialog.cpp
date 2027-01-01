@@ -3,6 +3,7 @@
 #include "SentFiles.h"
 #include "ServerDialog.h"
 #include "SshConnection.h"
+#include "core/Duplicates.h"
 #include "core/Folders.h"
 #include "core/Format.h"
 
@@ -32,15 +33,7 @@ QString seasonsText(const QStringList& names)
     QList<int> n;
     for (const QString& s : names)
         if (const auto m = re.match(s); m.hasMatch() && !n.contains(m.captured(1).toInt())) n << m.captured(1).toInt();
-    std::sort(n.begin(), n.end());
-    QStringList parts;
-    for (qsizetype i = 0; i < n.size();) {
-        qsizetype k = i;
-        while (k + 1 < n.size() && n.at(k + 1) == n.at(k) + 1) ++k;
-        parts << (k == i ? QString::number(n.at(i)) : k == i + 1 ? QStringLiteral("%1, %2").arg(n.at(i)).arg(n.at(k)) : QStringLiteral("%1-%2").arg(n.at(i)).arg(n.at(k)));
-        i = k + 1;
-    }
-    return parts.isEmpty() ? QString() : QStringLiteral("Season ") + parts.join(QStringLiteral(", "));
+    return core::check::seasonsText(n);
 }
 
 bool sameTitle(const QString& a, const QString& b)

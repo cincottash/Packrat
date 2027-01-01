@@ -1,7 +1,7 @@
 title: Find What's Wrong in Your Library
 name: Media Inspection
 info: Names, posters, gaps, left-over files
-intro: One click lists the films without a poster, the missing episodes, the doubles and what downloads left behind.
+intro: One click lists the films without a poster, the missing episodes, the duplicates and what downloads left behind.
 minutes: 5
 for: pc
 
@@ -23,8 +23,8 @@ Each kind has a card with its number. **Show** opens the list. Right-click a lin
 **Rename…** shows every old name with its new one before anything happens. Subtitles and folders go along. Not the right film? **Choose Match…** looks for another one.
 ### Get missing posters
 **Look Up Again…** lets Jellyfin search once more, and shows what it found first. You need to be an administrator of Jellyfin.
-### Keep one of two
-**Compare…** puts the files of one film side by side. Choose the one to keep. The other one goes to the Trash.
+### Clear up duplicates
+**Duplicates** lists every copy of a film or show on a line of its own, and a bracket holds the copies of one title together. **Only in This One** says what no other copy has. Tick the copy you don't want and click **Move to Trash…**. One copy always stays, and so does an episode that is only in the copy you remove. **Compare…** shows the copies side by side first, a show with all its seasons.
 ### Convert what most devices can't play
 **Convert…** makes a new file on the server, one film after the other, and keeps going when Packrat is closed. Only what doesn't play is made anew. The old file goes to the Trash after the new one was checked, and not while somebody watches the film.
 ### Get missing subtitles
@@ -41,6 +41,8 @@ tip: Was it the wrong one? **Undo** puts it back. Until the next check it's in t
 - Something you chose **Ignore** for. **Ignored** has the list, and **Stop Ignoring** brings it back.
 
 ## If It Doesn't Work
+### A show on two drives isn't in Duplicates
+That's right when each season is on one drive only: then nothing is there twice. Episodes that are on both drives are listed.
 ### A film is in the list, but it's all right
 Choose **Ignore**. It isn't counted any more.
 ### Missing episodes aren't found

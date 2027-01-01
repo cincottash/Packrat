@@ -77,7 +77,7 @@ Android's icon is drawn in `android/res/drawable` (`icon_foreground.xml`, and `i
 |---|---|
 | `src/core` | No window code: channels and videos (`Library`), naming (`Naming`), `.nfo` files (`Nfo`), the yt-dlp engine and download queue, release names and IMDb matching (`ReleaseName`, `Imdb`, `Staging`), SSH and SFTP (`Ssh`), rsync (`Rsync`), service answers (`Services`). |
 | `src/app` | The window and its pages, cards (`Cards`, `CardMover`), lists (`ListTable`), menus and shortcuts (`Shortcuts`), settings, themes, the built-in torrent engine (`BuiltinTorrents`), the terminal (`TerminalWidget`). |
-| `src/mobile` | The phone app: its screens (`qml`) and what's behind them. It shares `src/core`, the themes and the terminal with the PC app. |
+| `src/mobile` | The phone app: its screens (`qml`) and what's behind them. `src/core`, the themes and the terminal are shared with the PC app. |
 | `android` | The phone app's Android side: manifest, icons and the Java parts (key storage, unlocking, files, Tailscale, the code scanner). |
 | `resources` | The icon, small pictures the themes use, and the editor and console font. |
 | `packaging` | The Windows icon and version info (`app.rc.in`), the icon tool, the Linux desktop entry and AppImage scripts, the Android app's libraries. |

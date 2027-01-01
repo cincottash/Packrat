@@ -9,7 +9,7 @@ which one it is about:
 
 | Choice | What it is |
 |---|---|
-| **ExpressVPN** | The page looks and works like ExpressVPN's own app, in the colors of your theme. It needs a paid plan. |
+| **ExpressVPN** | The page looks and works like ExpressVPN's own app, in the colors of your theme. A paid plan is needed. |
 | **Windscribe** | The same page for a VPN with a free plan: ten countries and 10 GB each month (with a confirmed email address). |
 | **Custom VPNs** | Your own: WireGuard files, OpenVPN files, and the VPNs that are set up in Windows or in Linux' network settings. |
 

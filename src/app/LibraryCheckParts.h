@@ -16,6 +16,8 @@
 #include <QLabel>
 #include <QWheelEvent>
 
+#include <utility>
+
 class CardTitle;
 class Dashboard;
 class ElideLabel;
@@ -24,6 +26,7 @@ class QGridLayout;
 class QListWidget;
 class QMenu;
 class QPushButton;
+class QStandardItemModel;
 class QToolButton;
 namespace pagetable {
 class EmptyText;
@@ -37,6 +40,7 @@ constexpr int kIgnored = 100;
 QString listTitle(int list);                  // "Left-Over Files", "Ignored"
 QString listKey(int list);                    // "leftover", "ignored"
 QString things(int list, int n);              // "23 files", "11 episodes"
+QString withYear(const core::check::Finding& f);   // "Metropolis (1927)"
 QString cardAbout(core::check::Kind k);       // what it looks for, in a line or two
 core::check::Finding asFinding(const core::check::Ignored& i);
 QString keepText(core::check::Keep k);        // "The Better Picture"
@@ -44,13 +48,21 @@ QString keepText(core::check::Keep k);        // "The Better Picture"
 class FindingsModel : public QAbstractTableModel {
     Q_OBJECT
 public:
-    enum Field { Name, NewName, Match, What, Folder, Changed, Size, Year, Missing, CouldGo, List, Since };
+    enum Field { Name, NewName, Match, What, Folder, Changed, Size, Year, Missing, List, Since, Only, Added };
     FindingsModel(int list, QObject* parent);
     const QList<Field>& fields() const { return m_fields; }
     int column(Field f) const { return int(m_fields.indexOf(f)); }
-    void setRows(const QList<core::check::Finding>& rows);
+    void setRows(const QList<core::check::Finding>& rows);        // (Duplicates: the titles; each copy gets a row of its own)
     const QList<core::check::Finding>& rows() const { return m_rows; }
-    bool canTick(int row) const { return m_rows.at(row).cannot.isEmpty(); }
+    bool canTick(int row) const { return m_rows.at(row).cannot.isEmpty() && (isTicked(row) || !isLast(row)); }
+    bool isLast(int row) const;                                   // Duplicates: all other copies of its title are ticked
+    int mostTicks(const QList<int>& rows) const;                  // how many of these can be ticked at the same time
+    bool isCopies() const { return m_list == int(core::check::Kind::Twice); }
+    int titleOf(int row) const { return m_titleOf.value(row, -1); }
+    const QList<core::check::Finding>& titles() const { return m_titles; }
+    void setKeep(core::check::Keep k) { m_keep = k; }             // which copy stays when all of them are to be ticked
+    // The copies these rows stand for: for each title the ones that would go.
+    QList<std::pair<core::check::Finding, QSet<int>>> copiesOf(const QList<core::check::Finding>& rows) const;
     bool isTicked(int row) const { return m_ticked.contains(m_rows.at(row).id); }
     void tick(const QList<int>& rows, bool on);
     QList<core::check::Finding> ticked() const;
@@ -71,6 +83,9 @@ private:
     int m_list;
     QList<Field> m_fields;
     QList<core::check::Finding> m_rows;
+    QList<core::check::Finding> m_titles;      // Duplicates: what was found, and for each row which one and which copy of it
+    QList<int> m_titleOf, m_copyOf;
+    core::check::Keep m_keep = core::check::Keep::Better;
     QSet<QString> m_ticked, m_known;           // by id; m_known: seen before, so its tick is the user's
     QString m_whyOff;
 };
@@ -203,10 +218,15 @@ public:
     enum Look { Renames, Trash, Matches, Stayed };
     ListDialog(Look look, const QString& title, const QString& okText, const QString& about, const QList<Line>& lines, const QString& sum, Settings& s, QWidget* parent);
     QCheckBox* addBox(const QString& text, bool on, const QString& tip);
+    // Another list, after a tick in the window. why: it can't be confirmed like this.
+    void setLines(const QList<Line>& lines, const QString& title, const QString& okText, const QString& sum, const QString& why);
     ListTable* table() const { return m_table; }
     QString sum() const;
 
 private:
+    void fillLines(const QList<Line>& lines);
+    Look m_look;
+    QStandardItemModel* m_lines = nullptr;
     ListTable* m_table;
     QLabel* m_sum;
 };
@@ -220,7 +240,8 @@ public:
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
     int headHeight() const;                   // of its name and what becomes of it; the facts lie below
-    QString fate() const { return isChecked() ? QStringLiteral("Stays where it is") : m_locked ? QStringLiteral("Stays where it is, too") : QStringLiteral("Goes to the Trash"); }
+    void setFate(const QString& going, const QString& tip);        // of a show: what of it goes, when it isn't the one that is kept
+    QString fate() const { return isChecked() ? QStringLiteral("Stays where it is") : m_locked ? QStringLiteral("Stays where it is, too") : m_going.isEmpty() ? QStringLiteral("Goes to the Trash") : m_going; }
 
 protected:
     void paintEvent(QPaintEvent* e) override;
@@ -229,11 +250,35 @@ protected:
 
 private:
     QFont large() const;
-    QString m_name, m_size;
+    QString m_name, m_size, m_going;
     bool m_locked = false;
 };
 
-// Same Film Twice > Compare: the films at the left, the chosen one's files beside each other.
+// The seasons of a copy, a field for each: also in another copy, only in this one, or not in it.
+class SeasonFields : public QWidget {
+    Q_OBJECT
+public:
+    enum State { None, Both, Some, Only };     // Some: a part of its episodes is in another one too
+    struct Season {
+        int number = 0;
+        State state = None;
+    };
+    explicit SeasonFields(const QList<Season>& l, QWidget* parent = nullptr);
+    const QList<Season>& seasons() const { return m_all; }
+    bool hasHeightForWidth() const override { return true; }
+    int heightForWidth(int w) const override;
+    QSize sizeHint() const override { return {200, heightForWidth(200)}; }
+    QSize minimumSizeHint() const override { return {120, 26}; }
+    QRect fieldAt(int i, int width) const;
+
+protected:
+    void paintEvent(QPaintEvent* e) override;
+
+private:
+    QList<Season> m_all;
+};
+
+// Duplicates > Compare: the titles at the left, the chosen one's copies beside each other.
 class CompareView : public QWidget {
     Q_OBJECT
 public:
@@ -250,6 +295,7 @@ public:
     int keep() const { return m_keep; }                            // which of its files stays
     void setKeep(int i);
     QList<VersionPanel*> panels() const { return m_panels; }
+    QList<SeasonFields*> seasonFields() const;
 
 signals:
     void changed();                                                // another film, another file to keep

@@ -31,7 +31,7 @@ IMDb's own title list, kept on your PC), and makes Jellyfin-named copies in the 
 and `Show S01E02`, with IMDb IDs. The copies are hard links on the same drive, so they take no extra space and the originals
 keep seeding.
 
-1. It starts from qBittorrent's download folder, or the folders you choose.
+1. Start from qBittorrent's download folder, or the folders you choose.
 2. Each file gets a match and a new name; **Choose Match** fixes a wrong one. **Download IMDb Titles** fetches IMDb's
    free title list once, for IMDb IDs in the folder names.
 3. **Add to Source Folder** makes the named copies; **Undo Last Run** takes them back.
@@ -52,7 +52,7 @@ folder such as a mounted share. **Preview** shows what would be sent, and the co
 When something has more than one target folder, **Start Transfer** first asks **Where Should These Go?**: one line for each show or
 film, with its target folders, their free space and the seasons that are there already. A folder without enough room can't be
 chosen; what goes to the same drive is counted together. The choice can also be made in the list, with **Target Folder** in the
-right-click menu. It is kept until all of it has arrived, so a transfer that was cut off goes on to the same folder, and the next
+right-click menu. The choice is kept until everything has arrived, so a transfer that was cut off goes on to the same folder, and the next
 episodes are asked about again.
 
 One run can send to several folders, one after another. If one of them can't be reached, the others still get their files.

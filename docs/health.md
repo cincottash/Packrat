@@ -5,7 +5,7 @@
 ![Health and Alerts: what needs attention now, the drives with their age, temperature and state, the history, and the rules with when and how each one tells](../.github/readme/health.png)
 
 While Packrat runs, it looks at your servers every 2 minutes and tells you when something needs you: a drive that fills up, a
-container that stopped, a server that is gone. It is the second tab of the [Overview](overview.md) page. Nothing is installed
+container that stopped, a server that is gone. The page is the second tab of [Overview](overview.md). Nothing is installed
 on a server or left there, and the looking only reads.
 
 ## The page
@@ -30,7 +30,7 @@ The button at the right of the tabs has all saved servers. At first those are wa
 question: with a key, or a saved password. The watching never opens a window, never asks for a password and never trusts a new
 key. A server that needs one of these is left alone until you click **Connect…**
 
-It has a connection of its own for each server, one small question per look, and a time limit. A slow server never gets a
+Each server gets a connection of its own, one small question per look, and a time limit. A slow server never gets a
 second question before it answered the first.
 
 ## The rules
@@ -68,7 +68,7 @@ warranty.
 
 | What it says | Health |
 |---|---|
-| It says itself that it is failing, a value is under its maker's limit, or an SSD has gone read-only or used up its spare blocks | **Failing** |
+| The drive itself says that it is failing, a value is under its maker's limit, or an SSD has gone read-only or used up its spare blocks | **Failing** |
 | Sectors it had to replace or can't read, errors it couldn't correct, a self-test that failed | A warning with the number |
 | Errors on the way to it that become more | A warning about the **cable**, not the drive |
 | An SSD that has written 90% of what it was made for | A warning |

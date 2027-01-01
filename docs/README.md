@@ -4,8 +4,8 @@
 
 New here? Start with [Getting started](getting-started.md).
 
-The apps have a guide of their own, for setting things up step by step and for what to do when something doesn't work. It works
-without the internet: **Guide** in the PC app's sidebar (or F1, for the page that's open), and the book on the phone app's
+The apps have a guide of their own, for setting things up step by step and for what to do when something doesn't work. No
+internet is needed for them: **Guide** in the PC app's sidebar (or F1, for the page that's open), and the book on the phone app's
 first screen.
 
 ![The Guide page of the PC app: the topics at the left, and an article that shows step by step how to reach the server from anywhere, with a green tick at each step that's done](../.github/readme/guide.png)

@@ -3,6 +3,7 @@
 #include "AppData.h"
 #include "ReadOnly.h"
 #include "SshConnection.h"
+#include "core/Duplicates.h"
 #include "core/Format.h"
 #include "core/Imdb.h"
 #include "core/KeptFile.h"
@@ -260,9 +261,8 @@ void LibraryChecker::gone(const QStringList& paths)
         return false;
     };
     for (Finding& f : m_report.findings) {
-        if (f.kind != Kind::Twice || f.versions.removeIf([&](const Version& v) { return std::any_of(v.paths.cbegin(), v.paths.cend(), isGone); }) == 0) continue;
-        f.count = int(f.versions.size());
-        f.size = couldGo(f.versions, Keep::Better);
+        if (f.kind != Kind::Twice || std::none_of(f.versions.cbegin(), f.versions.cend(), [&](const Version& v) { return std::any_of(v.paths.cbegin(), v.paths.cend(), isGone); })) continue;
+        if (!without(f, isGone)) f.versions.clear();
     }
     m_report.findings.removeIf([&](const Finding& f) {
         if (f.kind == Kind::Twice) return f.versions.size() < 2;
@@ -308,8 +308,11 @@ void LibraryChecker::renamed(const QList<Move>& moves)
             if (of && in.startsWith(f.root)) f.folder = of->name + in.mid(f.root.size());
             f.path = path;
         }
-        for (Version& v : f.versions)
+        for (Version& v : f.versions) {
             for (QString& p : v.paths) p = now(p);
+            for (Episode& e : v.episodes) e.path = now(e.path);
+            if (v.isShow()) v.folder = now(v.folder);
+        }
     }
     for (FilmFiles& f : m_report.whole)
         for (File& x : f.files) x.path = now(x.path);
@@ -716,62 +719,116 @@ void LibraryChecker::toTrash(const QList<Finding>& all, Then then)
     });
 }
 
-void LibraryChecker::versionsToTrash(const Finding& film, int keepOne, Then then)
+void LibraryChecker::lookAtCopies(const QList<Copies>& l, std::function<void(const QString& error, const Removal& bare, const Removal& also)> then)
 {
-    QStringList paths;
-    qint64 size = 0;
-    for (int i = 0; i < film.versions.size(); ++i)
-        if (i != keepOne) {
-            paths << film.versions.at(i).paths;
-            size += film.versions.at(i).size;
-        }
-    Outcome none;
-    none.before = m_report.findings;
-    const QString kept = keepOne >= 0 && keepOne < film.versions.size() ? film.versions.at(keepOne).path() : QString();
-    if (const QString why = ReadOnly::why(m_server.name); isBusy() || !m_conn->isOpen() || !why.isEmpty() || kept.isEmpty() || paths.contains(kept)) {
-        none.error = !why.isEmpty() ? why : isBusy() ? q("Something else is still being done.") : QStringLiteral("Packrat isn't connected to %1.").arg(m_server.name);
-        return then(none);
+    QStringList folders, roots, going;
+    for (const Copies& c : l) {
+        folders += foldersOf(c.of);
+        for (const int i : c.away)
+            if (i >= 0 && i < c.of.versions.size()) going += c.of.versions.at(i).paths;
     }
-    begin(Trashing, q("Looking whether the one that is kept is there…"));
-    // The one that stays has to be there, and the others as large as Jellyfin says: otherwise nothing goes.
-    const QStringList ask = QStringList{kept} + paths;
+    folders.removeDuplicates();
+    for (const Folder& f : m_report.folders) roots << f.path;
+    if (const QString why = whyNot(going); isBusy() || !m_conn->isOpen() || !why.isEmpty())
+        return then(!why.isEmpty() ? why : isBusy() ? q("Something else is still being done.") : QStringLiteral("Packrat isn't connected to %1.").arg(m_server.name), {}, {});
+    begin(LookingUp, q("Looking at the files as they are now…"));
     struct Looked {
-        QList<Seen> seen;
-        qint64 now = 0;
-        bool ok = false;
+        QString error;
+        Removal bare, also;
     };
-    m_conn->run<Looked>([ask](core::SshSession& s) {
-        Looked l;
+    m_conn->run<Looked>([l, folders, roots, stop = m_stop, server = m_server.name](core::SshSession& s) {
+        Looked r;
         QByteArray out;
         int code = 0;
         QString error;
-        l.ok = s.look(stillCommand(ask), &out, nullptr, &code, &error);
-        l.seen = seenNow(int(ask.size()), out, &l.now);
-        return l;
-    }, [this, film, paths, size, none, then](const Looked& l) mutable {
-        end();
-        const auto refuse = [&](const QString& why) {
-            none.error = why;
-            then(none);
-        };
-        if (!l.ok || l.now <= 0) return refuse(lost(m_server.name));
-        if (l.seen.first().type != 'f' || l.seen.first().size <= 0) return refuse(q("The one that is kept isn't there any more, so nothing was moved. Check again."));
-        qint64 all = 0;
-        QList<Finding> go;
-        for (int i = 0; i < paths.size(); ++i) {
-            const Seen& s = l.seen.at(i + 1);
-            if (s.type != 'f') return refuse(QStringLiteral("%1 isn't there any more, or isn't a file of its own. Check again.").arg(nameOf(paths.at(i))));
-            if (s.file.isEmpty() || s.file == l.seen.first().file) return refuse(QStringLiteral("%1 is the same file under a second name, so nothing was moved.").arg(nameOf(paths.at(i))));
-            Finding f;
-            f.path = paths.at(i);
-            f.name = nameOf(f.path);
-            f.size = s.size;
-            f.modified = s.modified;
-            all += s.size;
-            go << f;
+        const auto stopped = [stop] { return stop->load(); };
+        const bool ok = s.look(remote::stoppable(listCommand(folders)), &out, nullptr, &code, &error, stopped);
+        const Listing now = parseListing(out);
+        if (!ok || !now.whole) {
+            r.error = ok ? q("The server didn't give the whole list of files.") : lost(server);
+            return r;
         }
-        if (size > 0 && all != size) return refuse(q("A file has changed since the check, so nothing was moved. Check again: then its new size is shown."));
-        toTrash(go, std::move(then));
+        // A folder goes as one only when the server counts as many files in it as the list has: else its files go one by one.
+        QSet<QString> open;
+        for (int round = 0; round < 6 && !stopped(); ++round) {
+            r.bare = r.also = {};
+            for (Removal* to : {&r.bare, &r.also})
+                for (const Copies& c : l) {
+                    const Removal one = removalOf(c.of, c.away, to == &r.also, now.files, roots, open);
+                    to->go += one.go;
+                    to->stays += one.stays;
+                    to->files += one.files;
+                    to->videos += one.videos;
+                    to->left += one.left;
+                    to->linked += one.linked;
+                    to->size += one.size;
+                }
+            QStringList ask;
+            for (Removal* to : {&r.bare, &r.also})
+                for (const Finding& f : std::as_const(to->go))
+                    if (f.isDir && !ask.contains(f.path)) ask << f.path;
+            if (ask.isEmpty()) return r;
+            qint64 clock = 0;
+            out.clear();
+            if (!s.look(stillCommand(ask), &out, nullptr, &code, &error)) break;
+            const QList<Seen> seen = seenNow(int(ask.size()), out, &clock);
+            const qsizetype before = open.size();
+            for (Removal* to : {&r.bare, &r.also})
+                for (Finding& f : to->go) {
+                    if (!f.isDir) continue;
+                    const Seen& x = seen.at(ask.indexOf(f.path));
+                    if (clock <= 0 || x.type != 'd' || x.closed || x.count != f.count || x.size != f.size) open.insert(f.path);
+                    else f.modified = x.modified;
+                }
+            if (open.size() == before) return r;
+        }
+        r.error = lost(server);
+        return r;
+    }, [this, then](const Looked& r) {
+        const bool stopped = *m_stop;
+        end();
+        then(stopped ? q("Stopped. Nothing was moved.") : r.error, r.bare, r.also);
+    });
+}
+
+void LibraryChecker::copiesToTrash(const Removal& r, Then then)
+{
+    Outcome none;
+    none.before = m_report.findings;
+    if (const QString why = whyNot(r.files); isBusy() || !m_conn->isOpen() || !why.isEmpty() || r.stays.isEmpty() || r.go.isEmpty()) {
+        none.error = !why.isEmpty() ? why : isBusy() ? q("Something else is still being done.") : !m_conn->isOpen() ? QStringLiteral("Packrat isn't connected to %1.").arg(m_server.name) : q("Nothing can go.");
+        return then(none);
+    }
+    begin(Trashing, q("Looking whether the one that is kept is there…"));
+    m_conn->run<QString>([stays = r.stays, files = r.files, server = m_server.name](core::SshSession& s) {
+        QSet<QString> kept;                                     // which files these are on their drive
+        const QStringList all = stays + files;
+        for (qsizetype at = 0; at < all.size(); at += kBatch) {
+            const QStringList some = all.mid(at, kBatch);
+            QByteArray out;
+            int code = 0;
+            QString error;
+            qint64 now = 0;
+            if (!s.look(stillCommand(some), &out, nullptr, &code, &error)) return lost(server);
+            const QList<Seen> seen = seenNow(int(some.size()), out, &now);
+            if (now <= 0) return lost(server);
+            for (qsizetype i = 0; i < some.size(); ++i) {
+                const Seen& x = seen.at(i);
+                if (at + i < stays.size()) {
+                    if (x.type != 'f' || x.size <= 0) return QStringLiteral("%1, which is to be kept, isn't there any more, so nothing was moved. Check again.").arg(nameOf(some.at(i)));
+                    kept.insert(x.file);
+                } else if (x.type == 'f' && (x.file.isEmpty() || kept.contains(x.file))) {
+                    // Another path to the one that stays, such as a linked folder: it would go as well.
+                    return QStringLiteral("%1 is the same file as one that is to be kept, so nothing was moved.").arg(nameOf(some.at(i)));
+                }
+            }
+        }
+        return QString();
+    }, [this, go = r.go, none, then](const QString& wrong) mutable {
+        end();
+        if (wrong.isEmpty()) return toTrash(go, std::move(then));
+        none.error = wrong;
+        then(none);
     });
 }
 
@@ -939,7 +996,12 @@ void LibraryChecker::converted(const QString& path, const QString& now, qint64 s
     for (Finding& f : m_report.findings) {
         if (f.path == path && f.size > 0 && size > 0) f.size = size;
         for (Version& v : f.versions) {
-            if (v.path() != path || v.paths.size() != 1) continue;
+            for (Episode& e : v.episodes)
+                if (e.path == path && size > 0) {
+                    v.size += size - e.size;
+                    e.size = size;
+                }
+            if (v.isShow() || v.path() != path || v.paths.size() != 1) continue;
             m_before.insert(now, v);
             if (size > 0) {
                 v.size = size;

@@ -52,15 +52,15 @@ one and choose **Play**).
 ## Pictures and Details
 
 The page for a wrong poster or a wrong title. Right-click a title anywhere and choose **Pictures and Details…**, or open its page
-and look under **More**. It is there for films, videos, shows, seasons, episodes, albums and collections, one at a time, and only
+and look under **More**. Films, videos, shows, seasons, episodes, albums and collections have it, one at a time, and only
 for administrators.
 
 - **Pictures**: the poster, the backdrop and the logo that Jellyfin finds, by language and by size, with the one in use marked
   **Now**. **Own Picture…** takes a JPG, PNG or WebP of up to 20 MB from this computer, and so does dragging one file onto the
   pictures. A file of which only a part is there is refused. A new backdrop comes first, and those that were there stay behind it.
   A picture that is very small, or that has another shape than its place, says so under it.
-- **Take This One Away**: right-click a picture that is in use (or press Delete on it). It goes when you save, one backdrop or
-  several. Only pictures that Jellyfin has for this title can go. Jellyfin also deletes the picture's file when it lies beside the film
+- **Take This One Away**: right-click a picture that is in use (or press Delete on it). One backdrop or several go when you
+  save. Only pictures that Jellyfin has for this title can go. Jellyfin also deletes the picture's file when it lies beside the film
   (such as `poster.jpg`): the line at the bottom says so before you save. Undo brings the picture back, but Jellyfin then keeps it in
   its own folder, unless **Keep Pictures Beside the Media** is on for the library. If Jellyfin finds pictures for the title later, for example when it
   refreshes the library, it may put one there again.
@@ -84,7 +84,7 @@ of films whose name ends in `[boxset]` is a collection for Jellyfin too, but its
 show or a folder in Jellyfin.
 
 **Keep This When Jellyfin Refreshes** locks what you changed, so that Jellyfin doesn't write over it when it looks for facts
-again. It can lock the title, the overview and the tags one by one. For the original title, the sorting title and the year there is
+again. The title, the overview and the tags can be locked one by one. For the original title, the sorting title and the year there is
 no such lock: of a film or an episode, all facts are locked then, and the page says so. A show, a season, an album or a
 collection isn't locked as a whole, because that would lock everything in it too.
 
@@ -93,8 +93,8 @@ turned on for the library (under **Libraries**), or its **Nfo** saver in the bro
 with the facts into the film's folder. The line at the bottom says so before you save.
 
 Your Jellyfin server does the search for pictures, at the sources it knows (such as TMDb and OMDb), also at those that are turned off
-for the library. It finds nothing for a title that isn't matched yet: **Fix Match…** comes first then. The small pictures to choose from
-come straight from where it found them (such as `image.tmdb.org`), and only while the page is open. They are asked for without your
+for the library. For a title that isn't matched yet, nothing is found: **Fix Match…** comes first then. The small pictures to choose from
+come straight from where they were found (such as `image.tmdb.org`), and only while the page is open. They are asked for without your
 sign-in, but those sites see your address, as they do when you look at such a page in a browser. The one you choose is loaded by
 your server.
 
@@ -113,7 +113,7 @@ started, with how long they are there and how big they are. Packrat works it out
 start and stop, and from what each user has watched. Nothing on the server changes, and nothing is kept on this PC.
 
 - **How far back** depends on Jellyfin, which forgets its activity after 30 days unless you tell it otherwise. **Keep a Year…**
-  shows what changes and asks before it does. It is the same setting as in **Settings** of the admin panel.
+  shows what changes and asks before it does. **Settings** of the admin panel has the same setting.
 - **What is playing now** counts when it ends.
 - **Finished** and **Left at 1:02:09** are there for the last time a user watched a film. Of the times before, Jellyfin keeps
   only when they began and ended.

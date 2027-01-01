@@ -5,7 +5,7 @@
 ![Storage Cleanup: two kinds of files that can go, a list of second copies with ticks, and what is in the Trash](../.github/readme/storage-cleanup.png)
 
 A drive that is nearly full holds things nobody would miss: half downloads, samples, and second copies of films.
-**Storage Cleanup** is the third tab of [Storage Analyzer](space.md), beside Tree View and File View. It adds up what can go
+**Storage Cleanup** is the third tab of [Storage Analyzer](space.md), beside Tree View and File View, and adds up what can go
 from one drive of the server without losing a film. You tick what goes, read the exact list, and it moves to the Trash of its
 drive. After 7 days it can be deleted for good, by a click.
 
@@ -13,13 +13,13 @@ Nothing is ticked beforehand. Nothing is ever deleted automatically.
 
 ## What it knows
 
-The page starts no check automatically. It works with what the last [Media Inspection](library-check.md) of the server found.
+The page starts no check automatically and works with what the last [Media Inspection](library-check.md) of the server found.
 Without one it says so and offers **Check Now**; a check only reads.
 
 | Recoverable space | What it is |
 |---|---|
 | **Left-Over Files** | Half downloads, samples and packed downloads that the check found |
-| **Same Film Twice** | The lesser copy of a film that is there in two versions. The better one stays |
+| **Duplicates** | The lesser copy of a film or show that is there twice. The better one stays, and so does an episode that only the lesser copy has |
 
 At the top, choose the drive. The bar shows how much of what can go is ticked. **Worth Knowing** says which copy of a film
 stays, or why a file can't go now.
@@ -63,5 +63,5 @@ seeded. The list says so before you agree.
 
 ## What it doesn't do
 
-It doesn't convert films to make them smaller: a film converted so that every device plays it often gets larger. It doesn't
-move films to another drive; the Files page does that. Logs and caches of the server aren't touched.
+Films aren't converted to make them smaller: a film converted so that every device plays it often gets larger. Nor are they
+moved to another drive; the Files page does that. Logs and caches of the server aren't touched.

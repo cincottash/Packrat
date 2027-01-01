@@ -1,7 +1,7 @@
 // Media Inspection: what needs attention in the media folders of a server. The list of its files and what Jellyfin has of them
-// go in, findings come out: names Jellyfin can't match, films it knows nothing about, gaps in a season, the same film twice,
+// go in, findings come out: names Jellyfin can't match, films it knows nothing about, gaps in a season, duplicates,
 // left-over files, missing subtitles, files that have to be converted. Nothing here changes anything, and there is no
-// network and no window: the commands are only put together and their answers read.
+// network and no window: the commands are only put together and their answers read. (What is there twice: Duplicates.h)
 #pragma once
 
 #include "Jellyfin.h"
@@ -37,6 +37,8 @@ struct File {
     qint64 size = 0, modified = 0;            // seconds since 1970
     char type = 'f';                          // f: file, d: folder, l: link, x: a folder that can't be read, o: something else
     QByteArray same;                          // of a file that has more than one name: alike for all of them
+    QByteArray node = {};                     // which file it is on its drive: also alike when two paths lead to one folder
+    const QByteArray& which() const { return node.isEmpty() ? same : node; }
 };
 struct Listing {
     QList<File> files;
@@ -49,16 +51,29 @@ QString listCommand(const QStringList& folders);   // only reads; everything end
 Listing parseListing(const QByteArray& output);
 bool isPlain(const QString& path);            // no line break and no broken letters in it: a command can be sure of it
 
+bool isVideoName(const QString& file);        // by its ending
+bool isBesideName(const QString& file);       // what only goes with a film or a show: its picture, its text, its subtitles
+QString bareName(const QString& file);        // without its ending
+
 // ---- what Jellyfin has ----
-struct Version {                              // one file of a film (or its parts, one after the other)
+struct Episode {                              // a file of a show: "S03E04", "S03E04-E05"
+    int season = 0, first = 0, last = 0;      // season 0: the specials
+    QString path;
+    qint64 size = 0;
+    bool linked = false;                      // the same file is in another copy of the show, under a second name
+};
+struct Version {                              // one file of a film (or its parts, one after the other); or one folder of a show
     QStringList paths;                        // on the server; as Jellyfin has them where that isn't known
+    QString folder;                           // of a show: its own one, and every episode in it; else empty
+    QList<Episode> episodes;
     QString item;                             // Jellyfin's id of this version
     QString container;
     qint64 size = 0, bitRate = 0, ticks = 0;
     QDateTime added;
     QList<jelly::Stream> streams;
     QString path() const { return paths.value(0); }
-    const jelly::Stream* video() const;
+    bool isShow() const { return !folder.isEmpty(); }
+    const jelly::Stream* video() const;       // (of a show: of one of its episodes)
     const jelly::Stream* sound() const;       // the first one
 };
 struct Media {
@@ -100,7 +115,7 @@ struct Finding {
     Guess guess = Guess::NeedsMatch;
     Release release;                          // what the name says
     MediaMatch match;
-    // missing episodes, the same film twice
+    // missing episodes, duplicates
     QString missing;                          // "2 and 7"
     int last = 0;                             // the last episode of that season that is there; 0: not known
     QList<Version> versions;

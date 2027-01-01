@@ -12,7 +12,7 @@ a block as large as the file is.
 
 1. The server has to be in Packrat already: [Files and your server](server.md).
 2. Choose the server, and beside it **Whole Server**, one of its drives, or **Choose Folder…**.
-3. Press **Scan**. It counts the files while it runs, and **Stop** ends it.
+3. Press **Scan**. The files are counted while the scan runs, and **Stop** ends it.
 
 A scan only reads: it's one `find` on the server, at the lowest priority, over the same SSH connection as everything else.
 Nothing has to be installed. A film library takes seconds, a drive with a million small files some minutes.
@@ -40,8 +40,8 @@ The 1,000 biggest files, wherever they are. **Filter by Name or Folder** and **O
 
 ## Storage Cleanup
 
-The third tab looks for what can go without losing a film: half downloads, samples and second copies. It has a
-[page of its own](storage-cleanup.md).
+The third tab looks for what can go without losing a film: half downloads, samples and second copies. Read more under
+[Storage Cleanup](storage-cleanup.md).
 
 ## Making room
 

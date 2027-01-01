@@ -31,7 +31,7 @@ that name on the server. The button at the bottom changes with the chosen file: 
 **Choose Target Folder…**, **Send Now**, **Sign In…**, **Try Again**, **Open in Jellyfin**.
 
 A show or film that can go to several [target folders](staging-and-transfer.md#folders) waits until you choose one, for all of its
-files at once. The Jobs menu and a notification say so, and a click on either asks. Packrat never guesses. It has arrived once
+files at once. The Jobs menu and a notification say so, and a click on either asks. Packrat never guesses. A title has arrived once
 Jellyfin shows it, in whichever folder of the library.
 
 When the server doesn't answer or the connection breaks, the file is tried three times, with a pause of 1 minute and then

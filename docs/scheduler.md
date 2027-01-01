@@ -31,8 +31,8 @@ The number beside Task Scheduler in the sidebar says how many jobs failed on the
 
 ## A new job
 
-**New Job…** starts with an empty job, a saved command, or an example. It can have several lines; then the first one that fails
-ends the job. The box at the bottom shows the next three runs and the line that goes into the crontab. Nothing is written before
+**New Job…** starts with an empty job, a saved command, or an example. A job can have several lines; then the first one that
+fails ends the job. The box at the bottom shows the next three runs and the line that goes into the crontab. Nothing is written before
 **Add Job**.
 
 - **Runs**: every few minutes or hours, every day, Monday to Friday, on a day of the week or of the month, at the server's start, or

@@ -486,7 +486,7 @@ void LibraryCheckPage::goEntries(QList<GoEntry>& to) const
     for (const int i : std::as_const(lists))
         to << E{.group = E::Pages, .id = q("tab/librarycheck/") + librarycheck::listKey(i), .title = librarycheck::listTitle(i), .detail = title(), .also = title(), .icon = q("librarycheck"), .run = [self, i] { self->openList(i); }};
     if (!m_checker->found(core::check::Kind::Twice).isEmpty())
-        to << E{.group = E::Commands, .id = q("do/librarycheck/compare"), .title = q("Compare the Same Film Twice…"), .detail = title(), .also = title() + q(" duplicates"), .icon = q("duplicate"), .run = [self] { self->openCompare(); }};
+        to << E{.group = E::Commands, .id = q("do/librarycheck/compare"), .title = q("Compare Duplicates…"), .detail = title(), .also = title() + q(" the same film or show twice"), .icon = q("duplicate"), .run = [self] { self->openCompare(); }};
 }
 
 void GuidePage::goEntries(QList<GoEntry>& to) const

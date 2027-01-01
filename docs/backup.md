@@ -45,9 +45,9 @@ address), the value isn't copied. `PACKRAT_LEFT_OUT` stands in its place, and th
 files, in config files and in systemd units. What a value is can only be told by its name, so look through the files once before
 you give a backup to somebody else.
 
-**Set Backup Password…** adds a part with the whole files. It is locked with AES-256-GCM; the key is made from your password
-with scrypt. Nobody can open it without the password, and Packrat can't bring the password back. It is kept only if you tick
-**Keep It in Windows Credential Manager**. Otherwise it has to be set again after the next start of Packrat, and automatic
+**Set Backup Password…** adds a part with the whole files, locked with AES-256-GCM; the key is made from your password
+with scrypt. Nobody can open it without the password, and Packrat can't bring the password back. To keep the password, tick
+**Keep It in Windows Credential Manager**. Otherwise the password has to be set again after the next start of Packrat, and automatic
 backups leave this part out until then, and say so.
 
 **Save Passwords and Keys…** (a right-click on a backup) opens the part and writes its files into a new folder on the PC.
@@ -82,7 +82,7 @@ they were written?), **Save Passwords and Keys…** and **Move to Recycle Bin…
 had chosen on the page.
 
 1. First a backup of how it is now is made. If that doesn't work, nothing is changed.
-2. Each ticked file is written beside the old one, checked, and only then takes its name. It keeps the owner and the rights the
+2. Each ticked file is written beside the old one, checked, and only then takes its name, with the owner and the rights the
    old one has. A file that was gone gets those from the backup.
 3. A file that somebody changed on the server after the window was opened is left alone, and named.
 4. The compose files are checked with `docker compose config`. The containers run on as they are, unless you choose **Start Them

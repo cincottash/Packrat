@@ -4,8 +4,8 @@
 
 ![The Overview page: drives, processor, memory, what is happening now, the network, the hardware and what the server is connected to](../.github/readme/overview.png)
 
-How your server is doing, on one page: its drives, how busy it is, what is being copied, who is watching. It uses the SSH
-connection you already have. Nothing is installed on the server, and the page only reads.
+How your server is doing, on one page: its drives, how busy it is, what is being copied, who is watching. The SSH connection
+you already have is enough. Nothing is installed on the server, and the page only reads.
 
 Its second tab, **[Health and Alerts](health.md)**, says what needs attention.
 
@@ -29,8 +29,8 @@ Its second tab, **[Health and Alerts](health.md)**, says what needs attention.
 | **Activity** | Happening Now, Transfers, Torrents, Who Is Watching, Signed In |
 | **Services** | Connections, Docker Containers, Jellyfin, Tailscale, VPN |
 
-**Drives** finds every drive automatically, also one you add later. It turns yellow at 85 % full and red when almost nothing is
-left.
+**Drives** finds every drive automatically, also one you add later. A bar turns yellow at 85 % full and red when almost
+nothing is left.
 
 **Updates** counts what is waiting, and how much of it is for security. **Update in the Console…** types the command for you;
 it runs when you press Enter there.

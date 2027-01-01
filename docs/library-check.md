@@ -5,10 +5,10 @@
 ![The Media Inspection page: a card for each kind of finding, such as names Jellyfin can't match, missing episodes and left-over files, each with its number and its remedy](../.github/readme/library-check.png)
 
 **Media Inspection** looks through your films and shows and lists what needs attention: names Jellyfin can't match, missing
-posters and episodes, the same film twice, and what downloads left behind. Each kind has a card of its own, with the
+posters and episodes, films and shows that are there twice, and what downloads left behind. Each kind has a card of its own, with the
 remedy beside it.
 
-A check only reads. It asks the server for one list of its files, over SSH, and Jellyfin for what it knows about them.
+A check only reads: one list of the files from the server, over SSH, and what Jellyfin knows about them.
 Nothing changes until you choose a remedy and have seen what it will do.
 
 The cards can be dragged, sized, folded and locked, as on the other pages. A taller one names more of what it found.
@@ -19,16 +19,16 @@ Without Jellyfin, a check looks through all [media folders](server.md#media-fold
 movies and for episodes in those that hold TV shows. With Jellyfin, it looks through the folders of its libraries.
 
 A show with seasons in two of the folders is one show: nothing counts as missing that is on the other drive. An episode that is
-in both folders is listed under **Same Film Twice**. Giving files a better name leaves them on their drive.
+in both folders is listed under [**Duplicates**](#duplicates). Giving files a better name leaves them on their drive.
 
 ## What it needs
 
-| With this | It finds |
+| With this | What is found |
 |---|---|
-| **A server in Packrat** ([Files and your server](server.md)) | Names, left-over files, gaps in seasons, films that are there twice |
-| **Jellyfin** ([signed in](jellyfin.md#signing-in)) | Missing posters and descriptions, subtitles, what has to be converted, gaps in seasons, films that are there twice |
+| **A server in Packrat** ([Files and your server](server.md)) | Names, left-over files, gaps in seasons, duplicates |
+| **Jellyfin** ([signed in](jellyfin.md#signing-in)) | Missing posters and descriptions, subtitles, what has to be converted, gaps in seasons, duplicates |
 
-It works with only one of them too. The cards then say **not checked** where the other one is needed.
+One of them is enough to begin with. The cards then say **not checked** where the other one is needed.
 
 ## What it finds
 
@@ -37,7 +37,7 @@ It works with only one of them too. The cards then say **not checked** where the
 | **Names Jellyfin Can't Match** | Files whose name doesn't say which film or episode they are | **Rename…**, **Choose Match…** |
 | **No Poster or Description** | Titles Jellyfin has no picture or no text for | **Look Up Again…** |
 | **Missing Episodes** | Numbers left out in a season you have other episodes of | **Search Torrents…** |
-| **Same Film Twice** | Films with more than one file, a 4K one beside a smaller one too | **Compare…** |
+| **Duplicates** | Films and shows that are there twice, a 4K film beside a smaller one too. Every copy has a line of its own | **Compare…**, **Move to Trash…** |
 | **Left-Over Files** | Half downloads, samples, empty folders, pictures and texts that belong to no film | **Move to Trash…** |
 | **Missing Subtitles** | Films and episodes without subtitles in your languages | **Find Subtitles…** |
 | **Has to Be Converted** | Files most devices can't play as they are, so the server has to convert them while you watch | **Convert…** |
@@ -70,14 +70,37 @@ Every remedy shows the exact list first: each old name with its new one, each fi
 - Right before it moves something, Packrat looks once more whether it's still as the check found it. What changed meanwhile
   stays where it is, and you're told.
 - A file that changed in the last few minutes can't be ticked: it may still be downloading.
-- Keeping one file of two only works while the kept one is really there.
+- A copy only goes while the one that stays is really there.
 - **Rename…** takes subtitles and pictures along and never writes over a file. **Undo** gives the old names back.
 - **Undo** is in the message at the bottom, and in **Tools > Media Inspection** (**Ctrl+Z**) until the next check. After that
   the Trash on the Files page still has what went there.
 - **Stop** ends it after what is being done right now. What is done stays done, and Undo takes it back.
 - On a server that is **Read Only** in its settings a check works, and every remedy is greyed out.
 
-**Look Up Again…** changes only what Jellyfin knows, not your files. It needs an administrator of Jellyfin.
+**Look Up Again…** changes only what Jellyfin knows, not your files. Only an administrator of Jellyfin can do that.
+
+## Duplicates
+
+![The list of duplicates: every copy of a film or show on a line of its own, a bracket around the copies of one title, and what is only in one of them in yellow](../.github/readme/duplicates.png)
+
+Each copy of a film or show has a line of its own, and a bracket holds the copies of one title together. The list says what
+is in each copy, and what is **Only in This One**. Tick the copy you don't want and choose **Move to Trash…**.
+
+- **Two folders are one title** when the name and the year are the same, also when one of them has an ID in its name, such as
+  `[imdbid-tt0052451]`. Two different IDs are two titles.
+- **A show on two drives is no duplicate.** Season 1 on one drive and Season 2 on the other aren't listed. Episodes that are
+  on both are. Two folders for one show beside each other are listed too, whatever is in them.
+- **One copy always stays.** The last one can't be ticked.
+- **Nothing that is there only once gets lost.** An episode that is only in the copy you remove stays where it is. To move it
+  too, tick **Also Move What Is Only in This Copy** in the window that shows every file.
+- Subtitles, texts and pictures go along with their episode. A folder goes as a whole only when nothing else is in it.
+- A file that is the same one under a second name stays: removing it would free nothing.
+
+**Compare…** shows the copies beside each other: folder, size, picture, sound and subtitles, and for a show every season. Blue
+seasons are in another copy too, yellow ones are only in this one. **Keep Both** takes the title off the list.
+
+**Transfer** never puts two folders together. A show that arrives under another spelling stays a show of its own, and appears
+here after the next check.
 
 ## Converting a film
 

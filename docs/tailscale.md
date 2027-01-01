@@ -37,7 +37,7 @@ from Tailscale's website. **Connect With a Key…** leads there and says what to
 
 | Key | What it's for |
 |---|---|
-| **Look and Change** (an access token) | Everything on this page. It runs out after 90 days at most; Packrat says so in time. |
+| **Look and Change** (an access token) | Everything on this page. The token runs out after 90 days at most; Packrat says so in time. |
 | **Look Only** (a trust credential) | Shows everything, changes nothing, never runs out |
 
 The PC keeps the key in Windows Credential Manager, the phone encrypts it with a key that Android's Keystore holds. It is
@@ -66,6 +66,6 @@ editing, Packrat doesn't write over them.
 | The phone can't reach the server away from home | Tailscale may be off on the phone: the Tailscale screen says so at the top and turns it on. Android runs one VPN at a time, so another VPN app switches Tailscale off. |
 | **Not Started** at the top of the page | Tailscale isn't running on this PC. **Start Tailscale** starts it in the background (only its icon beside the clock shows it) and connects. The same button is on the [Network](network.md) page, and where a server couldn't be reached because of it. Windows asks for permission only if Tailscale's service was stopped too. On Linux: `sudo systemctl start tailscaled`. |
 | The server is grey on the page | Its sign-in ended, or it is off. On the server: `sudo tailscale up`, and open the link. |
-| `tailscale up` asks to mention all non-default flags | It lists the options the server already has. Run the command it suggests, with all of them. |
-| "Tailscale doesn't take the key" | It ran out or was taken back. Make a new one and enter it with **Use Another Key…** in the key's menu. |
+| `tailscale up` asks to mention all non-default flags | The list holds the options the server already has. Run the suggested command, with all of them. |
+| "Tailscale doesn't take the key" | The key ran out or was taken back. Make a new one and enter it with **Use Another Key…** in the key's menu. |
 | A change is greyed out | The key may only look, or your Tailscale plan doesn't have it; the reason is beside it. |

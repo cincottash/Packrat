@@ -15,7 +15,7 @@ Open **Storage Analyzer** and its tab **Storage Cleanup**. At the top, choose th
 open: room
 ### Look at what can be freed
 - **Left-Over Files**: half downloads, samples and packed downloads that are still there.
-- **Same Film Twice**: the copy that is the lesser one. The better one stays.
+- **Duplicates**: the lesser copy of a film or show. The better one stays, and so does an episode that only the lesser copy has.
 Click one to see its files.
 ### Tick what can go
 Nothing is ticked beforehand. **Worth Knowing** says which copy of a film stays, or why a file can't go now.
@@ -29,7 +29,7 @@ Files in the Trash still take up room. After 7 days the card **In the Trash** sa
 ## What Is Never Offered
 - Anything outside of your libraries and download folders, and those folders themselves.
 - A file that is being watched, sent, converted, downloaded or seeded right now.
-- The only copy of a film.
+- The only copy of a film or an episode.
 - Anything on a server that is set to **Read Only**.
 
 ## Good to Know

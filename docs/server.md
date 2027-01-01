@@ -4,8 +4,8 @@
 
 ![The Files page: tabs and a row of commands at the top, places at the left, a folder of films shown with their posters, and the details of the chosen one at the right](../.github/readme/server.png)
 
-The Files page works on the server itself: a film that is copied there doesn't go through your PC. It also shows how the
-server is: the free space of its drive, how long it has been running, and whether Jellyfin runs.
+The Files page works on the server itself: a film that is copied there doesn't go through your PC. Its side bar shows how
+the server is: the free space of its drive, how long it has been running, and whether Jellyfin runs.
 
 ## Adding a server
 
@@ -43,8 +43,8 @@ them along.
 ## Read Only
 
 **Read Only** (in the server's settings, or in the menu of the server's name on the Files page) lets the app look at a
-server and copy from it, but not change or delete anything on it. It takes effect at once, on every page: files, transfers
-to it and Docker; what changes something is greyed out, and a padlock marks the server in every list. What you type into
+server and copy from it, but not change or delete anything on it. The switch works at once, on every page: files, transfers
+to the server and Docker; what changes something is greyed out, and a padlock marks the server in every list. What you type into
 the Console isn't covered (saved commands that ask first are), and neither are changes made in Jellyfin.
 
 ## Views
@@ -102,8 +102,8 @@ report. **Convert…** makes a film play everywhere, as in [Media Inspection](li
 
 On a server, `ffprobe` reads the files: the one inside Jellyfin's Docker container, the one of an installed Jellyfin, or
 the one that came with ffmpeg. The app installs nothing there, and says so if there is none. Only the files in view are read, a
-few at a time and at a low priority, and only their beginning; what was found is forgotten when you disconnect. It works on
-a Read Only server too. On this computer the ffmpeg that also downloads videos from YouTube is used; if it isn't there yet,
+few at a time and at a low priority, and only their beginning; what was found is forgotten when you disconnect. Files on a Read Only
+server can be read too. On this computer the ffmpeg that also downloads videos from YouTube is used; if it isn't there yet,
 the window offers to download it.
 
 ## Console
@@ -133,7 +133,7 @@ brought back (**Tools ▸ Console ▸ Bring Back Packrat's Commands**).
 week days, every month, or any time written as a cron line, which is explained in words. The times are the server's; when
 its time zone isn't this PC's, the window says so.
 
-- It uses your own crontab on the server. Packrat adds two lines for each command, a comment with its name and the line
+- Your own crontab on the server holds them. Packrat adds two lines for each command, a comment with its name and the line
   itself, shows them before it writes, and never touches a line that isn't its own. When the table was changed in the
   meantime, nothing is written. The last five tables as they were before are in `~/.local/share/packrat/crontab-before`.
 - The command runs with the same surroundings as when you sign in, and never twice at once. How the last ten runs ended and

@@ -23,7 +23,7 @@ otherwise from outside.
 
 When qBittorrent doesn't connect, the list's place and the line under the button say why:
 
-| It says | What to do |
+| Message | What to do |
 |---|---|
 | **… refused the user name or password** | Type them again as set in qBittorrent's **Web UI** options. |
 | **qBittorrent Isn't Started** | Click **Start qBittorrent**. |

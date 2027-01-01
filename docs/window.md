@@ -45,7 +45,7 @@ box, or the Go menu.
 
 ## Messages that lead on
 
-What didn't work is said in a red bubble at the bottom of the page. It goes away after about 10 seconds, or stays while the
+What didn't work is said in a red bubble at the bottom of the page, for about 10 seconds or as long as the
 pointer is on it. If something can be set or done about it, the whole bubble can be clicked, and a link in it says where it
 leads: **Add Media Folder…** opens that server's settings at the list of its media folders, **Sign In to Jellyfin** the Jellyfin
 page, **Choose Folder on This PC…** the settings. The same goes for every line on a page that names such a place: it is underlined

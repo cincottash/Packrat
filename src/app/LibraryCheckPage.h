@@ -4,6 +4,7 @@
 #pragma once
 
 #include "LibraryChecker.h"
+#include "core/Duplicates.h"
 #include "GoSource.h"
 #include "Page.h"
 #include "core/Convert.h"
@@ -165,6 +166,9 @@ private:
     void showRenames(const Findings& l, const QList<core::check::File>& files);
     void lookUp(const Findings& l);
     void keepOne();
+    QList<LibraryChecker::Copies> copiesOf(const Findings& rows) const; // rows of Duplicates, by title
+    void copiesAway(QList<LibraryChecker::Copies> l);                   // looks at the server, shows everything that would go, then moves it
+    void showCopies(const QList<LibraryChecker::Copies>& l, const core::check::Removal& bare, const core::check::Removal& also);
     void convert(Findings l);
     void askStop(core::convert::State s);
     void tellConverts();                                                 // the list of jobs

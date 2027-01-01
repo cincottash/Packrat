@@ -16,6 +16,7 @@
 #include "ReadOnly.h"
 #include "RemoteFilm.h"
 #include "SshConnection.h"
+#include "core/Duplicates.h"
 #include "core/Format.h"
 
 #include <QAction>
@@ -73,7 +74,7 @@ void LibraryCheckPage::doMain()
     switch (Kind(m_list)) {
     case Kind::Names: return l.size() == 1 && newName(l.first()).isEmpty() ? chooseMatch(l.first()) : rename(l);
     case Kind::Facts: return lookUp(l);
-    case Kind::Twice: return openCompare(l.isEmpty() ? QString() : l.first().id);
+    case Kind::Twice: return copiesAway(copiesOf(l));
     case Kind::LeftOver: return trash(l);
     case Kind::Episodes:
         if (l.size() == 1) searchTorrents(l.first(), m_main);
@@ -118,10 +119,14 @@ void LibraryCheckPage::listMenu(const QPoint& at)
         off(m->add(q("search"), QStringLiteral("Look Up Again…"), [this, l] { lookUp(l); }), !locked.isEmpty() ? locked : !noJellyfin().isEmpty() ? noJellyfin() : !m_jelly->isAdmin() ? q("Only an administrator of Jellyfin can do that.") : QString());
         m->addSeparator();
         break;
-    case Kind::Twice:
-        off(m->add(q("duplicate"), QStringLiteral("Compare…"), [this, f] { openCompare(f.id); }, QKeySequence(Qt::Key_Return)), alone);
+    case Kind::Twice: {
+        const QList<LibraryChecker::Copies> these = copiesOf(l);
+        const bool all = std::any_of(these.cbegin(), these.cend(), [](const LibraryChecker::Copies& c) { return c.away.size() >= c.of.versions.size(); });
+        off(m->add(q("duplicate"), QStringLiteral("Compare…"), [this, f] { openCompare(f.id); }, QKeySequence(Qt::Key_Return)), these.size() > 1 ? q("Choose the copies of one title.") : QString());
+        off(m->add(q("trash"), QStringLiteral("Move to Trash…"), [this, these] { copiesAway(these); }, QKeySequence(Qt::Key_Delete)), !locked.isEmpty() ? locked : all ? q("One copy of each title stays.") : f.cannot);
         m->addSeparator();
         break;
+    }
     case Kind::LeftOver: {
         const bool can = std::any_of(l.cbegin(), l.cend(), [](const Finding& x) { return x.cannot.isEmpty(); });
         off(m->add(q("trash"), QStringLiteral("Move to Trash…"), [this, l] { trash(l); }, QKeySequence(Qt::Key_Delete)), !locked.isEmpty() ? locked : can ? QString() : f.cannot);
@@ -276,32 +281,102 @@ void LibraryCheckPage::undoTrash(const LibraryChecker::Outcome& o)
 
 void LibraryCheckPage::keepOne()
 {
-    const Finding* now = m_compare->film();
-    if (!now || !whyNot().isEmpty() || !m_main->isEnabled()) return;
-    const Finding f = *now;
-    const int keep = m_compare->keep();
-    const auto shown = [this](const QString& path) { return shownFolder(path, m_checker->report().folders); };
-    QList<Line> lines;
-    qint64 size = 0;
-    int n = 0;
-    for (int i = 0; i < f.versions.size(); ++i) {
-        if (i == keep) continue;
-        const Version& v = f.versions.at(i);
-        size += v.size;
-        for (const QString& p : v.paths) {
-            const QString text = versionText(v);
-            lines << Line{nameOf(p), shown(p), text.isEmpty() ? q("Film") : text, {}, v.paths.size() == 1 ? core::fmt::size(v.size) : QStringLiteral("–"), p};
-            ++n;
+    const Finding* f = m_compare->film();
+    if (!f || !whyNot().isEmpty() || !m_main->isEnabled()) return;
+    copiesAway({{*f, others(*f, m_compare->keep())}});
+}
+
+QList<LibraryChecker::Copies> LibraryCheckPage::copiesOf(const Findings& rows) const
+{
+    QList<LibraryChecker::Copies> l;
+    const FindingsList* these = m_lists.value(int(Kind::Twice));
+    if (!these) return l;
+    for (const auto& [f, away] : these->model()->copiesOf(rows)) l << LibraryChecker::Copies{f, away};
+    return l;
+}
+
+void LibraryCheckPage::copiesAway(QList<LibraryChecker::Copies> l)
+{
+    l.removeIf([](const LibraryChecker::Copies& c) { return c.away.isEmpty() || !c.of.cannot.isEmpty(); });
+    if (l.isEmpty() || !whyNot().isEmpty()) return;
+    for (const LibraryChecker::Copies& c : std::as_const(l))
+        if (c.away.size() >= c.of.versions.size()) return tell(QStringLiteral("One copy of each title stays. Take one copy of “%1” out of the choice.").arg(withYear(c.of)), q("warn"));
+    whenConnected([this, l] {
+        m_checker->lookAtCopies(l, [this, l](const QString& error, const Removal& bare, const Removal& also) {
+            if (!error.isEmpty()) {
+                noteLost(error);
+                return fail(error);
+            }
+            showCopies(l, bare, also);
+        });
+    });
+}
+
+void LibraryCheckPage::showCopies(const QList<LibraryChecker::Copies>& l, const Removal& bare, const Removal& also)
+{
+    if (also.go.isEmpty())
+        return fail(also.linked > 0 ? q("These are the same files as those that stay, under a second name. Nothing would be freed, so nothing was moved.") : q("These files aren't there any more, or the ones that would stay aren't. Check again."));
+    // The folders of a library can be on several drives and have the same name: then the whole path says which one it is.
+    QSet<QString> names;
+    for (const Folder& x : m_checker->report().folders) names.insert(x.name);
+    const bool plain = names.size() < m_checker->report().folders.size() || std::any_of(l.cbegin(), l.cend(), [](const LibraryChecker::Copies& c) { return isShow(c.of); });
+    const auto shown = [this, plain](const QString& path) { return plain ? path.section(QLatin1Char('/'), 0, -2) : shownFolder(path, m_checker->report().folders); };
+    const auto lines = [shown](const Removal& r) {
+        QList<Line> all;
+        for (const Finding& f : r.go) {
+            Line line{f.name, shown(f.path), f.what, {}, core::fmt::size(f.size), f.path};
+            if (f.isDir) line.afterUnder = QStringLiteral("with %1").arg(files(f.count));
+            all << line;
         }
+        return all;
+    };
+    const auto count = [](const Removal& r) {
+        int n = 0;
+        for (const Finding& f : r.go) n += qMax(1, f.count);
+        return n;
+    };
+    const auto title = [count](const Removal& r) { return count(r) == 1 ? q("Move 1 File to the Trash?") : QStringLiteral("Move %1 Files to the Trash?").arg(core::fmt::count(count(r))); };
+    const auto button = [count](const Removal& r) { return r.go.isEmpty() ? q("Move to Trash") : QStringLiteral("Move %1 to Trash").arg(core::fmt::count(count(r))); };
+    const auto sum = [count](const Removal& r) {
+        QString t = r.go.isEmpty() ? q("Nothing goes to the Trash") : QStringLiteral("%1 to the Trash, %2").arg(files(count(r)), core::fmt::size(r.size));
+        if (r.left > 0) t += QStringLiteral("  ·  %1 in no other copy").arg(core::fmt::countOf(r.left, q("file stays, because it is"), q("files stay, because they are")));
+        return t + q("  ·  nothing is deleted for good");
+    };
+    const Finding f = l.first().of;
+    const bool one = l.size() == 1;
+    QString stays;
+    if (one) {
+        QStringList kept;
+        for (int i = 0; i < f.versions.size(); ++i)
+            if (!l.first().away.contains(i)) kept << (isShow(f) ? f.versions.at(i).folder : f.versions.at(i).path());
+        stays = kept.size() == 1 ? QStringLiteral("“%1” in %2 stays where it is.").arg(nameOf(kept.first()), shown(kept.first())) : QStringLiteral("The other %1 copies of “%2” stay where they are.").arg(kept.size()).arg(withYear(f));
+    } else {
+        stays = QStringLiteral("One copy or more of each of these %1 titles stays where it is.").arg(l.size());
     }
-    const QString kept = f.versions.at(keep).path();
-    auto* d = new ListDialog(ListDialog::Trash, n == 1 ? q("Move 1 File to the Trash?") : QStringLiteral("Move %1 Files to the Trash?").arg(n), QStringLiteral("Move %1 to Trash").arg(n),
-                             QStringLiteral("“%1” in %2 stays where it is. This is everything that will be moved to the Trash of %3.").arg(nameOf(kept), shown(kept), m_checker->server()), lines,
-                             QStringLiteral("%1 to the Trash, %2  ·  nothing is deleted for good").arg(files(n), core::fmt::size(size)), m_s, this);
-    connect(d, &QDialog::accepted, this, [this, f, keep, kept] {
-        whenConnected([this, f, keep, kept] {
-            m_checker->versionsToTrash(f, keep, [this, kept](const LibraryChecker::Outcome& o) {
-                told(o, o.done == 0 ? q("Nothing was moved.") : QStringLiteral("“%1” is kept, the other %2 in the Trash.").arg(nameOf(kept), o.done == 1 ? q("one is") : q("ones are")), q("Move to Trash"), [this, o] { undoTrash(o); });
+    if (bare.linked > 0) stays += QLatin1Char(' ') + QStringLiteral("So do %1 under a second name: moving them would free nothing.").arg(core::fmt::countOf(bare.linked, q("file that is the same as one that stays,"), q("files that are the same as some that stay,")));
+    auto* d = new ListDialog(ListDialog::Trash, title(bare), button(bare), QStringLiteral("%1 This is everything that will be moved to the Trash of %2. Undo puts it back.").arg(stays, m_checker->server()), lines(bare), sum(bare), m_s, this);
+    const QString nothing = q("All of it is only in the copy that goes. The box above the buttons adds it.");
+    QCheckBox* more = nullptr;
+    if (bare.left > 0) {
+        int copies = 0;
+        for (const LibraryChecker::Copies& c : l) copies += int(c.away.size());
+        more = d->addBox(copies == 1 ? q("Also Move What Is Only in This Copy") : q("Also Move What Is Only in These Copies"), false, q("These episodes are in none of the copies that stay. Once they are moved, only the Trash has them."));
+        connect(more, &QCheckBox::toggled, d, [d, lines, title, button, sum, bare, also, nothing](bool on) {
+            const Removal& r = on ? also : bare;
+            d->setLines(lines(r), title(r), button(r), sum(r), r.go.isEmpty() ? nothing : QString());
+        });
+        if (bare.go.isEmpty()) d->setLines({}, title(bare), button(bare), sum(bare), nothing);
+    }
+    connect(d, &QDialog::accepted, this, [this, more, bare, also, one, name = withYear(f), titles = l.size()] {
+        const Removal r = more && more->isChecked() ? also : bare;
+        whenConnected([this, r, one, name, titles] {
+            m_checker->copiesToTrash(r, [this, r, one, name, titles](const LibraryChecker::Outcome& o) {
+                int moved = 0;                                          // the files, also those in a folder that went as one
+                for (const core::remote::TrashItem& t : o.trashed)
+                    for (const Finding& g : r.go)
+                        if (g.path == t.originalPath) moved += qMax(1, g.count);
+                const QString of = one ? QStringLiteral("“%1”").arg(name) : QStringLiteral("%1 titles").arg(titles);
+                told(o, o.done == 0 ? q("Nothing was moved.") : QStringLiteral("%1 of %2 %3 in the Trash.").arg(files(moved), of, moved == 1 ? q("is") : q("are")), q("Move to Trash"), [this, o] { undoTrash(o); });
                 showStayed(o, q("Some Stayed Where They Are"), q("Nothing happened to these."));
             });
         });
@@ -681,9 +756,15 @@ void LibraryCheckPage::undoSubtitles(const LibraryChecker::Outcome& o)
 // ---------------------------------------------------------------------------------------------------------------
 // Ignored
 
-void LibraryCheckPage::ignore(const Findings& l)
+void LibraryCheckPage::ignore(const Findings& rows)
 {
-    if (l.isEmpty() || m_checker->isBusy()) return;
+    if (rows.isEmpty() || m_checker->isBusy()) return;
+    Findings l = rows;
+    if (m_place == List && m_list == int(Kind::Twice)) {                 // the titles of these copies
+        l.clear();
+        for (const LibraryChecker::Copies& c : copiesOf(rows)) l << c.of;
+        if (l.isEmpty()) return;
+    }
     QStringList ids;
     for (const Finding& f : l) ids << f.id;
     const bool film = m_place == Compare;
@@ -692,7 +773,7 @@ void LibraryCheckPage::ignore(const Findings& l)
         m_undo = {};
         m_checker->stopIgnoring(ids);
     });
-    tell(film ? QStringLiteral("Both files of %1 are kept.").arg(l.first().name) : l.size() == 1 ? QStringLiteral("%1 is ignored.").arg(l.first().name) : QStringLiteral("%1 entries are ignored.").arg(core::fmt::count(l.size())), q("ok"), q("Undo"), [this] { undo(); });
+    tell(film ? QStringLiteral("%1 %2 of %3 are kept.").arg(l.first().versions.size() > 2 ? q("All") : q("Both"), isShow(l.first()) ? q("copies") : q("files"), l.first().name) : l.size() == 1 ? QStringLiteral("%1 is ignored.").arg(l.first().name) : QStringLiteral("%1 entries are ignored.").arg(core::fmt::count(l.size())), q("ok"), q("Undo"), [this] { undo(); });
 }
 
 void LibraryCheckPage::stopIgnoring(const Findings& l)

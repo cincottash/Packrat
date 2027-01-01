@@ -22,6 +22,7 @@
 #include "ServerDialog.h"
 #include "SshConnection.h"
 #include "WrapRow.h"
+#include "core/Duplicates.h"
 #include "core/Format.h"
 
 #include <QAction>
@@ -41,6 +42,7 @@
 #include <QPalette>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QSet>
 #include <QShowEvent>
@@ -58,6 +60,13 @@ using namespace core::check;
 using namespace librarycheck;
 
 namespace {
+// “Season 5” or “1 episode”: one thing stays, several stay.
+bool isOne(const QString& left)
+{
+    static const QRegularExpression one(QStringLiteral("^(Season \\d+|1 episode)$"));
+    return one.match(left).hasMatch();
+}
+
 
 QString q(const char* s) { return QString::fromUtf8(s); }
 
@@ -141,7 +150,7 @@ QString fineText(Kind k)
     case Kind::Names: return q("Every name says which film or episode it is.");
     case Kind::Facts: return q("Everything has its picture and its text.");
     case Kind::Episodes: return q("No season has a gap.");
-    case Kind::Twice: return q("Every film is here once.");
+    case Kind::Twice: return q("Every film and show is here once.");
     case Kind::LeftOver: return q("Nothing was left behind.");
     case Kind::Subtitles: return q("Everything has the subtitles that were looked for.");
     case Kind::Heavy: return q("Most devices can play everything as it is.");
@@ -329,7 +338,8 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
     connect(m_stop, &QPushButton::clicked, m_checker, &LibraryChecker::stop);
     connect(m_files, &QPushButton::clicked, this, [this] {
         const Findings l = chosen();
-        if (!l.isEmpty()) emit fileWanted(m_checker->server(), l.first().path);
+        if (m_list == int(Kind::Twice)) openCompare(l.isEmpty() ? QString() : l.first().id);
+        else if (!l.isEmpty()) emit fileWanted(m_checker->server(), l.first().path);
     });
     connect(m_second, &QPushButton::clicked, this, [this] {
         if (m_place == Compare) {
@@ -666,7 +676,7 @@ void LibraryCheckPage::showCard(int list)
     c.show->setEnabled(!l.isEmpty());
     c.show->setToolTip(l.isEmpty() ? why : QString());
     if (c.main) {
-        const QString no = !l.isEmpty() && k != Kind::Twice && k != Kind::Episodes ? whyNot() : why;     // (two files can be compared everywhere)
+        const QString no = !l.isEmpty() && k != Kind::Twice && k != Kind::Episodes ? whyNot() : why;     // (copies can be compared everywhere)
         c.main->setEnabled(no.isEmpty());
         c.main->setToolTip(no);
     }
@@ -807,13 +817,14 @@ void LibraryCheckPage::openList(int list)
         connect(one, &FindingsList::deleteWanted, this, [this, one] {
             if (m_list == kIgnored) stopIgnoring(one->selected());
             else if (Kind(m_list) == Kind::LeftOver && whyNot().isEmpty()) trash(one->selected());
+            else if (Kind(m_list) == Kind::Twice && whyNot().isEmpty()) copiesAway(copiesOf(one->selected()));
         });
         connect(one->table()->selectionModel(), &QItemSelectionModel::selectionChanged, this, &LibraryCheckPage::showBottom);
         m_lists.insert(list, one);
         m_listStack->addWidget(one);
     }
     m_listStack->setCurrentWidget(m_lists.value(list));
-    static const QHash<int, QString> titles{{int(Kind::Facts), q("Titles")}, {int(Kind::Episodes), q("Seasons")}, {int(Kind::Twice), q("Films")}, {int(Kind::Subtitles), q("Titles")}, {kIgnored, q("Ignored")}};
+    static const QHash<int, QString> titles{{int(Kind::Facts), q("Titles")}, {int(Kind::Episodes), q("Seasons")}, {int(Kind::Twice), q("Films and Shows")}, {int(Kind::Subtitles), q("Titles")}, {kIgnored, q("Ignored")}};
     m_listBoard->grid()->setTitle(q("list"), titles.value(list, q("Files")));
     fillList();
     m_lists.value(list)->table()->clearSelection();                      // only ticks last: a row marked long ago isn't meant any more
@@ -827,7 +838,7 @@ void LibraryCheckPage::openCompare(QString id)
     m_fromCards = m_place != List;
     m_place = Compare;
     m_compare->setFilms(m_checker->found(Kind::Twice));
-    if (!id.isEmpty()) m_compare->choose(id);
+    if (!id.isEmpty()) m_compare->choose(id.section(QLatin1Char('\n'), 0, 0));        // (a row of the list is one of its copies)
     else m_compare->choose(m_compare->film() ? m_compare->film()->id : QString());
     showPlace();
 }
@@ -844,6 +855,12 @@ void LibraryCheckPage::fillList()
     } else {
         rows = m_checker->found(Kind(m_list));
         for (Finding& f : rows) {
+            if (f.kind == Kind::Twice) {
+                QStringList paths;
+                for (const Version& v : std::as_const(f.versions)) paths += v.paths;
+                if (std::any_of(paths.cbegin(), paths.cend(), [this](const QString& p) { return m_converts->isTaken(p); })) f.cannot = m_converts->whyHeld(paths);
+                continue;
+            }
             if (f.path.isEmpty() || !m_converts->isTaken(f.path)) continue;
             f.cannot = m_converts->whyHeld({f.path});
             f.what = m_taken.contains(QLatin1Char('+') + f.path) ? q("Is Being Converted") : m_taken.contains(QLatin1Char('=') + f.path) ? q("Waits to Be Exchanged") : q("Waits to Be Converted");
@@ -914,14 +931,14 @@ void LibraryCheckPage::showAll()
     m_stack->setVisible(!nothing);
     if (nothing) {
         Notice::Server s;
-        s.what = q("Finds what needs attention in the media folders of a server: names Jellyfin can't match, gaps in a season, the same film twice, left-over files and more. A check only reads.");
+        s.what = q("Finds what needs attention in the media folders of a server: names Jellyfin can't match, gaps in a season, films and shows that are there twice, left-over files and more. A check only reads.");
         s.add = [this] { emit serversWanted(); };
         s.guide = [this] { emit guideWanted(q("library-check")); };
         m_notice->sayServer(s);
     }
     for (auto it = m_card.cbegin(); it != m_card.cend(); ++it) showCard(it.key());
     m_compare->setLocked(ReadOnly::why(m_checker->server()));
-    for (FindingsList* l : std::as_const(m_lists)) l->model()->setWhyOff(l->list() == int(Kind::Names) || l->list() == int(Kind::LeftOver) ? ReadOnly::why(m_checker->server()) : QString());
+    for (FindingsList* l : std::as_const(m_lists)) l->model()->setWhyOff(l->list() == int(Kind::Names) || l->list() == int(Kind::LeftOver) || l->list() == int(Kind::Twice) ? ReadOnly::why(m_checker->server()) : QString());
     showTop();
     showBanner();
     showBottom();
@@ -1058,9 +1075,33 @@ void LibraryCheckPage::showBottom()
                 button(m_main, n > 0 ? QStringLiteral("Look Up %1 Again…").arg(count) : q("Look Up Again…"), no, q("Asks Jellyfin what they are, and shows it first."));
                 break;
             }
-            case Kind::Twice:
-                button(m_main, q("Compare…"), all == 0 ? none : QString(), q("Shows the files of a film beside each other."));
+            case Kind::Twice: {
+                const QList<LibraryChecker::Copies> these = copiesOf(l);
+                qint64 go = 0;
+                int stay = 0;
+                QString only, whole, cannot;
+                for (const LibraryChecker::Copies& c : these) {
+                    if (c.away.size() >= c.of.versions.size()) whole = withYear(c.of);
+                    if (!c.of.cannot.isEmpty()) cannot = c.of.cannot;
+                    for (const int i : c.away) {
+                        const Going g = goingOf(c.of, i, c.away);
+                        go += g.size;
+                        for (const Episode& e : g.only) stay += e.last - e.first + 1;
+                        if (!g.only.isEmpty()) only = only.isEmpty() && these.size() == 1 && c.away.size() == 1 ? leftText(c.of, i, c.away) : QStringLiteral("-");
+                    }
+                }
+                if (!whole.isEmpty()) {
+                    text += q(". One copy of each title stays");
+                } else if (n > 0) {
+                    text += go > 0 ? QStringLiteral(", %1 would go").arg(core::fmt::size(go)) : q(", nothing would go");
+                    if (stay > 0) text += only != QLatin1String("-") ? (isOne(only) ? QStringLiteral(", %1 stays") : QStringLiteral(", %1 stay")).arg(only) : QStringLiteral(", %1").arg(core::fmt::countOf(stay, q("episode stays"), q("episodes stay")));
+                }
+                button(m_files, q("Compare…"), all == 0 ? none : these.size() > 1 ? q("Choose the copies of one title.") : QString(), q("Shows the copies of a title beside each other."));
+                button(m_second, q("Ignore"), none.isEmpty() && busy ? locked : none, these.size() == 1 ? q("All copies of it stay, and the title isn't listed any more. Ignored has it.") : q("All of their copies stay, and the titles aren't listed any more. Ignored has them."));
+                button(m_main, q("Move to Trash…"), !change.isEmpty() ? change : !whole.isEmpty() ? QStringLiteral("One copy of each title stays. Take one copy of “%1” out of the choice.").arg(whole) : cannot,
+                       q("Shows every file first. What is only in the copy that goes stays where it is. It can all be put back from the Trash."));
                 break;
+            }
             case Kind::LeftOver:
                 button(m_main, n > 0 ? QStringLiteral("Move %1 to Trash…").arg(count) : q("Move to Trash…"), change, q("Shows every one of them first. They can be put back from the Trash."));
                 break;
@@ -1086,11 +1127,21 @@ void LibraryCheckPage::showBottom()
     } else {
         const Finding* f = m_compare->film();
         const QString name = f ? versionNames(f->versions).value(m_compare->keep()) : QString();
-        const QString none = f ? QString() : q("No film is here twice.");
-        button(m_second, f && f->versions.size() > 2 ? q("Keep All") : q("Keep Both"), !none.isEmpty() ? none : busy ? locked : QString(), q("Nothing is moved, and this film isn't listed here any more. Ignored has it."));
+        const QString none = f ? QString() : q("Nothing is here twice.");
+        button(m_second, f && f->versions.size() > 2 ? q("Keep All") : q("Keep Both"), !none.isEmpty() ? none : busy ? locked : QString(), q("Nothing is moved, and this title isn't listed here any more. Ignored has it."));
         const QString one = f && !f->why.isEmpty() && f->size == 0 ? f->why : QString();
         button(m_main, name.isEmpty() ? q("Keep the Chosen One…") : QStringLiteral("Keep %1…").arg(name), !none.isEmpty() ? none : !locked.isEmpty() ? locked : one, q("Shows first what goes to the Trash."));
         text = f && f->versions.size() > 2 ? q("The other ones can be put back from the Trash.") : q("The other one can be put back from the Trash.");
+        if (f && isShow(*f)) {
+            const QSet<int> away = others(*f, m_compare->keep());
+            if (away.size() == 1) {
+                const QString goes = goingText(*f, *away.cbegin(), away), stays = leftText(*f, *away.cbegin(), away);
+                text = goes.isEmpty() ? q("Nothing of the other copy is in this one, so all of it stays.") : goes == QLatin1String("Everything") ? q("The other copy goes to the Trash, and can be put back from there.") :
+                                                                                                            QStringLiteral("To the Trash: %1. Only in that copy, so it stays: %2.").arg(goes, stays);
+            } else {
+                text = q("What is only in one of the other copies stays. The rest can be put back from the Trash.");
+            }
+        }
         if (!ReadOnly::why(m_checker->server()).isEmpty()) text = ReadOnly::why(m_checker->server());
     }
     if (busy) {
@@ -1426,6 +1477,9 @@ void LibraryCheckPage::showSampleForScreenshot(const QString& place)
     m_checker->show(librarychecksample::report(), librarychecksample::ignored());
     if (place.isEmpty()) openCards();
     if (place == QLatin1String("compare")) openCompare();
+    if (place == QLatin1String("compareshow"))
+        for (const Finding& f : m_checker->found(Kind::Twice))
+            if (isShow(f)) return openCompare(f.id);
     for (const Kind k : kinds())
         if (core::check::key(k) == place) openList(int(k));
     if (place == QLatin1String("ignored")) openList(kIgnored);
