@@ -94,6 +94,12 @@ public:
     QString doing() const { return m_doing; }                          // "Reading the files of Media Server…"
     double share() const { return m_share; }                           // 0 to 1; -1: not known
 
+    // Storage Cleanup moved these to the Trash, or put them back: the findings as they are now, or as they
+    // were, and Jellyfin reads its folders again.
+    void wentAway(const QStringList& paths);
+    void cameBack(const QList<core::check::Finding>& before);   // empty: there was a new check meanwhile, its findings stay
+    QString held(const QStringList& paths) const { return whyNot(paths); }   // why these mustn't be moved now; empty: they may
+
     // What was confirmed
     void toTrash(const QList<core::check::Finding>& l, Then then);
     void versionsToTrash(const core::check::Finding& film, int keep, Then then);

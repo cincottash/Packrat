@@ -10,6 +10,7 @@
 #include <QList>
 
 #include <QByteArray>
+#include <QHash>
 #include <QString>
 #include <QStringList>
 
@@ -188,7 +189,8 @@ struct Settings {
     QString spaceServer;                 // by name; empty: the Files page's
     QStringList spacePlaces;             // what is scanned on each server: "server<tab>folder, or * for all drives<tab>its name"
     bool spaceConnects = false;          // the page connects by itself when it's opened (after the first time); it never scans by itself
-    int spaceTab = 0;                    // Tree View, File View
+    int spaceTab = 0;                    // Tree View, File View, Storage Cleanup
+    QString roomDrive;                   // Storage Cleanup's: "server<tab>where it is mounted"; empty: the fullest one
     QString backupServer;                // Server Config Backup: by name; empty: the Files page's
     bool backupConnects = false;         // the page connects by itself when it's opened (after the first time)
     QString backupFolder;                // on this PC; empty: none chosen yet
@@ -198,6 +200,16 @@ struct Settings {
     QString backupTell = QStringLiteral("failed");    // "failed", "always", "never"
     QStringList backupParts{QStringLiteral("docker"), QStringLiteral("npm"), QStringLiteral("more"), QStringLiteral("packrat")};   // Jellyfin writes on the server for it: only when ticked
     QStringList backupExtra;             // files that were added: "server<tab>path"
+    QString schedulerServer;             // Task Scheduler: by name; empty: the Files page's
+    QString schedulerShow = QStringLiteral("mine");   // "mine", "packrat", "failed", "all"
+    QStringList schedulerKnown;          // servers it was connected to once: it looks there by itself
+    struct Watched {                     // what is kept here about a server's job; the job itself is on the server
+        QString tell = QStringLiteral("fail");       // "fail", "always", "never"
+        qint64 told = 0, seen = 0;       // the run that was told last, and the one that was looked at (seconds since 1970)
+        bool asked = false;              // a line that isn't Packrat's: it was asked once before it was changed
+        bool operator==(const Watched&) const = default;
+    };
+    QHash<QString, Watched> schedulerJobs;            // by "server<tab>id"
 
     // Torrents: qBittorrent's Web UI (its password in the credential store) or the built-in engine (libtorrent)
     QString torrentEngine = QStringLiteral("qbittorrent");   // qbittorrent, builtin

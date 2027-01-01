@@ -41,7 +41,10 @@ struct Choice {
 };
 QString fieldsOf(const Choice& c);
 Choice choiceOf(const QString& fields);
+// Every time from `from` up to (not at) `to`, in seconds since 1970; `most` of them at most.
+QList<qint64> between(const When& w, qint64 from, qint64 to, const QTimeZone& zone, int most = 5000);
 QString clock(int hour, int minute);      // "4:00 AM", as this system writes it
+bool dayFirst();                          // "27 December", as this system writes it
 QString dayAndTime(const QDateTime& t);   // "Sunday, December 27 at 4:00 AM", in t's own time zone
 QString took(qint64 seconds);             // "6 seconds", "2 min 5 s"
 
@@ -49,6 +52,9 @@ QString took(qint64 seconds);             // "6 seconds", "2 min 5 s"
 
 QByteArray commentFor(const QString& id, const QString& name, const QString& line);   // "# Packrat 1a2b3c4d Free Up Space: docker image prune -f"
 QByteArray callFor(const QString& id, const QString& when);                           // 0 4 * * 0 /bin/sh "$HOME/.local/share/packrat/run" 1a2b3c4d
+
+QList<QByteArray> linesOf(const QByteArray& table);   // each with its "\n"; the last one may have none
+QString ownerOf(const QByteArray& line);  // the id in a line of Packrat's, the comment or the call; empty: it isn't one
 
 struct Entry {
     QString id;
@@ -83,7 +89,7 @@ QTimeZone zoneOf(const Look& l);
 
 struct Write {
     QByteArray before, after;             // the table: as it was read, as it should be
-    QString id;
+    QString id;                           // empty: only the table is written, no command's file changes
     QString line;                         // the command; empty: its file goes
     bool forget = false;                  // its runs go too
 };
@@ -92,6 +98,12 @@ constexpr int kNoFolder = 73, kNoTable = 74, kChanged = 75, kRefused = 76;   // 
 QString writeProblem(int exitCode, const QByteArray& err);                   // as a sentence; empty: it worked
 // These bytes as a word for printf, whatever they are ("printf 'a\012'").
 QString printBytes(const QByteArray& bytes);
+
+// Shell functions for the process whose number stands in ".now". After a restart of the server, or a kill -9, that file is
+// still there, and the number may be any other program's: `ours PID ID` is true only when its command line names that run.
+// kRunsLine is what the command line of a run has that wasn't started by the script "run" (CronJobs.h, startLineCommand).
+inline constexpr char kRunsLine[] = "packrat/line";
+QString oursFunction();
 
 // The last runs of these commands, the newest first.
 QString runsCommand(const QStringList& ids);

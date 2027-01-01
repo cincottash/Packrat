@@ -272,6 +272,38 @@ QDateTime next(const When& w, const QDateTime& after, const QTimeZone& zone)
     return {};
 }
 
+QList<qint64> between(const When& w, qint64 from, qint64 to, const QTimeZone& zone, int most)
+{
+    QList<qint64> l;
+    if (!w.isValid() || !zone.isValid() || to <= from) return l;
+    const auto offset = [&zone](qint64 t) { return zone.offsetFromUtc(QDateTime::fromSecsSinceEpoch(t, QTimeZone::UTC)); };
+    const int before = offset(from - 86400);
+    const bool steady = offset(to + 86400) == before;               // (the clocks don't change: no need to ask for every minute)
+    const QList<int> minutes = numbers(w.minutes), hours = numbers(w.hours);
+    const QDate end = QDateTime::fromSecsSinceEpoch(to, zone).date();
+    for (QDate day = QDateTime::fromSecsSinceEpoch(from, zone).date(); day <= end && l.size() < most; day = day.addDays(1)) {
+        if (!dayMatches(w, day)) continue;
+        const qint64 midnight = QDateTime(day, QTime(0, 0), QTimeZone::UTC).toSecsSinceEpoch();
+        for (const int h : hours)
+            for (const int m : minutes) {
+                const qint64 wall = midnight + h * 3600 + m * 60;
+                QList<qint64> at{wall - before};
+                if (!steady) {
+                    at = moments(QDateTime::fromSecsSinceEpoch(wall, QTimeZone::UTC), zone);
+                    if (at.isEmpty() && !w.byTheClock) at << changeNear(wall, zone);
+                    if (at.size() > 1 && !w.byTheClock) at.removeLast();
+                }
+                for (const qint64 t : std::as_const(at))
+                    if (t >= from && t < to) l << t;
+            }
+    }
+    std::sort(l.begin(), l.end());
+    l.erase(std::unique(l.begin(), l.end()), l.end());
+    return l.size() > most ? l.mid(0, most) : l;
+}
+
+bool dayFirst() { return isDayFirst(); }
+
 QString fieldsOf(const Choice& c)
 {
     if (c.every == QLatin1String("hour")) return QStringLiteral("%1 * * * *").arg(c.minute);
@@ -342,19 +374,6 @@ QString idOfCall(const QByteArray& line)
     return m.hasMatch() ? m.captured(1) : QString();
 }
 
-// The lines with their "\n"; the last one may have none.
-QList<QByteArray> linesOf(const QByteArray& table)
-{
-    QList<QByteArray> l;
-    for (qsizetype i = 0; i < table.size();) {
-        const qsizetype n = table.indexOf('\n', i);
-        const qsizetype end = n < 0 ? table.size() : n + 1;
-        l << table.mid(i, end - i);
-        i = end;
-    }
-    return l;
-}
-
 QByteArray bare(const QByteArray& line) { return line.endsWith('\n') ? line.chopped(1) : line; }
 QString idOf(const QByteArray& line)
 {
@@ -370,6 +389,20 @@ bool changesLinesBelow(const QByteArray& line)
 }
 
 }  // namespace
+
+QList<QByteArray> linesOf(const QByteArray& table)
+{
+    QList<QByteArray> l;
+    for (qsizetype i = 0; i < table.size();) {
+        const qsizetype n = table.indexOf('\n', i);
+        const qsizetype end = n < 0 ? table.size() : n + 1;
+        l << table.mid(i, end - i);
+        i = end;
+    }
+    return l;
+}
+
+QString ownerOf(const QByteArray& line) { return idOf(line); }
 
 QByteArray commentFor(const QString& id, const QString& name, const QString& line)
 {
@@ -493,6 +526,10 @@ QByteArray runner()
                "o=$d/results/$id\n"
                "[ -r \"$d/commands/$id\" ] || { echo \"Packrat: the command $id isn't there any more.\" >&2; exit 66; }\n"
                "mkdir -p \"$o\" || exit 73\n"
+               // What the first lines of its file say (CronJobs.h); a saved command's file has none of them.
+               "h=$(sed -n '/^# Packrat: /!q;p' \"$d/commands/$id\")\n"
+               "w=$(printf '%s\\n' \"$h\" | sed -n 's/^# Packrat: once on \\([0-9-]*\\)$/\\1/p')\n"
+               "a=; case $h in *'# Packrat: starts afterwards'*) a=1;; esac\n"
                "left() {\n"
                "    n=$(date +%s)\n"
                "    l=$(ls \"$o\" | sort -n | tail -n 1)\n"
@@ -502,13 +539,27 @@ QByteArray runner()
                "}\n"
                "if command -v flock >/dev/null 2>&1; then\n"
                "    exec 9>\"$o/.lock\"\n"
-               "    flock -n 9 || left\n"
+               "    if ! flock -n 9; then\n"
+               "        [ -n \"$a\" ] || left\n"
+               "        exec 8>\"$o/.wait\"\n"                       // (one may wait for it to end, not a whole line of them)
+               "        flock -n 8 || left\n"
+               "        flock 9\n"
+               "        exec 8>&-\n"
+               "    fi\n"
                "else\n"
                "    if ! mkdir \"$o/.locked\" 2>/dev/null; then\n"
                "        p=$(cat \"$o/.locked/pid\" 2>/dev/null)\n"
                "        [ -n \"$p\" ] && kill -0 \"$p\" 2>/dev/null && left\n"
                "    fi\n"
                "    echo $$ > \"$o/.locked/pid\"\n"
+               "fi\n"
+               // One for a single day: its line comes again next year. Started by hand ("now") it doesn't count.
+               "if [ -n \"$w\" ] && [ \"$2\" != now ]; then\n"
+               "    if [ \"${w%%-*}\" != \"$(date +%Y)\" ] || [ \"$(cat \"$o/.once\" 2>/dev/null)\" = \"$w\" ]; then\n"
+               "        [ -d \"$o/.locked\" ] && { rm -f \"$o/.locked/pid\"; rmdir \"$o/.locked\"; }\n"
+               "        exit 0\n"
+               "    fi\n"
+               "    echo \"$w\" > \"$o/.once\"\n"
                "fi\n"
                "if [ -r \"$o/.now\" ]; then\n"
                "    read -r n p < \"$o/.now\"\n"
@@ -517,7 +568,9 @@ QByteArray runner()
                "b=$(date +%s)\n"
                "echo \"$b $$\" > \"$o/.now\"\n")
            + kShell
-           + "SHELL=$s; PATH=" + kPath + "; USER=$(id -un); LOGNAME=$USER; export SHELL PATH USER LOGNAME\n"
+           // ("set -e" means something else to fish.)
+           + "case ${s##*/} in fish) [ \"$(sed '/^# Packrat: /d' \"$d/commands/$id\" | sed q)\" = 'set -e' ] && s=/bin/sh;; esac\n"
+             "SHELL=$s; PATH=" + kPath + "; USER=$(id -un); LOGNAME=$USER; export SHELL PATH USER LOGNAME\n"
              "if [ -z \"$LANG\" ]; then\n"
              "    for f in /etc/default/locale /etc/locale.conf; do [ -r \"$f\" ] && LANG=$(sed -n 's/^LANG=\"\\{0,1\\}\\([A-Za-z0-9_.@-]*\\).*/\\1/p' \"$f\"); done\n"
              "    [ -n \"$LANG\" ] && export LANG\n"
@@ -631,7 +684,9 @@ QString writeCommand(const Write& w)
         "    ls \"$d/crontab-before\" | sort -r | sed 1,5d | while read -r f; do case $f in [0-9]*-[0-9]*) rm -f \"$d/crontab-before/$f\";; esac; done\n"
         "fi\n");
     // (The script and the command first when a line is added: cron may read the table at once.)
-    if (!w.line.isEmpty()) {
+    if (w.id.isEmpty()) {
+        s += QStringLiteral("crontab \"$w/after\" >&2 </dev/null || exit 76\n");
+    } else if (!w.line.isEmpty()) {
         s += QStringLiteral("chmod 700 \"$w/run\"; mv -f \"$w/run\" \"$d/run\" || exit 73\n"
                             "[ -e %1 ] || cp \"$w/line\" %1 || exit 73\n"
                             "crontab \"$w/after\" >&2 </dev/null || exit 76\n"
@@ -639,7 +694,7 @@ QString writeCommand(const Write& w)
     } else {
         s += QStringLiteral("crontab \"$w/after\" >&2 </dev/null || exit 76\n"
                             "rm -f %1\n").arg(file);
-        if (w.forget) s += QStringLiteral("o=$d/results/%1; [ ! -d \"$o\" ] || { rm -f \"$o\"/[0-9]* \"$o/.lock\" \"$o/.now\" \"$o/.code\" \"$o/.text\" \"$o/.new\"; rmdir \"$o\" 2>/dev/null; }\n").arg(w.id);
+        if (w.forget) s += QStringLiteral("o=$d/results/%1; [ ! -d \"$o\" ] || { rm -f \"$o\"/[0-9]* \"$o/.lock\" \"$o/.wait\" \"$o/.once\" \"$o/.now\" \"$o/.code\" \"$o/.text\" \"$o/.new\"; rmdir \"$o\" 2>/dev/null; }\n").arg(w.id);
     }
     return script(s + QStringLiteral("exit 0\n"));
 }
@@ -657,14 +712,25 @@ QString writeProblem(int exitCode, const QByteArray& err)
     }
 }
 
+QString oursFunction()
+{
+    // (the script itself, also when cron's own shell stands before it: there its name still has the quotes of the table)
+    return QStringLiteral("ours() {\n"
+                          "    case $1 in ''|0*|1|*[!0-9]*) return 1;; esac\n"
+                          "    if [ -r /proc/$$/cmdline ]; then c=$({ tr '\\0' ' ' < \"/proc/$1/cmdline\"; } 2>/dev/null)\n"
+                          "    else c=$(ps -ww -o args= -p \"$1\" 2>/dev/null); fi\n"
+                          "    case \"$c \" in *\"packrat/run $2 \"*|*\"packrat/run\\\" $2 \"*|*\"") + QLatin1String(kRunsLine) + QStringLiteral(" $2 \"*) return 0;; esac\n"
+                          "    return 1\n"
+                          "}\n");
+}
+
 QString runsCommand(const QStringList& ids)
 {
-    return script(QStringLiteral(
-                      "LC_ALL=C; export LC_ALL\n"
+    return script(QStringLiteral("LC_ALL=C; export LC_ALL\n") + oursFunction() + QStringLiteral(
                       "for i in %1; do\n"
                       "    o=$HOME/.local/share/packrat/results/$i\n"
                       "    [ -d \"$o\" ] || continue\n"
-                      "    if [ -r \"$o/.now\" ]; then read -r s p < \"$o/.now\"; if kill -0 \"$p\" 2>/dev/null; then a=1; else a=0; fi; printf 'NOW\\t%s\\t%s\\t%s\\n' \"$i\" \"$s\" \"$a\"; fi\n"
+                      "    if [ -r \"$o/.now\" ]; then read -r s p < \"$o/.now\"; if ours \"$p\" \"$i\"; then a=1; else a=0; fi; printf 'NOW\\t%s\\t%s\\t%s\\n' \"$i\" \"$s\" \"$a\"; fi\n"
                       "    ls \"$o\" | sort -rn | sed 10q | while read -r f; do\n"
                       "        n=$(wc -c < \"$o/$f\") || continue\n"
                       "        printf 'RUN\\t%s\\t%s\\t%s\\n' \"$i\" \"$f\" $((n)); cat \"$o/$f\"; printf '\\n'\n"
@@ -710,7 +776,7 @@ Result resultOf(const Run& r)
     const QString warn = QStringLiteral("warn"), ok = QStringLiteral("ok");
     if (r.now) return {QStringLiteral("accent"), QStringLiteral("Runs now")};
     if (r.left) return {warn, QStringLiteral("Left out: the last one still ran")};
-    if (r.cut) return {warn, QStringLiteral("Cut off when the server stopped")};
+    if (r.cut) return {warn, QStringLiteral("Cut off before its end")};
     const QString& o = r.output;
     const auto has = [&o](const char* s) { return o.contains(QLatin1String(s), Qt::CaseInsensitive); };
     if (r.code == 0) {
@@ -731,6 +797,11 @@ Result resultOf(const Run& r)
         return {ok, QStringLiteral("Done")};
     }
     if (has("Cannot connect to the Docker daemon") || has("failed to connect to the docker API")) return {warn, QStringLiteral("Docker didn't run")};
+    static const QRegularExpression differ(QStringLiteral("WARNING: (\\d+) computed checksums? did NOT match")), gone(QStringLiteral("WARNING: (\\d+) listed files? could not be read"));
+    if (const auto m = differ.match(o); m.hasMatch()) return {warn, m.captured(1) == QLatin1String("1") ? QStringLiteral("1 file differs") : m.captured(1) + QStringLiteral(" files differ")};
+    if (const auto m = gone.match(o); m.hasMatch()) return {warn, m.captured(1) == QLatin1String("1") ? QStringLiteral("1 file is missing") : m.captured(1) + QStringLiteral(" files are missing")};
+    if (has("test result: FAILED")) return {warn, QStringLiteral("The drive is failing")};
+    if (has("is not a mountpoint")) return {warn, QStringLiteral("The drive isn't connected")};
     if (has("sudo: a password is required") || has("sudo: a terminal is required")) return {warn, QStringLiteral("sudo wanted a password")};
     if (has("[Y/n]") || has("[y/N]")) return {warn, QStringLiteral("It asked a question, and nobody was there")};
     if (r.code == 127) return {warn, QStringLiteral("The command wasn't found")};

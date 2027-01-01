@@ -28,7 +28,7 @@ box, or the Go menu.
 
 - **Hide** / **Show** folds a card.
 - Drag a card by its top, where the pointer turns into a hand, to another place or into the other column.
-- On the Overview, VPN, Media Inspection and Storage Analyzer pages the cards are on a grid: they can also be made larger or
+- On the Overview, VPN, Media Inspection, Storage Analyzer and Task Scheduler pages the cards are on a grid: they can also be made larger or
   smaller at their lower right corner, and **Customize** chooses which ones there are.
 - The padlock locks one card in place; **Lock Cards** in the header (or the View menu) keeps them all in place; turned
   off, each card's own padlock counts again.

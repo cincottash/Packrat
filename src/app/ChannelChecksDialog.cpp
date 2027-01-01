@@ -1,6 +1,7 @@
 #include "ChannelChecksDialog.h"
 
 #include "FileIcons.h"
+#include "ScrollArea.h"
 #include "Settings.h"
 #include "SyncFoldersCard.h"
 #include "Themes.h"
@@ -95,7 +96,7 @@ ChannelChecksDialog::ChannelChecksDialog(const QList<core::Channel>& channels, c
     auto* line = new QFrame;
     line->setObjectName(QStringLiteral("fileLine"));
     line->setFixedHeight(1);
-    auto* area = new QScrollArea;
+    auto* area = new ScrollArea;
     area->setObjectName(QStringLiteral("checksArea"));
     area->setFrameShape(QFrame::NoFrame);
     area->setWidgetResizable(true);

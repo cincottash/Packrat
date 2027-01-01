@@ -32,6 +32,7 @@ Packrat says so.
 | [On the Way to Jellyfin](on-the-way.md#what-is-kept): the files, how far each is, and the switches of the four steps | `way.json` |
 | [Health and Alerts](health.md#what-is-kept): the history (at most 500 lines), the open alerts, what the drives said last | `alerts.json` |
 | The last Media Inspection, and what is ignored | `library_check.json` |
+| [Storage Cleanup](storage-cleanup.md): what it moved to a server's Trash (path, size, day), until that is put back or deleted | `room.json` |
 | [Automatic Downloads](automatic-downloads.md): the feeds and their entries, the rules, what came | `auto_downloads.json` |
 | yt-dlp, ffmpeg, Deno | `tools\` |
 | The built-in torrent engine's torrents | `torrents\` |
@@ -44,16 +45,17 @@ a `manifest.json`.
 
 ## On your server
 
-For a command put [on a schedule](server.md#commands-on-a-schedule), under your own user:
+For a command put [on a schedule](server.md#commands-on-a-schedule) and for every job added in [Task Scheduler](scheduler.md), under your own user:
 
 | What | Where |
 |---|---|
-| Two lines for each command: a comment that starts with `# Packrat`, and the line itself | your crontab |
+| Two lines for each command or job: a comment that starts with `# Packrat`, and the line itself | your crontab |
 | The command, and the small script that runs it | `~/.local/share/packrat/commands`, `~/.local/share/packrat/run` |
 | The last ten runs of each command: when, how it ended, the last 16 kB it said | `~/.local/share/packrat/results` |
 | The last five crontabs as they were before a change | `~/.local/share/packrat/crontab-before` |
 
-Without any command on a schedule the folder can be deleted.
+Without any command on a schedule and any job the folder can be deleted. The jobs themselves are only on the server: on this PC Packrat
+keeps in `settings.json` when to tell you about each, and which of its runs you have seen.
 
 While and after [Convert…](library-check.md#converting-a-film) in Media Inspection is used,
 `~/.cache/packrat/convert` (`$XDG_CACHE_HOME` if it's set) has what is being converted, how far it is and how it ended. What

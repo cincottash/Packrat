@@ -23,6 +23,9 @@ public:
     void setResting(bool on) { m_resting = on; }
     // After closed(): the connection broke. Otherwise the shell itself ended (exit).
     bool wasCut() const { return m_cut; }
+    // After failed() with HostKey::Changed: the fingerprint that was known, and where the other one is shown.
+    QString keyBefore() const { return m_keyBefore; }
+    core::SshRoute route() const { return m_route; }
 
 signals:
     void output(const QByteArray& data);
@@ -38,6 +41,8 @@ private:
 
     core::SshProfile m_profile;
     QString m_secret, m_folder, m_command;
+    QString m_keyBefore;                     // both are written before failed() is sent, and never again
+    core::SshRoute m_route;
     bool m_accept;
     QMutex m_mutex;
     core::SshSession* m_session = nullptr;   // while run() has one (guarded by m_mutex)

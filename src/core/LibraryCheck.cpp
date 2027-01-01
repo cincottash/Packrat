@@ -1827,13 +1827,76 @@ Ignored Ignored::fromJson(const QJsonObject& o)
     return i;
 }
 
+QString FilmFiles::title() const { return year > 0 ? QStringLiteral("%1 (%2)").arg(name).arg(year) : name; }
+
+QJsonObject FilmFiles::toJson() const
+{
+    QJsonArray f;
+    for (const File& one : files) f << QJsonArray{one.path, double(one.size), double(one.modified)};
+    QJsonObject o{{q("item"), item}, {q("name"), name}, {q("year"), year}, {q("added"), added.toUTC().toString(Qt::ISODate)}, {q("files"), f}};
+    if (items != QStringList{item}) o.insert(q("items"), list(items));
+    return o;
+}
+
+FilmFiles FilmFiles::fromJson(const QJsonObject& o)
+{
+    FilmFiles f;
+    f.item = o.value(q("item")).toString();
+    f.name = o.value(q("name")).toString();
+    f.year = o.value(q("year")).toInt();
+    f.added = QDateTime::fromString(o.value(q("added")).toString(), Qt::ISODate);
+    f.items = o.contains(q("items")) ? list(o.value(q("items"))) : QStringList{f.item};
+    for (const QJsonValue& v : o.value(q("files")).toArray()) {
+        const QJsonArray a = v.toArray();
+        f.files << File{a.at(0).toString(), qint64(a.at(1).toDouble()), qint64(a.at(2).toDouble()), 'f', {}};
+    }
+    return f;
+}
+
+QList<FilmFiles> filmFiles(const Input& in)
+{
+    QList<FilmFiles> out;
+    if (!in.hasFiles || !in.hasMedia) return out;
+    QSet<QString> wanted;
+    for (const Media& m : in.media)
+        if (m.item.type == QLatin1String("Movie"))
+            for (const Version& v : m.versions) wanted += QSet<QString>(v.paths.cbegin(), v.paths.cend());
+    QHash<QString, const File*> there;
+    for (const File& f : in.listing.files)
+        if (f.type == 'f' && f.size > 0 && wanted.contains(f.path)) there.insert(f.path, &f);
+    for (const Media& m : in.media) {
+        if (m.item.type != QLatin1String("Movie") || m.missing || m.versions.isEmpty()) continue;
+        FilmFiles f;
+        f.item = jelly::plainId(m.item.id);
+        f.name = m.item.name;
+        f.year = m.item.year;
+        f.added = m.item.added;
+        f.items << f.item;
+        bool all = !f.item.isEmpty();
+        for (const Version& v : m.versions) {
+            if (const QString id = jelly::plainId(v.item); !id.isEmpty() && !f.items.contains(id)) f.items << id;
+            all = all && !v.paths.isEmpty();
+            for (const QString& p : v.paths) {
+                const File* x = there.value(p);
+                all = all && x;
+                if (x && std::none_of(f.files.cbegin(), f.files.cend(), [&p](const File& o) { return o.path == p; })) f.files << *x;
+            }
+        }
+        if (all) out << f;
+    }
+    return out;
+}
+
 QJsonObject Report::toJson() const
 {
     QJsonArray f, d;
+    QJsonArray w;
+    for (const FilmFiles& one : whole) w << one.toJson();
     for (const Finding& one : findings) f << one.toJson();
     for (const Folder& one : folders) d << QJsonObject{{q("path"), one.path}, {q("kind"), one.kind}, {q("name"), one.name}};
     return {{q("server"), server}, {q("at"), at.toString(Qt::ISODate)}, {q("files"), files}, {q("media"), media}, {q("no_files"), noFiles}, {q("no_media"), noMedia}, {q("where"), where}, {q("notes"), list(notes)},
-            {q("films"), films}, {q("shows"), shows}, {q("file_count"), fileCount}, {q("folders"), d}, {q("findings"), f}};
+            {q("films"), films}, {q("shows"), shows}, {q("file_count"), fileCount}, {q("folders"), d}, {q("findings"), f},
+            {q("has_films"), hasFilms}, {q("whole"), w}};
 }
 Report Report::fromJson(const QJsonObject& o)
 {
@@ -1854,6 +1917,8 @@ Report Report::fromJson(const QJsonObject& o)
         r.folders << Folder{d.value(q("path")).toString(), d.value(q("kind")).toString(), d.value(q("name")).toString()};
     }
     for (const QJsonValue& v : o.value(q("findings")).toArray()) r.findings << Finding::fromJson(v.toObject());
+    r.hasFilms = o.value(q("has_films")).toBool();
+    for (const QJsonValue& v : o.value(q("whole")).toArray()) r.whole << FilmFiles::fromJson(v.toObject());
     return r;
 }
 

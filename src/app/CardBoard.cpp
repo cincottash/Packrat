@@ -1,5 +1,7 @@
 #include "CardBoard.h"
 
+#include "ScrollArea.h"
+
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QScrollArea>
@@ -22,7 +24,7 @@ CardBoard::CardBoard(Settings& s, const QString& key, QWidget* parent) : QWidget
     h->setSpacing(12);
     m_left = column(&m_leftStack);
     m_right = column(&m_rightStack);
-    m_leftArea = new QScrollArea;
+    m_leftArea = new ScrollArea;
     m_leftArea->setWidget(m_left);
     m_leftArea->setWidgetResizable(true);
     m_leftArea->setFrameShape(QFrame::NoFrame);

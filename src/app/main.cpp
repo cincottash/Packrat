@@ -15,9 +15,14 @@
 #include "HealthView.h"
 #include "OverviewPage.h"
 #include "TorrentsPage.h"
+#include "SchedulerPage.h"
 #include "ServerPage.h"
 #include "SpacePage.h"
+#include "StoragePage.h"
 #include "TransferPage.h"
+#include "RoomPage.h"
+#include "RoomParts.h"
+#include "RoomRunner.h"
 #include "Settings.h"
 #include "SettingsDialog.h"
 #include "StagingPage.h"
@@ -68,6 +73,30 @@
 #include <cstdio>
 
 namespace {
+
+// What works on files of a server now, for Storage Cleanup: torrents, and what the pages are sending or fetching. Paths of
+// qBittorrent are its own (it may run in a container), so its names count too.
+RoomRunner::Seen usesOf(TorrentsPage* torrents, const Settings& s, const QList<Page*>& pages)
+{
+    RoomRunner::Seen seen;
+    const auto last = [](const QString& path) { return path.section(QLatin1Char('/'), -1, -1, QString::SectionSkipEmpty).section(QLatin1Char('\\'), -1); };
+    if (torrents->isConnected()) {
+        const TorrentModel* m = torrents->model();
+        for (int i = 0; i < m->rowCount(); ++i) {
+            const core::QbtTorrent* t = m->at(i);
+            if (t->isDone() && t->isPaused()) continue;
+            const QString why = t->isDone() ? QStringLiteral("Still being seeded in Torrents.") : QStringLiteral("Still being downloaded in Torrents.");
+            for (const QString& name : {t->name, last(t->contentPath)})
+                if (!name.isEmpty()) seen.uses << core::room::Use{t->contentPath, name, why};
+        }
+    } else if (s.torrentEngine == QLatin1String("qbittorrent") && s.qbtUrl != Settings().qbtUrl) {   // (one on this PC has nothing there)
+        seen.blind << QStringLiteral("Packrat isn't connected to qBittorrent, so it can't see whether one of these is still being seeded.");
+    }
+    for (const Page* p : pages)
+        for (const Page::Doing& d : p->doing())
+            if (const QString name = last(d.name); !name.isEmpty()) seen.uses << core::room::Use{{}, name, QStringLiteral("%1 works on it right now.").arg(p->title())};
+    return seen;
+}
 
 // What the app can see by itself of the guide's steps (its `done` names). Empty: not done, or not known.
 // Tailscale and the kept key are looked at only while the guide is open, not at each start of the app.
@@ -293,6 +322,31 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(backup, &BackupPage::serverEditWanted, server, &ServerPage::editServer);
     backup->setInUse([server, &s](const QString& name) { return server->isConnected() && s.currentServer == name; });
     backup->setJellyfin(&jellyfin->client());
+    // Storage Cleanup, a tab of Storage Analyzer: on the Media Inspection page's server, with what was found there
+    auto* room = new RoomPage(s, checks);
+    room->runner()->setJellyfin(&jellyfin->client());
+    room->runner()->setUses([torrents, &s, pages = QList<Page*>{server, transfer, staging, torrents, youtube}](const QString&) { return usesOf(torrents, s, pages); });
+    QObject::connect(room, &RoomPage::serversWanted, server, &ServerPage::addServer);
+    QObject::connect(room, &RoomPage::serverEditWanted, server, &ServerPage::editServer);
+    QObject::connect(room, &RoomPage::pageWanted, room, [window](const QString& key) {
+        if (*window) (*window)->showPage(key);
+    });
+    QObject::connect(room, &RoomPage::fileWanted, server, [server, window](const QString& name, const QString& path) {
+        if (*window) (*window)->showPage(QStringLiteral("server"));
+        server->showFileOf(name, path);
+    });
+    auto* storage = new StoragePage(s, space, room);
+    auto* scheduler = new SchedulerPage(s, *console->host());        // one connection serves both
+    QObject::connect(server, &ServerPage::serversChanged, scheduler, &SchedulerPage::serversChanged);
+    QObject::connect(network, &NetworkPage::serverEdited, scheduler, &SchedulerPage::serversChanged);
+    QObject::connect(tailscale, &TailscalePage::serverEdited, scheduler, &SchedulerPage::serversChanged);
+    QObject::connect(docker, &DockerPage::serverEdited, scheduler, &SchedulerPage::serversChanged);
+    QObject::connect(overview, &OverviewPage::serverEdited, scheduler, &SchedulerPage::serversChanged);
+    QObject::connect(scheduler, &SchedulerPage::serversWanted, server, &ServerPage::addServer);
+    QObject::connect(scheduler, &SchedulerPage::serverEditWanted, server, &ServerPage::editServer);
+    QObject::connect(scheduler, &SchedulerPage::pageWanted, scheduler, [window](const QString& key) {
+        if (*window) (*window)->showPage(key);
+    });
     auto* guide = new GuidePage(s);
     guide->setState([&s, guide, server, torrents, tailscale, docker](const QString& name) { return guideState(name, guide->isVisible(), s, server, torrents, tailscale, docker); });
     QObject::connect(guide, &GuidePage::pageWanted, guide, [window](const QString& key) {
@@ -324,7 +378,9 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(checks, &LibraryCheckPage::guideWanted, guide, showGuide);
     QObject::connect(space, &SpacePage::guideWanted, guide, showGuide);
     QObject::connect(backup, &BackupPage::guideWanted, guide, showGuide);
+    QObject::connect(room, &RoomPage::guideWanted, guide, showGuide);
     QObject::connect(console, &ConsolePage::guideWanted, guide, showGuide);
+    QObject::connect(scheduler, &SchedulerPage::guideWanted, guide, showGuide);
     overview->setPages({youtube, torrents, server, transfer, staging, docker, checks});
     // A job in the list: its page, a folder on a server (the Files page) or one of this PC.
     QObject::connect(Jobs::it(), &Jobs::wanted, server, [server, window](const QString& page, const QString& name, const QString& place) {
@@ -336,7 +392,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
         (*window)->showPage(name.isEmpty() ? page : QStringLiteral("server"));
         if (!name.isEmpty()) server->showPath(name, place);
     });
-    return {torrents, transfer, server, checks, space, backup, overview, console, network, vpn, tailscale, docker, jellyfin, guide};
+    return {torrents, transfer, server, checks, storage, scheduler, backup, overview, console, network, vpn, tailscale, docker, jellyfin, guide};
 }
 
 // The made-up channels are saved to the library folder of the settings, or to the system's Videos folder.
@@ -465,8 +521,14 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
             if (cli.isSet(QStringLiteral("alerts"))) op->showTab(OverviewPage::HealthTab);
         }
         if (auto* cp = qobject_cast<ConsolePage*>(p); cp && s.page == cp->key()) cp->showSampleForScreenshot();
-        if (auto* sp = qobject_cast<SpacePage*>(p)) sp->showSampleForScreenshot(cli.value(QStringLiteral("space-tab")).toInt());
+        if (auto* sp = qobject_cast<StoragePage*>(p)) {
+            const int tab = cli.value(QStringLiteral("space-tab")).toInt();
+            sp->room()->showSampleForScreenshot(tab == StoragePage::Cleanup ? cli.value(QStringLiteral("room")) : QStringLiteral("nothing"));
+            sp->space()->showSampleForScreenshot(qMin(tab, 1));
+            sp->showTab(tab);
+        }
         if (auto* bp = qobject_cast<BackupPage*>(p)) bp->showSampleForScreenshot();
+        if (auto* sp = qobject_cast<SchedulerPage*>(p)) sp->showSampleForScreenshot();
         if (auto* vp = qobject_cast<VpnPage*>(p)) vp->showSampleForScreenshot(cli.value(QStringLiteral("vpn")), cli.value(QStringLiteral("vpn-tab")), cli.value(QStringLiteral("vpn-state")));
         if (auto* jp = qobject_cast<JellyfinPage*>(p)) jp->showSampleForScreenshot(cli.value(QStringLiteral("jellyfin")));
         if (auto* tp = qobject_cast<TorrentsPage*>(p); tp && cli.isSet(QStringLiteral("automatic"))) {
@@ -503,6 +565,7 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
             target = dlg;
         }
         for (SyncCompare* d : w.findChildren<SyncCompare*>()) target = d;
+        for (roomparts::ExactList* d : w.findChildren<roomparts::ExactList*>()) target = d;
         QTimer::singleShot(250, &w, [&, target, dlg] {
             rc = target->grab().save(out) ? 0 : 1;
             if (rc != 0) fprintf(stderr, "Can't save %s\n", qPrintable(out));
@@ -636,11 +699,12 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("vpn-tab"), QStringLiteral("With --screenshot --page vpn: vpn, locations, speed, protection, account or settings."), QStringLiteral("id"), QStringLiteral("vpn")});
     cli.addOption({QStringLiteral("vpn-state"), QStringLiteral("With --screenshot --page vpn: on, off, signin or missing."), QStringLiteral("state"), QStringLiteral("on")});
     cli.addOption({QStringLiteral("jellyfin"), QStringLiteral("With --screenshot --page jellyfin: home, library/movies, search/keaton, item/The General, users ... or sign-in."), QStringLiteral("place"), QStringLiteral("home")});
+    cli.addOption({QStringLiteral("room"), QStringLiteral("With --screenshot --page space --space-tab 2: nothing, chosen, list or empty."), QStringLiteral("place")});
     cli.addOption({QStringLiteral("check"), QStringLiteral("With --screenshot --page librarycheck: names, facts, episodes, twice, leftover, subtitles, heavy, ignored, compare, rename, trash, convert, convertall, converting, findsubtitles or findall."), QStringLiteral("place")});
     cli.addOption({QStringLiteral("way"), QStringLiteral("With --screenshot --page staging: On the Way to Jellyfin with made-up files, or as it is the first time (files, start)."), QStringLiteral("what")});
     cli.addOption({QStringLiteral("sync"), QStringLiteral("With --screenshot --page transfer: Sync Folders with made-up pairs, or its Compare window (pairs, compare)."), QStringLiteral("what")});
     cli.addOption({QStringLiteral("docker-tab"), QStringLiteral("With --screenshot: the Docker page's tab (0: Containers ... 4: Networks)."), QStringLiteral("number")});
-    cli.addOption({QStringLiteral("space-tab"), QStringLiteral("With --screenshot: Storage Analyzer's tab (0: Tree View, 1: File View)."), QStringLiteral("number")});
+    cli.addOption({QStringLiteral("space-tab"), QStringLiteral("With --screenshot: Storage Analyzer's tab (0: Tree View, 1: File View, 2: Storage Cleanup)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("tailscale-tab"), QStringLiteral("With --screenshot: the Tailscale page's tab (0: Machines ... 6: Settings)."), QStringLiteral("number")});
     cli.addOption({QStringLiteral("guide-article"), QStringLiteral("With --screenshot --page guide: the article shown (server, anywhere ...)."), QStringLiteral("id")});
     cli.addOption({QStringLiteral("settings-page"), QStringLiteral("With --screenshot: the Settings window at this page."), QStringLiteral("n")});

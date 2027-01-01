@@ -1,6 +1,7 @@
 #include "DashParts.h"
 
 #include "FileIcons.h"
+#include "ScrollArea.h"
 #include "Themes.h"
 
 #include <QHelpEvent>
@@ -54,14 +55,7 @@ QColor dot(const QPalette& pal, const QString& name)
 
 QScrollArea* scrolled(QWidget* w)
 {
-    class Area : public QScrollArea {
-    public:
-        Area()   // a little room between the text and the bar, when there is one
-        {
-            connect(verticalScrollBar(), &QScrollBar::rangeChanged, this, [this](int, int most) { setViewportMargins(0, 0, most > 0 ? 6 : 0, 0); });
-        }
-    };
-    auto* a = new Area;
+    auto* a = new ScrollArea(6);                          // a little room between the text and the bar, when there is one
     a->setFrameShape(QFrame::NoFrame);
     a->setWidgetResizable(true);
     a->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

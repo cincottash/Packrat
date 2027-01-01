@@ -15,6 +15,7 @@
 #include "PathCombo.h"
 #include "ServerDialog.h"
 #include "Net.h"
+#include "NewKey.h"
 #include "Notice.h"
 #include "ShellSession.h"
 #include "SshConnection.h"
@@ -478,8 +479,18 @@ void ConsolePage::start(TerminalWidget* term, const core::SshProfile& p, const Q
     connect(session, &ShellSession::closed, this, [this, session, t, p, secret, first] {
         if (t) ended(t, session->wasCut() ? QStringLiteral("The connection broke off.") : QStringLiteral("The session has ended."), p, secret, true, first);
     });
-    connect(session, &ShellSession::failed, this, [this, t, p, secret, first, round, keep](const QString& error, int hostKey, const QString& fp) {
+    connect(session, &ShellSession::failed, this, [this, session, t, p, secret, first, round, keep](const QString& error, int hostKey, const QString& fp) {
         if (!t) return;
+        if (hostKey == int(core::SshSession::HostKey::Changed) && round < 3) {
+            core::SshProfile anew = p;
+            const core::SshRoute route = session->route();         // (it goes while the window is open)
+            const QString before = session->keyBefore();
+            const bool yes = askNewKey(this, &anew, route, before, fp);
+            if (!t) return;
+            if (yes) start(t, anew, secret, true, first, round + 1, keep);
+            else ended(t, QStringLiteral("Not connected: the server shows another key than before."), p, secret, false, first);
+            return;
+        }
         if (hostKey == int(core::SshSession::HostKey::Unknown) && round < 3) {
             if (askTrust(this, p, fp)) {
                 if (t) start(t, p, secret, true, first, round + 1, keep);

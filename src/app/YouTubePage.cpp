@@ -14,6 +14,7 @@
 #include "PageTable.h"
 #include "PathField.h"
 #include "ProgressCell.h"
+#include "ScrollArea.h"
 #include "SteadyText.h"
 #include "Tools.h"
 #include "core/CheckTimes.h"
@@ -586,7 +587,7 @@ QWidget* YouTubePage::buildLeft()
 
     m_leftCol->addStretch(0);
 
-    m_leftScroll = new QScrollArea;
+    m_leftScroll = new ScrollArea;
     m_leftScroll->setWidget(col);
     m_leftScroll->setWidgetResizable(true);
     m_leftScroll->setFrameShape(QFrame::NoFrame);

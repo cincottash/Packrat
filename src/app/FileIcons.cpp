@@ -48,6 +48,7 @@ const QHash<QString, QString>& all()
         // Places
         {QStringLiteral("home"), QStringLiteral("M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z")},
         {QStringLiteral("drive"), QStringLiteral("M4 4h16v6H4zM4 14h16v6H4zM7.5 7h.01M7.5 17h.01")},
+        {QStringLiteral("scheduler"), QStringLiteral("M12 21a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM12 9v4.500l3 2M5 3L2.500 5.500M19 3l2.500 2.500")},
         {QStringLiteral("clock"), QStringLiteral("M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.500 2")},
         // Going
         {QStringLiteral("back"), QStringLiteral("M19 12H5M11 18l-6-6 6-6")},
@@ -55,6 +56,7 @@ const QHash<QString, QString>& all()
         {QStringLiteral("up"), QStringLiteral("M12 19V5M6 11l6-6 6 6")},
         {QStringLiteral("into"), QStringLiteral("M13 4.5h6.5v15H13M4 12h10.5M10.5 8l4 4-4 4")},
         {QStringLiteral("space"), QStringLiteral("M10.5 4.2a8.2 8.2 0 1 0 9.3 9.3h-9.3zM14.5 3.6a8.2 8.2 0 0 1 5.9 5.9h-5.9z")},
+        {QStringLiteral("room"), QStringLiteral("M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4")},
         {QStringLiteral("backup"), QStringLiteral("M4 4h16v5H4zM5.5 9v10a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1V9M10 13h4")},
         {QStringLiteral("refresh"), QStringLiteral("M20 11a8 8 0 1 0-1.5 5.5M20 5v6h-6")},
         {QStringLiteral("search"), QStringLiteral("M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20.5 20.5L16 16")},

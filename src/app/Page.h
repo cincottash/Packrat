@@ -24,6 +24,11 @@ public:
     virtual QString key() const = 0;               // saved and used in settings keys: "youtube", "staging"
     virtual QString title() const = 0;             // shown: "YouTube"
     virtual QMenu* toolsMenu() { return nullptr; } // Tools > <title>
+    // A page that has whole pages in its tabs (Storage Analyzer): all of them, the one whose menu holds the others' first; the one
+    // that is open; and by its key one of them is opened (false: it has none of that name). All others are their only part.
+    virtual QList<Page*> parts() const { return {}; }
+    virtual Page* partSeen() const { return const_cast<Page*>(this); }
+    virtual bool showPart(const QString&) { return false; }
     virtual void addViewItems(QMenu*) {}           // the page's own View options
     virtual QString badge() const { return {}; }   // the sidebar's count beside the title
     virtual QString statusText() const { return QStringLiteral("● Ready"); }
@@ -73,6 +78,7 @@ public:
 signals:
     void badgeChanged();
     void statusChanged();
+    void partOpened();                             // another one of its parts()
     void settingsWanted(int page);                 // the Settings window, at this page of it
     void activityToggled(bool shown);              // its Activity card was folded or unfolded
 

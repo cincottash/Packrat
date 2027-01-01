@@ -3,6 +3,7 @@
 #include "DockerTabs.h"         // FactGrid
 #include "FileDialogs.h"
 #include "ReadOnly.h"
+#include "ScrollArea.h"
 #include "Themes.h"
 #include "core/Format.h"
 
@@ -986,7 +987,7 @@ private:
 
 QScrollArea* scrolled(QWidget* inner)
 {
-    auto* s = new QScrollArea;
+    auto* s = new ScrollArea;
     s->setWidgetResizable(true);
     s->setFrameShape(QFrame::NoFrame);
     s->setWidget(inner);

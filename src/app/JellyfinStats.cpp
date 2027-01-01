@@ -726,7 +726,10 @@ void StatsReader::person(int which, bool played, int from)
     else query << qMakePair(q("sortBy"), q("PlayCount")) << qMakePair(q("sortOrder"), q("Descending"));
     ask(q("/Items"), query, [this, which, played, from, id = one.id, name = one.name](const QByteArray& body) {
         // (a user who may see nothing, or whom the server doesn't tell of: the others are told all the same)
-        if (body.isEmpty()) return person(which + 1, true, 0);
+        if (body.isEmpty()) {
+            if (!m_new->unread.contains(name)) m_new->unread << name;
+            return person(which + 1, true, 0);
+        }
         away<ItemPage>([body, played] {
             ItemPage p = parsePage(body);
             if (!played) p.items.removeIf([&p](const jelly::Item& i) { return !p.seen.contains(jelly::plainId(i.id)); });

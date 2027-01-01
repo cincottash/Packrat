@@ -23,7 +23,9 @@
 #include "ServerPage.h"
 #include "SettingsDialog.h"
 #include "Shortcuts.h"
+#include "RoomPage.h"
 #include "SpacePage.h"
+#include "StoragePage.h"
 #include "StagingPage.h"
 #include "SyncFolders.h"
 #include "TailscalePage.h"
@@ -98,7 +100,8 @@ QString wordsFor(const QString& page)
         {q("transfer"), q("upload copy rsync")},
         {q("server"), q("file manager explorer upload trash folders")},
         {q("librarycheck"), q("library check duplicates missing episodes names posters subtitles convert")},
-        {q("space"), q("what takes up space disk usage free space full size tree map")},
+        {q("space"), q("what takes up space disk usage free space full size tree map storage cleanup clean up free up make room duplicates")},
+        {q("scheduler"), q("cron crontab schedule scheduled timer timers job jobs nightly every night")},
         {q("backup"), q("set-up setup backup schedule scheduled restore settings compose")},
         {q("overview"), q("load processor memory temperature disk space free space bandwidth speed uptime reboot")},
         {q("console"), q("terminal shell ssh saved commands schedule scheduled restart reboot")},
@@ -418,6 +421,27 @@ void SpacePage::goEntries(QList<GoEntry>& to) const
     auto* self = const_cast<SpacePage*>(this);
     for (const int i : {0, 1})
         to << E{.group = E::Pages, .id = QStringLiteral("tab/space/%1").arg(i), .title = tabName(m_bar, i), .detail = title(), .also = title(), .icon = i ? q("list") : q("columns"), .run = [self, i] { self->showTab(i); }};
+}
+
+void StoragePage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<StoragePage*>(this);
+    m_space->goEntries(to);
+    to << E{.group = E::Pages, .id = q("tab/space/2"), .title = m_room->title(), .detail = title(), .also = title() + q(" clean up free up make room full drive disk space storage recovery empty trash"), .icon = m_room->key(), .run = [self] { self->showTab(Cleanup); }};
+    const qsizetype first = to.size();
+    m_room->goEntries(to);
+    for (qsizetype i = first; i < to.size(); ++i)
+        to[i].run = [self, then = to.at(i).run] {
+            self->showTab(Cleanup);
+            then();
+        };
+}
+
+void RoomPage::goEntries(QList<GoEntry>& to) const
+{
+    auto* self = const_cast<RoomPage*>(this);
+    for (const core::room::Kind k : core::room::kinds())
+        to << E{.group = E::Pages, .id = q("tab/room/") + core::room::key(k), .title = core::room::title(k), .detail = title(), .also = title() + q(" duplicates half downloads samples"), .icon = q("room"), .run = [self, k] { self->openKind(k); }};
 }
 
 void OverviewPage::goEntries(QList<GoEntry>& to) const

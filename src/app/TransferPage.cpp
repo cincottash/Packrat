@@ -16,6 +16,7 @@
 #include "PageTable.h"
 #include "PathCombo.h"
 #include "PathField.h"
+#include "ScrollArea.h"
 #include "ServerDialog.h"
 #include "SentFiles.h"
 #include "SshConnection.h"
@@ -385,7 +386,7 @@ QWidget* TransferPage::buildLeft()
     lay->addStretch(1);
     QTimer::singleShot(0, this, targetChanged);
 
-    m_leftScroll = new QScrollArea;
+    m_leftScroll = new ScrollArea;
     m_leftScroll->setWidget(col);
     m_leftScroll->setWidgetResizable(true);
     m_leftScroll->setFrameShape(QFrame::NoFrame);

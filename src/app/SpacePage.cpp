@@ -385,6 +385,7 @@ SpacePage::SpacePage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_con
     m_notice = new Notice;
     b->addWidget(m_notice, 1);
     m_work = new QWidget;
+    m_work->setObjectName(QStringLiteral("spaceWork"));
     auto* w = new QVBoxLayout(m_work);
     w->setContentsMargins(0, 0, 0, 0);
     w->setSpacing(10);
@@ -400,7 +401,7 @@ SpacePage::SpacePage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_con
     b->addWidget(m_work, 1);
     makeBoards();
     connect(m_bar, &QTabBar::currentChanged, this, [this](int i) {
-        m_stack->setCurrentIndex(i);
+        if (i < m_stack->count()) m_stack->setCurrentIndex(i);
         if (m_s.spaceTab != i) {
             m_s.spaceTab = i;
             saveSettingsSoon();
@@ -461,7 +462,7 @@ SpacePage::SpacePage(Settings& s, QWidget* parent) : Page(parent), m_s(s), m_con
         const core::SshProfile* p = server();
         return p && p->name == name && m_moving ? m_doing : QString();
     });
-    m_bar->setCurrentIndex(qBound(0, m_s.spaceTab, 1));
+    m_bar->setCurrentIndex(m_s.spaceTab == 1);   // (2 is Storage Cleanup: StoragePage opens it)
     serversChanged();
 }
 
@@ -694,7 +695,7 @@ void SpacePage::makeMenu()
     QAction* trash = m_menu->addAction(QStringLiteral("&Move to Trash…"), this, [this] { run(QStringLiteral("trash")); });
     m_menu->addSeparator();
     QAction* cards = m_menu->addAction(QStringLiteral("C&ustomize Cards"), this, [this] {
-        Dashboard* d = board(m_bar->currentIndex());
+        Dashboard* d = board(tab());
         d->setCustomizing(!d->customizing());
     });
     cards->setCheckable(true);
@@ -721,13 +722,13 @@ void SpacePage::makeMenu()
         menus::setAvailable(stop, m_scanning, QStringLiteral("No scan is running."));
         menus::setAvailable(folder, no.isEmpty(), no);
         const std::vector<quint32> now = chosen();
-        const bool one = now.size() == 1 && m_tree && m_tree->at(now.front()).isFolder() && now.front() != m_map->root() && m_bar->currentIndex() == 0;
+        const bool one = now.size() == 1 && m_tree && m_tree->at(now.front()).isFolder() && now.front() != m_map->root() && tab() == 0;
         menus::setAvailable(into, one, QStringLiteral("Choose a folder first."));
         menus::setAvailable(up, m_tree && m_map->root() != 0, QStringLiteral("The map shows all of it already."));
         menus::setAvailable(all, !now.empty(), QStringLiteral("Choose something first."));
         const QString kept = whyNoTrash(now);
         menus::setAvailable(trash, kept.isEmpty(), kept);
-        const Dashboard* d = board(m_bar->currentIndex());
+        const Dashboard* d = board(tab());
         cards->setChecked(d->customizing());
         menus::setAvailable(cards, !m_work->isHidden(), QStringLiteral("There is nothing to show yet: scan first."));
         menus::setAvailable(on, server() && !m_open && !m_connecting && !m_sample, none.isEmpty() ? QStringLiteral("Already connected.") : none);
@@ -888,6 +889,7 @@ void SpacePage::choosePlace(const QString& path, const QString& title)
 
 void SpacePage::showDrive(const QString& name, const QString& folder, const QString& title)
 {
+    if (m_bar->currentIndex() > 1) showTab(0);        // (Storage Cleanup is open)
     if (isBusy() || m_sample) return;                 // what runs goes on: the page shows it
     const int i = m_servers->findData(name);
     if (i < 0) return;
@@ -1246,7 +1248,7 @@ std::vector<quint32> SpacePage::chosen() const
 {
     std::vector<quint32> out;
     if (!m_tree) return out;
-    if (m_bar->currentIndex() == 1) {
+    if (tab() == 1) {
         out = m_fileRows->ticked();
         if (out.empty())
             for (const QModelIndex& i : m_files->selectionModel()->selectedRows()) out.push_back(m_fileRows->node(i.row()));
@@ -1306,8 +1308,8 @@ bool SpacePage::commandKey(QKeyEvent* e, bool tryOnly)
     if (is(Qt::NoModifier, {Qt::Key_Delete})) what = QStringLiteral("trash");
     else if (is(Qt::AltModifier, {Qt::Key_Return, Qt::Key_Enter})) what = QStringLiteral("properties");
     else if (is(Qt::ControlModifier | Qt::ShiftModifier, {Qt::Key_C})) what = QStringLiteral("copy");
-    else if (m_bar->currentIndex() == 0 && is(Qt::NoModifier, {Qt::Key_Return, Qt::Key_Enter})) what = QStringLiteral("into");
-    else if (m_bar->currentIndex() == 0 && is(Qt::NoModifier, {Qt::Key_Backspace})) what = QStringLiteral("up");
+    else if (tab() == 0 && is(Qt::NoModifier, {Qt::Key_Return, Qt::Key_Enter})) what = QStringLiteral("into");
+    else if (tab() == 0 && is(Qt::NoModifier, {Qt::Key_Backspace})) what = QStringLiteral("up");
     else return false;
     if (!tryOnly) run(what);
     return true;
@@ -1332,7 +1334,7 @@ void SpacePage::run(const QString& what)
 QMenu* SpacePage::menuFor(const std::vector<quint32>& nodes)
 {
     auto* m = new PopMenu(this);
-    const bool one = nodes.size() == 1, folder = one && m_tree->at(nodes.front()).isFolder(), files = m_bar->currentIndex() == 1;
+    const bool one = nodes.size() == 1, folder = one && m_tree->at(nodes.front()).isFolder(), files = tab() == 1;
     QAction* show = m->add(QStringLiteral("folder"), QStringLiteral("Show in Files"), [this, nodes] { emit filesWanted(m_tree->about().server, m_tree->path(nodes.front())); });
     menus::setAvailable(show, one, QStringLiteral("Only one at a time."));
     if (!files) {
@@ -1684,7 +1686,7 @@ void SpacePage::showAll()
 void SpacePage::showBottom()
 {
     const std::vector<quint32> now = chosen();
-    const bool files = m_bar->currentIndex() == 1;
+    const bool files = tab() == 1;
     QString text;
     if (m_moving) {
         text = m_doing + QStringLiteral("…");
@@ -1776,6 +1778,8 @@ void SpacePage::unitsChanged()
     showBottom();
 }
 
+int SpacePage::tab() const { return m_stack->currentIndex(); }
+
 void SpacePage::showTab(int tab) { m_bar->setCurrentIndex(qBound(0, tab, 1)); }
 
 void SpacePage::focusSearch()
@@ -1788,13 +1792,13 @@ void SpacePage::focusSearch()
 
 void SpacePage::takeKeyboard()
 {
-    if (m_tree) (m_bar->currentIndex() == 1 ? m_files : m_folders)->setFocus();
+    if (m_tree) (tab() == 1 ? m_files : m_folders)->setFocus();
     else m_scan->setFocus();
 }
 
 void SpacePage::selectAll()
 {
-    if (m_bar->currentIndex() == 1) m_fileRows->tickAll(true);
+    if (tab() == 1) m_fileRows->tickAll(true);
 }
 
 void SpacePage::showEvent(QShowEvent* e)

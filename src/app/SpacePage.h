@@ -76,6 +76,8 @@ public:
     void scan();                                                  // only ever called by the button and the menu
     void stopScan();
     void showTab(int tab);                                        // 0: Tree View, 1: File View
+    int tab() const;                                              // of these two, also while another tab of StoragePage is open
+    QTabBar* takeTabs() const { return m_bar; }                   // for the strip at the top of StoragePage, which adds its own
     void goInto(quint32 folder);
     void goUp();
     void moveToTrash(const std::vector<quint32>& nodes);          // asks first

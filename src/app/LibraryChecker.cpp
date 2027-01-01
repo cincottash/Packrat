@@ -262,6 +262,23 @@ void LibraryChecker::gone(const QStringList& paths)
     });
 }
 
+void LibraryChecker::wentAway(const QStringList& paths)
+{
+    if (paths.isEmpty()) return;
+    gone(paths);
+    keep();
+    emit changed();
+    tellJellyfin();
+}
+
+void LibraryChecker::cameBack(const QList<Finding>& before)
+{
+    if (!before.isEmpty()) take(before);
+    keep();
+    emit changed();
+    tellJellyfin();
+}
+
 void LibraryChecker::renamed(const QList<Move>& moves)
 {
     const auto now = [&moves](QString path) {              // one after the other, as they were done
@@ -286,6 +303,8 @@ void LibraryChecker::renamed(const QList<Move>& moves)
         for (Version& v : f.versions)
             for (QString& p : v.paths) p = now(p);
     }
+    for (FilmFiles& f : m_report.whole)
+        for (File& x : f.files) x.path = now(x.path);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -578,6 +597,8 @@ void LibraryChecker::compare()
                 return l.isEmpty() ? core::MediaMatch{} : core::MediaMatch{of.kind, l.first().id, l.first().title, l.first().year};
             };
         r.findings = look(in);
+        r.hasFilms = in.hasFiles && in.hasMedia;
+        r.whole = filmFiles(in);
         r.folders = in.folders;
         for (const Media& m : std::as_const(in.media)) {
             r.films += m.item.type == QLatin1String("Movie");

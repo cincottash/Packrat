@@ -242,6 +242,12 @@ void CommandHost::takeOut(const QString& server, const QString& id, bool forget,
     });
 }
 
+void CommandHost::send(const QString& server, bool ask, const QString& command, bool writes, std::function<void(bool, int, const QByteArray&, const QByteArray&, const QString&)> done)
+{
+    if (sample()) return done(false, 0, {}, {}, QStringLiteral("This is a sample: no server is asked."));
+    run(server, ask, command, writes, [done](const Answer& a) { done(a.ran, a.code, a.out, a.err, a.error); });
+}
+
 CommandHost::There CommandHost::there(const Command& c) const
 {
     const State* s = c.plan ? state(c.plan->server) : nullptr;

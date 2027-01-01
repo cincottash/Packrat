@@ -89,6 +89,13 @@ public:
     void checkNow();                           // connects first, if need be
     void doMain();                             // the blue button: what it does depends on the place
 
+    // Storage Cleanup works on the same server, over the same connection, with what was found here.
+    void useServer(const QString& name);
+    // on: the page that asks for the key and the password, if that isn't this one
+    void connectHere(bool quiet, QWidget* on) { m_askOn = on; connectNow(quiet); m_askOn = nullptr; }
+    void showWay(Notice* n, const QString& what, std::function<void()> guide);   // how it stands with the connection, and the button that leads on
+    bool isConnecting() const { return m_connecting; }
+    bool connectsByItself() const { return !m_asksSecret && !m_firstTime && m_error.isEmpty() && server() && (m_s.checkConnects || (m_inUse && m_inUse(server()->name))); }
     LibraryChecker* checker() const { return m_checker; }
     ConvertJobs* conversions() const { return m_converts; }     // what is converted on the server
     librarycheck::ConvertStrip* strip() const { return m_strip; }
@@ -101,6 +108,7 @@ public:
     void showSampleForScreenshot(const QString& place);
 
 signals:
+    void connectionChanged();
     void serverEdited();
     void serversWanted();
     void serverEditWanted(const QString& name);
@@ -193,6 +201,7 @@ private:
     QString m_error;                                                    // why it couldn't be connected
     QString m_wrong;                                                    // why the last check came to nothing
     std::function<void(bool)> m_then;
+    QPointer<QWidget> m_askOn;
     std::function<void()> m_undo;
     QString m_undoWhat;                                                 // "Move to Trash"
     bool m_asChecked = false;                                           // nothing was changed here since the check

@@ -187,16 +187,7 @@ LibraryCheckPage::LibraryCheckPage(Settings& s, QWidget* parent) : Page(parent),
     b->addWidget(m_top);
     connect(m_done, &QPushButton::clicked, this, [this] { m_cards->setCustomizing(false); });
     connect(m_servers, &QComboBox::activated, this, [this] {
-        const QString name = m_servers->currentData().toString();
-        if (server() && server()->name == name) return;
-        const bool was = m_connectedHere;
-        disconnectNow();
-        m_s.checkServer = name;
-        m_wrong.clear();
-        m_checker->setServer(server());
-        openCards();
-        saveSettingsSoon();
-        if (was) connectNow(true);
+        useServer(m_servers->currentData().toString());
     });
 
     // Back, and where in the page this is
@@ -1212,6 +1203,37 @@ const core::SshProfile* LibraryCheckPage::server() const
     return m_s.servers.isEmpty() ? nullptr : &m_s.servers.first();
 }
 
+void LibraryCheckPage::useServer(const QString& name)
+{
+    if (server() && server()->name == name) return;
+    const bool was = m_connectedHere;
+    disconnectNow();
+    m_s.checkServer = name;
+    m_wrong.clear();
+    m_checker->setServer(server());
+    if (const int i = m_servers->findData(name); i >= 0) m_servers->setCurrentIndex(i);
+    openCards();
+    saveSettingsSoon();
+    emit connectionChanged();
+    if (was) connectNow(true);
+}
+
+void LibraryCheckPage::showWay(Notice* n, const QString& what, std::function<void()> guide)
+{
+    Notice::Server s;
+    s.server = server();
+    s.connecting = m_connecting;
+    s.firstTime = m_firstTime;
+    s.asksSecret = m_asksSecret;
+    s.error = m_error;
+    s.what = what;
+    s.connectNow = [this, n] { connectHere(false, n); };
+    s.add = [this] { emit serversWanted(); };
+    s.edit = [this] { if (server()) emit serverEditWanted(server()->name); };
+    s.guide = std::move(guide);
+    n->sayServer(s);
+}
+
 void LibraryCheckPage::serversChanged()
 {
     const QSignalBlocker quiet(m_servers);
@@ -1229,6 +1251,7 @@ void LibraryCheckPage::serversChanged()
     m_asksSecret = m_firstTime = false;
     fillLibraries();
     showAll();
+    emit connectionChanged();
 }
 
 void LibraryCheckPage::connectNow(bool quiet, std::function<void(bool)> then)
@@ -1247,7 +1270,7 @@ void LibraryCheckPage::connectNow(bool quiet, std::function<void(bool)> then)
     showAll();
     emit statusChanged();
     if (quiet) return connectQuietly(m_conn, p, [this, p](bool ok, const QString& error) { connected(ok, error, p); });
-    connectServer(m_conn, p, this, [this, p](bool ok, const QString& error) { connected(ok, error, p); }, [this](const core::SshProfile& changed) {
+    connectServer(m_conn, p, m_askOn ? m_askOn.data() : this, [this, p](bool ok, const QString& error) { connected(ok, error, p); }, [this](const core::SshProfile& changed) {
         storeServer(m_s.servers, changed);
         saveSettingsSoon();
         emit serverEdited();

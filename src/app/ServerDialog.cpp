@@ -5,6 +5,7 @@
 #include "FilesChrome.h"
 #include "Net.h"
 #include "MenuHelp.h"
+#include "NewKey.h"
 #include "PathField.h"
 #include "ReadOnly.h"
 #include "FileIcons.h"
@@ -340,7 +341,8 @@ void setUpKeySignIn(QWidget* parent, const core::SshProfile& p, const QString& p
         bool ok = false;
         QString error;
         core::SshSession::HostKey hostKey = core::SshSession::HostKey::Known;
-        QString fingerprint;
+        QString fingerprint, keyBefore;
+        core::SshRoute route;
         bool made = false;
         bool wsl = false;
         QString wslNote;
@@ -354,7 +356,11 @@ void setUpKeySignIn(QWidget* parent, const core::SshProfile& p, const QString& p
     QPointer<QWidget> w(parent);
     conn->run<Result>([withPassword, password, keyPath, accept, passphrase, wslThere, comment, kh](core::SshSession& s) {
         Result r;
-        if (!s.connect(withPassword, password, kh, accept, &r.error, &r.hostKey, &r.fingerprint)) return r;
+        if (!s.connect(withPassword, password, kh, accept, &r.error, &r.hostKey, &r.fingerprint)) {
+            r.keyBefore = s.keyBefore();
+            r.route = s.route();
+            return r;
+        }
         if (!core::sshkeys::makeKey(keyPath, comment, &r.error, &r.made)) {
             s.disconnect();
             return r;
@@ -405,7 +411,7 @@ void setUpKeySignIn(QWidget* parent, const core::SshProfile& p, const QString& p
             }
         }
         return r;
-    }, [conn, w, p, password, keyPath, passphrase, done](Result r) {
+    }, [conn, w, p, password, keyPath, passphrase, done, accept](Result r) {
         conn->deleteLater();
         if (!r.ok && r.hostKey == core::SshSession::HostKey::Unknown && w) {
             if (askTrust(w, p, r.fingerprint)) {
@@ -413,6 +419,11 @@ void setUpKeySignIn(QWidget* parent, const core::SshProfile& p, const QString& p
                 return;
             }
             r.error = QStringLiteral("Not set up: the server's key wasn't trusted.");
+        }
+        core::SshProfile anew = p;
+        if (!r.ok && r.hostKey == core::SshSession::HostKey::Changed && w && askNewKey(w, &anew, r.route, r.keyBefore, r.fingerprint)) {
+            if (w) setUpKeySignIn(w, anew, password, keyPath, passphrase, done, accept);
+            return;
         }
         KeySetup k;
         k.ok = r.ok;
@@ -602,6 +613,16 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                     go(conn, p, w, done, updated, whileShown, secret, true, round + 1, typed, keep);
                     return;
                 }
+                // Another key than before: nothing was sent to it, and it is asked each time.
+                if (o.hostKey == core::SshSession::HostKey::Changed) {
+                    core::SshProfile anew = p;
+                    if (unseen || !askNewKey(w, &anew, o.route, o.keyBefore, o.fingerprint)) {
+                        done(false, o.error);
+                        return;
+                    }
+                    go(conn, anew, w, done, updated, whileShown, secret, accept, round + 1, typed, keep);
+                    return;
+                }
                 // Key sign-in that can't work yet: no key on this PC, or the server doesn't know the key (libssh2's
                 // "Username/PublicKey combination invalid"; a wrong passphrase says something else). Set it up now,
                 // with the password once, then connect with the key (2026-12-21: a new server failed with "No SSH key
@@ -631,7 +652,10 @@ void connectServer(SshConnection* conn, const core::SshProfile& p, QWidget* pare
                         core::SshProfile withKey = p;
                         withKey.keyFile = r.keyPath;
                         if (r.wsl) withKey.wslKey = true;
-                        if (updated) updated(withKey);
+                        core::SshProfile saved = withKey;      // (a yes to a new key is for this connection only)
+                        saved.newKeyAt.clear();
+                        saved.newKey.clear();
+                        if (updated) updated(saved);
                         go(conn, withKey, w, done, updated, whileShown, r.made ? QString() : serverSecret(p), false, round + 1);
                     });
                     return;

@@ -35,6 +35,11 @@ Drag the bars between the three to give one of them more room. Like all [cards](
 The 1,000 biggest files, wherever they are. **Filter by Name or Folder** and **Only** look through all files, not just these
 1,000. Tick the ones you want to do something with.
 
+## Storage Cleanup
+
+The third tab looks for what can go without losing a film: half downloads, samples and second copies. It has a
+[page of its own](storage-cleanup.md).
+
 ## Making room
 
 Right-click a file or a folder: **Show in Files** opens the file manager there, **Properties** says who may read and change it,

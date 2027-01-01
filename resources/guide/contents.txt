@@ -22,6 +22,8 @@ group: Files | folder | Views, copying, Trash, search
 files
 pc: library-check
 pc: space
+pc: storage-cleanup
+pc: scheduler
 pc: backup
 phone-files
 phone: group: Config Files | text | Editing, undoing, applying
@@ -73,6 +75,8 @@ page: transfer | transfer
 page: server | files
 page: librarycheck | library-check
 page: space | space
+page: room | storage-cleanup
+page: scheduler | scheduler
 page: backup | backup
 page: console | console
 page: network | own-address

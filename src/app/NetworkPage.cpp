@@ -13,6 +13,7 @@
 #include "PageTable.h"
 #include "RowList.h"
 #include "RunTool.h"
+#include "ScrollArea.h"
 #include "core/Format.h"
 #include "core/Services.h"
 #include "core/Tailscale.h"
@@ -279,7 +280,7 @@ QWidget* NetworkPage::buildLeft()
     alignForms();
 
     lay->addStretch(1);
-    m_leftScroll = new QScrollArea;
+    m_leftScroll = new ScrollArea;
     m_leftScroll->setWidget(col);
     m_leftScroll->setWidgetResizable(true);
     m_leftScroll->setFrameShape(QFrame::NoFrame);

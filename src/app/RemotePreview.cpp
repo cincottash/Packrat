@@ -5,6 +5,7 @@
 #include "FileIcons.h"
 #include "FileViews.h"
 #include "FilesChrome.h"
+#include "ScrollArea.h"
 #include "Themes.h"
 #include "WrapRow.h"
 #include "core/FileKinds.h"
@@ -243,7 +244,7 @@ RemotePreview::RemotePreview(QWidget* parent) : QWidget(parent)
     setAttribute(Qt::WA_StyledBackground);
     auto* whole = new QVBoxLayout(this);
     whole->setContentsMargins(0, 0, 0, 0);
-    m_area = new QScrollArea;
+    m_area = new ScrollArea;
     m_area->setWidgetResizable(true);
     m_area->setFrameShape(QFrame::NoFrame);
     m_area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

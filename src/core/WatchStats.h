@@ -94,6 +94,7 @@ struct All {                                  // everything that was read
     QDateTime since;                          // the oldest line of the log
     QDateTime at;                             // when it was read
     int broken = 0;                           // viewings without a known end
+    QStringList unread;                       // the names of users the server didn't tell of
     QString person(const QString& id) const;  // empty: not there any more
 };
 // "Finished" and "Left at 1:02:09" are known only of the last time somebody watched something.
