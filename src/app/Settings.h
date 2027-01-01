@@ -4,6 +4,7 @@
 
 #include "SyncPair.h"
 #include "core/Commands.h"
+#include "core/FolderLinks.h"
 #include "core/Library.h"
 #include "core/Repeat.h"
 #include "core/Ssh.h"
@@ -12,6 +13,7 @@
 
 #include <QByteArray>
 #include <QHash>
+#include <QJsonObject>
 #include <QString>
 #include <QStringList>
 
@@ -87,8 +89,9 @@ struct Settings {
     QString jellyfinUrl = QStringLiteral("http://localhost:8096");
 
     // Staging (its own page)
-    QString stagingFolder;               // empty: qBittorrent's download folder
-    QString readyFolder;                 // empty: "Ready for Jellyfin" beside the staging folder
+    core::links::Links links;            // staging, source and target folders, and what goes where (FolderFlow changes them)
+    QJsonObject chosenTargets;           // what is on its way to one of several target folders -> that one ("folder|item")
+    QJsonObject targetRooms;             // "server:folder" -> the free space there when it was last seen
     bool imdbInFolders = true;           // "[imdbid-tt...]" in folder names
     bool stagingSubtitles = true;        // subtitles go along
     QByteArray stagingTableState;
@@ -118,13 +121,8 @@ struct Settings {
     QByteArray filesInnerSplit;          // the folder | its details
 
     // Transfer (its own page)
-    QString transferFrom;                // empty: the Ready folder
-    QString transferTarget = QStringLiteral("server");   // server, folder
-    QString transferServer;              // by name
-    QString transferTo;                  // the folder on the server; empty: its media folder
-    QString transferFolder;              // the folder on this computer or a mounted share, when that's the target
     QString transferMethod = QStringLiteral("rsync");    // rsync (through WSL), sftp
-    bool transferRemoveAfter = false;    // take the sent files out of the Ready folder
+    bool transferRemoveAfter = false;    // take the sent files out of the source folder
     QStringList transferLeftCards, transferRightCards;
     int transferTab = 0;                 // Send Files, Sync Folders
     int stagingTab = 0;                  // Files, On the Way to Jellyfin

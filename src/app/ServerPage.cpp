@@ -4,6 +4,7 @@
 #include "AppData.h"
 #include "Asks.h"
 #include "FileDialogs.h"
+#include "FolderFlow.h"
 #include "FileIcons.h"
 #include "FileJobs.h"
 #include "Bubble.h"
@@ -1894,6 +1895,7 @@ void ServerPage::editServerAt(const QString& name, fixes::At field, QWidget* ove
         m_connectError.clear();
     }
     if (m_s.filesTabsServer == old.name) m_s.filesTabsServer = p.name;
+    FolderFlow::it().serverRenamed(m_s, old.name, p.name);
     for (QString& l : m_s.filesServerTabs)
         if (l.startsWith(old.name + QLatin1Char('\t'))) l = p.name + l.mid(old.name.size());
     if (live && !again) m_conn->setProfile(p);
@@ -1988,6 +1990,7 @@ void ServerPage::connectCurrent()
         m_thumbs->start(m_conn);
         m_media->start(m_conn);
         m_jobs->start();
+        FolderFlow::it().askRooms(m_s, m_conn, p.name);        // (the cards Folders show the free space)
         // Undo is for the server the work was done on.
         const QString who = QStringLiteral("%1@%2:%3").arg(p.user, p.host).arg(p.port);
         if (who != m_undoFor) m_undo.clear();

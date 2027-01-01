@@ -580,7 +580,8 @@ void MainWindow::goTo(const fixes::Place& place)
     case At::AddChannel:
     case At::ChannelFolder: return on("youtube");
     case At::StagingFolder:
-    case At::ReadyFolder: return on("staging");
+    case At::SourceFolder: return on("staging");
+    case At::TargetFolder: return on("transfer");
     case At::TorrentSignIn:
     case At::TorrentPort:
     case At::TorrentSaveTo:

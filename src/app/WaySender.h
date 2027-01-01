@@ -1,9 +1,9 @@
-// Sends one film or episode with its subtitles from the Ready folder to where the Transfer page sends them, with its server,
+// Sends one film or episode with its subtitles from the source folder to where the Transfer page sends them, with its server,
 // folder, method and options, but without a question and without a window: for On the Way to Jellyfin.
 //
 // What is there first: a file of the same size counts as sent, another one is left alone and ends it (nothing is ever
 // replaced). A half-sent file never has the real name, and the next try goes on with it. Sent means: seen there with its full
-// size. Only then, and only if Take Sent Files Out of the Folder is ticked, it leaves the Ready folder.
+// size. Only then, and only if Take Sent Files Out of the Source Folder is ticked, it leaves the source folder.
 #pragma once
 
 #include "TransferPage.h"
@@ -29,8 +29,9 @@ class WaySender : public QObject {
 public:
     struct Work {
         QString key;                                 // core::way::File::key
-        QString ready;                               // the Ready folder
+        QString ready;                               // the source folder
         QStringList files;                           // in it, with "/": the video first
+        QString full;                                // what stands before such a name in its whole one ("TV/"), for SentFiles
     };
     struct End {
         bool ok = false;

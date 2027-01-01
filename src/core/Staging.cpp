@@ -432,12 +432,12 @@ int undoReady(const QStringList& created, const QStringList& folders, const QHas
     for (const QString& f : created) {
         if (!QFileInfo::exists(f)) continue;
         if (!isElsewhere(f, sources.value(f))) {
-            if (errors) *errors << QStringLiteral("%1 stays in the Ready folder: its download isn't there any more, or is another file now.").arg(QFileInfo(f).fileName());
+            if (errors) *errors << QStringLiteral("%1 stays in the source folder: its download isn't there any more, or is another file now.").arg(QFileInfo(f).fileName());
             continue;
         }
         const QString why = removeFile(f);
         if (why.isEmpty()) ++removed;
-        else if (errors) *errors << QStringLiteral("%1 is still in the Ready folder: %2.").arg(QFileInfo(f).fileName(), why);
+        else if (errors) *errors << QStringLiteral("%1 is still in the source folder: %2.").arg(QFileInfo(f).fileName(), why);
     }
     // Deepest folders first; only empty ones go.
     QStringList dirs = folders;

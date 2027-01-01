@@ -96,8 +96,8 @@ QString wordsFor(const QString& page)
     static const QHash<QString, QString> all{
         {q("youtube"), q("videos channels playlists")},
         {q("torrents"), q("downloads magnet bandwidth speed limits")},
-        {q("staging"), q("rename sort match")},
-        {q("transfer"), q("upload copy rsync")},
+        {q("staging"), q("rename sort match link source target folders")},
+        {q("transfer"), q("upload copy rsync link source target folders")},
         {q("server"), q("file manager explorer upload trash folders")},
         {q("librarycheck"), q("library check duplicates missing episodes names posters subtitles convert")},
         {q("space"), q("what takes up space disk usage free space full size tree map storage cleanup clean up free up make room duplicates")},

@@ -173,6 +173,7 @@ QString plainWhy(const QString& raw);
 QString freeSpaceCommand(const QString& folder);
 bool parseFreeSpace(const QString& output, qint64* freeBytes, qint64* totalBytes);
 // Asked over this connection, for a folder that needn't be there yet. -1: not known.
-qint64 freeSpace(SshSession& s, QString folder);
+// drive: where that drive begins ("/drive1"), the same for folders that share its room.
+qint64 freeSpace(SshSession& s, QString folder, QString* drive = nullptr);
 
 }  // namespace core::remote

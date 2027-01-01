@@ -43,7 +43,8 @@ constexpr Line kLines[] = {
     {At::JellyfinSignIn, "on the Jellyfin page|isn't signed in to Jellyfin|sign-in to Jellyfin has ended|Your sign-in has ended\\. Sign in again"},
     // The pages
     {At::AddChannel, "Add a channel first"},
-    {At::ReadyFolder, "That is the staging folder itself|The Ready folder can't be used|The new names need a folder|Choose the folder for the new names"},
+    {At::SourceFolder, "That is the staging folder itself|The source folder can't be used|The new names need a folder|Choose the folder for the new names|No source folder takes|isn't a source folder any more"},
+    {At::TargetFolder, "No target folder (is linked|takes)|The target folder .*(isn't there|doesn't exist)"},
     {At::StagingFolder, "staging folder.*(isn't there|doesn't exist)|No staging folder|Choose the folder the downloads are in|Choose (one|another one) (on the tab Files|in the card Folders)"},
     {At::TorrentPort, "Port \\d+ can't be used: "},
     {At::TorrentSaveTo, "(another one|another folder) in Save To"},
@@ -131,7 +132,8 @@ QString words(At at)
     case At::AddChannel: return QStringLiteral("Add a Channel");
     case At::ChannelFolder: return QStringLiteral("Open Channel Settings");
     case At::StagingFolder: return QStringLiteral("Choose Staging Folder");
-    case At::ReadyFolder: return QStringLiteral("Choose Ready Folder");
+    case At::SourceFolder: return QStringLiteral("Choose Source Folder");
+    case At::TargetFolder: return QStringLiteral("Choose Target Folder");
     case At::TorrentSignIn: return QStringLiteral("Check Sign-In");
     case At::TorrentPort: return QStringLiteral("Choose Another Port");
     case At::TorrentSaveTo: return QStringLiteral("Open Save To");
@@ -153,7 +155,7 @@ QString nameOf(At at)
 {
     static const char* const all[] = {"Nowhere", "ServerAddress", "ServerPort", "ServerUser", "ServerSecret", "ServerKey", "ServerMediaFolder", "ServerReadOnly", "AddServer", "ServerSignIn",
                                       "LibraryFolder", "YouTubeSignIn", "DownloadTools", "JellyfinKey", "JellyfinSignIn", "JellyfinAddress", "AddChannel", "ChannelFolder", "StagingFolder",
-                                      "ReadyFolder", "TorrentSignIn", "TorrentPort", "TorrentSaveTo", "TorrentConnection", "TorrentFeeds", "TransferMethod", "SyncPair", "ProxySignIn", "DuckDns",
+                                      "SourceFolder", "TargetFolder", "TorrentSignIn", "TorrentPort", "TorrentSaveTo", "TorrentConnection", "TorrentFeeds", "TransferMethod", "SyncPair", "ProxySignIn", "DuckDns",
                                       "TailscaleKey", "VpnSignIn", "BackupFolder", "BackupPassword"};
     static_assert(std::size(all) == size_t(At::Last) + 1);
     return QString::fromLatin1(all[int(at)]);

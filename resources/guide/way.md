@@ -6,7 +6,7 @@ minutes: 3
 for: pc
 
 ## Before You Begin
-- A server on the **Transfer** page, with the folder that holds your films and shows.
+- A target folder in the card **Folders**, on **Staging** or **Transfer**.
 - For the last step, the sign-in on the **Jellyfin** page.
 
 ## Steps
@@ -15,12 +15,12 @@ for: pc
 open: staging
 ### Choose what goes automatically
 Set a step to **Automatically**. Before the first time, Packrat says what it will then do without asking.
-- **Downloaded** watches the staging folder. A file counts only when all of it is there.
-- **Named** makes the Jellyfin names in the ready folder, for sure matches only.
+- **Downloaded** watches the staging folders. A file counts only when all of it is there.
+- **Named** makes the Jellyfin names in the source folder, for sure matches only.
 - **Sent** copies one file after another to the server, at any time or in the hours you choose.
 - **Seen by Jellyfin** lets Jellyfin look for new files, then waits until the title is there.
 ### Look at what stopped
-A file that needs you says why, and the others go on. Choose it, and the button at the bottom has what helps: **Choose Match…**, **Sign In…** or **Try Again**.
+A file that needs you says why, and the others go on. Choose it, and the button at the bottom has what helps: **Choose Match…**, **Sign In…** or **Try Again**. When something can go to more than one target folder, **Choose Target Folder…** asks which one it is.
 tip: Click **at any time** in the step **Sent** to choose the hours, such as 1 AM to 7 AM.
 
 ## What Never Happens

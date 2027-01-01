@@ -114,12 +114,12 @@ void Jobs::all(QObject* page, const QString& group, const QList<Job>& list)
     for (const Job& j : list) set(page, j);
 }
 
-void Jobs::look(const QString& page, const QString& headline, const QString& text)
+void Jobs::look(const QString& page, const QString& headline, const QString& text, Do show)
 {
     cj::Job j;
     j.page = page;
     j.detail = text;
-    tell(cj::Kind::Look, j, headline);
+    tell(cj::Kind::Look, j, headline, std::move(show));
 }
 
 void Jobs::begun(const QString& page, const QString& headline, const QString& text)

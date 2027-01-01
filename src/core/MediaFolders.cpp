@@ -77,22 +77,6 @@ QString title(const QString& path, const QStringList& all)
     return twice ? QStringLiteral("%1 (%2)").arg(name, in.isEmpty() ? QStringLiteral("/") : in) : name;
 }
 
-QString targetFor(const QList<MediaFolder>& all, const QStringList& tops)
-{
-    QString best;
-    qsizetype most = -1;
-    for (const MediaFolder& m : all) {
-        const QString path = tidy(m.path), to = path.startsWith(QLatin1Char('/')) && tops.contains(nameOf(path)) ? parentRemote(path) : path;
-        const auto n = std::count_if(tops.cbegin(), tops.cend(), [&](const QString& t) {
-            return (to == path && m.holds.isEmpty()) || std::any_of(all.cbegin(), all.cend(), [&](const MediaFolder& o) { return tidy(o.path) == joinRemote(to, t); });
-        });
-        if (n <= most) continue;
-        most = n;
-        best = to;
-    }
-    return best;
-}
-
 QString summary(const QList<MediaFolder>& all)
 {
     if (all.isEmpty()) return QStringLiteral("No Media Folder");

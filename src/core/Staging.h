@@ -1,6 +1,6 @@
 // The Staging page's work: find the videos in a download folder, give each a name in Jellyfin's standard form, and
-// make that name in a separate Ready folder. The downloaded files are never renamed, moved or changed (qBittorrent
-// may still be seeding them): the Ready folder gets hard links where the drive allows (no extra space), copies
+// make that name in a separate source folder. The downloaded files are never renamed, moved or changed (qBittorrent
+// may still be seeding them): the source folder gets hard links where the drive allows (no extra space), copies
 // elsewhere. Each run is recorded, so Undo removes exactly what it made.
 //
 //   Ready/Movies/3-10 to Yuma (2007) [imdbid-tt0381849]/3-10 to Yuma (2007).mkv
@@ -62,14 +62,14 @@ struct MediaMatch {
 // "Mission: Impossible" -> "Mission - Impossible", other characters Windows refuses are dropped.
 QString jellyfinSafe(const QString& title);
 
-// The path inside the Ready folder, Jellyfin's standard naming. ext without a dot. Empty if it can't be named
+// The path inside the source folder, Jellyfin's standard naming. ext without a dot. Empty if it can't be named
 // (an episode without season or episode number, neither in its name nor typed by hand).
 QString jellyfinPath(const MediaMatch& m, const Release& r, const QString& ext, bool withImdbId);
 // A subtitle's name beside the video: "<video base>.<language>[.forced|.sdh].<ext>", the language read from the
 // subtitle's own name ("English.srt", "movie.eng.srt", "2_English.srt"); n > 1 adds ".n" for a second one alike.
 QString subtitleName(const QString& videoBase, const QString& subtitlePath, int n);
 
-// One file to make in the Ready folder.
+// One file to make in the source folder.
 struct ReadyItem {
     QString source;
     QString target;         // absolute

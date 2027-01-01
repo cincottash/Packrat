@@ -10,9 +10,9 @@ set to **Automatically** for the first time, Packrat says what it will then do w
 
 | Step | Automatically |
 |---|---|
-| **Downloaded** | Watches the staging folder and puts new files on the list once they are complete |
-| **Named** | Makes the Jellyfin name in the ready folder, for sure matches only |
-| **Sent** | Copies one file after another to where the Transfer page sends, with its server, folder and method |
+| **Downloaded** | Watches the staging folders and puts new files on the list once they are complete |
+| **Named** | Makes the Jellyfin name in the source folder, for sure matches only |
+| **Sent** | Copies one file after another to the target folder of its source folder, with the method of the Transfer page |
 | **Seen by Jellyfin** | Lets Jellyfin look through the libraries that got new files, then waits until each title is there |
 
 ## When a file counts as downloaded
@@ -27,8 +27,12 @@ What lay in the folder before the first time stays where it is. A line says how 
 ## What needs a look
 
 A file that can't go on stops with its reason, and the others go on: two films of the same name, no match, another file of
-that name on the server. The button at the bottom changes with the chosen file: **Choose Match…**, **Add to Ready Folder**,
-**Send Now**, **Sign In…**, **Try Again**, **Open in Jellyfin**.
+that name on the server. The button at the bottom changes with the chosen file: **Choose Match…**, **Add to Source Folder**,
+**Choose Target Folder…**, **Send Now**, **Sign In…**, **Try Again**, **Open in Jellyfin**.
+
+A show or film that can go to several [target folders](staging-and-transfer.md#folders) waits until you choose one, for all of its
+files at once. The Jobs menu and a notification say so, and a click on either asks. Packrat never guesses. It has arrived once
+Jellyfin shows it, in whichever folder of the library.
 
 When the server doesn't answer or the connection breaks, the file is tried three times, with a pause of 1 minute and then
 of 5. After that it needs a look, and is still tried again every 15 minutes. If the server is full, it is tried again every
@@ -41,7 +45,7 @@ of 5. After that it needs a look, and is still tried again every 15 minutes. If 
 - The downloads are never renamed, moved or deleted.
 - Nothing on the server is replaced or deleted. A file of the same name and size counts as sent; a different one stops yours.
 - A file is sent under another name and gets its real one when all of it is there. A copy that was cut off is carried on with.
-- **Take Sent Files Out of the Folder** on the Transfer page counts here too, and the step **Sent** says so.
+- **Take Sent Files Out of the Source Folder** on the Transfer page counts here too, and the step **Sent** says so.
 
 What you do manually counts as well: names made on the tab Files, files sent on the Transfer page, a scan in Jellyfin.
 

@@ -8,13 +8,13 @@ for: pc
 
 ## Steps
 ### Open Staging
-Choose the folder your downloads land in. Every film and episode gets a match and a new name.
+The card **Folders** shows the folder your downloads land in, and the source folder that gets the named copies. Click a folder to change it, or **Add Staging Folder…** if you have more than one. Every film and episode gets a match and a new name.
 open: staging
 ### Check the matches
 Right-click a wrong one and choose **Choose Match…**. **Show: Needs a Match** lists only those nothing was found for. Not sure what a file is? Right-click it and choose **Play**, or **Media Info…** for its picture, sound and subtitles.
 tip: **Download IMDb Titles** gets IMDb's free list once. The names then carry the film's ID, and Jellyfin can't mix up two films of the same name.
 ### Make the copies
-Click **Add to Ready Folder**. The downloads stay where they are and go on seeding. On the same drive the copies take no room.
+Click **Add to Source Folder**. The downloads stay where they are and go on seeding. On the same drive the copies take no room.
 
 ## If It Doesn't Work
 ### I made a mistake
@@ -24,4 +24,5 @@ Its name has no season and episode number. Rename the file so that it has one, s
 
 ## Next Steps
 - transfer
+- two-drives
 - jellyfin-wont

@@ -1,7 +1,7 @@
 // From download to Jellyfin: how far each file is on its way, and what comes next. Four steps, each by hand or by itself:
 //
 //   Downloaded   it is really complete          (the staging folder is watched)
-//   Named        the Ready folder has it        (hard link or copy; the download itself is never touched)
+//   Named        the source folder has it        (hard link or copy; the download itself is never touched)
 //   Sent         the server has it              (never over another file)
 //   Seen         Jellyfin shows it
 //
@@ -37,11 +37,12 @@ enum class Trouble {
     None,
     CutOff,                                          // half a download that nothing goes on with
     NoMatch, NotSure, SameName, NotNamed,            // Named
-    TakenOut,                                        // it isn't in the Ready folder any more
+    TakenOut,                                        // it isn't in the source folder any more
     Different,                                       // the server has another file of this name
     Room, Away, SignIn, ReadOnly, Cut, NotSent,      // Sent
     NotSeen,                                         // Seen
-    Method                                           // Sent: not with the method of the Transfer page (rsync can't sign in)
+    Method,                                          // Sent: not with the method of the Transfer page (rsync can't sign in)
+    Target                                           // Sent: it can go to several target folders, and nobody has said to which
 };
 bool heals(Trouble t);                               // it is tried again by itself, also while it needs a look
 
@@ -71,15 +72,15 @@ struct Found {
 };
 
 struct Match {
-    enum Is { ToAdd, Added, WasSent };               // Added: the Ready folder has it. WasSent: it went to a server, says Transfer
+    enum Is { ToAdd, Added, WasSent };               // Added: the source folder has it. WasSent: it went to a server, says Transfer
     Is is = ToAdd;
     bool sure = false;
     Trouble trouble = Trouble::None;
     QString why;
     QString title;                                   // "Faust (1926)", "Bonanza S04E02"
-    QString target;                                  // in the Ready folder, with "/"
+    QString target;                                  // in the source folder, with "/"
     QStringList files;                               // target and its subtitles
-    QString ready;                                   // the Ready folder
+    QString ready;                                   // the source folder
     QString to;                                      // WasSent: "Media Server:/Media_10/Movies/..."
 };
 
@@ -162,6 +163,9 @@ public:
     bool knows(const QString& folder) const;         // it was looked at before
     QString folder() const { return m_folder; }
     void setFolder(const QString& folder) { m_folder = folder; }
+    void setFolders(const QStringList& all);         // the staging folders there are now, when they are several
+    // Files about to be sent: why it isn't known where to (a sentence), or empty. They wait for the person, and go on when it is.
+    void askTargets(const std::function<QString(const File&)>& why, const QDateTime& now);
     bool settling() const;                           // files are watched until they stand still: look again soon
     // Files that were found complete, as they were then: they needn't be tested again.
     QHash<QString, QPair<qint64, QDateTime>> known() const;
@@ -231,6 +235,7 @@ private:
     QString m_hours;
     bool m_paused = false;
     QString m_folder;
+    QStringList m_used;                              // all that are used now, folded
     QHash<QString, QDateTime> m_folders;             // that were looked at -> since
     QHash<QString, File> m_files;
     QMultiHash<QString, QString> m_targets;          // target -> the keys of the files that get it

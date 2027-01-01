@@ -29,8 +29,6 @@ void fields(Settings& s, F&& f)
     f("staging_left_cards", s.stagingLeftCards);
     f("staging_right_cards", s.stagingRightCards);
     f("page", s.page);
-    f("staging_folder", s.stagingFolder);
-    f("ready_folder", s.readyFolder);
     f("imdb_in_folders", s.imdbInFolders);
     f("staging_subtitles", s.stagingSubtitles);
     f("staging_table_state", s.stagingTableState);
@@ -56,9 +54,6 @@ void fields(Settings& s, F&& f)
     f("files_activity", s.filesActivity);
     f("files_split", s.filesSplit);
     f("files_inner_split", s.filesInnerSplit);
-    f("transfer_from", s.transferFrom);
-    f("transfer_target", s.transferTarget);
-    f("transfer_server", s.transferServer);
     f("transfer_tab", s.transferTab);
     f("staging_tab", s.stagingTab);
     f("way_show", s.wayShow);
@@ -67,8 +62,6 @@ void fields(Settings& s, F&& f)
     f("torrents_tab", s.torrentsTab);
     f("auto_rule", s.autoRule);
     f("auto_show", s.autoShow);
-    f("transfer_to", s.transferTo);
-    f("transfer_folder", s.transferFolder);
     f("transfer_method", s.transferMethod);
     f("transfer_remove_after", s.transferRemoveAfter);
     f("transfer_left_cards", s.transferLeftCards);
@@ -289,6 +282,15 @@ bool Settings::load(const QString& path)
         const SyncPair p = SyncPair::fromJson(v.toObject());
         if (!p.id.isEmpty() && std::none_of(syncPairs.cbegin(), syncPairs.cend(), [&p](const SyncPair& q) { return q.id == p.id; })) syncPairs << p;
     }
+    if (o.contains(QLatin1String("folder_links"))) {
+        links = core::links::fromJson(o.value(QLatin1String("folder_links")).toObject());
+    } else {                             // an older version's: one staging folder, one Ready folder, one place to send to
+        const auto was = [&o](const char* k) { return o.value(QLatin1String(k)).toString(); };
+        const core::links::Single one{was("staging_folder"), was("ready_folder"), was("transfer_from"), was("transfer_target"), was("transfer_server"), was("transfer_to"), was("transfer_folder")};
+        links = one.isEmpty() ? core::links::Links() : core::links::takenOver(one);
+    }
+    chosenTargets = o.value(QLatin1String("chosen_targets")).toObject();
+    targetRooms = o.value(QLatin1String("target_rooms")).toObject();
     QStringList media;                   // the ones the app comes with are about the server's own folders
     for (const core::SshProfile& p : std::as_const(servers))
         if (media.isEmpty() || p.name == currentServer) media = p.mediaPaths();
@@ -304,7 +306,6 @@ bool Settings::load(const QString& path)
         w.asked = j.value(QLatin1String("asked")).toBool();
         schedulerJobs.insert(it.key(), w);
     }
-    pick(transferTarget, {QStringLiteral("server"), QStringLiteral("folder")}, QStringLiteral("server"));
     pick(transferMethod, {QStringLiteral("rsync"), QStringLiteral("sftp")}, QStringLiteral("rsync"));
     // Keep values sane even if the file was edited by hand.
     const Settings d;
@@ -340,6 +341,9 @@ bool Settings::save(const QString& path) const
         core::SshSession::setReadOnly(p.name, p.readOnly);
     }
     o[QLatin1String("servers")] = list;
+    o[QLatin1String("folder_links")] = core::links::toJson(links);
+    o[QLatin1String("chosen_targets")] = chosenTargets;
+    o[QLatin1String("target_rooms")] = targetRooms;
     QJsonArray pairs;
     for (const SyncPair& p : syncPairs) pairs.append(p.toJson());
     o[QLatin1String("sync_pairs")] = pairs;

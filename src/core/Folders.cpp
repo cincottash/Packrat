@@ -77,7 +77,7 @@ QString sendProblem(const QString& from, const QString& to, const QStringList& f
     const Qt::CaseSensitivity letters = Qt::CaseSensitive;
 #endif
     if (source.compare(target, letters) == 0 || id == idOf(target))
-        return QStringLiteral("Send From and Send To are the same folder.");
+        return QStringLiteral("The source folder and the target folder are the same folder.");
     for (QString up = parentOf(target); !up.isEmpty(); up = parentOf(up))
         if (idOf(up) == id) return QStringLiteral("The folder to send to is inside the folder to send from.");
     QSet<QString> seen;

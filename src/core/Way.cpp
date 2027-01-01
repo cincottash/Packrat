@@ -174,7 +174,32 @@ bool Book::due(const QDateTime& t, const QDateTime& now)
 
 bool Book::here(const File& f) const
 {
-    return f.step >= Sent || m_folder.isEmpty() || folded(QDir::cleanPath(f.folder)) == folded(QDir::cleanPath(m_folder));
+    if (f.step >= Sent || m_folder.isEmpty()) return true;
+    const QString own = folded(QDir::cleanPath(f.folder));
+    return m_used.isEmpty() ? own == folded(QDir::cleanPath(m_folder)) : m_used.contains(own);
+}
+
+void Book::setFolders(const QStringList& all)
+{
+    m_used.clear();
+    for (const QString& f : all) m_used << folded(QDir::cleanPath(f));
+}
+
+void Book::askTargets(const std::function<QString(const File&)>& why, const QDateTime& now)
+{
+    for (File& f : m_files) {
+        if (f.step != Sent || f.state == State::Busy || (f.trouble != Trouble::Target && !goes(f))) continue;
+        const QString no = why(f);
+        if (!no.isEmpty()) {
+            const bool asked = f.asked;
+            look(f, Trouble::Target, no, now);
+            f.asked = asked;                         // (a click on Send stays one)
+        } else if (f.trouble == Trouble::Target) {
+            const bool asked = f.asked;
+            enter(f, Sent, now);
+            f.asked = asked;
+        }
+    }
 }
 
 void Book::enter(File& f, int step, const QDateTime& now)
@@ -455,7 +480,7 @@ void Book::matched(const QString& key, const Match& m, const QDateTime& now)
             return;
         }
         if (m.sure && m.target == f.target) {
-            look(f, Trouble::TakenOut, QStringLiteral("It isn't in the ready folder any more."), now);
+            look(f, Trouble::TakenOut, QStringLiteral("It isn't in the source folder any more."), now);
             return;
         }
         enter(f, Named, now);                        // another match was chosen: it gets the new name first
@@ -901,7 +926,7 @@ QString Book::nowText(const File& f, const World& w, const QDateTime& now) const
             if (!f.pausedBy.isEmpty())
                 return f.share >= 0 ? QStringLiteral("Paused in %1 at %2").arg(f.pausedBy, far(f.share)) : QStringLiteral("Paused in %1").arg(f.pausedBy);
             return running(QStringLiteral("Being downloaded"));
-        case Named: return QStringLiteral("Being added to the ready folder");
+        case Named: return QStringLiteral("Being added to the source folder");
         case Sent: return running(QStringLiteral("Being sent"));
         default: return f.tries < 3 ? QStringLiteral("Jellyfin is looking for it") : QStringLiteral("Jellyfin is still looking for it, for up to 10 minutes");
         }
@@ -911,7 +936,7 @@ QString Book::nowText(const File& f, const World& w, const QDateTime& now) const
     if (f.step == Named && !f.sure) return QStringLiteral("Its name is being looked up");
     if (!self) {
         switch (f.step) {
-        case Named: return QStringLiteral("Waits for a click: Add to Ready Folder");
+        case Named: return QStringLiteral("Waits for a click: Add to Source Folder");
         case Sent: return QStringLiteral("Waits for a click: Send Now");
         default: return QStringLiteral("Waits for a click: Scan the Library");
         }
@@ -948,21 +973,22 @@ QString Book::moreText(const File& f, const World& w, const QDateTime& now) cons
     if (f.state == State::Look && !f.arrived()) {
         switch (f.trouble) {
         case Trouble::CutOff: return QStringLiteral("Its download was removed before it was complete. Download it again, or leave it out.");
-        case Trouble::TakenOut: return QStringLiteral("Add to Ready Folder makes it again. ") + others;
+        case Trouble::TakenOut: return QStringLiteral("Add to Source Folder makes it again. ") + others;
         case Trouble::SameName: return QStringLiteral("Leave out one of the two, and the other goes on. The downloads stay as they are.");
         case Trouble::Different: return QStringLiteral("Nothing was replaced. Look at both files on the Transfer page, or leave this one out. ") + others;
         case Trouble::Room: return QStringLiteral("It goes on automatically when there is room again.");
+        case Trouble::Target: return QStringLiteral("Choose Target Folder asks where it goes. ") + others;
         case Trouble::Away:
         case Trouble::Cut: return QStringLiteral("It is tried again every 15 minutes, and goes on automatically when %1 answers.").arg(w.server);
         case Trouble::SignIn: return QStringLiteral("It goes on automatically after a sign-in to %1.").arg(w.server);
         case Trouble::NotSeen: return QStringLiteral("The file is on the server. Jellyfin is asked again every 15 minutes.");
-        case Trouble::NotSent: return QStringLiteral("The file stays in the ready folder. ") + others;
+        case Trouble::NotSent: return QStringLiteral("The file stays in the source folder. ") + others;
         case Trouble::Method: return QStringLiteral("Choose Built-In Copy as the method on the Transfer page, and it goes on automatically. ") + others;
         default: return QStringLiteral("The download stays as it is. ") + others;
         }
     }
     if (f.step >= Seen && !f.to.isEmpty()) return QStringLiteral("It is here: ") + f.to;
-    if (!f.target.isEmpty()) return (f.step == Named ? QStringLiteral("Its new name: ") : QStringLiteral("In the ready folder: ")) + f.target;
+    if (!f.target.isEmpty()) return (f.step == Named ? QStringLiteral("Its new name: ") : QStringLiteral("In the source folder: ")) + f.target;
     return QStringLiteral("The download itself is never renamed or moved.");
 }
 
@@ -1070,7 +1096,7 @@ bool Book::fromJson(const QByteArray& json)
         }
         f.step = qBound(int(Downloaded), get("step").toInt(), int(StepCount));
         f.state = State(qBound(0, get("state").toInt(), int(State::Done)));
-        f.trouble = Trouble(qBound(0, get("trouble").toInt(), int(Trouble::Method)));
+        f.trouble = Trouble(qBound(0, get("trouble").toInt(), int(Trouble::Target)));
         f.why = get("why").toString();
         f.next = at(get("next"));
         f.tries = qMax(0, get("tries").toInt());

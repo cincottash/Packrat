@@ -117,7 +117,7 @@ public:
     QList<Page::Doing> doing() const;
 
     // What can be done with the chosen files: the button at the bottom right, a double click, Enter.
-    enum Act { Nothing, Choose, Add, Send, SignIn, Look, Again, Back, Open, Method };
+    enum Act { Nothing, Choose, Add, Send, SignIn, Look, Again, Back, Open, Method, Target };
     static QString words(Act a, bool before);
     Act act() const;                                 // of the chosen ones
     QString whyNot(Act a) const;                     // why it can't be done now; empty: it can

@@ -3,6 +3,7 @@
 #include "BackupPage.h"
 #include "BuiltinTorrents.h"
 #include "ConsolePage.h"
+#include "FolderFlow.h"
 #include "GuidePage.h"
 #include "Jobs.h"
 #include "JobsSample.h"
@@ -200,6 +201,7 @@ QList<Page*> serverPages(Settings& s, MainWindow** window, YouTubePage* youtube,
     QObject::connect(docker, &DockerPage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(console, &ConsolePage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(transfer, &TransferPage::serversWanted, server, &ServerPage::addServer);
+    QObject::connect(staging, &StagingPage::serversWanted, server, &ServerPage::addServer);
     QObject::connect(staging, &StagingPage::readyChanged, transfer, &TransferPage::look);
     QObject::connect(staging, &StagingPage::pageWanted, staging, [window, transfer](const QString& key) {
         if (key.startsWith(QLatin1String("transfer"))) transfer->showTab(TransferPage::SendFiles);   // (where the method and Start are)
@@ -465,12 +467,19 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
     }
     if (cli.isSet(QStringLiteral("fold"))) s.foldedCards = cli.value(QStringLiteral("fold")).split(QLatin1Char(','));
     s.defaults.folder = QStringLiteral("D:/Media/YouTube");   // a tidy example path for pictures
-    // The sample Downloads and Ready folders: in the temporary folder, or under --sample-root (a tidy path for pictures).
+    // The sample Downloads and source folders: in the temporary folder, or under --sample-root (a tidy path for pictures).
     const QString sampleRoot = cli.isSet(QStringLiteral("sample-root")) ? cli.value(QStringLiteral("sample-root")) : tmp.path();
     const QString staging = QDir(sampleRoot).filePath(QStringLiteral("Downloads"));
     makeSampleStaging(staging);
-    s.stagingFolder = staging;
-    s.readyFolder = QDir(sampleRoot).filePath(QStringLiteral("Ready for Jellyfin"));
+    s.links.staging = {staging};
+    // Films and shows in folders of their own, and shows on two drives: what the card Folders is for.
+    const QString media = QStringLiteral("Media Server");
+    const core::links::Target films{media, QStringLiteral("/srv/media/Movies")}, shows{media, QStringLiteral("/srv/media/TV")},
+        moreShows{media, QStringLiteral("/srv/archive/TV")};
+    s.links.usualTargets = false;
+    s.links.targets = {films, shows, moreShows};
+    s.links.sources = {{QDir(sampleRoot).filePath(QStringLiteral("Ready for Jellyfin/Movies")), QStringLiteral("movies"), {films}},
+                       {QDir(sampleRoot).filePath(QStringLiteral("Ready for Jellyfin/TV")), QStringLiteral("tv"), {shows, moreShows}}};
     s.page = cli.isSet(QStringLiteral("page")) ? cli.value(QStringLiteral("page")) : QStringLiteral("youtube");
     if (cli.isSet(QStringLiteral("torrent-engine"))) s.torrentEngine = cli.value(QStringLiteral("torrent-engine"));   // shown only, never started
     // Cards and panels: locked ones, Lock Cards, each column's cards (of the page shown), dragged widths.
@@ -497,7 +506,9 @@ int screenshot(QApplication& app, const QCommandLineParser& cli)
     example.mediaFolder = QStringLiteral("/srv/media");
     s.servers << example;
     s.currentServer = example.name;
-    s.transferServer = example.name;
+    const QDateTime seen = QDateTime::currentDateTime();
+    for (const core::links::Target& t : {films, shows}) FolderFlow::it().setRoom(s, t, {442'000'000'000, QStringLiteral("/srv/media"), seen});
+    FolderFlow::it().setRoom(s, moreShows, {1'810'000'000'000, QStringLiteral("/srv/archive"), seen});
     if (cli.isSet(QStringLiteral("alerts"))) Alerts::it()->showSample(QDateTime::currentDateTime());
     MainWindow* wp = nullptr;
     const QList<Page*> more = serverPages(s, &wp, youtube, stagingPage);
@@ -687,7 +698,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("size"), QStringLiteral("With --screenshot: the window's size, such as 1500x880."), QStringLiteral("WxH")});
     cli.addOption({QStringLiteral("page"), QStringLiteral("With --screenshot: the page shown (youtube, staging)."), QStringLiteral("key")});
     cli.addOption({QStringLiteral("torrent-engine"), QStringLiteral("With --screenshot: the Torrents page's engine (qbittorrent, builtin)."), QStringLiteral("key")});
-    cli.addOption({QStringLiteral("sample-root"), QStringLiteral("With --screenshot: where the sample Downloads and Ready folders are made."), QStringLiteral("folder")});
+    cli.addOption({QStringLiteral("sample-root"), QStringLiteral("With --screenshot: where the sample Downloads and source folders are made."), QStringLiteral("folder")});
     cli.addOption({QStringLiteral("channel"), QStringLiteral("With --screenshot: the channel to show (0 is the first)."), QStringLiteral("n")});
     cli.addOption({QStringLiteral("hover"), QStringLiteral("With --screenshot: show the thumbnail of this row."), QStringLiteral("row")});
     cli.addOption({QStringLiteral("fold"), QStringLiteral("With --screenshot: cards to fold, as page/TITLE."), QStringLiteral("titles")});
