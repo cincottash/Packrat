@@ -5,6 +5,7 @@
 
 #include "JellyfinClient.h"
 #include "Settings.h"
+#include "core/Duplicates.h"
 #include "core/LibraryCheck.h"
 #include "core/SubtitleHits.h"
 
@@ -103,7 +104,14 @@ public:
 
     // What was confirmed
     void toTrash(const QList<core::check::Finding>& l, Then then);
-    void versionsToTrash(const core::check::Finding& film, int keep, Then then);
+    // Duplicates: some copies of a title go, the others stay. First what that would be, with the files as they are now (also:
+    // with what is only in those copies), then, once it was confirmed, the move itself.
+    struct Copies {
+        core::check::Finding of;
+        QSet<int> away;
+    };
+    void lookAtCopies(const QList<Copies>& l, std::function<void(const QString& error, const core::check::Removal& bare, const core::check::Removal& also)> then);
+    void copiesToTrash(const core::check::Removal& r, Then then);
     void restore(const Outcome& o, Then then);
     void withFiles(const QStringList& roots, std::function<void(bool ok, const QString& error, const QList<core::check::File>& files)> then);   // a fresh list of them
     void rename(const core::check::Plan& p, bool scan, Then then);

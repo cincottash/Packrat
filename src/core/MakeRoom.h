@@ -67,7 +67,7 @@ struct Offer {                                    // a row of the list
     QString note;                                 // Worth Knowing: "1080p, 4K stays"
     QDateTime when;                               // it was changed last, or came
     QList<Thing> things;
-    QStringList stay;                             // the files of the copy that is kept (Same Film Twice)
+    QStringList stay;                             // the files of the copy that is kept (Duplicates)
     QString cannot;                               // why it can't be chosen, in a sentence; empty: it can
     qint64 size() const;
     int files() const;

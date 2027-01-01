@@ -16,7 +16,7 @@ phone. It's free and open source (GPL-3.0).
 - **Android:** see [The phone app](phone.md).
 
 At the first start the app asks where to keep its data (settings, the list of channels, the download tools); the
-suggested folder is fine. It then fetches the tools it needs into that folder: **yt-dlp** (kept up to date
+suggested folder is fine. Packrat then fetches the tools it needs into that folder: **yt-dlp** (kept up to date
 automatically), **ffmpeg** and **Deno**. An ffmpeg already on your PC is used instead of a second copy.
 
 ## Coming from yt-arch

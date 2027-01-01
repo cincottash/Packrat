@@ -66,8 +66,8 @@ are made again when the stack starts; the others go on.
 
 A `docker-compose.override.yml` beside the file counts too, as it does when you start the stack in a terminal.
 
-**New Stack** makes a folder in `docker` in your home folder, with an example file to change. It never writes over a file
-that's there.
+**New Stack** makes a folder in `docker` in your home folder, with an example file to change. A file that's there is
+never written over.
 
 ## Removing, and what it can't undo
 
@@ -78,7 +78,7 @@ whether your own connection runs through it (a Tailscale container).
 |---|---|
 | **Remove** a container | Its volumes and folders. A stack makes it again when it starts. |
 | **Take Down** a stack | Volumes, folders and its file. **Start** makes it again. |
-| **Remove** an image | It can be downloaded again. One that's in use can't be removed. |
+| **Remove** an image | The image can be downloaded again. One that's in use can't be removed. |
 | **Remove** a volume | **Nothing: the data in it is gone for good.** One at a time, never one that's in use, and you type its name first. |
 | **Clean Up** | Only what you ticked in the list. Volumes are never in it. |
 

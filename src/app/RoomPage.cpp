@@ -621,11 +621,11 @@ void RoomPage::showKinds()
             if (on.contains(o.id)) some += o.size();
             else if (taken.why(o).isEmpty()) ++left;
         }
-        const QString films = fmt::countOf(offers, q("film"), q("films"));
+        const QString films = fmt::countOf(offers, q("title"), q("titles"));
         const QString under = k == Kind::LeftOver ? q("%1, half downloads and samples").arg(files(things))
-                                                     : offers == 1 ? q("The second copy of 1 film") : q("The second copy of %1").arg(films);
+                                                     : q("The second copy of %1").arg(films);
         const bool looked = m_run->isSample() || m_run->lookedAt().isValid();
-        r->show(offers ? under : !looked ? q("The files are being looked at…") : gray ? q("%1, none can go right now").arg(k == Kind::LeftOver ? fmt::countOf(gray, q("file"), q("files")) : fmt::countOf(gray, q("film"), q("films"))) : k == Kind::LeftOver ? q("Nothing is left over") : q("No film is there twice"),
+        r->show(offers ? under : !looked ? q("The files are being looked at…") : gray ? q("%1, none can go right now").arg(k == Kind::LeftOver ? fmt::countOf(gray, q("file"), q("files")) : fmt::countOf(gray, q("title"), q("titles"))) : k == Kind::LeftOver ? q("Nothing is left over") : q("Nothing is there twice"),
                 offers ? fmt::size(all) : QString(), !offers ? QString() : !some ? q("Nothing chosen") : !left ? q("All chosen") : q("%1 chosen").arg(fmt::size(some)), all ? double(some) / double(all) : 0, !offers);
     }
 }
@@ -651,7 +651,7 @@ void RoomPage::showList()
     const Found& f = m_run->found();
     m_board->grid()->setTitle(q("list"), core::room::title(m_kind));
     const bool film = m_kind != Kind::LeftOver;
-    m_model->setHeaderData(Name, Qt::Horizontal, film ? q("Film") : q("File"));
+    m_model->setHeaderData(Name, Qt::Horizontal, film ? q("Title") : q("File"));
     m_model->setHeaderData(When, Qt::Horizontal, film ? q("Added") : q("Changed"));
 
     Taken taken;
@@ -716,7 +716,7 @@ void RoomPage::showList()
     const QString none = any && !m_filter->rowCount() ? q("Nothing Found\nNo name here has “%1” in it.").arg(m_search->text().trimmed())
                          : !looked                    ? q("Looking at the Files\nHow large they are now, and whether something works on them.")
                          : m_kind == Kind::LeftOver   ? q("Nothing Is Left Over\nThe last Media Inspection found no half downloads, samples or empty films on this drive.")
-                                                      : q("No Film Is There Twice\nThe last Media Inspection found one copy of each on this drive.");
+                                                      : q("Nothing Is There Twice\nThe last Media Inspection found one copy of each film and show on this drive.");
     m_empty->show(none, !m_filter->rowCount());
 }
 

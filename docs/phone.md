@@ -28,7 +28,7 @@ A newer version installs over the one you have; its servers and settings stay.
 
 - **Overview:** what needs attention on the server (a full or failing drive, a container that stopped, a service that failed),
   with the buttons that help, how busy it is and how full its drives are. The rules are those of the PC's
-  [Health and Alerts](health.md), as they are at first. It asks only while the screen is open: nothing looks at your server while the app is closed.
+  [Health and Alerts](health.md), as they are at first. The phone asks only while the screen is open: nothing looks at your server while the app is closed.
 - **Jellyfin:** who is watching, with Pause and Stop; what is new; the libraries as posters, with search; each title's facts;
   and **Scan the Libraries**. You sign in with your Jellyfin user name and password, or a Quick Connect code. The movies
   themselves play in Jellyfin: **Open in Jellyfin** goes there. The phone goes to Jellyfin's address directly, so away from
@@ -51,7 +51,7 @@ A newer version installs over the one you have; its servers and settings stay.
 - **Settings:** themes, text size, and a lock with fingerprint or PIN.
 - **Read Only:** a switch in each server's settings (**Edit** in the list of servers, or a tap on the padlock). The phone
   can then look at that server and copy from it, but not change or delete anything on it: what changes something is grey and
-  says why, and an upload that isn't finished waits. It is this phone's own switch; the PC has its own. What you type into the
+  says why, and an upload that isn't finished waits. The switch is this phone's own; the PC has another one. What you type into the
   Console isn't covered.
 - **Scrolling screenshots:** the phone's own (**Capture more**, or Samsung's **Scroll capture**) take in a whole list, log
   or file, not just what's on the screen.

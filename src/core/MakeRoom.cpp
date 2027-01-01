@@ -1,5 +1,6 @@
 #include "MakeRoom.h"
 
+#include "Duplicates.h"
 #include "Format.h"
 #include "Ssh.h"
 
@@ -92,7 +93,7 @@ QString title(Kind k)
 {
     switch (k) {
     case Kind::LeftOver: return q("Left-Over Files");
-    case Kind::Twice: return q("Same Film Twice");
+    case Kind::Twice: return q("Duplicates");
     }
     return {};
 }
@@ -259,18 +260,22 @@ QList<Offer> twice(const Input& in)
         for (int i = 0; i < f.versions.size(); ++i) {
             const check::Version& v = f.versions.at(i);
             if (i == keep || v.paths.isEmpty()) continue;
+            // Of a show only the episodes that the copy that stays has too.
+            const check::Going g = v.isShow() ? check::goingOf(f, i, check::others(f, keep)) : check::Going{v.paths, stays.paths, {}, v.size};
+            if (g.paths.isEmpty()) continue;
+            const QString kept = v.isShow() ? check::copyPlace(f, keep) + QLatin1Char('/') + check::copyTitle(stays) : names.value(keep);
             Offer o;
             o.kind = Kind::Twice;
-            o.id = key(o.kind) + QLatin1Char(':') + v.path();
+            o.id = key(o.kind) + QLatin1Char(':') + (v.isShow() ? v.folder : v.path());
             o.name = f.year > 0 ? QStringLiteral("%1 (%2)").arg(f.name).arg(f.year) : f.name;
-            o.why = QStringLiteral("Second copy, %1 stays").arg(names.value(keep));
-            o.note = QStringLiteral("%1, %2 stays").arg(names.value(i), names.value(keep));
+            o.why = QStringLiteral("Second copy, %1 stays").arg(kept);
+            o.note = QStringLiteral("%1, %2 stays").arg(v.isShow() ? fmt::countOf(g.paths.size(), q("episode"), q("episodes")) : names.value(i), kept);
             o.when = v.added;
-            o.stay = stays.paths;
-            for (const QString& p : v.paths) {
+            o.stay = g.stays;
+            for (const QString& p : g.paths) {
                 const auto x = known.constFind(p);
                 if (x == known.constEnd()) o.cannot = q("Its size isn't known. A new Media Inspection finds it.");
-                o.things << (x == known.constEnd() ? Thing{p, v.paths.size() == 1 ? v.size : 0, 0, false, 1} : Thing{p, x->size, x->modified, false, 1});
+                o.things << (x == known.constEnd() ? Thing{p, g.paths.size() == 1 ? g.size : 0, 0, false, 1} : Thing{p, x->size, x->modified, false, 1});
             }
             l << o;
         }
@@ -294,10 +299,7 @@ QList<check::Finding> listedAgain(QList<check::Finding> now, const QList<check::
         const QStringList its = pathsOf(f);
         if (std::none_of(its.cbegin(), its.cend(), [&back](const QString& p) { return back.contains(p); })) continue;
         if (f.kind == check::Kind::Twice) {
-            f.versions.removeIf([&away](const check::Version& v) { return std::any_of(v.paths.cbegin(), v.paths.cend(), [&away](const QString& p) { return away.contains(p); }); });
-            f.count = int(f.versions.size());
-            f.size = check::couldGo(f.versions, check::Keep::Better);
-            if (f.versions.size() < 2) continue;
+            if (!check::without(f, [&away](const QString& p) { return away.contains(p); })) continue;
         } else if (away.contains(f.path)) {
             continue;
         }
