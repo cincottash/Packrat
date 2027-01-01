@@ -8,6 +8,7 @@
 #include "ListTable.h"
 #include "Net.h"
 #include "PageTable.h"
+#include "ScrollArea.h"
 #include "Settings.h"
 #include "SpaceLists.h"
 #include "SshConnection.h"
@@ -312,7 +313,7 @@ PasswordsDialog::PasswordsDialog(const QList<QPair<Row, QList<int>>>& missing, c
             connect(one.edit, &QLineEdit::textChanged, this, &PasswordsDialog::check);
             m_fields << one;
         }
-    auto* area = new QScrollArea;
+    auto* area = new ScrollArea;
     area->setFrameShape(QFrame::NoFrame);
     area->setWidgetResizable(true);
     area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

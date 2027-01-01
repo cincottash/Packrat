@@ -14,6 +14,10 @@ server is: the free space of its drive, how long it has been running, and whethe
 password; it also gives WSL a copy for rsync. A server that your PC's OpenSSH already trusts isn't asked about; a new one
 shows its key to trust.
 
+If the server shows another key than before, Packrat sends it nothing and shows both fingerprints. That is normal after the
+server was set up anew: **Trust the New Key…** asks once more, and the new key takes the old one's place at that address as
+soon as the sign-in with it has worked. **Don't Connect** changes nothing.
+
 A server can have two addresses, at home and in Tailscale: [Network](network.md#away-from-home-tailscale).
 
 ## Read Only

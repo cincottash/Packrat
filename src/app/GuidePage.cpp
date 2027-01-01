@@ -5,6 +5,9 @@
 #include "FilesChrome.h"
 #include "GuideParts.h"
 #include "MenuHelp.h"
+#include "core/MakeRoom.h"
+#include "SchedulerName.h"
+#include "ScrollArea.h"
 
 #include <QCoreApplication>
 #include <QDesktopServices>
@@ -63,7 +66,7 @@ void clear(QLayout* l)
 
 QScrollArea* scrollArea(QWidget* in)
 {
-    auto* a = new QScrollArea;
+    auto* a = new ScrollArea;
     a->setObjectName(QStringLiteral("guideScroll"));
     a->setFrameShape(QFrame::NoFrame);
     a->setWidgetResizable(true);
@@ -89,6 +92,8 @@ QString openText(const QString& page)
                                            {QStringLiteral("vpn"), QStringLiteral("Open VPN")},             {QStringLiteral("jellyfin"), QStringLiteral("Open Jellyfin")},
                                            {QStringLiteral("librarycheck"), QStringLiteral("Open Media Inspection")},
                                            {QStringLiteral("space"), QStringLiteral("Open Storage Analyzer")},
+                                           {QStringLiteral("room"), QStringLiteral("Open %1").arg(QLatin1String(core::room::kPageTitle))},
+                                           {QStringLiteral("scheduler"), QStringLiteral("Open %1").arg(QString::fromUtf8(kSchedulerTitle))},
                                            {QStringLiteral("backup"), QStringLiteral("Open Server Config Backup")}};
     return t.value(page);
 }

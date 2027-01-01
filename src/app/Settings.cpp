@@ -161,6 +161,7 @@ void fields(Settings& s, F&& f)
     f("space_places", s.spacePlaces);
     f("space_connects", s.spaceConnects);
     f("space_tab", s.spaceTab);
+    f("room_drive", s.roomDrive);
     f("backup_server", s.backupServer);
     f("backup_connects", s.backupConnects);
     f("backup_folder", s.backupFolder);
@@ -171,6 +172,9 @@ void fields(Settings& s, F&& f)
     f("backup_tell", s.backupTell);
     f("backup_parts", s.backupParts);
     f("backup_extra", s.backupExtra);
+    f("scheduler_server", s.schedulerServer);
+    f("scheduler_show", s.schedulerShow);
+    f("scheduler_known", s.schedulerKnown);
     f("tables_keep_widths", s.tablesKeepWidths);
     f("staging_show", s.stagingShow);
     f("torrents_show", s.torrentsShow);
@@ -285,6 +289,17 @@ bool Settings::load(const QString& path)
     for (const core::SshProfile& p : std::as_const(servers))
         if (media.isEmpty() || p.name == currentServer) media = p.mediaFolder;
     savedCommands = core::commands::Store::fromJson(o.value(QLatin1String("saved_commands")).toObject(), media);
+    schedulerJobs.clear();
+    const QJsonObject jobs = o.value(QLatin1String("scheduler_jobs")).toObject();
+    for (auto it = jobs.begin(); it != jobs.end(); ++it) {
+        const QJsonObject j = it.value().toObject();
+        Watched w;
+        w.tell = j.value(QLatin1String("tell")).toString(w.tell);
+        w.told = qint64(j.value(QLatin1String("told")).toDouble());
+        w.seen = qint64(j.value(QLatin1String("seen")).toDouble());
+        w.asked = j.value(QLatin1String("asked")).toBool();
+        schedulerJobs.insert(it.key(), w);
+    }
     pick(transferTarget, {QStringLiteral("server"), QStringLiteral("folder")}, QStringLiteral("server"));
     pick(transferMethod, {QStringLiteral("rsync"), QStringLiteral("sftp")}, QStringLiteral("rsync"));
     // Keep values sane even if the file was edited by hand.
@@ -325,6 +340,10 @@ bool Settings::save(const QString& path) const
     for (const SyncPair& p : syncPairs) pairs.append(p.toJson());
     o[QLatin1String("sync_pairs")] = pairs;
     o[QLatin1String("saved_commands")] = savedCommands.toJson();
+    QJsonObject jobs;
+    for (auto it = schedulerJobs.cbegin(); it != schedulerJobs.cend(); ++it)
+        jobs.insert(it.key(), QJsonObject{{QStringLiteral("tell"), it->tell}, {QStringLiteral("told"), double(it->told)}, {QStringLiteral("seen"), double(it->seen)}, {QStringLiteral("asked"), it->asked}});
+    o[QLatin1String("scheduler_jobs")] = jobs;
     return core::kept::write(path, QJsonDocument(o).toJson(QJsonDocument::Indented));
 }
 

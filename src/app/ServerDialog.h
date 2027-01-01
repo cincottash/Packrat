@@ -77,7 +77,7 @@ bool secretHelps(const core::SshProfile& p, const QString& error, const QString&
 
 // Set Up Key Sign-In: signs in once with the password, makes the key if there's none (an existing key is used, never
 // replaced), adds it to the server's ~/.ssh/authorized_keys, signs in with the key alone to check, and copies it into
-// WSL for rsync. Asks to trust a server seen for the first time. done() on the window's thread.
+// WSL for rsync. Asks to trust a server seen for the first time, and about one with another key than before. done() on the window's thread.
 struct KeySetup {
     bool ok = false;
     QString error;
@@ -107,7 +107,8 @@ signals:
     void worked(const QString& server);
 };
 
-// Connects conn to p: asks to trust a server seen for the first time, asks for a password or passphrase when none is
+// Connects conn to p: asks to trust a server seen for the first time, shows both keys of one that has another than before
+// (NewKey.h), asks for a password or passphrase when none is
 // saved (and offers to keep it), offers Set Up Key Sign-In when key sign-in can't work yet (no key on this PC, or the
 // server doesn't know it), and tries again. updated(p) when the setup changed the server's settings (save them).
 // done(ok, error) on the window's thread.

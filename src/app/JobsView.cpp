@@ -4,6 +4,7 @@
 #include "FileIcons.h"
 #include "FilesChrome.h"
 #include "Jobs.h"
+#include "ScrollArea.h"
 #include "SteadyText.h"
 #include "Themes.h"
 #include "core/Format.h"
@@ -608,7 +609,7 @@ JobsView::JobsView(QWidget* over, JobsButton* button) : QFrame(over), m_over(ove
     line->setFixedHeight(1);
     v->addWidget(line);
 
-    m_scroll = new QScrollArea;
+    m_scroll = new ScrollArea;
     m_scroll->setWidgetResizable(false);
     m_scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     m_scroll->setFocusPolicy(Qt::NoFocus);

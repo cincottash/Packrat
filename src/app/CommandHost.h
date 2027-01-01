@@ -54,6 +54,9 @@ public:
     // The command's lines out of it. forget: its file and its results there go too.
     void takeOut(const QString& server, const QString& id, bool forget, std::function<void(const QString& problem)> done);
 
+    // Anything else over the same connection (the Task Scheduler page). writes: a server that is Read Only refuses it.
+    void send(const QString& server, bool ask, const QString& command, bool writes, std::function<void(bool ran, int code, const QByteArray& out, const QByteArray& err, const QString& error)> done);
+
     // How a command's schedule is there, against what is kept here.
     enum class There { Unknown, Fine, Gone, Changed, StillThere };
     There there(const core::commands::Command& c) const;

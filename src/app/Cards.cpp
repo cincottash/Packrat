@@ -5,6 +5,7 @@
 #include "LayoutWatch.h"
 #include "Page.h"
 #include "PanelEdge.h"
+#include "ScrollArea.h"
 #include "Themes.h"
 
 #include <QAbstractButton>
@@ -461,7 +462,7 @@ void Cards::setup(QVBoxLayout* left, QWidget* leftWidget, QWidget* leftArea, con
     // the screen. While everything fits it looks and stretches as before.
     QWidget* rightArea = rightWidget;
     if (QWidget* holder = rightWidget->parentWidget(); holder && holder->layout() && holder->layout()->indexOf(rightWidget) >= 0) {
-        auto* area = new QScrollArea;
+        auto* area = new ScrollArea;
         area->setObjectName(QStringLiteral("rightColumn"));
         area->setFrameShape(QFrame::NoFrame);
         area->setWidgetResizable(true);

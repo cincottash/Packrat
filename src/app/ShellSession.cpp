@@ -53,6 +53,8 @@ void ShellSession::work(core::SshSession& s)
     QString error, fp;
     core::SshSession::HostKey hk = core::SshSession::HostKey::Known;
     if (!s.connect(m_profile, m_secret, knownHostsFile(), m_accept, &error, &hk, &fp)) {
+        m_keyBefore = s.keyBefore();
+        m_route = s.route();
         emit failed(error, int(hk), fp);
         return;
     }

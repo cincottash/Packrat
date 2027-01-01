@@ -2,6 +2,7 @@
 
 #include "DashParts.h"
 #include "FileIcons.h"
+#include "ScrollArea.h"
 
 #include <QCheckBox>
 #include <QFrame>
@@ -47,7 +48,7 @@ Dashboard::Dashboard(Settings& s, const QString& key, QWidget* parent) : QWidget
     auto* h = new QHBoxLayout(this);
     h->setContentsMargins(0, 0, 0, 0);
     h->setSpacing(12);
-    m_area = new QScrollArea;
+    m_area = new ScrollArea;
     m_area->setFrameShape(QFrame::NoFrame);
     m_area->setWidgetResizable(true);
     m_area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);

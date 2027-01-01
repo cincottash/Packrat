@@ -20,6 +20,7 @@
 #include "PathCells.h"
 #include "PathCombo.h"
 #include "PathField.h"
+#include "ScrollArea.h"
 #include "SentFiles.h"
 #include "Themes.h"
 #include "WayRunner.h"
@@ -648,7 +649,7 @@ QWidget* StagingPage::buildLeft()
                                      "a limit. Information courtesy of IMDb (imdb.com). Used with permission.")));
 
     m_leftCol->addStretch(1);
-    m_leftScroll = new QScrollArea;
+    m_leftScroll = new ScrollArea;
     m_leftScroll->setWidget(col);
     m_leftScroll->setWidgetResizable(true);
     m_leftScroll->setFrameShape(QFrame::NoFrame);

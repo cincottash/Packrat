@@ -79,6 +79,9 @@ in Windows Credential Manager, or on Linux in a file that only your user can rea
 - **Saved Commands** are kept on your computer. A command that you put on a schedule is also written to your server, under
   your own user: its lines in the server's timetable (crontab), the command, and what its last ten runs said. The
   [reference](docs/reference.md#on-your-server) says where.
+- **Task Scheduler** shows the jobs in your user's timetable (crontab) on the server and what the system runs by itself. It
+  reads them; nothing is scheduled until you add a job. A job you add or change is written to your server, under your own
+  user: its line in the crontab, its commands, what its last ten runs said, and the last five versions of the crontab.
 - **Jobs** keeps the last 200 finished downloads, uploads, scans and other jobs on your computer: their names, when they
   ended and how, with the server or folder.
 - **On the Way to Jellyfin** keeps a list of the files in your staging folder on your computer: their names, sizes, how far
@@ -95,6 +98,9 @@ in Windows Credential Manager, or on Linux in a file that only your user can rea
 - **Media Info** reads what is inside a film on your server or your computer. It isn't kept and goes nowhere else.
 - **Media Inspection** converts a film on your server only. The film's name and how far it is are kept there for a week, under
   your own user.
+- **Storage Cleanup** asks your own Jellyfin what is being watched right now. That isn't kept. Of the files it moved to your
+  server's Trash, your computer keeps the place, the size, the day and the reason, until they are put back or deleted for
+  good.
 - **Find Subtitles** asks your own Jellyfin, and Jellyfin asks the site of the subtitle plugin you installed there. The
   texts you look at are on your computer only while the window is open.
 

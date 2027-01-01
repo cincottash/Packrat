@@ -20,6 +20,8 @@ first screen.
 | **[Health and Alerts](health.md)** | What needs attention: full or failing drives, stopped containers, a server that is gone |
 | **[Files and your server](server.md)** | Saved SSH servers, signing in with a key, the file manager, the console, saved commands and their schedules |
 | **[Storage Analyzer](space.md)** | The biggest folders and files of a server, by type and as a map |
+| **[Storage Cleanup](storage-cleanup.md)** | Half downloads, samples and second copies on a full drive, with an exact list before anything moves |
+| **[Task Scheduler](scheduler.md)** | The jobs a server runs by itself at set times: the next 24 hours, how they went, adding your own |
 | **[Server Config Backup](backup.md)** | The files that make a server what it is, copied to the PC, compared and put back |
 | **[Torrents](torrents.md)** | qBittorrent or the built-in engine, VPN only, searching torrent sites |
 | **[Automatic Downloads](automatic-downloads.md)** | Feeds and rules for new episodes and films, limits, a time for each YouTube channel |

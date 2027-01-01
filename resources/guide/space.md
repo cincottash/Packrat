@@ -24,6 +24,8 @@ Click a type under **File Types** to light up its files in the map. Click it aga
 Right-click a file or folder and choose **Move to Trash…**. Packrat first tells you what it is, how many files and how large, and asks. **Undo** puts it back.
 The room is free once the Trash is emptied: the [Files](#files) page does that, and shows what is in it.
 
+To let Packrat look for what can go, half downloads, samples and second copies, open the tab [Storage Cleanup](#storage-cleanup).
+
 ## The Last Scan Stays
 Packrat keeps the last scan on this computer and shows it with its age the next time. A new one starts only when you click **Scan**.
 
@@ -36,5 +38,6 @@ Its tip says why. What belongs to the server's system, such as `/etc`, `/usr` an
 **Size** is what the files hold, and **Allocated** what they take on the drive. A file with two names (a hard link, as Sonarr and Radarr make them) is counted once. Folders that couldn't be read are missing.
 
 ## Next Steps
+- storage-cleanup
 - files
 - docker

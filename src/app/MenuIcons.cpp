@@ -38,6 +38,9 @@ QString iconOf(const QString& text)
         add("restore", {"Undo", "Undo Last Run", "Reset Layout", "Stop Ignoring", "Bring Back Packrat's Commands", "Allow Again", "Restore", "Put Back", "Use Automatic Match"});
         add("folder", {"Show in Files", "Show in Folder", "Choose Folder", "New Folder", "New Command Folder", "Open Library Folder", "Open Channel Folder", "Open Staging Folder", "Open Ready Folder"});
         add("backup", {"Back Up Now"});
+        add("room", {"Free Up", "Storage Cleanup"});
+        add("trash", {"Empty What Can Go for Good"});
+        add("check", {"New Media Inspection"});
         add("file", {"Add .torrent File"});
         add("text", {"New Text File"});
         add("upload", {"Send Files", "Upload Files", "Upload Folder", "Send Again", "Send Now"});

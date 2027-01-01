@@ -109,6 +109,19 @@ struct Finding {
     static Finding fromJson(const QJsonObject& o);
 };
 
+// A film of Jellyfin's with all its files as the check saw them on the server, for Storage Cleanup. Only films whose files
+// were all found there: nothing is said about the others.
+struct FilmFiles {
+    QString item, name;                       // Jellyfin's id, "Metropolis"
+    int year = 0;
+    QStringList items;                        // the ids of its versions too, each written alike (jelly::plainId)
+    QDateTime added;
+    QList<File> files;                        // of all versions
+    QString title() const;                    // "Metropolis (1927)"
+    QJsonObject toJson() const;
+    static FilmFiles fromJson(const QJsonObject& o);
+};
+
 struct Input {
     bool hasFiles = false, hasMedia = false;  // which of the two there is
     Listing listing;
@@ -120,6 +133,7 @@ struct Input {
     const std::atomic_bool* stop = nullptr;
 };
 QList<Finding> look(const Input& in);
+QList<FilmFiles> filmFiles(const Input& in);
 QString guessText(Guess g);                   // "Sure", "Likely", "Needs a Match"
 
 // "Metropolis (1927) - 4K.mkv": "4K"; the film's cut or 3D too: "1080p 3D", "4K Extended".
@@ -218,6 +232,8 @@ struct Report {                               // the last check of one server
     int films = 0, shows = 0, fileCount = 0;
     QList<Folder> folders;
     QList<Finding> findings;
+    bool hasFilms = false;                    // whole is known (a check of an earlier version didn't keep it)
+    QList<FilmFiles> whole;                   // every film with its files
     QJsonObject toJson() const;
     static Report fromJson(const QJsonObject& o);
 };

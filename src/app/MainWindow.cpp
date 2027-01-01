@@ -19,6 +19,7 @@
 #include "Page.h"
 #include "PlayerCards.h"
 #include "PanelEdge.h"
+#include "SchedulerName.h"
 #include "SettingsDialog.h"
 #include "Shortcuts.h"
 #include "StagingPage.h"
@@ -26,6 +27,7 @@
 #include "Tray.h"
 #include "YouTubePage.h"
 #include "core/Format.h"
+#include "core/MakeRoom.h"
 
 #include <QAbstractItemView>
 #include <QAction>
@@ -197,8 +199,9 @@ QString plainTitle(const QMenu* m) { return QString(m->title()).remove(QLatin1Ch
 QString whyNoFind(const Page* page)
 {
     if (!page) return {};
+    page = page->partSeen();
     if (page->key() == QLatin1String("guide") || page->key() == QLatin1String("vpn")) return {};   // they open the place with their search
-    if (page->key() == QLatin1String("space") && page->findChild<QTabBar*>()->isVisible()) return {};
+    if (page->key() == QLatin1String("space") && page->findChild<QWidget*>(QStringLiteral("spaceWork"))->isVisible()) return {};
     for (const QLineEdit* f : page->findChildren<QLineEdit*>())
         if (f->placeholderText().startsWith(QLatin1String("Search")) && f->isVisible() && f->isEnabled()) return {};
     return QStringLiteral("There is nothing to search here.");
@@ -211,6 +214,7 @@ struct Undoing {
 };
 Undoing whatToUndo(Page* page)
 {
+    if (page) page = page->partSeen();
     const QString ctrlZ = QKeySequence(QKeySequence::Undo).toString(QKeySequence::NativeText), typing = QStringLiteral("&Undo Typing");
     QWidget* at = QApplication::focusWidget();
     if (auto* box = qobject_cast<QComboBox*>(at); box && box->lineEdit()) at = box->lineEdit();
@@ -235,7 +239,8 @@ Undoing whatToUndo(Page* page)
 // The same for Select All in the List: the pages whose lists take several rows at once.
 QString whyNoSelectAll(const Page* page)
 {
-    static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"), QStringLiteral("transfer"), QStringLiteral("server"), QStringLiteral("librarycheck"), QStringLiteral("backup")};
+    if (page) page = page->partSeen();
+    static const QStringList with{QStringLiteral("youtube"), QStringLiteral("torrents"), QStringLiteral("staging"), QStringLiteral("transfer"), QStringLiteral("server"), QStringLiteral("librarycheck"), QStringLiteral("room"), QStringLiteral("backup")};
     const bool files = page && page->key() == QLatin1String("space") && page->findChild<QWidget*>(QStringLiteral("spaceFiles"))->isVisible();   // its ticks
     if (!page || !(with.contains(page->key()) || files)) return QStringLiteral("There is no list here to choose several things in.");
     for (const QAbstractItemView* v : page->findChildren<QAbstractItemView*>())
@@ -260,7 +265,8 @@ struct Planned {
 const Planned kPages[] = {   // the icon of each has its key's name (FileIcons.cpp)
     {"SOURCES", "youtube", "YouTube"},    {"SOURCES", "torrents", "Torrents"}, {"LIBRARY", "staging", "Staging"},
     {"LIBRARY", "transfer", "Transfer"},  {"LIBRARY", "server", "Files"},
-    {"TOOLS", "librarycheck", "Media Inspection"}, {"TOOLS", "space", "Storage Analyzer"}, {"TOOLS", "backup", "Server Config Backup"},
+    {"TOOLS", "librarycheck", "Media Inspection"}, {"TOOLS", "space", "Storage Analyzer"}, {"TOOLS", "scheduler", kSchedulerTitle},
+    {"TOOLS", "backup", "Server Config Backup"},
     {"SYSTEM", "overview", "Overview"},   {"SYSTEM", "console", "Console"},    {"SYSTEM", "network", "Network"},
     {"SYSTEM", "vpn", "VPN"},             {"SYSTEM", "tailscale", "Tailscale"}, {"SYSTEM", "docker", "Docker"},
     {"SYSTEM", "jellyfin", "Jellyfin"},   {"SYSTEM", "guide", "Guide"},
@@ -509,6 +515,9 @@ void MainWindow::addPage(Page* page, QListWidgetItem* item)
     connect(page, &Page::settingsWanted, this, [this](int at) { m_youtube->openSettings(at); });
     connect(page, &Page::badgeChanged, this, &MainWindow::updateBadges);
     connect(page, &Page::statusChanged, this, &MainWindow::updateHeader);
+    connect(page, &Page::partOpened, this, [this, page] {
+        if (page == m_stack->currentWidget()) pageChanged();
+    });
     connect(page, &Page::activityToggled, this, [this, page](bool shown) {
         if (page == m_stack->currentWidget() && m_showLogAct) {
             const QSignalBlocker b(m_showLogAct);
@@ -520,7 +529,7 @@ void MainWindow::addPage(Page* page, QListWidgetItem* item)
 void MainWindow::showPage(const QString& key)
 {
     for (Page* p : std::as_const(m_pages))
-        if (p->key() == key && m_items.contains(p)) m_sidebar->setCurrentItem(m_items.value(p));
+        if (m_items.contains(p) && (p->key() == key || p->showPart(key))) m_sidebar->setCurrentItem(m_items.value(p));
     if (m_film && m_stack->currentWidget() == m_film) pageChanged();   // (it lies over the page that is chosen already)
 }
 
@@ -567,6 +576,8 @@ void MainWindow::pageChanged()
     m_s.page = page->key();
     for (Page* p : std::as_const(m_pages))
         if (QMenu* m = p->toolsMenu()) setShortcutsActive(m, p == page);
+    for (Page* part : page->parts())
+        if (QMenu* m = part->toolsMenu()) setShortcutsActive(m, part == page->partSeen());
     if (m_showLogAct) {
         const QSignalBlocker b(m_showLogAct);
         m_showLogAct->setChecked(hasLog(page) && page->activityShown());
@@ -791,7 +802,8 @@ void MainWindow::buildMenus()
     QAction* forThis = help->addAction(QStringLiteral("&Guide for This Page"), this, [this] {
         for (Page* p : std::as_const(m_pages))
             if (auto* g = qobject_cast<GuidePage*>(p)) {
-                const QString from = currentPage();
+                auto* now = qobject_cast<Page*>(m_stack->currentWidget());
+                const QString from = now ? now->partSeen()->key() : currentPage();
                 if (from == g->key()) return g->showHome();
                 g->showFor(from);
                 showPage(g->key());
@@ -1163,7 +1175,7 @@ void MainWindow::resetLayout()
     const auto back = page->resetLayout();
     showReset();
     saveSettingsSoon();
-    page->tell(QStringLiteral("The layout is as it was at first."), QStringLiteral("ok"), QStringLiteral("Undo"), [this, page, back] {
+    page->partSeen()->tell(QStringLiteral("The layout is as it was at first."), QStringLiteral("ok"), QStringLiteral("Undo"), [this, page, back] {
         if (!page) return;
         back();
         showReset();
