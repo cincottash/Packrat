@@ -184,7 +184,7 @@ void ChannelChecksDialog::build(int i, QWidget* list)
     m_news << news;
     m_lasts << last;
     for (const auto& p : plansOf(m_rows.at(i).plan)) plan->add(p.first, p.second, p.second.isEmpty() ? settingsText(m_s) : QString());
-    auto* custom = new CustomWhen(plan, QStringLiteral(APP_NAME " checks while it runs; a check that was missed runs at the next start."));
+    auto* custom = new CustomWhen(plan, QStringLiteral(APP_NAME " checks while it's open; a check that was missed runs at the next start."));
     plan->setMinimumContentsLength(22);
     custom->show(m_rows.at(i).plan.how == Plan::Custom ? CustomWhen::key() : m_rows.at(i).plan.text(), m_rows.at(i).plan.often);
     fillNews(i);

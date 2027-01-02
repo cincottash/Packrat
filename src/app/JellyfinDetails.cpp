@@ -99,6 +99,15 @@ public:
     LinesField() { setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding); }
     QSize minimumSizeHint() const override { return {90, 3 * fontMetrics().lineSpacing() + 26}; }
     QSize sizeHint() const override { return minimumSizeHint(); }
+
+protected:
+    // Only whole lines: what is left below the last one stays empty.
+    void resizeEvent(QResizeEvent* e) override
+    {
+        const int rest = qMax(0, contentsRect().height() - int(document()->documentMargin())) % qMax(1, fontMetrics().lineSpacing());
+        if (viewportMargins().bottom() != rest) setViewportMargins(0, 0, 0, rest);
+        QPlainTextEdit::resizeEvent(e);
+    }
 };
 
 }  // namespace
@@ -433,7 +442,9 @@ bool PictureTiles::viewportEvent(QEvent* e)
         if (now != m_hover) {
             m_hover = now;
             viewport()->setCursor(now >= 0 && m_may ? Qt::PointingHandCursor : Qt::ArrowCursor);
-            viewport()->setToolTip(now >= 0 && now < m_tiles.size() ? m_tiles.at(now).tip : QString());
+            QString tip = now >= 0 && now < m_tiles.size() ? m_tiles.at(now).tip : QString();
+            if (!tip.isEmpty() && !m_tiles.at(now).address.isEmpty() && m_far.isGone(m_tiles.at(now).address)) tip += q("\nThis picture couldn't be loaded.");
+            viewport()->setToolTip(tip);
             viewport()->update();
         }
     }

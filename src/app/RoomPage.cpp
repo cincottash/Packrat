@@ -16,6 +16,7 @@
 #include "MenuHelp.h"
 #include "Notice.h"
 #include "PageTable.h"
+#include "PathCells.h"
 #include "PathCombo.h"
 #include "ReadOnly.h"
 #include "RoomParts.h"
@@ -81,6 +82,8 @@ QString files(int n) { return fmt::countOf(n, q("file"), q("files")); }
 
 QString iconOf(Kind k) { return k == Kind::LeftOver ? q("file") : q("copy"); }
 
+constexpr int kPlaceRole = Qt::UserRole + 47;
+
 // Off: gray, all of the row. The columns beside the name are quiet.
 class Cell : public HoverDelegate {
 public:
@@ -94,11 +97,22 @@ protected:
         const bool off = i.siblingAtColumn(0).data(pagetable::kToneRole).toString() == QLatin1String("off");
         if (off || i.column() == When || i.column() == Worth) {
             QColor ink = o.palette.color(QPalette::Active, o.state & QStyle::State_Selected ? QPalette::HighlightedText : QPalette::PlaceholderText);
-            if (off) ink.setAlphaF(0.8f);
             for (const QPalette::ColorRole role : {QPalette::Text, QPalette::HighlightedText})
                 for (const QPalette::ColorGroup g : {QPalette::Active, QPalette::Inactive}) opt.palette.setColor(g, role, ink);
         }
         o.widget->style()->drawControl(QStyle::CE_ItemViewItem, &opt, p, o.widget);
+        // Behind the name, as far as there is room: where it lies. Two copies of a film have the same title.
+        const QString place = i.data(kPlaceRole).toString();
+        if (place.isEmpty()) return;
+        const QRect r = o.widget->style()->subElementRect(QStyle::SE_ItemViewItemText, &opt, o.widget);
+        const QFontMetrics fm(opt.font);
+        const int left = r.left() + o.widget->style()->pixelMetric(QStyle::PM_FocusFrameHMargin, &opt, o.widget) + 1 + fm.horizontalAdvance(opt.text) + 12, room = opt.rect.right() - 8 - left;
+        if (room < pathcells::kFolderLeast) return;
+        p->save();
+        p->setFont(opt.font);
+        p->setPen(pathcells::quiet(opt, o.widget));
+        p->drawText(QRect(left, opt.rect.top(), room, opt.rect.height()), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(place, Qt::ElideMiddle, room));
+        p->restore();
     }
 };
 
@@ -609,6 +623,7 @@ void RoomPage::showKinds()
         r->setChecked(k == m_kind);
         qint64 all = 0, some = 0;
         int offers = 0, things = 0, left = 0, gray = 0;
+        QSet<QString> titles;
         for (const Offer& o : f.offers) {
             if (o.kind != k) continue;
             if (!o.cannot.isEmpty()) {
@@ -617,13 +632,14 @@ void RoomPage::showKinds()
             }
             all += o.size();
             ++offers;
+            titles << o.name;
             things += o.files();
             if (on.contains(o.id)) some += o.size();
             else if (taken.why(o).isEmpty()) ++left;
         }
-        const QString films = fmt::countOf(offers, q("title"), q("titles"));
+        const QString films = fmt::countOf(titles.size(), q("title"), q("titles"));
         const QString under = k == Kind::LeftOver ? q("%1, half downloads and samples").arg(files(things))
-                                                     : q("The second copy of %1").arg(films);
+                                                     : offers > titles.size() ? q("%1 of %2").arg(fmt::countOf(offers, q("copy"), q("copies")), films) : q("The second copy of %1").arg(films);
         const bool looked = m_run->isSample() || m_run->lookedAt().isValid();
         r->show(offers ? under : !looked ? q("The files are being looked at…") : gray ? q("%1, none can go right now").arg(k == Kind::LeftOver ? fmt::countOf(gray, q("file"), q("files")) : fmt::countOf(gray, q("title"), q("titles"))) : k == Kind::LeftOver ? q("Nothing is left over") : q("Nothing is there twice"),
                 offers ? fmt::size(all) : QString(), !offers ? QString() : !some ? q("Nothing chosen") : !left ? q("All chosen") : q("%1 chosen").arg(fmt::size(some)), all ? double(some) / double(all) : 0, !offers);
@@ -679,11 +695,12 @@ void RoomPage::showList()
         box->setData(ticked ? 0 : 1, pagetable::kSortRole);
         box->setData(o.id, pagetable::kIdRole);
         box->setData(why.isEmpty() ? QString() : q("off"), pagetable::kToneRole);
-        box->setData(o.name + QLatin1Char(' ') + o.note, pagetable::kTextRole);
+        box->setData(o.name + QLatin1Char(' ') + o.place + QLatin1Char(' ') + o.note, pagetable::kTextRole);
         box->setEnabled(why.isEmpty());
         auto* sizeCell = pagetable::cell(fmt::size(o.size()), o.size());
         sizeCell->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
         const QList<QStandardItem*> row{box, pagetable::cell(o.name), pagetable::cell(o.when.isValid() ? day(o.when.toLocalTime().date(), today) : QString(), o.when), pagetable::cell(why.isEmpty() ? o.note : why), sizeCell};
+        row.at(Name)->setData(o.place, kPlaceRole);
         QStringList tip;
         for (const Thing& t : o.things.first(qMin(o.things.size(), qsizetype(6)))) tip << t.path;
         if (o.things.size() > 6) tip << q("and %1").arg(files(int(o.things.size()) - 6));
@@ -853,7 +870,7 @@ void RoomPage::freeUp()
             ExactList::Group g{core::room::title(k), {}};
             for (const Step& s : plan.steps) {
                 if (s.kind != k) continue;
-                g.rows << ExactList::Row{s.thing.path, s.why, s.thing.size, s.thing.isDir ? s.thing.count : 1, s.thing.isDir};
+                g.rows << ExactList::Row{s.thing.path, s.why, s.thing.size, s.thing.isDir ? s.thing.count : 1, s.thing.isDir, s.keeps};
             }
             if (!g.rows.isEmpty()) groups << g;
         }
@@ -864,6 +881,10 @@ void RoomPage::freeUp()
                         : q("This is everything that will happen. %1, %2, go to the Trash of %3 on %4.").arg(files(n), fmt::size(plan.size()), drive, plan.server);
         w.lines << q("There is more room only when the Trash is emptied. From %1 on that can be done on this page; nothing is deleted automatically. Until then everything can be put back.").arg(day(m_run->now().date().addDays(kDays), m_run->now().date()));
         if (!names.isEmpty()) w.lines << (names.size() == 1 ? q("One stays where it is. %1").arg(names.first()) : q("%1 stay where they are. The first is %2").arg(files(int(names.size())), names.first()));
+        int texts = 0;
+        for (const Offer& o : chosen())
+            if (std::any_of(plan.steps.cbegin(), plan.steps.cend(), [&o](const Step& s) { return s.film == o.name; })) texts += o.texts;
+        if (texts > 0) w.warn << librarycheck::textsText(texts);
         w.warn += m_run->blind();
         auto* d = new ExactList(w, groups, m_s, this);
         connect(d, &QDialog::accepted, this, [this, plan] {
@@ -904,7 +925,6 @@ void RoomPage::told(const RoomRunner::Outcome& o, const QString& text, const QSt
 
 void RoomPage::moved(const RoomRunner::Outcome& o)
 {
-    Jobs::it()->drop(q("room/") + m_checks->checker()->server());
     if (o.error.isEmpty() && o.files()) offerUndo(o);
     const QString text = (o.files() == 1 ? q("1 file is in the Trash, %1.").arg(fmt::size(o.size())) : q("%1 are in the Trash, %2.").arg(files(o.files()), fmt::size(o.size())))
                          + (o.done.stopped ? q(" It was stopped there.") : o.done.lost ? q(" Then the connection was lost.") : QString());
@@ -944,7 +964,6 @@ void RoomPage::emptyDue()
         if (m_run->isSample()) return;
         m_undo.reset();                                           // (it may be among them)
         m_run->empty(l, [this](const RoomRunner::Outcome& o) {
-            Jobs::it()->drop(q("room/") + m_checks->checker()->server());
             told(o, q("%1 deleted for good, %2.").arg(files(o.files()), fmt::size(o.size())), q("Some Files Weren't Deleted"));
         });
     });
@@ -967,7 +986,6 @@ void RoomPage::putBack()
         if (m_run->isSample()) return;
         m_undo.reset();
         m_run->putBack(l, [this](const RoomRunner::Outcome& o) {
-            Jobs::it()->drop(q("room/") + m_checks->checker()->server());
             told(o, o.files() == 1 ? q("1 file is back where it was.%1").arg(o.listed ? QString() : q(" The next Media Inspection finds it.")) : q("%1 are back where they were.%2").arg(files(o.files()), o.listed ? QString() : q(" The next Media Inspection finds them.")), q("Some Files Are Still in the Trash"));
         });
     });
@@ -977,9 +995,13 @@ void RoomPage::putBack()
 void RoomPage::tellJob()
 {
     const RoomRunner::Work w = m_run->work();
-    if (m_run->isSample() || w == RoomRunner::Work::None || w == RoomRunner::Work::Looking) return;
+    if (m_run->isSample()) return;
+    if (w == RoomRunner::Work::None || w == RoomRunner::Work::Looking) {
+        if (!m_jobId.isEmpty()) Jobs::it()->drop(std::exchange(m_jobId, QString()));
+        return;
+    }
     Jobs::Job j;
-    j.id = q("room/") + m_checks->checker()->server();
+    j.id = m_jobId = q("room/") + m_checks->checker()->server();
     j.page = key();
     j.icon = key();
     j.title = title();

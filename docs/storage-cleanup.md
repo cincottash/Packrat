@@ -19,7 +19,7 @@ Without one it says so and offers **Check Now**; a check only reads.
 | Recoverable space | What it is |
 |---|---|
 | **Left-Over Files** | Half downloads, samples and packed downloads that the check found |
-| **Duplicates** | The lesser copy of a film or show that is there twice. The better one stays, and so does an episode that only the lesser copy has. Subtitles go along with their episode |
+| **Duplicates** | The lesser copy of a film or show that is there twice. The better one stays, and so does an episode that only the lesser copy has. Subtitles go along with their episode, and the list says when the copy that stays has none |
 
 At the top, choose the drive. The bar shows how much of what can go is ticked. **Worth Knowing** says which copy of a film
 stays, or why a file can't go now.
@@ -27,7 +27,7 @@ stays, or why a file can't go now.
 ## Free up
 
 **Free Up…** looks at every chosen file once more, asks Jellyfin who is watching, and shows the exact list: each file with its
-folder, size and reason, how many there are, how large they are together and on which drive. **Save the List…** writes it into
+folder, size and reason, which copy stays, how many there are, how large they are together and on which drive. **Save the List…** writes it into
 a text file.
 
 After **Move … to Trash** the files go to the Trash of their own drive, a few at a time. Right before each few are moved they

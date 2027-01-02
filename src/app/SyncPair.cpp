@@ -85,8 +85,8 @@ const QList<When>& whens()
                                   {QStringLiteral("quarter"), QStringLiteral("Every 15 Minutes")},
                                   {QStringLiteral("hour"), QStringLiteral("Every Hour")},
                                   {QStringLiteral("six"), QStringLiteral("Every 6 Hours")},
-                                  {QStringLiteral("night"), QStringLiteral("Every Night at 3:00")},
-                                  {QStringLiteral("week"), QStringLiteral("Every Sunday at 3:00")}};
+                                  {QStringLiteral("night"), QStringLiteral("Every Day at 3:00 AM")},
+                                  {QStringLiteral("week"), QStringLiteral("Every Sunday at 3:00 AM")}};
     return list;
 }
 

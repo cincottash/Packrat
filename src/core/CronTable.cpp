@@ -214,12 +214,22 @@ QString words(const When& w)
         time = QStringLiteral("at ") + andList(l);
         at = true;
     } else {
-        const QString in = ranges(hours, [](int h) { return clock(h, 0); });
+        // "from 2:00 AM to 4:45 AM and from 8:00 PM to 8:45 PM": from the first run to the last
+        QStringList l;
+        bool spans = false;
+        for (int i = 0, e = 0; i < hours.size(); i = ++e) {
+            for (e = i; e + 1 < hours.size() && hours.at(e + 1) == hours.at(e) + 1;) ++e;
+            const QString from = clock(hours.at(i), minutes.first()), to = clock(hours.at(e), minutes.last());
+            l << (from == to ? QStringLiteral("at ") + from : QStringLiteral("from %1 to %2").arg(from, to));
+            spans = spans || from != to;
+        }
+        const QString in = andList(l);
         if (const int n = even(hours, 24); n && minutes == QList<int>{0}) time = QStringLiteral("every %1 hours").arg(n);
-        else if (minutes == QList<int>{0}) time = QStringLiteral("at ") + in, at = true;
-        else if (minutes.size() == 60) time = QStringLiteral("every minute of the hours %1").arg(in);
-        else if (const int m = even(minutes, 60)) time = QStringLiteral("every %1 minutes in the hours %2").arg(m).arg(in);
-        else time = QStringLiteral("%1 minutes past the hours %2").arg(ranges(minutes, number), in);
+        else if (minutes.size() == 1 && !spans) time = QStringLiteral("at ") + ranges(hours, [&](int h) { return clock(h, minutes.first()); }), at = true;
+        else if (minutes.size() == 1) time = QStringLiteral("every hour ") + in;
+        else if (minutes.size() == 60) time = QStringLiteral("every minute ") + in;
+        else if (const int m = even(minutes, 60)) time = QStringLiteral("every %1 minutes ").arg(m) + in;
+        else time = QStringLiteral("%1 minutes past the hour, ").arg(ranges(minutes, number)) + in;
     }
     const QString inMonths = months.size() == 12 ? QString() : ranges(months, [](int m) { return kMonths.at(m - 1); });
     const bool allDays = days.size() == 31, allWeek = weekdays.size() == 7;

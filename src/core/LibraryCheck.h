@@ -53,6 +53,7 @@ bool isPlain(const QString& path);            // no line break and no broken let
 
 bool isVideoName(const QString& file);        // by its ending
 bool isBesideName(const QString& file);       // what only goes with a film or a show: its picture, its text, its subtitles
+bool isSubtitleName(const QString& file);
 QString bareName(const QString& file);        // without its ending
 
 // ---- what Jellyfin has ----
@@ -61,6 +62,7 @@ struct Episode {                              // a file of a show: "S03E04", "S0
     QString path;
     qint64 size = 0;
     bool linked = false;                      // the same file is in another copy of the show, under a second name
+    bool texts = false;                       // its subtitles lie beside it, as files of their own
 };
 struct Version {                              // one file of a film (or its parts, one after the other); or one folder of a show
     QStringList paths;                        // on the server; as Jellyfin has them where that isn't known
@@ -156,7 +158,7 @@ QString guessText(Guess g);                   // "Sure", "Likely", "Needs a Matc
 
 // "Metropolis (1927) - 4K.mkv": "4K"; the film's cut or 3D too: "1080p 3D", "4K Extended".
 QString versionText(const Version& v);
-QStringList versionNames(const QList<Version>& all);   // one for each, no two alike: "1080p, 8.4 GB" where both are 1080p, else "File 2"
+QStringList versionNames(const QList<Version>& all);   // one for each, no two alike: "1080p (8.4 GB)" where both are 1080p, else "File 2"
 QString numbersText(QList<int> numbers);      // "2 and 7", "1 to 4 and 9"
 QList<int> numbersIn(const QString& text);    // and back
 

@@ -154,11 +154,11 @@ RoomRunner::Sample make()
         s.kept << k;
     };
     const auto second = [](const char* film) { return QStringLiteral("%1/%2/%2 - 1080p.mkv").arg(q(kMovies), q(film)); };
-    kept(second("The Man with the Golden Arm (1955)"), "Second copy, 4K stays", 11.6, 9);
-    kept(second("Beat the Devil (1953)"), "Second copy, 4K stays", 7.4, 9);
+    kept(second("The Man with the Golden Arm (1955)"), "Second Copy", 11.6, 9);
+    kept(second("Beat the Devil (1953)"), "Second Copy", 7.4, 9);
     kept(d + q("horror.express.1972.mkv.part"), "Half Download", 12.7, 8);
     kept(d + q("dementia-13.sample.mkv"), "Sample", 0.9, 8);
-    kept(second("The Terror (1963)"), "Second copy, 4K stays", 9.2, 2);
+    kept(second("The Terror (1963)"), "Second Copy", 9.2, 2);
     kept(d + q("The.Ape.Man.1943.part1.rar"), "Packed Download", 4.9, 2);
     return s;
 }

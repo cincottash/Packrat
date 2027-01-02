@@ -14,8 +14,8 @@ bool isShow(const Finding& f);                // a show in several folders (else
 // What one copy is, in words: the columns of the list.
 QString copyTitle(const Version& v);          // "Bonanza (1959) [imdbid-tt0052451]", "Metropolis (1927) - 4K"
 QString copyPlace(const Finding& f, int copy);   // the folder it is in: "/drive1/TV"
-QString copyText(const Version& v);           // "Season 1-4", "4K, HEVC"
-QString seasonsText(QList<int> seasons);      // "Season 1-3, 5", "Season 1 and Specials"; none: empty
+QString copyText(const Version& v);           // "Seasons 1-4", "4K, HEVC"
+QString seasonsText(QList<int> seasons);      // "Seasons 1-3, 5", "Season 1 and Specials"; none: empty
 QString episodesText(const QList<Episode>& l);   // "Season 2: episodes 4 and 5", one line for each season
 // A copy as a row of the list: its name, its place, what is there; "missing" is what is only in it.
 Finding copyRow(const Finding& f, int copy);
@@ -30,10 +30,15 @@ struct Going {
 Going goingOf(const Finding& f, int copy, const QSet<int>& away);
 QSet<int> others(const Finding& f, int keep);    // all copies but this one
 QList<Episode> onlyIn(const Finding& f, int copy);   // in none of the other copies
-// "Season 3, 4 and 12 episodes": whole seasons where no other copy has any of it. None: empty.
+// "Seasons 3, 4 plus 12 episodes": whole seasons where no other copy has any of it. None: empty.
 QString onlyText(const Finding& f, int copy);
 QString leftText(const Finding& f, int copy, const QSet<int>& away);    // the same for what stays when these go
-QString goingText(const Finding& f, int copy, const QSet<int>& away);   // what goes: "Season 1, 2"; all of it: "Everything"
+QString goingText(const Finding& f, int copy, const QSet<int>& away);   // what goes: "Seasons 1, 2"; all of it: "Everything"
+
+// The subtitles that lie beside the episodes of a show. files: by folder.
+void markTexts(Finding& f, const QHash<QString, QList<const File*>>& files);
+// Episodes that go with their subtitles, where no copy that stays has any for them.
+int textsLost(const Finding& f, const QSet<int>& away);
 
 // Files went, or came: what the title is now. false: it isn't there twice any more.
 bool without(Finding& f, const std::function<bool(const QString& path)>& gone);
@@ -48,6 +53,7 @@ struct Removal {
     QStringList stays;
     QStringList files;                        // every one that is moved, also those in a folder that goes as one
     int videos = 0, left = 0;                 // left: files with episodes that stay because they are only there
+    int texts = 0;                            // episodes that go with the only subtitles there are for them
     int linked = 0;                           // files that are the same as the one that stays, under a second name or through another path
     qint64 size = 0;
 };

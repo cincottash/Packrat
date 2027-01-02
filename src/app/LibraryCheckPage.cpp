@@ -553,7 +553,7 @@ void LibraryCheckPage::addCard(int list, const QRect& usual)
         l->addLayout(row);
         m_card.insert(list, c);
         showCard(list);
-    }, .tip = list == kIgnored ? q("What was ignored. It isn't counted and not offered any more.") : cardAbout(Kind(list))});
+    }, .tip = list == kIgnored ? q("What was ignored. It is neither counted nor offered any more.") : cardAbout(Kind(list))});
 }
 
 void LibraryCheckPage::addChoices(const QRect& usual)
@@ -654,7 +654,7 @@ void LibraryCheckPage::showCard(int list)
         const QList<Ignored>& l = m_checker->ignored();
         const bool files = std::all_of(l.cbegin(), l.cend(), [](const Ignored& i) { return i.kind != Kind::Episodes && i.kind != Kind::Facts && i.kind != Kind::Twice; });
         set(core::fmt::count(l.size()), l.isEmpty() ? q("nothing is ignored") : QStringLiteral("%1, not counted any more").arg(files ? (l.size() == 1 ? q("file") : q("files")) : things(list, int(l.size()))));
-        if (l.isEmpty()) c.text->setSentence(q("What is ignored in a list isn't counted and not offered any more."));
+        if (l.isEmpty()) c.text->setSentence(q("What is ignored in a list is neither counted nor offered any more."));
         else if (l.size() < 3) c.text->setRows({{l.size() == 1 ? l.first().name : l.at(0).name + q(", ") + l.at(1).name, {}}});
         else c.text->setRows({{l.at(0).name + q(", ") + l.at(1).name, {}}, {more(l.size() - 2, {}, {}), {}}});
         QStringList names;
@@ -744,7 +744,9 @@ void LibraryCheckPage::showCard(int list)
         c.text->setRows(pairs());
         break;
     case Kind::LeftOver: {
-        set(big, size > 0 ? QStringLiteral("%1, %2").arg(things(list, n), core::fmt::size(size)) : things(list, n));
+        const bool folders = std::any_of(l.cbegin(), l.cend(), [](const Finding& f) { return f.isDir; });
+        const QString what = folders ? (n == 1 ? q("item") : q("items")) : things(list, n);
+        set(big, size > 0 ? QStringLiteral("%1, %2").arg(what, core::fmt::size(size)) : what);
         QList<QPair<QString, int>> sorts{{q("Half Download"), 0}, {q("Sample"), 0}, {q("Stray File"), 0}, {q("No Film in It"), 0}, {q("Empty Folder"), 0}};
         for (const Finding& f : l)
             for (auto& [name, count] : sorts) count += f.what == name;
@@ -874,10 +876,10 @@ void LibraryCheckPage::showPlace()
 {
     m_stack->setCurrentIndex(m_place == Cards ? 0 : m_place == List ? 1 : 2);
     m_way->setVisible(m_place != Cards);
-    m_top->setVisible(m_place != Compare);            // two files beside each other need the room
+    m_top->setVisible(m_place == Cards);              // (the lists and Compare have one head, and the room)
     m_strip->setShown(m_place != Compare);
-    if (m_place == Compare && m_servers->parentWidget() != m_way) m_wayRow->addWidget(m_servers);
-    if (m_place != Compare && m_servers->parentWidget() != m_top) m_topRow->addWidget(m_servers);
+    if (m_place != Cards && m_servers->parentWidget() != m_way) m_wayRow->addWidget(m_servers);
+    if (m_place == Cards && m_servers->parentWidget() != m_top) m_topRow->addWidget(m_servers);
     if (m_place != Cards) m_wayText->setText(listTitle(m_place == Compare ? int(Kind::Twice) : m_list));
     showAll();
 }
@@ -972,7 +974,9 @@ void LibraryCheckPage::showBanner()
 {
     const Report& r = m_checker->report();
     QString text, button;
-    if (m_checker->isChecked() && !m_checker->isBusy() && m_place != Compare) {
+    // (In a list only what is about that list: a look into its folder needs no Jellyfin.)
+    const bool ofFiles = m_place == List && (m_list == int(Kind::Names) || m_list == int(Kind::LeftOver)), ofMedia = m_place == List && !ofFiles && m_list != kIgnored;
+    if (m_checker->isChecked() && !m_checker->isBusy() && m_place != Compare && !(ofFiles && r.files && !r.media) && !(ofMedia && r.media && !r.files)) {
         if (!r.media) {
             text = r.noMedia + q(" Posters, subtitles and what has to be converted weren't looked at.");
             button = q("Open the Jellyfin Page");
@@ -1060,7 +1064,7 @@ void LibraryCheckPage::showBottom()
             button(m_second, n > 0 ? QStringLiteral("Stop Ignoring %1").arg(count) : q("Stop Ignoring"), none, q("They are in their lists again, and counted."));
         } else {
             const QString change = !none.isEmpty() ? none : locked;
-            button(m_second, q("Ignore"), none.isEmpty() && busy ? locked : none, n == 1 ? q("It isn't counted and not offered any more. Ignored has it.") : QStringLiteral("These %1 aren't counted and not offered any more. Ignored has them.").arg(count));
+            button(m_second, q("Ignore"), none.isEmpty() && busy ? locked : none, n == 1 ? q("It is neither counted nor offered any more. Ignored has it.") : QStringLiteral("These %1 are neither counted nor offered any more. Ignored has them.").arg(count));
             if (Kind(m_list) != Kind::Twice)
                 button(m_files, q("Show in Files"), n == 0 ? none : n > 1 ? q("Choose one of them alone.") : l.first().path.isEmpty() ? q("Only Jellyfin knows where it is.") : QString(), q("Opens its folder on the Files page."));
             switch (Kind(m_list)) {

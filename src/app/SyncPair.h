@@ -40,7 +40,7 @@ struct SyncPair {
 namespace syncpair {
 
 struct When {
-    QString key, text;                  // "night", "Every Night at 3:00"
+    QString key, text;                  // "night", "Every Day at 3:00 AM"
 };
 const QList<When>& whens();
 // When it runs by itself next, seen from `now`. ran: the last time; r: the custom schedule. Not valid: only manually.

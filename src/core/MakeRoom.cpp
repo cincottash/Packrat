@@ -206,7 +206,7 @@ QString holdsFilm(const QString& path, const QList<check::FilmFiles>& films)
     return {};
 }
 
-Step stepOf(const Offer& o, const Thing& t) { return {t, o.kind, t.of.isEmpty() ? o.why : q("Goes with an Episode"), o.name, o.stay}; }
+Step stepOf(const Offer& o, const Thing& t) { return {t, o.kind, t.of.isEmpty() ? o.why : q("Goes with It"), o.name, o.stay, o.keeps}; }
 
 }  // namespace
 
@@ -237,6 +237,7 @@ QList<Offer> leftOver(const Input& in)
         o.name = f.name;
         o.why = f.what;
         o.note = f.what;
+        o.place = f.path.left(f.path.lastIndexOf(QLatin1Char('/')));
         o.when = f.modified > 0 ? QDateTime::fromSecsSinceEpoch(f.modified) : QDateTime();
         o.things << Thing{f.path, f.size, f.modified, f.isDir, f.count};
         o.cannot = f.cannot;
@@ -270,8 +271,11 @@ QList<Offer> twice(const Input& in)
             o.kind = Kind::Twice;
             o.id = key(o.kind) + QLatin1Char(':') + (v.isShow() ? v.folder : v.path());
             o.name = f.year > 0 ? QStringLiteral("%1 (%2)").arg(f.name).arg(f.year) : f.name;
-            o.why = QStringLiteral("Second copy, %1 stays").arg(kept);
-            o.note = QStringLiteral("%1, %2 stays").arg(v.isShow() ? fmt::countOf(g.paths.size(), q("episode"), q("episodes")) : names.value(i), kept);
+            o.why = q("Second Copy");
+            o.note = v.isShow() ? QStringLiteral("Keeps the copy in %1").arg(kept) : QStringLiteral("%1 goes, %2 stays").arg(names.value(i).startsWith(q("File ")) ? q("This one") : names.value(i), kept.startsWith(q("File ")) ? q("the other one") : kept);
+            o.place = v.isShow() ? v.folder : v.path();
+            o.keeps = v.isShow() ? QStringLiteral("%1: the copy in %2 stays").arg(o.name, kept) : QStringLiteral("%1: %2 stays, %3").arg(o.name, kept, stays.path());
+            o.texts = v.isShow() ? check::textsLost(f, check::others(f, keep)) : 0;
             o.when = v.added;
             o.stay = g.stays;
             for (const QString& p : g.paths) {

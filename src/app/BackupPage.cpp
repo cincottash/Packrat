@@ -46,6 +46,7 @@
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QStackedWidget>
 #include <QStandardItemModel>
@@ -60,6 +61,14 @@ using namespace core::backup;
 namespace fmt = core::fmt;
 
 namespace {
+
+// The drive, or the shared folder, that a folder is on; empty: it isn't there.
+QString driveOf(const QString& folder)
+{
+    const QString f = QDir::fromNativeSeparators(folder);
+    const QString root = f.startsWith(QLatin1String("//")) ? f.section(QLatin1Char('/'), 0, 3) : f.section(QLatin1Char('/'), 0, 0) + QLatin1Char('/');
+    return QFileInfo(root).isDir() ? root : QString();
+}
 
 QString q(const char* s) { return QString::fromUtf8(s); }
 
@@ -360,11 +369,30 @@ void BackupPage::makeWhen(QVBoxLayout* b)
     });
     connect(m_choose, &QPushButton::clicked, this, &BackupPage::chooseFolder);
     connect(m_folder, &QLineEdit::editingFinished, this, [this] {
-        const QString t = m_folder->text().trimmed();
-        if (t == QDir::toNativeSeparators(m_runner->folder())) return;
-        if (!t.isEmpty() && !QDir::isAbsolutePath(QDir::fromNativeSeparators(t))) {
+        const QString t = m_folder->text().trimmed(), was = QDir::toNativeSeparators(m_runner->folder());
+        if (t == was) return;
+        const auto before = [this, was] {                         // (showWhen() leaves a field alone that is being typed in)
+            m_folder->setText(was);
             showWhen();
-            return fail(q("A folder on this PC starts with its drive, as in C:\\Backups. The one before stays."));
+        };
+        if (!t.isEmpty() && !QDir::isAbsolutePath(QDir::fromNativeSeparators(t))) {
+            before();
+            return fail(q("A folder on this PC starts with its drive, as in C:\\Backups."));
+        }
+        // One that isn't there yet is created, after a question: a slip in the name would make one, too.
+        const QString f = QDir::cleanPath(QDir::fromNativeSeparators(t));
+        if (!t.isEmpty() && !m_runner->sample() && !QFileInfo(f).isDir() && !driveOf(f).isEmpty()) {
+            const QString shown = QDir::toNativeSeparators(f);
+            if (QFileInfo::exists(f)) {
+                before();
+                return fail(q("“%1” is a file, not a folder.").arg(shown));
+            }
+            if (!asks::sure(this, {q("Create the folder %1?").arg(core::fmt::breakable(shown)), q("It isn't there yet."), q("Create"), false, q("Create Folder")})) return before();
+            if (!QDir().mkpath(f)) {
+                before();
+                static const QRegularExpression never(q("[<>\"|?*]"));
+                return fail(q("“%1” couldn't be created.").arg(shown) + (shown.mid(2).contains(never) ? q(" A name can't have any of these signs: < > \" | ? *") : QString()));
+            }
         }
         m_id.clear();
         m_runner->setFolder(t);
@@ -438,7 +466,7 @@ void BackupPage::makeMenu()
         const bool idle = m_runner->work() == BackupRunner::Work::None;
         const QString none = !m_runner->server() && !m_runner->sample() ? q("Add a server on the Files page first.") : QString();
         const QString busy = idle ? QString() : m_runner->whyNoBackup(), first = q("Choose a backup in the list first.");
-        const QString no = m_runner->whyNoBackup(), noRestore = whyNoRestore();
+        const QString no = m_runner->whyNoBackup().isEmpty() ? m_runner->whyNoFolder() : m_runner->whyNoBackup(), noRestore = whyNoRestore();
         menus::setAvailable(now, no.isEmpty(), no);
         menus::setAvailable(stop, !idle && !m_runner->stopping(), idle ? q("Nothing is running.") : q("It is being stopped."));
         menus::setAvailable(restore, noRestore.isEmpty(), noRestore);
@@ -559,11 +587,11 @@ void BackupPage::showWhen()
     m_tell->addItem(q("Never"), q("never"));
     m_tell->setCurrentIndex(qMax(0, m_tell->findData(m_s.backupTell)));
 
-    m_note->setText(m_s.backupKeep > 0 ? q("Older ones go to the Recycle Bin. One that was made manually stays until it is removed manually.") : q("No backup is removed automatically."));
+    m_note->setText(m_s.backupKeep > 0 ? q("Older ones go to the Recycle Bin. Backups made with Back Up Now stay until you remove them.") : q("No backup is removed automatically."));
     QString next, tone;
     const QDateTime now = m_runner->now();
     if (!m_runner->sample() && !m_runner->folder().isEmpty() && !QFileInfo(m_runner->folder()).isDir()) {
-        next = q("This folder isn't there now. If it's on another drive, connect that first.");
+        next = driveOf(m_runner->folder()).isEmpty() ? q("This folder isn't there now, and neither is its drive. Connect that first.") : q("This folder isn't there now. Choose another one.");
         tone = q("warn");
     } else if (!m_runner->sample() && !when.byHand() && m_runner->folder().isEmpty()) {
         next = q("None is made before a folder is chosen.");
@@ -589,7 +617,7 @@ void BackupPage::showBottom()
                       : m_planning         ? q("Looking at how the server is now…")
                                            : q("A backup only reads from the server. Films and music aren't in it."));
     m_now->setText(backing ? q("Stop") : q("Back Up Now"));
-    const QString no = backing ? (m_runner->stopping() ? q("It is being stopped.") : QString()) : m_runner->whyNoBackup();
+    const QString no = backing ? (m_runner->stopping() ? q("It is being stopped.") : QString()) : m_runner->whyNoBackup().isEmpty() ? m_runner->whyNoFolder() : m_runner->whyNoBackup();
     menus::setAvailable(m_now, no.isEmpty(), no);
     if (no.isEmpty()) m_now->setToolTip(backing ? q("Nothing of it is kept. The backups made before stay.") : QString());
     const QString noRestore = whyNoRestore();

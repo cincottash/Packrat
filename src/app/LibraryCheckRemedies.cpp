@@ -47,12 +47,11 @@ namespace {
 QString q(const char* s) { return QString::fromUtf8(s); }
 QString nameOf(const QString& path) { return path.section(QLatin1Char('/'), -1); }
 // "notes.txt is in the Trash.", "3 are in the Trash."
+QString files(qint64 n) { return core::fmt::countOf(n, q("file"), q("files")); }
 QString howMany(int n, const QList<core::remote::TrashItem>& items, const QString& one, const QString& many)
 {
-    if (n == 1) return QStringLiteral("%1 %2").arg(items.size() == 1 ? nameOf(items.first().originalPath) : q("1"), one);
-    return QStringLiteral("%1 %2").arg(core::fmt::count(n), many);
+    return QStringLiteral("%1 %2").arg(n == 1 && items.size() == 1 ? nameOf(items.first().originalPath) : files(n), n == 1 ? one : many);
 }
-QString files(qint64 n) { return core::fmt::countOf(n, q("file"), q("files")); }
 
 // "/srv/media/Movies/Film (1950)" below "Movies" is "Movies/Film (1950)".
 QString shownFolder(const QString& path, const QList<Folder>& folders)
@@ -335,7 +334,7 @@ void LibraryCheckPage::showCopies(const QList<LibraryChecker::Copies>& l, const 
         for (const Finding& f : r.go) n += qMax(1, f.count);
         return n;
     };
-    const auto title = [count](const Removal& r) { return count(r) == 1 ? q("Move 1 File to the Trash?") : QStringLiteral("Move %1 Files to the Trash?").arg(core::fmt::count(count(r))); };
+    const auto title = [count](const Removal& r) { return r.go.isEmpty() ? q("Nothing Goes to the Trash Yet") : count(r) == 1 ? q("Move 1 File to the Trash?") : QStringLiteral("Move %1 Files to the Trash?").arg(core::fmt::count(count(r))); };
     const auto button = [count](const Removal& r) { return r.go.isEmpty() ? q("Move to Trash") : QStringLiteral("Move %1 to Trash").arg(core::fmt::count(count(r))); };
     const auto sum = [count](const Removal& r) {
         QString t = r.go.isEmpty() ? q("Nothing goes to the Trash") : QStringLiteral("%1 to the Trash, %2").arg(files(count(r)), core::fmt::size(r.size));
@@ -354,7 +353,19 @@ void LibraryCheckPage::showCopies(const QList<LibraryChecker::Copies>& l, const 
         stays = QStringLiteral("One copy or more of each of these %1 titles stays where it is.").arg(l.size());
     }
     if (bare.linked > 0) stays += QLatin1Char(' ') + QStringLiteral("So do %1 under a second name: moving them would free nothing.").arg(core::fmt::countOf(bare.linked, q("file that is the same as one that stays,"), q("files that are the same as some that stay,")));
-    auto* d = new ListDialog(ListDialog::Trash, title(bare), button(bare), QStringLiteral("%1 This is everything that will be moved to the Trash of %2. Undo puts it back.").arg(stays, m_checker->server()), lines(bare), sum(bare), m_s, this);
+    // What was written a moment ago stays: that is known now, so it is said now.
+    const auto fresh = [](const Removal& r) { return int(std::count_if(r.go.cbegin(), r.go.cend(), [](const Finding& g) { return g.busy; })); };
+    if (!bare.go.isEmpty() && fresh(bare) == bare.go.size())
+        return fail(QStringLiteral("%1 changed a moment ago: something may still be writing %2. Try again in 10 minutes.").arg(bare.go.size() == 1 ? q("What would go") : q("These files"), bare.go.size() == 1 ? q("it") : q("them")));
+    if (const int n = fresh(bare)) stays += QLatin1Char(' ') + (n == 1 ? q("One of these changed a moment ago and stays for now.") : QStringLiteral("%1 of these changed a moment ago and stay for now.").arg(n));
+    auto* d = new ListDialog(ListDialog::Trash, title(bare), button(bare),
+                             (bare.go.isEmpty() ? QStringLiteral("%1 What is in the other copy is in none that stays. Tick the box to move it to the Trash of %2 all the same.") : QStringLiteral("%1 This is everything that will be moved to the Trash of %2. Undo puts it back.")).arg(stays, m_checker->server()),
+                             lines(bare), sum(bare), m_s, this);
+    if (bare.texts > 0) {
+        auto* w = d->say(textsText(bare.texts));
+        w->setObjectName(q("lostTexts"));
+        w->setProperty("tone", q("warn"));
+    }
     const QString nothing = q("All of it is only in the copy that goes. The box above the buttons adds it.");
     QCheckBox* more = nullptr;
     if (bare.left > 0) {
@@ -377,7 +388,7 @@ void LibraryCheckPage::showCopies(const QList<LibraryChecker::Copies>& l, const 
                         if (g.path == t.originalPath) moved += qMax(1, g.count);
                 const QString of = one ? QStringLiteral("“%1”").arg(name) : QStringLiteral("%1 titles").arg(titles);
                 told(o, o.done == 0 ? q("Nothing was moved.") : QStringLiteral("%1 of %2 %3 in the Trash.").arg(files(moved), of, moved == 1 ? q("is") : q("are")), q("Move to Trash"), [this, o] { undoTrash(o); });
-                showStayed(o, q("Some Stayed Where They Are"), q("Nothing happened to these."));
+                showStayed(o, o.done == 0 ? q("Nothing Was Moved") : q("Some Stayed Where They Are"), q("Nothing happened to these."));
             });
         });
     });

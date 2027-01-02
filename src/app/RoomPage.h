@@ -141,6 +141,7 @@ private:
     QStringList m_chosen;                                     // ids of offers
     bool m_preparing = false, m_wasOpen = false, m_filling = false;
     std::optional<RoomRunner::Outcome> m_undo;
+    QString m_jobId;                          // of what Jobs shows of it; empty: nothing
 
     Notice* m_notice;
     QString m_said;                                           // what m_notice shows

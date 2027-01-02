@@ -50,10 +50,14 @@ bool sameTitle(const QString& a, const QString& b)
 }
 
 namespace {
-QString titleOf(const TargetDialog::Item& it)
+// "Bonanza (1959)"; where two of them would be called the same, the whole name of the folder.
+QString titleOf(const TargetDialog::Item& it, const QList<TargetDialog::Item>& all)
 {
     static const QRegularExpression ids(QStringLiteral("\\s*[\\[{][^\\]}]*[\\]}]"));
-    return it.item.section(QLatin1Char('/'), -1).remove(ids);
+    const auto bare = [](const TargetDialog::Item& x) { return x.item.section(QLatin1Char('/'), -1).remove(ids); };
+    const QString t = bare(it);
+    const auto alike = std::count_if(all.cbegin(), all.cend(), [&](const TargetDialog::Item& x) { return bare(x).compare(t, Qt::CaseInsensitive) == 0; });
+    return alike > 1 ? it.item.section(QLatin1Char('/'), -1) : t;
 }
 // Where its folder is at that target: "/drive1/TV/Bonanza (1959)", without the server.
 QString folderAt(const Settings& s, const TargetDialog::Item& it, const Target& t)
@@ -76,7 +80,7 @@ TargetDialog::TargetDialog(Settings& s, const QList<Item>& items, const QList<st
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(20, 18, 20, 16);
     v->setSpacing(12);
-    auto* head = new QLabel(items.size() == 1 ? QStringLiteral("%1 can go to more than one folder.").arg(core::fmt::breakable(titleOf(items.first()))) : QStringLiteral("These can go to more than one folder."));
+    auto* head = new QLabel(items.size() == 1 ? QStringLiteral("%1 can go to more than one folder.").arg(core::fmt::breakable(titleOf(items.first(), items))) : QStringLiteral("These can go to more than one folder."));
     head->setWordWrap(true);
     v->addWidget(head);
     QList<Target> every;
@@ -113,14 +117,14 @@ TargetDialog::TargetDialog(Settings& s, const QList<Item>& items, const QList<st
     }
     for (int i = 0; i < m_items.size(); ++i) {
         const Item& it = m_items.at(i);
-        auto* words = new QLabel(QStringLiteral("<b>%1</b><br><span>%2, %3</span>").arg(titleOf(it).toHtmlEscaped(),
+        auto* words = new QLabel(QStringLiteral("<b>%1</b><br><span>%2, %3</span>").arg(titleOf(it, m_items).toHtmlEscaped(),
             core::fmt::countOf(it.names.size(), QStringLiteral("file"), QStringLiteral("files")), core::fmt::size(it.bytes)));
         words->setWordWrap(true);
         words->setMinimumWidth(170);
         g->addWidget(words, i, 0);
         auto* box = new QComboBox;
         box->setFixedWidth(kBox);
-        box->setAccessibleName(QStringLiteral("Target folder of %1").arg(titleOf(it)));
+        box->setAccessibleName(QStringLiteral("Target folder of %1").arg(titleOf(it, m_items)));
         box->addItem(QStringLiteral("Choose…"));
         for (const Target& t : it.targets) box->addItem(nameOf(t));
         g->addWidget(box, i, 1);

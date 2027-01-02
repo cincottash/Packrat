@@ -318,13 +318,15 @@ void HoursChart::paintEvent(QPaintEvent*)
     int unknown = 0;
     while (unknown < m_chart.bars.size() && !m_chart.bars.at(unknown).kept) ++unknown;
     const QRectF before(s.plot.left(), s.plot.top(), s.slot * unknown, s.plot.height());
-    if (unknown) p.fillRect(before, dash::thin(palette(), 0.035));
+    const bool empty = !m_none.isEmpty();                     // nothing to measure: no lines through the words, no sums
+    if (unknown && !empty) p.fillRect(before, dash::thin(palette(), 0.035));
 
     p.setFont(words);
-    for (int i = 0; i <= 3; ++i) {
+    for (int i = 0; i <= (empty ? 0 : 3); ++i) {
         const double y = std::round(bottom - s.plot.height() * i / 3) + 0.5;
         p.setPen(QPen(i ? grid : base, 1));
         p.drawLine(QPointF(s.plot.left(), y), QPointF(s.plot.right(), y));
+        if (empty) break;
         p.setPen(quiet);
         p.drawText(QRectF(0, y - fm.height() / 2.0, s.plot.left() - 9, fm.height()), Qt::AlignRight | Qt::AlignVCenter, marks.at(i));
     }
@@ -339,7 +341,7 @@ void HoursChart::paintEvent(QPaintEvent*)
         p.setClipRegion(QRegion(rect()).subtracted(said.toAlignedRect()));
     }
     double x = s.plot.left();
-    for (qsizetype i = 0; i + 1 < m_chart.groups.size() && m_chart.groups.at(i).bars > 1; ++i) {
+    for (qsizetype i = 0; !empty && i + 1 < m_chart.groups.size() && m_chart.groups.at(i).bars > 1; ++i) {
         x += s.slot * m_chart.groups.at(i).bars;
         p.setPen(QPen(grid, 1));
         p.drawLine(QPointF(std::round(x) + 0.5, s.plot.top()), QPointF(std::round(x) + 0.5, s.under ? height() - 2 : bottom));
@@ -398,7 +400,7 @@ void HoursChart::paintEvent(QPaintEvent*)
             p.drawText(r, Qt::AlignCenter, name(g));
             bool known = false;
             for (int k = 0; k < g.bars; ++k) known = known || m_chart.bars.at(i * g.bars + k).kept;
-            if (!known) continue;
+            if (!known || empty) continue;
             p.setFont(bold);
             p.setPen(ink);
             // (whole at the right edge, too)

@@ -236,7 +236,7 @@ Undoing whatToUndo(Page* page)
             if (u.whyNot.isEmpty()) return u;
         }
     if (Bubble* b = page ? Bubble::of(page) : nullptr; b && b->isVisible() && b->link()->isVisible() && b->link()->text() == QLatin1String("Undo"))
-        return {QStringLiteral("&Undo"), {}, {}, [b = QPointer(b)] { if (b) b->link()->click(); }};
+        return {QStringLiteral("&Undo"), ctrlZ, {}, [b = QPointer(b)] { if (b) b->link()->click(); }};
     if (u.whyNot.isEmpty()) u.whyNot = QStringLiteral("There is nothing to undo on this page.");
     return u;
 }
@@ -1434,6 +1434,19 @@ void MainWindow::resizeEvent(QResizeEvent* e)
     if (isVisible() && m_least > 0 && width() <= m_least + kNearLeast && minimumWidth() != m_least) setMinimumWidth(m_least);
 #endif
     fitSidebar();
+}
+
+// Ctrl+Z that neither a text field nor a command of the page took: what the page's message offers to take back.
+void MainWindow::keyPressEvent(QKeyEvent* e)
+{
+    if (e->matches(QKeySequence::Undo) && !e->isAutoRepeat()) {
+        const Undoing u = whatToUndo(qobject_cast<Page*>(m_stack->currentWidget()));
+        if (u.whyNot.isEmpty() && u.run) {
+            e->accept();
+            return u.run();
+        }
+    }
+    QMainWindow::keyPressEvent(e);
 }
 
 void MainWindow::showEvent(QShowEvent* e)

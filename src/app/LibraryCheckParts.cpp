@@ -845,6 +845,12 @@ void FindingsList::keepState() { m_table->keepState(); }
 // ---------------------------------------------------------------------------------------------------------------
 // What will change
 
+QString textsText(int episodes)
+{
+    return episodes == 1 ? q("The subtitles of 1 episode go to the Trash too, and the copy that stays has none for it.")
+                         : QStringLiteral("The subtitles of %1 episodes go to the Trash too, and the copy that stays has none for them.").arg(core::fmt::count(episodes));
+}
+
 ListDialog::ListDialog(Look look, const QString& title, const QString& okText, const QString& about, const QList<Line>& lines, const QString& sum, Settings& s, QWidget* parent)
     : AskDialog(title, okText, parent, look == Trash), m_look(look)          // (Enter is Cancel where something goes to the Trash)
 {
@@ -1437,13 +1443,13 @@ void CompareView::show()
     for (int i = 0; i < all.size(); ++i) {
         auto* p = new VersionPanel;
         const QString name = versionText(all.at(i));             // (its size is beside it)
-        p->setVersion(shows ? copyTitle(all.at(i)) : name.isEmpty() || names.at(i).startsWith(QLatin1String("File ")) ? names.at(i) : name, core::fmt::size(all.at(i).size), !m_why.isEmpty());
+        p->setVersion(shows ? copyTitle(all.at(i)) : name.isEmpty() || names.at(i).startsWith(QLatin1String("File ")) ? names.at(i).section(q(" ("), 0, 0) : name, core::fmt::size(all.at(i).size), !m_why.isEmpty());
         if (shows && i != m_keep) {
             const QString goes = goingText(*f, i, away), only = episodesText(goingOf(*f, i, away).only);
             p->setFate(goes.isEmpty() ? q("Stays: nothing in it is in the other one") : goes == QLatin1String("Everything") ? q("Goes to the Trash") : QStringLiteral("Goes to the Trash: %1").arg(goes),
                        all.at(i).folder + (only.isEmpty() ? QString() : q("\nOnly in this one:\n") + only));
-        } else if (shows) {
-            p->setToolTip(all.at(i).folder);
+        } else {
+            p->setToolTip(shows ? all.at(i).folder : all.at(i).paths.join(QLatin1Char('\n')));
         }
         p->setChecked(i == m_keep);
         p->setAutoExclusive(true);
@@ -1458,10 +1464,33 @@ void CompareView::show()
         facts(q("Folder"), [&](const Version& v) { return copyPlace(*f, at(v)); });
         facts(q("Episodes"), [](const Version& v) { return QStringLiteral("%1 in %2").arg(core::fmt::count(v.episodes.size()), copyText(v)); }, most([](const Version& v) { return double(v.episodes.size()); }));
     }
+    if (!shows) {
+        const auto inFolder = [&](const Version& v) {            // "Movies/Metropolis (1927)"
+            const QString p = v.path().left(v.path().lastIndexOf(QLatin1Char('/')));
+            return f->root.isEmpty() || (p != f->root && !p.startsWith(f->root + QLatin1Char('/'))) ? p : f->folder.section(QLatin1Char('/'), 0, 0) + p.mid(f->root.size());
+        };
+        facts(q("File"), [](const Version& v) {
+            QStringList l;
+            for (const QString& p : v.paths) l << core::fmt::breakable(p.section(QLatin1Char('/'), -1));
+            return l.join(QLatin1Char('\n'));
+        });
+        facts(q("Folder"), [&](const Version& v) { return core::fmt::breakable(inFolder(v)); });
+    }
     facts(q("Picture"), resolution, most([](const Version& v) { return v.video() ? double(v.video()->width) : 0; }));
     facts(q("Video"), video);
     facts(q("Sound"), sound, most([](const Version& v) { return double(channels(v)); }));
-    facts(q("Subtitles"), subtitles, most([](const Version& v) { const QString t = subtitles(v); return t.isEmpty() || t == QLatin1String("None") ? 0.0 : 1.0 + double(t.count(QLatin1Char(','))); }));
+    if (shows) {
+        const auto beside = [](const Version& v) { return int(std::count_if(v.episodes.cbegin(), v.episodes.cend(), [](const Episode& e) { return e.texts; })); };
+        const bool any = std::any_of(all.cbegin(), all.cend(), [&](const Version& v) { return beside(v) > 0; });
+        facts(q("Subtitles"), [&](const Version& v) {
+            const int n = beside(v);
+            if (!any) return subtitles(v);
+            if (n == 0) return subtitles(v).isEmpty() || subtitles(v) == QLatin1String("None") ? q("None beside its episodes") : subtitles(v);
+            return n == v.episodes.size() ? q("Beside every episode") : QStringLiteral("Beside %1 of %2 episodes").arg(core::fmt::count(n), core::fmt::count(v.episodes.size()));
+        }, any ? most([&](const Version& v) { return double(beside(v)); }) : QSet<int>());
+    } else {
+        facts(q("Subtitles"), subtitles, most([](const Version& v) { const QString t = subtitles(v); return t.isEmpty() || t == QLatin1String("None") ? 0.0 : 1.0 + double(t.count(QLatin1Char(','))); }));
+    }
     const auto cutOff = [&](const Version& v) { return core::check::muchShorter(v, all); };
     facts(q("Length"), [&](const Version& v) { return v.ticks <= 0 ? QString() : core::jelly::clock(v.ticks) + (cutOff(v) ? q(", much shorter: not the whole film?") : QString()); }, {},
           [&](const Version& v) { return cutOff(v) ? Sign(q("alert"), q("warn")) : Sign(); });
@@ -1503,29 +1532,31 @@ void CompareView::show()
     }
     m_grid->setRowMinimumHeight(++row, 2);
     ++row;
-    const auto path = [&](const QString& name, int i) {
-        label(name);
-        QStringList shown = all.at(i).paths;                      // "Movies/Metropolis (1927)/Metropolis (1927) - 4K.mkv"
-        for (QString& p : shown)
-            if (!f->root.isEmpty() && p.startsWith(f->root + QLatin1Char('/'))) p = f->folder.section(QLatin1Char('/'), 0, 0) + p.mid(f->root.size());
-        auto* t = new QLabel(core::fmt::breakable(shown.join(QLatin1Char('\n'))));
-        t->setToolTip(all.at(i).paths.join(QLatin1Char('\n')));
-        t->setTextFormat(Qt::PlainText);
-        t->setWordWrap(true);
-        t->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        t->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-        m_grid->addWidget(t, row++, 1, 1, int(all.size()));
-    };
     if (shows) {
         label({});
-        auto* t = new QLabel(q("Blue seasons are in another copy too. Yellow ones are only in this one, and stay."));
+        bool blue = false, yellow = false, half = false;         // only what can be seen is explained
+        for (int i = 0; i < all.size(); ++i) {
+            QHash<int, int> has, alone;
+            for (const Episode& e : all.at(i).episodes) ++has[e.season];
+            for (const Episode& e : onlyIn(*f, i)) ++alone[e.season];
+            for (auto s = has.cbegin(); s != has.cend(); ++s) (!alone.value(s.key()) ? blue : alone.value(s.key()) == s.value() ? yellow : half) = true;
+        }
+        QStringList says;
+        if (blue) says << q("Blue seasons are in another copy too.");
+        if (yellow) says << q("Yellow seasons are only in this copy, and stay.");
+        if (half) says << q("Where a season has both colors, some of its episodes are only in this copy, and stay.");
+        auto* t = new QLabel(says.join(QLatin1Char(' ')));
         t->setObjectName(q("muted"));
         t->setWordWrap(true);
         m_grid->addWidget(t, row++, 1, 1, int(all.size()));
-    } else {
-        path(q("File Kept"), m_keep);
-        for (int i = 0; i < all.size(); ++i)
-            if (i != m_keep) path(m_why.isEmpty() ? q("To the Trash") : q("The Other File"), i);
+        if (const int n = textsLost(*f, away)) {
+            label({});
+            auto* w = new QLabel(textsText(n));
+            w->setObjectName(q("compareTexts"));
+            w->setWordWrap(true);
+            w->setProperty("tone", q("warn"));
+            m_grid->addWidget(w, row++, 1, 1, int(all.size()));
+        }
     }
     if (!f->why.isEmpty()) {
         label({});

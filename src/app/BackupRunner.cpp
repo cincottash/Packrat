@@ -748,6 +748,11 @@ QString BackupRunner::whyNoBackup() const
     return {};
 }
 
+QString BackupRunner::whyNoFolder() const
+{
+    return m_sample || m_s.backupFolder.isEmpty() || QFileInfo(m_s.backupFolder).isDir() ? QString() : q("The folder for the backups isn't there now.");
+}
+
 void BackupRunner::setWork(Work w)
 {
     m_work = w;

@@ -254,7 +254,7 @@ DayButton::DayButton(int dayOfWeek, QWidget* parent) : QAbstractButton(parent)
     const QString name = english().dayName(dayOfWeek, QLocale::LongFormat);
     setAccessibleName(name);
     setToolTip(name);
-    setFocusPolicy(Qt::StrongFocus);
+    setFocusPolicy(Qt::TabFocus);                             // (after a click the frame of the focus looks like half a choice)
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
 

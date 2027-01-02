@@ -24,7 +24,7 @@ struct Plan {
     QString text() const;       // as it is kept: "", "hand", "day 03:00", "week 65 08:00", "hours 6", "custom {…}"
     static Plan of(const QString& text);        // what can't be read is As in Settings
 };
-QString label(const Plan& p);                   // "Every Day at 3:00 AM", "Sundays at 8:00 AM", "Every 6 Hours"
+QString label(const Plan& p);                   // "Every Day at 3:00 AM", "Every Sunday at 8:00 AM", "Every 6 Hours"
 QString daysText(int days);                     // "Sundays", "Mondays and Thursdays", "Weekdays", "Weekends", "Every Day"
 
 // When a plan of its own is due after the last check, or after it was chosen if that was later (choosing "Every Day at 3:00

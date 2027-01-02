@@ -4,6 +4,7 @@
 #include "Fields.h"
 #include "FileDialogs.h"
 #include "FileIcons.h"
+#include "FilesChrome.h"
 #include "GuideParts.h"
 #include "ListTable.h"
 #include "PageTable.h"
@@ -60,8 +61,7 @@ ServerFolderDialog::ServerFolderDialog(const core::SshProfile& server, const QSt
     auto* top = new QHBoxLayout;
     top->setSpacing(8);
     m_path = new PathBar;
-    m_up = new QPushButton(QStringLiteral("Up"));
-    m_up->setToolTip(QStringLiteral("Opens the folder above this one."));
+    m_up = new ToolIcon(QStringLiteral("up"), QStringLiteral("Folder Above"));
     top->addWidget(m_path, 1);
     top->addWidget(m_up);
     v->addLayout(top);
@@ -86,10 +86,10 @@ ServerFolderDialog::ServerFolderDialog(const core::SshProfile& server, const QSt
     foot->addWidget(m_ok);
     foot->addWidget(cancel);
     v->addLayout(foot);
-    for (QPushButton* b : {m_up, m_new, cancel}) b->setAutoDefault(false);
+    for (QPushButton* b : {m_new, cancel}) b->setAutoDefault(false);
     m_ok->setDefault(true);
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-    connect(m_up, &QPushButton::clicked, this, [this] { list(core::parentRemote(m_folder)); });
+    connect(m_up, &QAbstractButton::clicked, this, [this] { list(core::parentRemote(m_folder)); });
     connect(m_new, &QPushButton::clicked, this, &ServerFolderDialog::makeFolder);
     connect(m_ok, &QPushButton::clicked, this, [this] {
         // One that's marked in the list is meant: a click chooses it, as in every file dialog.
@@ -255,7 +255,7 @@ PairDialog::PairDialog(SyncFolders* tab, const SyncPair& from, QWidget* parent)
         return w;
     };
     m_name = new QLineEdit(from.name);
-    m_name->setMaxLength(60);
+    m_name->setMaxLength(200);
     m_nameLine = row(f, QStringLiteral("Name"), m_name);
     m_pc = new PathField(QDir::toNativeSeparators(from.pc));
     QPushButton* choosePc = nullptr;

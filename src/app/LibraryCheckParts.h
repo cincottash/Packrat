@@ -212,6 +212,8 @@ struct Line {
     QString size;
     QString tip;
 };
+QString textsText(int episodes);              // what somebody should know before the only subtitles go
+
 class ListDialog : public AskDialog {
     Q_OBJECT
 public:

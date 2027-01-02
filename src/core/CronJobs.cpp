@@ -172,7 +172,7 @@ int placeOf(const QList<QByteArray>& lines, const Job& j)
 
 QString title(const QString& s)
 {
-    static const QSet<QString> small{QStringLiteral("at"), QStringLiteral("of"), QStringLiteral("the"), QStringLiteral("on"), QStringLiteral("to"), QStringLiteral("and"), QStringLiteral("in"), QStringLiteral("but"), QStringLiteral("as"), QStringLiteral("a")};
+    static const QSet<QString> small{QStringLiteral("at"), QStringLiteral("of"), QStringLiteral("the"), QStringLiteral("on"), QStringLiteral("to"), QStringLiteral("and"), QStringLiteral("in"), QStringLiteral("but"), QStringLiteral("as"), QStringLiteral("a"), QStringLiteral("from")};
     QStringList l = s.split(QLatin1Char(' '));
     for (int i = 0; i < l.size(); ++i)
         if (!l.at(i).isEmpty() && (i == 0 || !small.contains(l.at(i)))) l[i][0] = l.at(i).at(0).toUpper();

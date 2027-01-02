@@ -78,7 +78,12 @@ QString label(const Plan& p)
     switch (p.how) {
     case Plan::Hand: return QStringLiteral("Manually");
     case Plan::Day: return QStringLiteral("Every Day at %1").arg(clock(p.at));
-    case Plan::Week: return QStringLiteral("%1 at %2").arg(daysText(p.days), clock(p.at));
+    case Plan::Week: {
+        // "Every Sunday at 8:00 AM", as the other schedules say it; with more days "Mondays and Thursdays at 8:00 AM".
+        const QString days = daysText(p.days);
+        const bool one = p.days > 0 && (p.days & (p.days - 1)) == 0;
+        return QStringLiteral("%1 at %2").arg(one ? QStringLiteral("Every ") + days.chopped(1) : days, clock(p.at));
+    }
     case Plan::Hours: return p.hours == 1 ? QStringLiteral("Every Hour") : QStringLiteral("Every %1 Hours").arg(p.hours);
     case Plan::Custom: return p.often.label();
     case Plan::Settings: break;

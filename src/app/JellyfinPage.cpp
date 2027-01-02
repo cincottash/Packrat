@@ -1223,6 +1223,7 @@ void JellyfinPage::showMenu()
     head->setSizeHint(QSize(60, 34));
     head->setTextAlignment(Qt::AlignLeft | Qt::AlignBottom);
     for (const jellyadmin::Entry& e : jellyadmin::entries()) add(e.id, e.name, e.icon);
+    if (!m_list->currentItem()) chooseLibrary();                  // (or the page here that the title was opened from)
 }
 
 // The film ends first: Jellyfin still gets to know how far it was watched.

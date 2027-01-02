@@ -321,7 +321,17 @@ ExactList::ExactList(const Words& w, const QList<Group>& groups, Settings& s, QW
         for (QStandardItem* i : std::as_const(line)) i->setFlags(Qt::ItemIsEnabled);
         m_model->appendRow(line);
         heads << rows++;
+        QString keeps;
         for (const Row& r : g.rows) {
+            if (!r.keeps.isEmpty() && r.keeps != keeps) {
+                auto* said = pagetable::cell(r.keeps);
+                said->setToolTip(r.keeps);
+                QList<QStandardItem*> over{said, pagetable::cell({}), pagetable::cell({}), pagetable::cell({})};
+                for (QStandardItem* i : std::as_const(over)) i->setFlags(Qt::ItemIsEnabled);
+                m_model->appendRow(over);
+                heads << rows++;
+            }
+            keeps = r.keeps;
             auto* name = pagetable::cell(r.path.section(QLatin1Char('/'), -1) + (r.folder ? q("  (folder, %1)").arg(fmt::countOf(r.files, q("file"), q("files"))) : QString()));
             name->setData(r.path, pagetable::kIdRole);
             auto* size = pagetable::cell(fmt::size(r.size), r.size);
@@ -334,10 +344,10 @@ ExactList::ExactList(const Words& w, const QList<Group>& groups, Settings& s, QW
     }
     ListColumns c;
     c.key = q("room_exact");
-    c.widths = {300, 250, 170, 86};
-    c.least = {0, 110, 110, 0};
+    c.widths = {250, 430, 130, 86};
+    c.least = {0, 110, 90, 0};
     c.fill = 0;
-    c.fillMin = 270;
+    c.fillMin = 210;
     c.sortColumn = -1;
     c.goFirst = {2};
     m_table->setColumns(c, &s.listStates[c.key], &s.tablesKeepWidths);
@@ -356,7 +366,7 @@ ExactList::ExactList(const Words& w, const QList<Group>& groups, Settings& s, QW
     const int row = m_table->verticalHeader()->defaultSectionSize(), room = parent ? parent->window()->height() - 330 - 26 * int(w.lines.size() + w.warn.size()) : 500;
     m_table->setMinimumHeight(qBound(3, qMin(rows, room / row), 14) * row + m_table->horizontalHeader()->sizeHint().height() + 8);
     m_table->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
-    resize(qMin(940, parent ? int(parent->window()->width() * 0.92) : 940), minimumSizeHint().height());
+    resize(qMin(1020, parent ? int(parent->window()->width() * 0.92) : 1020), minimumSizeHint().height());
 }
 
 QString ExactList::asText() const
@@ -364,7 +374,12 @@ QString ExactList::asText() const
     QStringList l{m_words.title, m_words.text, QString()};
     for (const Group& g : m_groups) {
         l << g.title;
-        for (const Row& r : g.rows) l << q("  %1\t%2\t%3").arg(r.path, fmt::size(r.size), r.why);
+        QString keeps;
+        for (const Row& r : g.rows) {
+            if (!r.keeps.isEmpty() && r.keeps != keeps) l << q("  ") + r.keeps;
+            keeps = r.keeps;
+            l << q("  %1\t%2\t%3").arg(r.path, fmt::size(r.size), r.why);
+        }
         l << QString();
     }
     return (l + m_words.lines + m_words.warn).join(QLatin1Char('\n')) + QLatin1Char('\n');

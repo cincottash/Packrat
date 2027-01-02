@@ -1929,7 +1929,10 @@ void ServerPage::removeServer(const QString& which, QWidget* over)
     const bool shown = name == m_s.currentServer;
     const QStringList work = m_workAt ? m_workAt(name) : QStringList();
     const QString busy = work.isEmpty() ? QString() : QStringLiteral(APP_NAME " is still working with it (%1), and what isn't done yet can fail. ").arg(work.join(QStringLiteral(", ")));
-    if (!asks::sure(over ? over : this, {QStringLiteral("Remove %1 from the list?").arg(name), busy + QStringLiteral("Its tabs, pinned folders and saved password go too. Nothing on the server changes."),
+    const auto with = std::count_if(m_s.syncPairs.cbegin(), m_s.syncPairs.cend(), [&name](const SyncPair& p) { return p.server == name; });
+    const QString pairs = with == 0 ? QString() : with == 1 ? QStringLiteral(" 1 pair of Sync Folders uses this server: it stays in its list, but can't run without it.")
+                                                            : QStringLiteral(" %1 pairs of Sync Folders use this server: they stay in their list, but can't run without it.").arg(with);
+    if (!asks::sure(over ? over : this, {QStringLiteral("Remove %1 from the list?").arg(name), busy + QStringLiteral("Its tabs, pinned folders and saved password go too. Nothing on the server changes.") + pairs,
                            busy.isEmpty() ? QStringLiteral("Remove") : QStringLiteral("Remove Anyway"), true, QStringLiteral("Remove Server")}) ||
         (shown && !leaveJobs(QStringLiteral("Remove the Server"))))
         return;
