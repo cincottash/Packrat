@@ -1,23 +1,21 @@
 #include "ChannelChecksDialog.h"
 
 #include "FileIcons.h"
+#include "RepeatDialog.h"
 #include "ScrollArea.h"
 #include "Settings.h"
 #include "SyncFoldersCard.h"
 #include "Themes.h"
 #include "core/Format.h"
 
-#include <QCheckBox>
 #include <QComboBox>
 #include <QEvent>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLocale>
 #include <QPainter>
 #include <QPushButton>
-#include <QScrollArea>
 #include <QScrollBar>
 #include <QVBoxLayout>
 
@@ -29,7 +27,15 @@ using core::times::Plan;
 
 namespace {
 
-const QString kOther = QStringLiteral("?");
+// The usual times, and the one it has if that is none of them: what the box offers before its custom schedule.
+QList<std::pair<QString, QString>> plansOf(const Plan& now)
+{
+    QStringList keys{QString(), QStringLiteral("hand"), QStringLiteral("hours 1"), QStringLiteral("hours 3"), QStringLiteral("hours 6"), QStringLiteral("hours 12"), QStringLiteral("day 03:00"), QStringLiteral("week 64 08:00")};
+    if (now.how != Plan::Custom && !keys.contains(now.text())) keys << now.text();
+    QList<std::pair<QString, QString>> l;
+    for (const QString& k : std::as_const(keys)) l << std::pair{core::times::label(Plan::of(k)), k};
+    return l;
+}
 
 QString settingsText(const Settings& s)
 {
@@ -177,32 +183,24 @@ void ChannelChecksDialog::build(int i, QWidget* list)
     m_plans << plan;
     m_news << news;
     m_lasts << last;
-    fillPlans(i);
+    for (const auto& p : plansOf(m_rows.at(i).plan)) plan->add(p.first, p.second, p.second.isEmpty() ? settingsText(m_s) : QString());
+    auto* custom = new CustomWhen(plan, QStringLiteral(APP_NAME " checks while it's open; a check that was missed runs at the next start."));
+    plan->setMinimumContentsLength(22);
+    custom->show(m_rows.at(i).plan.how == Plan::Custom ? CustomWhen::key() : m_rows.at(i).plan.text(), m_rows.at(i).plan.often);
     fillNews(i);
     g->addWidget(name, i, 0);
     g->addWidget(plan, i, 1);
     g->addWidget(news, i, 2);
     g->addWidget(last, i, 3);
-    connect(plan, &QComboBox::activated, this, [this, i] { planChosen(i); });
+    connect(custom, &CustomWhen::picked, this, [this, i](const QString& when, const core::Repeat& r) {
+        m_rows[i].plan = when == CustomWhen::key() ? Plan::custom(r) : Plan::of(when);
+        m_rows[i].changed = true;
+        fillNews(i);
+    });
     connect(news, &QComboBox::activated, this, [this, i] {
         m_rows[i].news = m_news.at(i)->currentData().toString() == QLatin1String("download") ? NewVideos::Download : NewVideos::Tick;
         fillNews(i);
     });
-}
-
-void ChannelChecksDialog::fillPlans(int i)
-{
-    RuleCombo* b = m_plans.at(i);
-    const Plan now = m_rows.at(i).plan;
-    const QSignalBlocker quiet(b);
-    b->clear();
-    b->add(QStringLiteral("As in Settings"), QString(), settingsText(m_s));
-    b->add(QStringLiteral("Manually"), QStringLiteral("hand"));
-    QStringList all{QStringLiteral("hours 6"), QStringLiteral("day 03:00"), QStringLiteral("week 64 08:00")};
-    if (now.isOwn() && !all.contains(now.text())) all << now.text();
-    for (const QString& p : std::as_const(all)) b->add(core::times::label(Plan::of(p)), p);
-    b->add(QStringLiteral("Another Time…"), kOther);
-    b->choose(now.text());
 }
 
 void ChannelChecksDialog::fillNews(int i)
@@ -218,128 +216,4 @@ void ChannelChecksDialog::fillNews(int i)
     b->choose(r.news == NewVideos::Download || bySettings ? QStringLiteral("download") : QStringLiteral("tick"));
     b->setToolTip(bySettings ? QStringLiteral("The check in Settings downloads what is ticked. Only Tick leaves this channel out of that.")
                              : QStringLiteral("Only Tick: they are ticked in the list, and Start Download brings them.\nDownload: each check of this channel, also one manually, downloads the new videos it finds."));
-}
-
-void ChannelChecksDialog::planChosen(int i)
-{
-    Plan p = Plan::of(m_plans.at(i)->currentData().toString());
-    if (m_plans.at(i)->currentData().toString() == kOther) {
-        CheckTimeDialog d(m_rows.at(i).name, m_rows.at(i).plan, this);
-        if (d.exec() != QDialog::Accepted) return fillPlans(i);
-        p = d.plan();
-    }
-    if (!(p == m_rows.at(i).plan)) {
-        m_rows[i].plan = p;
-        m_rows[i].changed = true;
-    }
-    fillPlans(i);
-    fillNews(i);
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-
-CheckTimeDialog::CheckTimeDialog(const QString& channel, const Plan& start, QWidget* parent) : QDialog(parent)
-{
-    setObjectName(QStringLiteral("ask"));
-    setWindowTitle(QStringLiteral("Check %1").arg(channel.size() > 40 ? channel.left(39) + QChar(0x2026) : channel));
-    auto* v = new QVBoxLayout(this);
-    v->setContentsMargins(18, 16, 18, 16);
-    v->setSpacing(12);
-    auto* g = new QGridLayout;
-    g->setHorizontalSpacing(14);
-    g->setVerticalSpacing(8);
-    g->setColumnStretch(1, 1);
-    const auto line = [&](int row, const QString& text, QWidget* w) {
-        auto* l = new QLabel(text);
-        l->setBuddy(w);
-        g->addWidget(l, row, 0);
-        g->addWidget(w, row, 1);
-        return l;
-    };
-    m_how = new QComboBox;
-    m_how->addItem(QStringLiteral("Every Day"), int(Plan::Day));
-    m_how->addItem(QStringLiteral("On Some Days"), int(Plan::Week));
-    m_how->addItem(QStringLiteral("Every Few Hours"), int(Plan::Hours));
-    m_at = new QComboBox;
-    const QLocale english(QLocale::English, QLocale::UnitedStates);
-    const auto addTime = [&](QTime t) { m_at->addItem(english.toString(t, QStringLiteral("h:mm AP")), t); };
-    for (int n = 0; n < 48; ++n) {
-        const QTime t(n / 2, n % 2 * 30);
-        addTime(t);
-        if (start.at > t && start.at < t.addSecs(1800) && (start.how == Plan::Day || start.how == Plan::Week)) addTime(start.at);
-    }
-    m_at->setMaxVisibleItems(12);
-    m_hours = new QComboBox;
-    QList<int> hours{1, 2, 3, 4, 6, 8, 12, 24, 48};
-    if (start.how == Plan::Hours && !hours.contains(start.hours)) hours << start.hours;
-    std::sort(hours.begin(), hours.end());
-    for (const int h : std::as_const(hours)) m_hours->addItem(core::fmt::countOf(h, QStringLiteral("Hour"), QStringLiteral("Hours")), h);
-    m_daysRow = new QWidget;
-    auto* dl = new QHBoxLayout(m_daysRow);
-    dl->setContentsMargins(0, 4, 0, 4);
-    dl->setSpacing(12);
-    for (int d = 1; d <= 7; ++d) {
-        auto* c = new QCheckBox(english.dayName(d, QLocale::ShortFormat));
-        c->setAccessibleName(english.dayName(d, QLocale::LongFormat));
-        c->setChecked(start.how == Plan::Week ? start.days & (1 << (d - 1)) : d == 7);
-        connect(c, &QCheckBox::toggled, this, &CheckTimeDialog::planShown);
-        m_days << c;
-        dl->addWidget(c);
-    }
-    dl->addStretch(1);
-    line(0, QStringLiteral("Check"), m_how);
-    m_daysLabel = line(1, QStringLiteral("Days"), m_daysRow);
-    m_atLabel = line(2, QStringLiteral("At"), m_at);
-    m_hoursLabel = line(3, QStringLiteral("Every"), m_hours);
-    v->addLayout(g);
-    m_said = new QLabel;
-    m_said->setObjectName(QStringLiteral("muted"));
-    m_said->setMinimumHeight(m_said->fontMetrics().height());
-    v->addWidget(m_said);
-    v->addStretch(1);
-    auto* row = new QHBoxLayout;
-    row->setSpacing(8);
-    row->addStretch(1);
-    m_ok = new QPushButton(QStringLiteral("Choose"));
-    m_ok->setObjectName(QStringLiteral("primary"));
-    m_ok->setDefault(true);
-    auto* cancel = new QPushButton(QStringLiteral("Cancel"));
-    cancel->setAutoDefault(false);
-    row->addWidget(m_ok);
-    row->addWidget(cancel);
-    v->addLayout(row);
-    connect(m_ok, &QPushButton::clicked, this, [this] { if (m_ok->isEnabled()) accept(); });
-    connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-    if (start.isOwn()) m_how->setCurrentIndex(m_how->findData(int(start.how)));
-    m_at->setCurrentIndex(qMax(0, m_at->findData(start.at)));
-    m_hours->setCurrentIndex(qMax(0, m_hours->findData(start.how == Plan::Hours ? start.hours : 6)));
-    for (QComboBox* c : {m_how, m_at, m_hours}) connect(c, &QComboBox::currentIndexChanged, this, &CheckTimeDialog::planShown);
-    const int days = m_daysRow->sizeHint().width();          // (before it is hidden: the window is as wide on every day)
-    planShown();
-    setMinimumWidth(qMax(430, 36 + 14 + m_daysLabel->sizeHint().width() + 24 + days));
-}
-
-Plan CheckTimeDialog::plan() const
-{
-    Plan p;
-    p.how = Plan::How(m_how->currentData().toInt());
-    p.at = m_at->currentData().toTime();
-    p.hours = m_hours->currentData().toInt();
-    for (int d = 0; d < 7; ++d)
-        if (m_days.at(d)->isChecked()) p.days |= 1 << d;
-    if (p.how == Plan::Week && p.days == 127) p.how = Plan::Day;
-    return p;
-}
-
-void CheckTimeDialog::planShown()
-{
-    const auto how = Plan::How(m_how->currentData().toInt());
-    for (QWidget* w : {static_cast<QWidget*>(m_daysLabel), m_daysRow}) w->setVisible(how == Plan::Week);
-    for (QWidget* w : {static_cast<QWidget*>(m_atLabel), static_cast<QWidget*>(m_at)}) w->setVisible(how != Plan::Hours);
-    for (QWidget* w : {static_cast<QWidget*>(m_hoursLabel), static_cast<QWidget*>(m_hours)}) w->setVisible(how == Plan::Hours);
-    const Plan p = plan();
-    const bool none = how == Plan::Week && p.days == 0;
-    m_said->setText(none ? QStringLiteral("Tick one day at least.") : core::times::label(p));
-    m_ok->setEnabled(!none);
-    m_ok->setToolTip(none ? QStringLiteral("Tick one day at least.") : QString());
 }

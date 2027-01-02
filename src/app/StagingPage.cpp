@@ -662,7 +662,7 @@ QWidget* StagingPage::buildRight()
     m_table->setItemDelegateForColumn(StagingModel::Match, new pathcells::PathCell(m_table));
     m_table->setItemDelegateForColumn(StagingModel::NewName, new pathcells::PathCell(m_table));
     m_table->setItemDelegateForColumn(StagingModel::State, new pathcells::StateCell(m_table));
-    m_table->setColumns({QStringLiteral("staging"), {300, 290, 0, 150}, StagingModel::NewName, 280, 60, StagingModel::File,
+    m_table->setColumns({QStringLiteral("staging"), {280, 210, 0, 130}, StagingModel::NewName, 280, 60, StagingModel::File,
                          Qt::AscendingOrder, {180, 280, 0, 0}, {StagingModel::Match}, {{StagingModel::State, QStringLiteral("In Source Folder WW")}}},
                         &m_s.stagingTableState, &m_s.tablesKeepWidths);
     connect(m_table, &ListTable::columnsChanged, this, &StagingPage::saveSettingsSoon);
@@ -1506,6 +1506,9 @@ QList<Page::Doing> StagingPage::doing() const
     return {{QStringLiteral("Staging"), m_copying ? QStringLiteral("Copying into the staging folder") : QStringLiteral("Adding to the source folder"), m_progress->value() / 1000.0, 0}};
 }
 
+// (What is on its way to Jellyfin; the staging itself is on this PC.)
+QStringList StagingPage::serversAtWork() const { return m_wayView->doing().isEmpty() ? QStringList() : QStringList{m_way->world().server}; }
+
 bool StagingPage::onWay() const { return m_tabs->currentIndex() == WayTab; }
 void StagingPage::showTab(int tab) { m_tabs->setCurrentIndex(qBound(0, tab, m_tabs->count() - 1)); }
 
@@ -1885,8 +1888,8 @@ QString StagingPage::addRows(bool ask, const QList<int>& only, bool forWay)
             if (const int c = n.value(StagingRow::NeedsMatch)) left << (c == 1 ? QStringLiteral("1 that needs a match") : QStringLiteral("%1 that need a match").arg(core::fmt::count(c)));
             if (!left.isEmpty()) more << QStringLiteral("Not added: %1.").arg(left.join(QStringLiteral(", ")));
         }
-        if (!asks::sure(this, {text, more.join(QLatin1Char('\n')), videos + subtitles == 0 ? QStringLiteral("Rename") : QStringLiteral("Add to Source Folder"), false,
-                               videos + subtitles == 0 ? QStringLiteral("Rename in Source Folder") : QStringLiteral("Add to Source Folder")}))
+        if (!asks::sure(this, {text, more.join(QLatin1Char('\n')), videos + subtitles == 0 ? QStringLiteral("Rename") : roots.size() > 1 ? QStringLiteral("Add to Source Folders") : QStringLiteral("Add to Source Folder"), false,
+                               videos + subtitles == 0 ? QStringLiteral("Rename in Source Folder") : roots.size() > 1 ? QStringLiteral("Add to Source Folders") : QStringLiteral("Add to Source Folder")}))
             return {};
         if (m_working || m_scanning) return {};
     }

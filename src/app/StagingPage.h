@@ -138,6 +138,7 @@ public:
     void stopForQuit() override;
     void saveState() override;
     QList<Doing> doing() const override;
+    QStringList serversAtWork() const override;
     void log(const QString& text, bool detailed = false) override;
 
     const core::links::Links& links() const { return m_links; }   // staging, source and target folders (FolderFlow::of)

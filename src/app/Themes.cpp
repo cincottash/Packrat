@@ -5,6 +5,7 @@
 
 #include <QApplication>
 #include <QColor>
+#include <QFontDatabase>
 #include <QPalette>
 #include <QStyleHints>
 #include <QWidget>
@@ -22,6 +23,17 @@ const Theme* find(const QString& key)
 }
 
 QStringList groups() { return {QStringLiteral("Screening Room"), QStringLiteral("Dark Themes"), QStringLiteral("Light Themes")}; }
+
+QString fixedFamily()
+{
+    static const QString family = [] {
+        const QStringList all = QFontDatabase::families();
+        for (const QString& f : {QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas")})
+            if (all.contains(f)) return f;
+        return QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
+    }();
+    return family;
+}
 
 bool systemIsDark()
 {
@@ -58,7 +70,7 @@ static QString styleSheet(const Theme& t)
 {
     const QString tick = isLight(t.c("accent_text")) ? QStringLiteral(":/check.svg") : QStringLiteral(":/check_dark.svg");
     QString s = QStringLiteral(R"(
-QWidget { font-family: "Segoe UI"; font-size: 10pt; }
+QWidget { font-family: "@letters"; font-size: 10pt; }
 QMainWindow, QWidget#root { background: @bg; }
 QMenuBar { background: @card; padding: 0; margin: 0; spacing: 0; }
 QMenuBar::item { padding: 4px 8px; margin: 0; border-radius: 0; background: transparent; }
@@ -169,11 +181,11 @@ QLineEdit#pathEdit { border: none; background: transparent; }
 QToolButton#link:disabled { color: @muted; }
 QToolButton#link::menu-indicator { image: none; width: 0; }
 QPlainTextEdit { background: @log_bg; border: 1px solid @border; border-radius: 6px;
-    font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; padding: 4px; }
+    font-family: @fixed; font-size: 9pt; padding: 4px; }
 QPlainTextEdit[words="true"] { font-family: "@family"; font-size: @sizept; }
 QPlainTextEdit#detailsText { background: @input; padding: 1px 4px; }
 QTextEdit#activity { background: @log_bg; border: 1px solid @border; border-radius: 6px;
-    font-family: "Cascadia Mono", Consolas, monospace; font-size: 9pt; padding: 4px; }
+    font-family: @fixed; font-size: 9pt; padding: 4px; }
 QAbstractScrollArea#changedLines { background: @log_bg; border: 1px solid @border; border-radius: 6px; }
 QTableView { background: @input; alternate-background-color: @log_bg; border: 1px solid @border; border-radius: 6px;
     gridline-color: @border; selection-background-color: @chosen; selection-color: @text; outline: none; }   /* (as the Files page's rows) */
@@ -364,7 +376,7 @@ QLabel#guideHeading { font-size: 14pt; font-weight: 600; background: transparent
 QLabel#guideStep { font-size: 11.5pt; font-weight: 600; background: transparent; }
 QLabel#guideText { font-size: 10.5pt; background: transparent; }
 QFrame#guideCode { background: @log_bg; border: 1px solid @border; border-radius: 9px; }
-QLabel#guideCommand, QLineEdit[code="true"] { font-family: "Cascadia Mono", Consolas, monospace; font-size: 10pt; }
+QLabel#guideCommand, QLineEdit[code="true"] { font-family: @fixed; font-size: 10pt; }
 QLabel#guideCommand { background: transparent; }
 QLineEdit#guideSearch { background: @input; border: 1px solid @border; border-radius: 16px; padding: 7px 10px 7px 7px; font-size: 10.5pt; }
 QLineEdit#guideSearch:focus { border-color: @accent; }
@@ -411,6 +423,13 @@ QListWidget#guideContents::item:selected { background: @soft; color: @text; font
     s.replace(QStringLiteral("@tick"), tick);
     s.replace(QStringLiteral("@dash"), isLight(t.c("accent_text")) ? QStringLiteral(":/dash.svg") : QStringLiteral(":/dash_dark.svg"));
     s.replace(QStringLiteral("@mark"), isLight(t.c("text")) ? QStringLiteral(":/check.svg") : QStringLiteral(":/check_dark.svg"));
+#ifdef Q_OS_WIN
+    s.replace(QStringLiteral("@letters"), QStringLiteral("Segoe UI"));
+    s.replace(QStringLiteral("@fixed"), QStringLiteral("\"Cascadia Mono\", Consolas, monospace"));
+#else
+    s.replace(QStringLiteral("@letters"), QApplication::font().family());                 // the desktop's own
+    s.replace(QStringLiteral("@fixed"), QLatin1Char('"') + fixedFamily() + QLatin1Char('"'));
+#endif
     s.replace(QStringLiteral("@family"), QApplication::font().family());
     s.replace(QStringLiteral("@size"), QString::number(QApplication::font().pointSizeF()));
     const bool darkTheme = !isLight(t.c("bg"));

@@ -15,7 +15,7 @@ Open **Storage Analyzer** and its tab **Storage Cleanup**. At the top, choose th
 open: room
 ### Look at what can be freed
 - **Left-Over Files**: half downloads, samples and packed downloads that are still there.
-- **Duplicates**: the lesser copy of a film or show. The better one stays, and so does an episode that only the lesser copy has.
+- **Duplicates**: the lesser copy of a film or show. The better one stays, and so does an episode that only the lesser copy has. Subtitles go along with their episode.
 Click one to see its files.
 ### Tick what can go
 Nothing is ticked beforehand. **Worth Knowing** says which copy of a film stays, or why a file can't go now.

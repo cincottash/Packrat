@@ -326,7 +326,7 @@ QWidget* TransferPage::buildRight()
     m_files = new ListTable;
     m_files->setModel(m_fileSort);
     m_files->setTextElideMode(Qt::ElideMiddle);
-    m_files->setMinimumHeight(150);
+    m_files->setMinimumHeight(140);
     // File takes the spare width (until its own edge is dragged); Size and Status keep theirs.
     ListColumns columns{QStringLiteral("transfer"), {520, 100, 190, 130}, 0, 220, 50, 0, Qt::AscendingOrder};
     columns.goFirst = {1};
@@ -388,7 +388,7 @@ QWidget* TransferPage::buildRight()
 
     lay->addWidget(m_cards->make(kActivity, &b), 1);
     m_log = new ActivityLog;
-    m_log->setMinimumHeight(60);
+    m_log->setMinimumHeight(40);
     b->addWidget(m_log, 1);
     lay->addStretch(0);
     return col;
@@ -1028,11 +1028,11 @@ QString TransferPage::problem(bool complete) const
     };
     QList<Way> ways;
     int lost = 0, open = 0;
-    bool taken = false;
+    int taken = 0;
     for (int i = 0; i < m_rows.size(); ++i) {
         const Row& r = m_rows.at(i);
         const QString st = statusOf(i);
-        taken |= st == kTaken;
+        taken += st == kTaken;
         if (isHalf(st)) continue;
         if (!r.to) {
             lost += r.choices == 0;
@@ -1049,7 +1049,8 @@ QString TransferPage::problem(bool complete) const
         if (const QString p = goalProblem(complete, w.from, w.to, w.files); !p.isEmpty()) return p;
     const bool rsync = (open > 0 && withRsync()) || std::any_of(ways.cbegin(), ways.cend(), [this](const Way& w) { return rsyncFor(w.to); });
     if (waiting() == 0 && !(takesOut() && rsync))
-        return taken ? QStringLiteral("What is left has a name that another file has there. To replace that one, right-click the file here and choose Send Again.")
+        return taken == 1 ? QStringLiteral("What is left has a name that another file has there. To replace that one, right-click the file here and choose Send Again.")
+               : taken    ? QStringLiteral("The %1 files that are left have names that other files have there. To replace those, right-click the files here and choose Send Again.").arg(taken)
                      : QStringLiteral("Everything has been sent. To send a file again, right-click it.");
     return methodProblem(rsync);
 }
@@ -2035,6 +2036,15 @@ QList<Page::Doing> TransferPage::doing() const
 {
     if (!m_running || m_dryRun) return m_sync->doing();
     return QList<Doing>{{QStringLiteral("Transfer"), m_sending.isEmpty() ? QStringLiteral("Starting") : m_sending.section(QLatin1Char('/'), -1), m_bar->value() / 100.0, m_speed}} + m_sync->doing();
+}
+
+QStringList TransferPage::serversAtWork() const
+{
+    QStringList l = m_sync->serversAtWork();
+    if (m_running && !m_dryRun)
+        for (const Leg& x : m_legs)
+            if (!x.to.server.isEmpty()) l << x.to.server;
+    return l;
 }
 
 QString TransferPage::badge() const { const int n = waiting(); return n > 0 ? core::fmt::count(n) : QString(); }

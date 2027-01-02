@@ -3,6 +3,7 @@
 #include "DashParts.h"
 #include "Dashboard.h"
 #include "FileIcons.h"
+#include "FilesChrome.h"
 #include "JellyfinStats.h"
 #include "PathField.h"
 #include "MenuHelp.h"
@@ -986,14 +987,15 @@ public:
         auto* row = new QHBoxLayout;
         m_path = new PathField(at);
         m_path->setPlaceholderText(q("/media/Movies"));
-        auto* up = button(row, q("Up"), [this] {
+        auto* up = new ToolIcon(q("up"), q("Folder Above"));
+        connect(up, &QAbstractButton::clicked, this, [this] {
             QString p = m_path->text().trimmed();
             while (p.size() > 1 && p.endsWith(QLatin1Char('/'))) p.chop(1);
             const qsizetype cut = qMax(p.lastIndexOf(QLatin1Char('/')), p.lastIndexOf(QLatin1Char('\\')));
             go(cut < 0 ? QString() : cut == 0 && p.size() > 1 ? q("/") : cut == 0 ? QString() : p.left(cut));
         });
-        up->setAutoDefault(false);
-        row->insertWidget(0, m_path, 1);
+        row->addWidget(m_path, 1);
+        row->addWidget(up);
         body()->addLayout(row);
         m_list = new QListWidget;
         m_list->setMinimumHeight(260);

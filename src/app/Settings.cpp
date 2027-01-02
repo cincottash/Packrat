@@ -161,6 +161,7 @@ void fields(Settings& s, F&& f)
     f("backup_connects", s.backupConnects);
     f("backup_folder", s.backupFolder);
     f("backup_when", s.backupWhen);
+    f("backup_repeat", s.backupRepeat);
     f("backup_since", s.backupSince);
     f("backup_ran", s.backupRan);
     f("backup_keep", s.backupKeep);

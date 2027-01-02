@@ -672,10 +672,18 @@ void findCertificates()
 int main(int argc, char* argv[])
 {
 #ifdef Q_OS_LINUX
+    const bool platformAsked = qEnvironmentVariableIsSet("QT_QPA_PLATFORM");
+    const QByteArray platform = qgetenv("QT_QPA_PLATFORM");
     if (!chooseDisplayPlugin()) return 1;   // before QApplication: a plain message instead of a crash
     findCertificates();
 #endif
     QApplication app(argc, argv);
+#ifdef Q_OS_LINUX
+    // That was for this program alone: what it starts (the browser, the file manager) chooses for itself.
+    if (platformAsked) qputenv("QT_QPA_PLATFORM", platform);
+    else qunsetenv("QT_QPA_PLATFORM");
+    QGuiApplication::setDesktopFileName(QStringLiteral(APP_NAME));   // the desktop's menu entry, for its icon in the dock
+#endif
     QApplication::setApplicationName(QStringLiteral(APP_NAME));
     QApplication::setOrganizationName(QStringLiteral(APP_ORG));
     QApplication::setApplicationVersion(QStringLiteral(APP_VERSION));
@@ -733,7 +741,7 @@ int main(int argc, char* argv[])
     cli.addOption({QStringLiteral("jobs"), QStringLiteral("With --screenshot or --sample: made-up jobs in the list of jobs.")});
     cli.addOption({QStringLiteral("sample"), QStringLiteral("Open made-up sample channels whose downloads are only simulated (nothing is saved).")});
     cli.addOption({QStringLiteral("update-all"), QStringLiteral("Check every channel and download what's chosen, with no window, then quit "
-                                                                "(for Windows Task Scheduler). The log goes to update-all.log in the app data folder.")});
+                                                                "(for Windows' Task Scheduler or cron). The log goes to update-all.log in the app data folder.")});
     cli.addOption({QStringLiteral("self-check"), QStringLiteral("Check that every part of the program is there (SQLite, HTTPS, pictures, torrents, SSH), print the result, and quit.")});
     cli.process(app);
 
@@ -763,8 +771,9 @@ int main(int argc, char* argv[])
             fprintf(stderr, "Can't use the app data folder %s\n", qPrintable(remembered));
             return 2;
         }
-    } else if (appdata::resolve(cli.value(QStringLiteral("data-folder")), nullptr).isEmpty()) {
-        return 0;   // first run cancelled
+    } else {
+        themes::apply(themes::forChoice(Settings().theme));   // the first start asks for the folder before the window is there
+        if (appdata::resolve(cli.value(QStringLiteral("data-folder")), nullptr).isEmpty()) return 0;   // cancelled
     }
     // Beside the clock it can't be seen that it runs already: started again, that one comes back.
     OneCopy one(appdata::isTemporary() ? QString() : appdata::folder());

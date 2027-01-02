@@ -760,8 +760,16 @@ void LibraryChecker::lookAtCopies(const QList<Copies>& l, std::function<void(con
                     to->files += one.files;
                     to->videos += one.videos;
                     to->left += one.left;
+                    to->texts += one.texts;
                     to->linked += one.linked;
                     to->size += one.size;
+                }
+            for (Removal* to : {&r.bare, &r.also})                  // what something may still be writing stays: said before
+                for (Finding& f : to->go) {
+                    qint64 newest = f.modified;
+                    for (const File& x : f.isDir ? now.files : QList<File>())
+                        if (x.type == 'f' && x.path.startsWith(f.path + QLatin1Char('/'))) newest = qMax(newest, x.modified);
+                    f.busy = now.now > 0 && newest > now.now - kFresh;
                 }
             QStringList ask;
             for (Removal* to : {&r.bare, &r.also})

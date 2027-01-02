@@ -16,6 +16,7 @@ namespace pathcells {
 
 constexpr int kIconRole = Qt::UserRole + 40;   // StateCell: the icon's name; PathCell: a small one behind the text
 constexpr int kSign = 15;                      // px
+constexpr int kFolderLeast = 72;               // px: in less room a folder behind a name is only a few letters, and left out
 
 // Where a cell's text goes, and the cell without it (its background, its check box).
 inline QRect textRect(QPainter* p, const QStyleOptionViewItem& full, const QWidget* w)
@@ -97,7 +98,7 @@ protected:
         const QColor soft = quiet(full, o.widget);
         if (!sign.isEmpty()) icons::paint(p, sign, QRectF(r.left() + wide + 6, r.center().y() - 6, 13, 13), soft);
         const int left = r.left() + wide + after + 10, room = r.right() - left;
-        if (!folder.isEmpty() && room > 44) {
+        if (!folder.isEmpty() && room >= qMin(kFolderLeast, fm.horizontalAdvance(folder))) {
             p->setPen(soft);
             p->drawText(QRect(left, r.top(), room, r.height()), Qt::AlignLeft | Qt::AlignVCenter, fm.elidedText(folder, Qt::ElideRight, room));
         }

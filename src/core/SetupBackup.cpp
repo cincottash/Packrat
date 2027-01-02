@@ -556,10 +556,14 @@ bool putAway(const QString& folder, qint64 before, QString* why)
 
 // ---- When ----
 
-When whenOf(const QString& key)
+When whenOf(const QString& key, const Repeat& custom)
 {
     static const QRegularExpression re(QStringLiteral(R"(^([0-7])@(\d\d:\d\d)$)"));
     When w;
+    if (key == q("custom")) {
+        w.often = custom;
+        return w;
+    }
     const auto m = re.match(key);
     const QTime t = QTime::fromString(m.captured(2), q("HH:mm"));
     if (!m.hasMatch() || !t.isValid()) return w;
@@ -568,11 +572,12 @@ When whenOf(const QString& key)
     return w;
 }
 
-QString keyOf(const When& w) { return w.byHand() ? q("hand") : q("%1@%2").arg(w.day).arg(w.at.toString(q("HH:mm"))); }
+QString keyOf(const When& w) { return w.isCustom() ? q("custom") : w.byHand() ? q("hand") : q("%1@%2").arg(w.day).arg(w.at.toString(q("HH:mm"))); }
 
 QString textOf(const When& w)
 {
     if (w.byHand()) return q("Manually");
+    if (w.isCustom()) return w.often.label();
     return q("Every %1 at %2").arg(w.day == 0 ? q("Day") : words().dayName(w.day), QLocale::system().toString(w.at, QLocale::ShortFormat));
 }
 
@@ -580,6 +585,7 @@ QDateTime nextAfter(const When& w, const QDateTime& t)
 {
     if (w.byHand() || !t.isValid()) return {};
     const QDateTime from = t.toLocalTime();
+    if (w.isCustom()) return w.often.next(from);
     for (int n = 0; n <= 8; ++n) {
         const QDate day = from.date().addDays(n);
         if (w.day != 0 && day.dayOfWeek() != w.day) continue;

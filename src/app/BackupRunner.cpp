@@ -712,6 +712,7 @@ void BackupRunner::setWhen(const When& w)
 {
     if (w == when() || m_sample) return;
     m_s.backupWhen = keyOf(w);
+    if (w.isCustom()) m_s.backupRepeat = w.often;
     m_s.backupSince = now().toString(Qt::ISODate);
     m_tryAgain = {};
     save();
@@ -745,6 +746,11 @@ QString BackupRunner::whyNoBackup() const
     if (m_s.backupFolder.isEmpty()) return q("Choose a folder for the backups first.");
     if (m_there ? partsNow().isEmpty() : m_s.backupParts.isEmpty()) return q("Tick what goes in first.");
     return {};
+}
+
+QString BackupRunner::whyNoFolder() const
+{
+    return m_sample || m_s.backupFolder.isEmpty() || QFileInfo(m_s.backupFolder).isDir() ? QString() : q("The folder for the backups isn't there now.");
 }
 
 void BackupRunner::setWork(Work w)

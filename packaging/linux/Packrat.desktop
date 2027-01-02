@@ -4,5 +4,6 @@ Name=Packrat
 Comment=Download, name and send media to a Jellyfin server
 Exec=Packrat
 Icon=Packrat
+StartupWMClass=Packrat
 Categories=AudioVideo;Network;
 Terminal=false

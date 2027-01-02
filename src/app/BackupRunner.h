@@ -69,7 +69,7 @@ public:
     // ---- When
     QString folder() const { return m_s.backupFolder; }
     void setFolder(const QString& folder);
-    core::backup::When when() const { return core::backup::whenOf(m_s.backupWhen); }
+    core::backup::When when() const { return core::backup::whenOf(m_s.backupWhen, m_s.backupRepeat); }
     void setWhen(const core::backup::When& w);
     void changed();                                               // Keep, Tell: saved
     void checkTime();                                             // is one due? (the timer's; also for the tests)
@@ -81,6 +81,7 @@ public:
     Work work() const { return m_work; }
     QString doing() const { return m_doing; }                     // "12 of 41 files"
     QString whyNoBackup() const;                                  // a sentence; empty: it can be made now
+    QString whyNoFolder() const;                                  // the folder that was chosen isn't there (a scheduled backup tells of it as a failure)
     void backUp(const QString& how = QStringLiteral("hand"));
     void stop();
     bool stopping() const { return m_stopping; }

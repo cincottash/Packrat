@@ -51,4 +51,5 @@ inline bool save(const QString& value) { return save(QStringLiteral("jellyfin-ap
 inline QString load() { return load(QStringLiteral("jellyfin-api-key")); }
 inline void remove() { remove(QStringLiteral("jellyfin-api-key")); }
 QString where();
+QString keepText();             // on a check box: "Keep It in Windows Credential Manager"
 }  // namespace secrets

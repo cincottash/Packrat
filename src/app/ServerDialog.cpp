@@ -171,7 +171,11 @@ ServerDialog::ServerDialog(const core::SshProfile& p, const QStringList& existin
     if (p.readOnly) m_lockName = p.name;
     else menus::setAvailable(m_readOnly, ReadOnly::all().whyNotOn(p.name).isEmpty(), ReadOnly::all().whyNotOn(p.name));
     connect(m_readOnly, &QAbstractButton::clicked, this, &ServerDialog::lockMoved);
+#ifdef Q_OS_WIN
     auto* note = new QLabel(QStringLiteral("Passwords stay in %1, never in a file.").arg(secrets::where()));
+#else
+    auto* note = new QLabel(QStringLiteral("Passwords stay in %1.").arg(secrets::where()));
+#endif
     note->setObjectName(QStringLiteral("muted"));
     note->setWordWrap(true);
     v->addWidget(note);

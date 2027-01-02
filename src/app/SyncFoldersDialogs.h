@@ -45,7 +45,8 @@ private:
     PathBar* m_path;
     QListWidget* m_list;
     QLabel* m_line;
-    QPushButton *m_up, *m_new, *m_ok;
+    QAbstractButton* m_up;
+    QPushButton *m_new, *m_ok;
     int m_asked = 0;                    // answers to older questions are dropped
     bool m_connected = false;
 };

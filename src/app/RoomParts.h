@@ -77,6 +77,7 @@ public:
         qint64 size = 0;
         int files = 1;                            // of a folder: how many are in it
         bool folder = false;
+        QString keeps;                            // above the first one that has it: which copy stays
     };
     struct Group {
         QString title;                            // "Left-Over Files"

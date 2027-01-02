@@ -93,11 +93,13 @@ is in each copy, and what is **Only in This One**. Tick the copy you don't want 
 - **One copy always stays.** The last one can't be ticked.
 - **Nothing that is there only once gets lost.** An episode that is only in the copy you remove stays where it is. To move it
   too, tick **Also Move What Is Only in This Copy** in the window that shows every file.
-- Subtitles, texts and pictures go along with their episode. A folder goes as a whole only when nothing else is in it.
+- Subtitles, texts and pictures go along with their episode. When the copy that stays has no subtitles of its own, the list and
+  the question say so first. A folder goes as a whole only when nothing else is in it.
+- A file that changed in the last 10 minutes waits: something may still be writing it.
 - A file that is the same one under a second name stays: removing it would free nothing.
 
 **Compare…** shows the copies beside each other: folder, size, picture, sound and subtitles, and for a show every season. Blue
-seasons are in another copy too, yellow ones are only in this one. **Keep Both** takes the title off the list.
+seasons are in another copy too, yellow ones are only in this copy. **Keep Both** takes the title off the list.
 
 **Transfer** never puts two folders together. A show that arrives under another spelling stays a show of its own, and appears
 here after the next check.

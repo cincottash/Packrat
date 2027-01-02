@@ -15,7 +15,6 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
-#include <QFontDatabase>
 #include <QFormLayout>
 #include <QFrame>
 #include <QGridLayout>
@@ -50,8 +49,7 @@ const QList<int>& steps(const QString& every)
 
 QFont mono(const QWidget* w)
 {
-    QFont f(q("Cascadia Mono"));
-    if (!QFontInfo(f).fixedPitch()) f = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    QFont f(themes::fixedFamily());
     f.setPointSizeF(w->font().pointSizeF());
     return f;
 }
@@ -296,7 +294,9 @@ JobDialog::JobDialog(Scheduler& jobs, const QString& key, const Scheduler::Row* 
     g->setContentsMargins(14, 11, 14, 12);
     g->setHorizontalSpacing(14);
     g->setVerticalSpacing(7);
-    next = new ElideLabel;
+    next = new QLabel;                                            // (all of it: what custom fields mean is said here)
+    next->setTextFormat(Qt::PlainText);
+    next->setWordWrap(true);
     line = new ElideLabel;
     line->setObjectName(q("guideCommand"));
     others = new ElideLabel;
@@ -304,7 +304,8 @@ JobDialog::JobDialog(Scheduler& jobs, const QString& key, const Scheduler::Row* 
     for (const auto& [text, label] : {std::pair{"Next Runs", next}, {"New Line", line}, {"Other Lines", others}}) {
         auto* l = new QLabel(q(text));
         l->setObjectName(q("muted"));
-        g->addWidget(l, r, 0);
+        g->addWidget(l, r, 0, label == next ? Qt::AlignTop : Qt::Alignment());
+        label->setSizePolicy(QSizePolicy::Ignored, label->sizePolicy().verticalPolicy());      // the window stays as wide as it is
         g->addWidget(label, r++, 1);
     }
     g->setColumnStretch(1, 1);

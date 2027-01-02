@@ -24,6 +24,7 @@ class PathCombo;
 class PathField;
 class JellyfinClient;
 class QBoxLayout;
+class CustomWhen;
 class QComboBox;
 class QFrame;
 class QLabel;
@@ -137,6 +138,7 @@ private:
     PathField* m_folder;
     QPushButton* m_choose;
     QComboBox *m_when, *m_keep, *m_tell;
+    CustomWhen* m_custom = nullptr;
     QLabel *m_note, *m_next;
     ListTable *m_backups, *m_changes;
     QStandardItemModel *m_backupRows, *m_changeRows;

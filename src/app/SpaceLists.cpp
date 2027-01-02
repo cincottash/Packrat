@@ -337,7 +337,7 @@ QVariant TypesModel::data(const QModelIndex& i, int role) const
     if (role == Qt::ToolTipRole) return QStringLiteral("%1: %2 in %3").arg(endingText(t.ending), core::fmt::size(t.size), core::fmt::countOf(t.files, QStringLiteral("file"), QStringLiteral("files")));
     if (role != Qt::DisplayRole) return {};
     switch (i.column()) {
-    case Ending: return t.ending.isEmpty() ? QStringLiteral("None") : endingText(t.ending);
+    case Ending: return t.ending.isEmpty() ? QStringLiteral("No Extension") : endingText(t.ending);
     case Share: return share(double(t.size), double(m_all));
     case Size: return core::fmt::size(t.size);
     case Files: return core::fmt::count(t.files);
@@ -460,7 +460,7 @@ QVariant FilesModel::data(const QModelIndex& i, int role) const
         switch (c) {
         case Name: return shownName(m_tree->name(n));
         case Size: return core::fmt::size(f.size);
-        case Type: return m_tree->types()[f.type].ending.isEmpty() ? QStringLiteral("None") : endingText(m_tree->types()[f.type].ending);
+        case Type: return m_tree->types()[f.type].ending.isEmpty() ? QStringLiteral("No Extension") : endingText(m_tree->types()[f.type].ending);
         case Modified: return dateText(f.modified);
         case Folder: return shownName(m_tree->folderOf(n));
         default: return {};

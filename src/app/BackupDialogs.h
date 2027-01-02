@@ -91,7 +91,6 @@ struct NewPassword {
 std::optional<NewPassword> newPassword(QWidget* parent, bool another);
 // Asks for the backup password and opens a locked part with it, on another thread. then(): what is in it.
 void unlock(QWidget* parent, const QByteArray& locked, const QString& about, std::function<void(const QByteArray& contents, const QString& password)> then);
-std::optional<core::backup::When> otherTime(QWidget* parent, const core::backup::When& now);
 
 // More Files on the Server: its folders to look into, each file with a tick, and those that were added.
 class FilesDialog : public AskDialog {

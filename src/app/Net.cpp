@@ -157,6 +157,7 @@ void remove(const QString& name)
     for (const QString& place : places(name)) CredDeleteW(place.toStdWString().c_str(), CRED_TYPE_GENERIC, 0);
 }
 QString where() { return QStringLiteral("Windows Credential Manager"); }
+QString keepText() { return QStringLiteral("Keep It in Windows Credential Manager"); }
 #else
 static QString file(const QString& name)
 {
@@ -181,6 +182,7 @@ QString load(const QString& name)
 
 void remove(const QString& name) { QFile::remove(file(name)); }
 QString where() { return QStringLiteral("a file in the app data folder that only this user can read"); }
+QString keepText() { return QStringLiteral("Keep It in the App Data Folder"); }
 #endif
 
 }  // namespace secrets

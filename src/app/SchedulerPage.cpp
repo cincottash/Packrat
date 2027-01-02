@@ -66,7 +66,7 @@ QString nextText(const Row& r, const QDateTime& now)
     if (r.job.done) return q("Done");
     if (!r.job.on) return q("Switched off");
     if (r.job.atStart) return q("At the next start");
-    return r.next.isValid() ? cron::shortMoment(r.next, now) : q("Never");
+    return r.next.isValid() ? cron::shortMoment(r.here ? r.next.toLocalTime() : r.next, now) : q("Never");   // (what this PC does, by its own clock)
 }
 
 QString runOf(const Row& r) { return r.runs.isEmpty() ? QString() : r.job.id + QLatin1Char('\t') + QString::number(r.runs.first().start); }
@@ -203,7 +203,7 @@ void SchedulerPage::showTop()
                     : at == Stage::Away     ? q("Not connected")
                     : at == Stage::NoCron   ? q("It has no cron, which starts the jobs")
                     : at == Stage::Refused  ? q("Its crontab can't be read")
-                                            : q("The server runs these jobs automatically, also while this PC is off");
+                                            : q("Runs its jobs itself, also while this PC is off");
     QString tip;
     if (at == Stage::Ready && !m_jobs->cronRuns()) {
         tone = q("warn");
@@ -354,6 +354,8 @@ void SchedulerPage::makeJobs(QVBoxLayout* b)
     c.sortColumn = kNext;
     c.goFirst = {kSource, kRuns, kLast};
     c.longest = {{kNext, q("Yesterday, 12:00 AM")}};
+    c.least = {0, 0, 170, 0, 0, 0};                                // (the whole of it is in the tooltip and beside the list)
+    c.most = {{kRuns, 230}};
     m_list->setColumns(c, &m_s.listStates[c.key], &m_s.tablesKeepWidths);
     m_empty = new pagetable::EmptyText(m_list);
     b->addWidget(m_list, 1);
@@ -575,12 +577,10 @@ void SchedulerPage::fillJobs()
     int on = 0, mine = 0;
     for (const Row& r : m_jobs->rows()) {
         const bool system = r.job.from == cron::From::System && !r.here;
-        if (!system) {
-            ++mine;
-            if (r.job.on && !r.job.done && r.job.problem.isEmpty()) ++on;
-        }
+        if (!system) ++mine;
         if (!passes(r)) continue;
         const bool off = !r.job.on || r.job.done || !r.job.problem.isEmpty();
+        if (!off) ++on;                                           // (of those in the list)
         const QString noSwitch = m_jobs->whyNoSwitch(r), quietTone = off ? q("muted") : QString();
         auto* box = pagetable::cell({}, r.job.on ? 0 : 1);
         box->setData(r.job.key, pagetable::kIdRole);
@@ -597,7 +597,8 @@ void SchedulerPage::fillJobs()
         const double later = double(std::numeric_limits<qint32>::max()) * 4;
         auto* next = pagetable::cell(nextText(r, now), r.next.isValid() && !off ? double(r.next.toSecsSinceEpoch()) : later + (r.job.atStart && !off ? 0 : off ? 2 : 1));
         next->setData(quietTone, pagetable::kToneRole);
-        next->setToolTip(r.next.isValid() && !off ? cron::longMoment(r.next, now) : next->text());
+        const bool two = r.here && r.next.isValid() && r.next.toLocalTime().offsetFromUtc() != now.offsetFromUtc();
+        next->setToolTip(!r.next.isValid() || off ? next->text() : two ? q("%1 by this PC's clock, %2 on the server").arg(cron::longMoment(r.next.toLocalTime(), now), cron::shortMoment(r.next, now)) : cron::longMoment(r.next, now));
         const cron::Run* last = cron::lastRun(r.runs);
         const bool runsNow = !r.runs.isEmpty() && r.runs.first().now;
         QStandardItem* was = nullptr;
@@ -615,7 +616,7 @@ void SchedulerPage::fillJobs()
         } else if (r.job.last > 0) {
             was = pagetable::cell(cron::shortMoment(QDateTime::fromSecsSinceEpoch(r.job.last, now.timeZone()), now), double(r.job.last));
             was->setData(q("muted"), pagetable::kToneRole);
-            was->setToolTip(r.here ? q("How it went stands on the Server Config Backup page.") : q("How it went, the server's system doesn't say here."));
+            was->setToolTip(r.here ? q("The Server Config Backup page shows how it went.") : q("How it went, the server's system doesn't say here."));
         } else {
             const bool own = r.job.isOwn() && !r.here;
             was = pagetable::cell(own ? q("Not yet") : r.here ? q("Not yet") : q("Not kept"), 0.0);
@@ -708,7 +709,7 @@ void SchedulerPage::showJob()
     text(m_from, facts(*r));
     for (QWidget* w : {m_from, m_fromName}) w->setVisible(!own || r->saved);
     text(m_command, r->here ? q("Copies the files that make up the server's set-up to this PC") : !r->job.command.isEmpty() ? r->job.command : !r->job.problem.isEmpty() ? QString::fromUtf8(r->job.raw).trimmed() : q("Its file isn't on the server any more"));
-    m_runs->setRuns(r->runs, m_jobs->zone(), m_jobs->now(), own ? q("It hasn't run yet.") : r->here ? q("How they went stands on the Server Config Backup page.") : r->job.isLine() ? q("Cron doesn't keep how its jobs went. Run Now keeps it.") : q("The system doesn't say here how they went."));
+    m_runs->setRuns(r->runs, m_jobs->zone(), m_jobs->now(), own ? q("It hasn't run yet.") : r->here ? q("The Server Config Backup page shows how they went.") : r->job.isLine() ? q("Cron doesn't keep how its jobs went. Run Now keeps it.") : q("The system doesn't say here how they went."));
     // The newest one, also when another has come meanwhile; or the one that was clicked.
     if (m_pickedOf != m_key) m_picked = 0;
     m_pickedOf = m_key;

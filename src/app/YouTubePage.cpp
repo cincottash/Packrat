@@ -542,7 +542,7 @@ QWidget* YouTubePage::buildLeft()
     });
     connect(m_csFolder, &QLineEdit::editingFinished, this, &YouTubePage::checkFolder);
     connect(choose, &QPushButton::clicked, this, [this] {
-        const QString f = QFileDialog::getExistingDirectory(this, QStringLiteral("Save To"), m_csFolder->text(),
+        const QString f = filedialogs::folder(this, QStringLiteral("Save To"), m_csFolder->text(),
                                                             filedialogs::options(QFileDialog::ShowDirsOnly));
         if (f.isEmpty()) return;
         m_csFolder->setText(QDir::toNativeSeparators(f));

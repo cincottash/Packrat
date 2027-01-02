@@ -72,6 +72,7 @@ public:
     QString whyNotAll() const;                      // why Compare All… can't be pressed; empty: it can
     int count() const { return int(m_s.syncPairs.size()); }
     QList<Page::Doing> doing() const;
+    QStringList serversAtWork() const;
     QString statusText() const;             // for the window's header; empty: nothing goes on
     void applyLook();
     void resetView();

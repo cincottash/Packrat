@@ -537,7 +537,7 @@ int ListTable::grown(int column) const
 {
     const int own = m_want.value(column);
     if (m_dragged.contains(column) || column == m_cols.fill) return own;
-    const int most = m_cols.least.value(column, 0) > 0 ? qMax(own, qMin(kGrowMost, own * 3 / 2)) : qMax(own, kGrowMost);
+    const int most = m_cols.most.contains(column) ? qMax(own, m_cols.most.value(column)) : m_cols.least.value(column, 0) > 0 ? qMax(own, qMin(kGrowMost, own * 3 / 2)) : qMax(own, kGrowMost);
     int now = qBound(own, contentWidth(column), most);
     const int before = m_grown.value(column, 0);
     if (now < before && before - now < kSteady) now = before;

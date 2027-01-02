@@ -972,8 +972,12 @@ private:
             if (!f.why.isEmpty()) f.size = 0;
             m_found << f;
         }
+        QHash<QString, QList<const File*>> in;                // what lies beside the episodes, by folder
         for (const Group& g : showCopies()) {
             if (g.versions.size() < 2) continue;
+            if (in.isEmpty())
+                for (const File& x : m_in.listing.files)
+                    if (x.type == 'f') in[parentOf(x.path)] << &x;
             Finding f;
             f.kind = Kind::Twice;
             f.id = idOf(Kind::Twice, g.id);
@@ -996,6 +1000,7 @@ private:
                 f.why = q("Some of these are one file with two names: removing one of them frees no room.");
                 f.size = couldGo(f.versions, Keep::Better);
             }
+            markTexts(f, in);
             place(f);
             QList<int> both;
             for (int i = 0; i < f.versions.size(); ++i) {
@@ -1261,7 +1266,7 @@ QJsonObject toJson(const Version& v)
     if (v.isShow()) {
         o[q("folder")] = v.folder;
         QJsonArray l;
-        for (const Episode& e : v.episodes) l << QJsonArray{e.season, e.first, e.last, e.path, double(e.size), e.linked};
+        for (const Episode& e : v.episodes) l << QJsonArray{e.season, e.first, e.last, e.path, double(e.size), e.linked, e.texts};
         o[q("episodes")] = l;
     }
     return o;
@@ -1279,7 +1284,7 @@ Version versionFrom(const QJsonObject& o)
     v.folder = o.value(q("folder")).toString();
     for (const QJsonValue& x : o.value(q("episodes")).toArray()) {
         const QJsonArray e = x.toArray();
-        v.episodes << Episode{e.at(0).toInt(), e.at(1).toInt(), e.at(2).toInt(), e.at(3).toString(), e.at(4).toInteger(), e.at(5).toBool()};
+        v.episodes << Episode{e.at(0).toInt(), e.at(1).toInt(), e.at(2).toInt(), e.at(3).toString(), e.at(4).toInteger(), e.at(5).toBool(), e.at(6).toBool()};
     }
     for (const QJsonValue& x : o.value(q("streams")).toArray()) {
         const QJsonObject s = x.toObject();
@@ -1308,6 +1313,11 @@ bool isBesideName(const QString& file)
 {
     const QString e = ending(file), base = baseOf(file).toString().toLower();
     return isStray(e, file) || e == QLatin1String("xml") || e == QLatin1String("bif") || (base == QLatin1String("theme") && !isVideo(e));
+}
+bool isSubtitleName(const QString& file)
+{
+    static const QSet<QString> all{q("srt"), q("sub"), q("idx"), q("ass"), q("ssa"), q("vtt"), q("smi")};
+    return all.contains(ending(file));
 }
 QString bareName(const QString& file) { return baseOf(file).toString(); }
 
@@ -1473,8 +1483,8 @@ QStringList versionNames(const QList<Version>& all)
     for (const Version& v : all) {
         const QString t = versionText(v);
         plain << (t.isEmpty() ? QStringLiteral("File %1").arg(plain.size() + 1) : t);
-        sized << plain.last() + QStringLiteral(", ") + fmt::size(v.size);
     }
+    for (int i = 0; i < plain.size(); ++i) sized << (plain.count(plain.at(i)) > 1 ? QStringLiteral("%1 (%2)").arg(plain.at(i), fmt::size(all.at(i).size)) : plain.at(i));
     const auto alike = [](QStringList l) { return l.removeDuplicates() > 0; };
     if (!alike(plain)) return plain;
     if (!alike(sized)) return sized;
@@ -2134,10 +2144,17 @@ QList<FilmFiles> filmFiles(const Input& in)
 
 QList<File> copyFiles(const QList<Finding>& findings, const Listing& seen)
 {
-    QSet<QString> wanted;
+    QSet<QString> wanted, episodes;
     for (const Finding& f : findings)
         if (f.kind == Kind::Twice)
-            for (const Version& v : f.versions) wanted += QSet<QString>(v.paths.cbegin(), v.paths.cend());
+            for (const Version& v : f.versions) (v.isShow() ? episodes : wanted) += QSet<QString>(v.paths.cbegin(), v.paths.cend());
+    QHash<QString, QList<const File*>> in;                      // the folders of the episodes
+    for (const QString& p : std::as_const(episodes)) in.insert(p.left(p.lastIndexOf(QLatin1Char('/'))), {});
+    for (const File& f : seen.files)
+        if (const auto at = f.type == 'f' ? in.find(f.path.left(f.path.lastIndexOf(QLatin1Char('/')))) : in.end(); at != in.end()) *at << &f;
+    for (const QList<const File*>& folder : std::as_const(in))
+        for (const QString& p : besideOf(episodes, folder)) wanted.insert(p);
+    wanted += episodes;
     QList<File> out;
     for (const File& f : seen.files)
         if (f.type == 'f' && f.size > 0 && wanted.contains(f.path)) out << f;

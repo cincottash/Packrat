@@ -52,6 +52,8 @@ struct ListColumns {
     // The longest text a column shows now and then ("● Restarting…"): room for it from the start, so that the columns don't
     // jump with every change of a status.
     QHash<int, QString> longest = {};
+    // The widest a column gets by itself for its values, where the usual limit would take the name's room.
+    QHash<int, int> most = {};
 };
 
 class ListTable : public QTableView {

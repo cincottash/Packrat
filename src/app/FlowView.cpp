@@ -170,7 +170,7 @@ void FlowBox::focusInEvent(QFocusEvent* e)
 FlowView::FlowView(Settings& s, QWidget* page) : QWidget(page), m_s(s), m_page(page)
 {
     ask = [this](const QString& title, const QString& start) {
-        return QFileDialog::getExistingDirectory(this, title, start, filedialogs::options(QFileDialog::ShowDirsOnly));
+        return filedialogs::folder(this, title, start, filedialogs::options(QFileDialog::ShowDirsOnly));
     };
     auto* v = new QVBoxLayout(this);
     v->setContentsMargins(0, 0, 0, 0);

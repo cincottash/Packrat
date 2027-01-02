@@ -154,6 +154,7 @@ int main(int argc, char** argv)
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &gui, [] { QCoreApplication::exit(4); }, Qt::QueuedConnection);
     engine.addImageProvider(QStringLiteral("icons"), new IconImages);   // the engine's from here on
     engine.addImageProvider(QStringLiteral("thumbs"), new ThumbImages(app.files()->thumbs()));
+    engine.addImageProvider(QStringLiteral("picture"), new PictureImages(app.picture()));
     engine.addImageProvider(QStringLiteral("jellyfin"), new JellyImages(*app.jellyfin()));
     engine.loadFromModule("Packrat", "Main");
     if (engine.rootObjects().isEmpty()) return fail(QStringLiteral("The interface couldn't be loaded."));

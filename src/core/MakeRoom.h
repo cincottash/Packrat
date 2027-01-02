@@ -59,12 +59,16 @@ struct Thing {                                    // one file or folder, as it w
     qint64 size = 0, modified = 0;
     bool isDir = false;
     int count = 1;
+    QString of;                                   // the video it goes with, and never without it: a subtitle
 };
 struct Offer {                                    // a row of the list
     Kind kind = Kind::LeftOver;
     QString id, name;                             // name: "The Gold Rush (1925)", "sample.mkv"
-    QString why;                                  // in the exact list: "Half Download", "Second copy, 4K stays"
-    QString note;                                 // Worth Knowing: "1080p, 4K stays"
+    QString why;                                  // in the exact list: "Half Download", "Second Copy"
+    QString place;                                // where it lies: the folder it is in, or of a film or show itself
+    QString note;                                 // Worth Knowing: "1080p goes, 4K stays"
+    QString keeps;                                // in the exact list, above its files: "Bonanza (1959): the copy in /drive1/TV/Bonanza stays"
+    int texts = 0;                                // episodes that go with the only subtitles there are for them
     QDateTime when;                               // it was changed last, or came
     QList<Thing> things;
     QStringList stay;                             // the files of the copy that is kept (Duplicates)
@@ -124,6 +128,7 @@ struct Step {
     Kind kind = Kind::LeftOver;
     QString why, film;
     QStringList stay;
+    QString keeps;
 };
 struct Plan {
     QString server, drive;

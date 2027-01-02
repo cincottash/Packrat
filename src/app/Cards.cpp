@@ -165,6 +165,20 @@ void CardTitle::paintEvent(QPaintEvent* e)
         QLabel::paintEvent(e);
         return;
     }
+    // A title that is a few pixels too long stands closer together, a little smaller: better than without its end. (Not a
+    // name in the title, as of a film or a job: these would be of a new size with every choice.)
+    for (const double size : {1.0, 0.94, 0.88}) {
+        if (cut != Qt::ElideRight) break;
+        QFont f = font();
+        f.setLetterSpacing(QFont::AbsoluteSpacing, 0);
+        f.setPointSizeF(f.pointSizeF() * size);
+        if (QFontMetricsF(f).horizontalAdvance(text()) > contentsRect().width()) continue;
+        QPainter p(this);
+        p.setFont(f);
+        p.setPen(palette().color(foregroundRole()));
+        p.drawText(contentsRect(), int(alignment()), text());
+        return;
+    }
     QPainter p(this);
     p.setPen(palette().color(foregroundRole()));
     p.drawText(contentsRect(), int(alignment()), shown);

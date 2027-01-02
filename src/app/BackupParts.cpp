@@ -9,7 +9,6 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QContextMenuEvent>
-#include <QFontInfo>
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QPainter>
@@ -158,8 +157,7 @@ LinesView::LinesView(QWidget* parent) : QAbstractScrollArea(parent)
     setFocusPolicy(Qt::StrongFocus);
     viewport()->setAutoFillBackground(false);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    m_mono = QFont(q("Cascadia Mono"));
-    if (!QFontInfo(m_mono).fixedPitch()) m_mono = QFont(q("Consolas"));
+    m_mono = QFont(themes::fixedFamily());
     m_mono.setStyleHint(QFont::Monospace);
     measure();
 }

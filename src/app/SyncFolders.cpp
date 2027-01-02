@@ -782,6 +782,14 @@ QList<Page::Doing> SyncFolders::doing() const
     return {{QStringLiteral("Sync"), g.path.isEmpty() ? QStringLiteral("Starting") : g.path.section(QLatin1Char('/'), -1), g.allBytes > 0 ? double(g.bytes) / double(g.allBytes) : -1, n.speed}};
 }
 
+QStringList SyncFolders::serversAtWork() const
+{
+    QStringList l;
+    for (const SyncPair& p : std::as_const(m_s.syncPairs))
+        if (m_task && m_task->id == p.id) l << p.server;
+    return l;
+}
+
 QString SyncFolders::statusText() const
 {
     if (!m_task) return {};

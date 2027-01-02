@@ -4,6 +4,7 @@
 // the next one is due, and which old ones may go. What reads the server and writes to it: SetupServer.h.
 #pragma once
 
+#include "Repeat.h"
 #include "SecretText.h"
 
 #include <QByteArray>
@@ -131,10 +132,12 @@ qint64 sizeOnDisk(const QString& folder);
 struct When {
     int day = -1;                                            // 0: every day, 1 to 7: Monday to Sunday; below 0: by hand
     QTime at = QTime(4, 0);
-    bool byHand() const { return day < 0; }
-    bool operator==(const When&) const = default;
+    Repeat often;                                            // a custom schedule: then it alone counts
+    bool isCustom() const { return often.isValid(); }
+    bool byHand() const { return day < 0 && !isCustom(); }
+    bool operator==(const When& o) const { return isCustom() || o.isCustom() ? isCustom() && o.isCustom() && often.sameTimes(o.often) : day == o.day && at == o.at; }
 };
-When whenOf(const QString& key);                             // "hand", "0@04:00", "7@04:00"
+When whenOf(const QString& key, const Repeat& custom = {});  // "hand", "0@04:00", "7@04:00", "custom"
 QString keyOf(const When& w);
 QString textOf(const When& w);                               // "Every Sunday at 4:00 AM"
 QDateTime nextAfter(const When& w, const QDateTime& t);      // the first time after it; not valid: never

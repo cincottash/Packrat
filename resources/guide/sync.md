@@ -19,7 +19,7 @@ Click **Compare…**. Every file that differs is listed with an arrow for where 
 Click the blue button (it says how many files are synced) and confirm. The card shows how far it is, with **Pause** and **Stop**. **Report…** then says what became of every file.
 tip: The first sync never counts a file as deleted, because nothing is known about either folder yet.
 ### Let it run automatically
-Choose a time under **When**, such as **Every Night at 3:00**, or **Custom Schedule…** for days from a calendar. It runs while Packrat is open, and only after you have synced it once.
+Choose a time under **When**, such as **Every Day at 3:00 AM**, or **Custom Schedule…** for days from a calendar. It runs while Packrat is open, and only after you have synced it once.
 
 ## If It Doesn't Work
 ### A file was replaced by mistake

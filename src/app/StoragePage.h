@@ -43,6 +43,7 @@ public:
     void takeKeyboard() override { partSeen()->takeKeyboard(); }
     void selectAll() override { partSeen()->selectAll(); }
     QList<Doing> doing() const override;
+    QStringList serversAtWork() const override;
     std::optional<Unfinished> unfinished() override;
     void stopForQuit() override;
     void log(const QString& text, bool detailed = false) override { partSeen()->log(text, detailed); }

@@ -77,7 +77,7 @@ QString seasonsText(QList<int> n)
         parts << (k == i ? QString::number(n.at(i)) : k == i + 1 ? QStringLiteral("%1, %2").arg(n.at(i)).arg(n.at(k)) : QStringLiteral("%1-%2").arg(n.at(i)).arg(n.at(k)));
         i = k + 1;
     }
-    const QString seasons = parts.isEmpty() ? QString() : q("Season ") + parts.join(q(", "));
+    const QString seasons = parts.isEmpty() ? QString() : q(parts.size() > 1 || parts.first().contains(QLatin1Char('-')) || parts.first().contains(QLatin1Char(',')) ? "Seasons " : "Season ") + parts.join(q(", "));
     return !specials ? seasons : seasons.isEmpty() ? q("Specials") : seasons + q(" and Specials");
 }
 
@@ -188,7 +188,7 @@ QString amount(const QList<Episode>& l, const std::function<bool(int season)>& w
     }
     const QString a = seasonsText(seasons), b = some > 0 ? fmt::countOf(some, q("episode"), q("episodes")) : QString();
     if (a.isEmpty() || b.isEmpty()) return a + b;
-    return QString(a).replace(q(" and "), q(", ")) + q(" and ") + b;      // "Season 5, Specials and 1 episode"
+    return a + q(" plus ") + b;                                 // "Season 5 and Specials plus 1 episode"
 }
 }  // namespace
 
@@ -279,6 +279,76 @@ QStringList foldersOf(const Finding& f)
     return l;
 }
 
+QStringList besideOf(const QSet<QString>& videos, const QList<const File*>& folder)
+{
+    QHash<QString, bool> names;                                 // of its videos: do all that are called so count
+    bool any = false;
+    for (const File* x : folder)
+        if (isVideoName(nameOf(x->path))) {
+            const bool its = videos.contains(x->path);
+            const QString bare = bareName(nameOf(x->path));
+            names.insert(bare, its && names.value(bare, true));
+            any = any || its;
+        }
+    QStringList l;
+    for (const File* x : any ? folder : QList<const File*>()) {
+        const QString name = nameOf(x->path);
+        if (!isBesideName(name)) continue;
+        QString of;                                             // the longest name that it begins with is its own
+        for (auto b = names.cbegin(); b != names.cend(); ++b)
+            if (b.key().size() > of.size() && name.size() > b.key().size() && name.startsWith(b.key()) && !name.at(b.key().size()).isLetterOrNumber()) of = b.key();
+        if (!of.isEmpty() && names.value(of)) l << x->path;
+    }
+    return l;
+}
+
+void markTexts(Finding& f, const QHash<QString, QList<const File*>>& files)
+{
+    QHash<QString, QSet<QString>> with;                         // by folder: the videos that have some, without their endings
+    for (Version& v : f.versions)
+        for (Episode& e : v.episodes) {
+            const QString folder = parentOf(e.path);
+            if (!with.contains(folder)) {
+                QSet<QString> videos, &some = with[folder];
+                const QList<const File*> all = files.value(folder);
+                for (const File* x : all)
+                    if (const QString name = nameOf(x->path); isVideoName(name)) videos.insert(bareName(name));
+                for (const File* x : all) {
+                    const QString name = nameOf(x->path);
+                    if (!isSubtitleName(name)) continue;
+                    for (qsizetype i = name.size() - 1; i > 0; --i)          // the longest name that it begins with is its own
+                        if (!name.at(i).isLetterOrNumber() && videos.contains(name.left(i))) {
+                            some.insert(name.left(i));
+                            break;
+                        }
+                }
+            }
+            e.texts = with.value(folder).contains(bareName(nameOf(e.path)));
+        }
+}
+
+int textsLost(const Finding& f, const QSet<int>& away)
+{
+    QSet<std::pair<int, int>> has;                              // with subtitles, in a copy that stays
+    for (int i = 0; i < f.versions.size(); ++i) {
+        if (away.contains(i)) continue;
+        const Version& v = f.versions.at(i);
+        // In the files themselves (of one of its episodes it is known): then they all count as having some.
+        if (std::any_of(v.streams.cbegin(), v.streams.cend(), [](const jelly::Stream& s) { return s.type == QLatin1String("Subtitle") && !s.external; })) return 0;
+        for (const Episode& e : v.episodes)
+            for (int n = e.first; e.texts && n <= e.last; ++n) has.insert({e.season, n});
+    }
+    QSet<std::pair<int, int>> lost;
+    for (const int i : away) {
+        if (i < 0 || i >= f.versions.size()) continue;
+        const QStringList going = goingOf(f, i, away).paths;
+        for (const Episode& e : f.versions.at(i).episodes)
+            for (int n = e.first; e.texts && n <= e.last; ++n)
+                if (!has.contains({e.season, n}) && going.contains(e.path)) lost.insert({e.season, n});
+    }
+    return int(lost.size());
+}
+
 Removal removalOf(const Finding& all, const QSet<int>& away, bool also, const QList<File>& now, const QStringList& roots, const QSet<QString>& open)
 {
     Removal r;
@@ -352,26 +422,12 @@ Removal removalOf(const Finding& all, const QSet<int>& away, bool also, const QL
         if (x.type == 'f') in[parentOf(x.path)] << &x;
         if (x.type != 'd' && x.type != 'f') shut.insert(x.path);
     }
+    markTexts(f, in);
+    r.texts = textsLost(f, away);
     QSet<QString> moving = going;
     for (auto i = in.cbegin(); i != in.cend(); ++i) {
-        QStringList videos;
-        bool any = false;
-        for (const File* x : i.value())
-            if (isVideoName(nameOf(x->path))) {
-                videos << bareName(nameOf(x->path));
-                any = any || going.contains(x->path);
-            }
-        if (!any || !isShow(f)) continue;
-        for (const File* x : i.value()) {
-            const QString name = nameOf(x->path);
-            if (!isBesideName(name)) continue;
-            QString of;                                         // the longest name that it begins with is its own
-            for (const QString& b : std::as_const(videos))
-                if (b.size() > of.size() && name.startsWith(b) && name.size() > b.size() && !name.at(b.size()).isLetterOrNumber()) of = b;
-            if (of.isEmpty()) continue;
-            const bool its = std::all_of(i.value().cbegin(), i.value().cend(), [&](const File* v) { return !isVideoName(nameOf(v->path)) || bareName(nameOf(v->path)) != of || going.contains(v->path); });
-            if (its) moving.insert(x->path);
-        }
+        if (isShow(f))
+            for (const QString& p : besideOf(going, i.value())) moving.insert(p);
     }
 
     // A folder goes as one when a video of it goes and there is nothing else in it but pictures and texts.

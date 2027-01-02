@@ -109,6 +109,7 @@ void StoragePage::unitsChanged()
 }
 
 QList<Page::Doing> StoragePage::doing() const { return m_space->doing() + m_room->doing(); }
+QStringList StoragePage::serversAtWork() const { return m_space->serversAtWork() + m_room->serversAtWork(); }
 
 std::optional<Page::Unfinished> StoragePage::unfinished()
 {
