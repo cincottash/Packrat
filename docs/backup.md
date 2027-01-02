@@ -58,7 +58,8 @@ Each backup is a folder of its own, named by its date and time, with the files a
 them: path, size, SHA-256, rights, owner and when it was changed. Nothing in it needs Packrat to be read. A backup is written
 into a folder that ends in `.part`, read back and compared, and only then gets its name.
 
-**When** makes backups automatically: every day or once a week, at the time you choose. Packrat has to run at that time, also
+**When** makes backups automatically: every day, once a week, or on a
+[custom schedule](library-check.md#a-custom-schedule) with days from a calendar. Packrat has to run at that time, also
 [beside the clock](jobs.md). One that was missed is made at the next start. If one fails, it is tried again every hour.
 
 **Keep** says how many of those stay. Older ones go to the Recycle Bin of the PC. Backups made manually stay until you remove

@@ -108,6 +108,9 @@ AppPage {
         files.selectOnly(row)
         win.openSheet(name, info, [
             isDir ? { text: "Open", icon: "folder", run: () => files.open(path) } : null,
+            !isDir && files.isPicture(name) && !App.picture.path ? { text: "View", icon: "eye", run: () => page.look(path) } : null,
+            App.picture.path && App.picture.hasNext ? { text: "Next Picture", icon: "next", run: () => App.picture.step(1) } : null,
+            App.picture.path && App.picture.hasPrevious ? { text: "Previous Picture", icon: "back", run: () => App.picture.step(-1) } : null,
             editable ? { text: locked ? "View" : "Edit", icon: locked ? "eye" : "edit", run: () => page.edit(path) } : null,
             { text: "Download to This Phone", icon: "download", run: () => files.download() },
             isDir ? null : { text: "Save Somewhere Else…", icon: "phone", run: () => { saveDialog.selectedFile = "file:///" + encodeURIComponent(name); saveDialog.open() } },
@@ -139,7 +142,13 @@ AppPage {
         if (choosing) files.toggleSelected(row)
         else if (isDir) files.open(path)
         else if (editable) edit(path)
+        else if (files.isPicture(name)) look(path)
         else showOne(row, name, info, path, isDir, editable)
+    }
+    function look(path) {
+        findBox.focus = false
+        App.picture.open(path)
+        win.go("PicturePage", { more: path => page.showOne(page.files.rowOf(path), path.substring(path.lastIndexOf("/") + 1), App.picture.info, path, false, false) })
     }
     function held(row) {
         oneOff = false
@@ -158,6 +167,7 @@ AppPage {
         else if (what === "selected") { files.toggleSelected(1); files.toggleSelected(3) }
         else if (what === "clip") { files.selectOnly(0); files.copy(false); files.clearSelection() }
         else if (what === "properties") { files.selectOnly(0); files.properties() }
+        else if (what === "picture") look(files.folder + "/Poster.jpg")
         else if (what.startsWith("/")) files.open(what)
     }
 

@@ -1,5 +1,5 @@
 title: Files on Your Phone
-info: Views, downloads, Trash
+info: Views, pictures, downloads
 intro: Your server's folders, with posters. Copying and moving happens on the server and uses none of your data.
 minutes: 3
 for: phone
@@ -9,6 +9,8 @@ Tap a folder to open it, and Back to leave it. The buttons under the search box 
 open: files
 ## Change the View
 Put two fingers on the list and spread them: the list becomes pictures, and the pictures grow. Pinch to go back. The button in the search box does the same.
+## Look at a Picture
+Tap it: it fills the screen. Two fingers or a double tap go closer, and a swipe goes to the next one of the folder. The three dots have **Download to This Phone** and the rest.
 ## Find Something
 The folder is filtered while you type. **Look in the Folders Below** searches everything under it.
 ## Choose Several

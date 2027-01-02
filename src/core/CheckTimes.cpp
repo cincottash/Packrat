@@ -2,6 +2,7 @@
 
 #include "Format.h"
 
+#include <QJsonDocument>
 #include <QLocale>
 #include <QStringList>
 
@@ -21,13 +22,24 @@ QString Plan::text() const
     case Day: return QStringLiteral("day ") + at.toString(QStringLiteral("HH:mm"));
     case Week: return QStringLiteral("week %1 ").arg(days) + at.toString(QStringLiteral("HH:mm"));
     case Hours: return QStringLiteral("hours %1").arg(hours);
+    case Custom: return QStringLiteral("custom ") + QString::fromUtf8(QJsonDocument(often.toJson()).toJson(QJsonDocument::Compact));
     case Settings: break;
     }
     return {};
 }
 
+Plan Plan::custom(const Repeat& r)
+{
+    Plan p;
+    if (!r.isValid()) return p;
+    p.how = Custom;
+    p.often = r;
+    return p;
+}
+
 Plan Plan::of(const QString& text)
 {
+    if (text.startsWith(QLatin1String("custom "))) return custom(Repeat::fromJson(QJsonDocument::fromJson(text.mid(7).toUtf8()).object()));
     Plan p;
     const QStringList w = text.split(QLatin1Char(' '), Qt::SkipEmptyParts);
     const QString how = w.value(0);
@@ -68,6 +80,7 @@ QString label(const Plan& p)
     case Plan::Day: return QStringLiteral("Every Day at %1").arg(clock(p.at));
     case Plan::Week: return QStringLiteral("%1 at %2").arg(daysText(p.days), clock(p.at));
     case Plan::Hours: return p.hours == 1 ? QStringLiteral("Every Hour") : QStringLiteral("Every %1 Hours").arg(p.hours);
+    case Plan::Custom: return p.often.label();
     case Plan::Settings: break;
     }
     return QStringLiteral("As in Settings");
@@ -80,6 +93,7 @@ QDateTime nextDue(const Plan& p, const QDateTime& last, const QDateTime& chosen,
     QDateTime from;
     if (last.isValid() && last <= now) from = last;
     if (chosen.isValid() && chosen <= now && (!from.isValid() || chosen > from)) from = chosen;
+    if (p.how == Plan::Custom) return p.often.next((from.isValid() ? from : now).toLocalTime());
     if (!from.isValid()) return now;
     if (p.how == Plan::Hours) return from.addSecs(qint64(p.hours) * 3600);
     const QDate first = from.toLocalTime().date();

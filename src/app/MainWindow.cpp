@@ -79,6 +79,9 @@ namespace {
 
 enum SidebarRole { KeyRole = Qt::UserRole + 1, GroupRole, BadgeRole };
 
+#ifdef Q_OS_LINUX
+constexpr int kNearLeast = 200;
+#endif
 constexpr int kSidebarLeast = 158;   // its edge dragged: at least (the page names, a count and the scroll bar still fit) ...
 constexpr int kSidebarMost = 360;    // ... and at most
 
@@ -528,11 +531,20 @@ void MainWindow::addPage(Page* page, QListWidgetItem* item)
         connect(c, &Cards::needChanged, this, [this] { m_fitSidebarSoon.start(); });   // not in the middle of a page's own layout
     page->setPlayer(m_player);
     connect(page, &Page::settingsWanted, this, [this](int at) { m_youtube->openSettings(at); });
-    if (auto* files = qobject_cast<ServerPage*>(page))
+    if (auto* files = qobject_cast<ServerPage*>(page)) {
+        files->setWorkAt([this](const QString& server) {
+            QStringList l;
+            for (const Page* p : std::as_const(m_pages))
+                if (p->serversAtWork().contains(server))
+                    for (const Page::Doing& d : p->doing())
+                        if (!l.contains(d.what)) l << d.what;
+            return l;
+        });
         m_youtube->setServerWork({[files](QWidget* over) { files->addServerOver(over); },
                                   [files](const QString& name, QWidget* over) { files->editServerAt(name, fixes::At::Nowhere, over); },
                                   [files](const QString& name, QWidget* over) { files->removeServer(name, over); },
                                   [files](const QString& name) { files->chooseServer(name); }});
+    }
     connect(page, &Page::badgeChanged, this, &MainWindow::updateBadges);
     connect(page, &Page::statusChanged, this, &MainWindow::updateHeader);
     connect(page, &Page::partOpened, this, [this, page] {
@@ -1370,6 +1382,12 @@ void MainWindow::fitLeast()
         least = qMax(least, bar ? bar->minimumSizeHint().width() : p->minimumSizeHint().width());
     }
     if (m_sidebarAnyway) least += kSidebarLeast;
+#ifdef Q_OS_LINUX
+    // GNOME makes a window that fills most of the screen as large as the screen when its limits change: they are set
+    // once the window comes near them.
+    m_least = least;
+    if (isVisible() && width() > least + kNearLeast) return;
+#endif
     if (minimumWidth() != least) setMinimumWidth(least);
 }
 
@@ -1399,7 +1417,12 @@ void MainWindow::fitSidebar()
 QRect MainWindow::firstGeometry(const QRect& screen)
 {
     constexpr int kTitleBar = 32;
-    const QSize size(qMin(1680, screen.width() * 92 / 100), qMin(1050, (screen.height() - kTitleBar) * 92 / 100));
+#ifdef Q_OS_LINUX
+    constexpr int kPart = 88;                                 // GNOME makes one that covers more than 80 % of the screen as large as the screen
+#else
+    constexpr int kPart = 92;
+#endif
+    const QSize size(qMin(1680, screen.width() * kPart / 100), qMin(1050, (screen.height() - kTitleBar) * kPart / 100));
     return QRect(screen.x() + (screen.width() - size.width()) / 2,
                  screen.y() + kTitleBar + (screen.height() - kTitleBar - size.height()) / 2, size.width(), size.height());
 }
@@ -1407,6 +1430,9 @@ QRect MainWindow::firstGeometry(const QRect& screen)
 void MainWindow::resizeEvent(QResizeEvent* e)
 {
     QMainWindow::resizeEvent(e);
+#ifdef Q_OS_LINUX
+    if (isVisible() && m_least > 0 && width() <= m_least + kNearLeast && minimumWidth() != m_least) setMinimumWidth(m_least);
+#endif
     fitSidebar();
 }
 

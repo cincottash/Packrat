@@ -1545,7 +1545,7 @@ void TorrentsPage::disconnectEngine()
 void TorrentsPage::chooseSaveFolder()
 {
     const QString start = m_saveTo->currentData().toString().isEmpty() ? m_defaultSave : m_saveTo->currentData().toString();
-    const QString f = QFileDialog::getExistingDirectory(this, QStringLiteral("Save Torrents To"), start, filedialogs::options(QFileDialog::ShowDirsOnly));
+    const QString f = filedialogs::folder(this, QStringLiteral("Save Torrents To"), start, filedialogs::options(QFileDialog::ShowDirsOnly));
     if (f.isEmpty()) return;
     const QString clean = QDir::cleanPath(QDir::fromNativeSeparators(f));
     if (m_saveTo->findData(clean) < 0) m_saveTo->addItem(QDir::toNativeSeparators(clean), clean);

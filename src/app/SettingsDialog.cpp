@@ -586,7 +586,7 @@ QWidget* SettingsDialog::folderPage()
         changed();
     });
     connect(browse, &QPushButton::clicked, this, [this, folder] {
-        const QString f = QFileDialog::getExistingDirectory(this, QStringLiteral("Choose a Folder on This PC"), folder->text(),
+        const QString f = filedialogs::folder(this, QStringLiteral("Choose a Folder on This PC"), folder->text(),
                                                             filedialogs::options(QFileDialog::ShowDirsOnly));
         if (!f.isEmpty()) folder->setText(QDir::toNativeSeparators(f));
     });
@@ -750,9 +750,13 @@ QWidget* SettingsDialog::downloadsPage()
          },
          QStringLiteral("While the app is open, every channel is checked this often, and new videos it chooses are downloaded."));
     v->addLayout(form);
-    v->addWidget(note(QStringLiteral("To check while the app is closed, Windows' Task Scheduler can run "
-                                     "Packrat.exe --update-all: it checks every channel, downloads what's chosen and "
-                                     "quits, with no window. Its log is update-all.log in the app data folder.")));
+#ifdef Q_OS_WIN
+    const QString who = QStringLiteral("Windows' Task Scheduler can run Packrat.exe --update-all");
+#else
+    const QString who = QStringLiteral("cron or a systemd timer can run the program with --update-all");
+#endif
+    v->addWidget(note(QStringLiteral("To check while the app is closed, %1: it checks every channel, downloads what's chosen and "
+                                     "quits, with no window. Its log is update-all.log in the app data folder.").arg(who)));
     v->addStretch();
     return page;
 }

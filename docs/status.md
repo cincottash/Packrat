@@ -25,7 +25,7 @@ the rest is built and tested on test data, but not yet against a real Jellyfin s
 | **Torrent search** | ✅ Works | qBittorrent's search plugins, run here with Python: a real search found results in under a second. Through a real qBittorrent's own search too, with a test plugin. |
 | **Automatic Downloads** | 🟡 Built, being tried | Feeds (broken and hostile ones too), rules, limits, the VPN rule, crashes in the middle and the channels' times tested against a made-up web server and engine on this PC; not yet with a real feed. |
 | **Torrents: built-in engine** | ✅ Works | A real torrent from the internet (an open film, 123 MB) downloaded in 43 seconds; two engines on one PC, a restart, pause and resume. VPN only: a real download through ExpressVPN, which stopped when the VPN was cut and sent nothing beside it. |
-| **Phone app** | 🟡 Built, not yet on a real phone | Every screen tried on Android's emulator against a test server on this PC: sign-in and key, files, editing and saving config files, services, console; upright and sideways, several resolutions and text sizes. |
+| **Phone app** | 🟡 Built, not yet on a real phone | Every screen tried on Android's emulator against a test server on this PC: sign-in and key, files and pictures, editing and saving config files, services, console; upright and sideways, several resolutions and text sizes. |
 | **Phone app: Overview, Jellyfin** | 🟡 Built, being tried | The Overview and Jellyfin 10.11 against a test server on this PC; not yet on a real phone. |
 | **Tailscale: reaching the server** | ✅ Works | A real home server reached over Tailscale. Two addresses for a server: the home address first, then Tailscale, and a different machine answering at the home address is noticed. |
 | **Tailscale: the page** | 🟡 Built, being tried | Machines, services, DNS, users, access rules, change log and settings, on the PC and the phone. Every change tested against a stand-in for Tailscale's service, not yet with a real network's key. |
@@ -39,11 +39,11 @@ the rest is built and tested on test data, but not yet against a real Jellyfin s
 | **Jellyfin: Pictures and Details** | 🟡 Built, being tried | Texts, own pictures, backdrops, taking pictures away, making and deleting collections, and Undo tested against a real Jellyfin 10.11 in a test container on this PC; the search for pictures only against a stand-in. Not yet tried with a real server. |
 | **Jellyfin: Watch Statistics** | 🟡 Built, being tried | The hours, the list and the counts compared with what a stand-in for Jellyfin 10.11 on this PC wrote down after films were played there; not yet with a real server's long history. |
 | **Jellyfin library refresh** | 🟠 Untested | Asks Jellyfin to scan after downloads (needs an API key); not yet tried with a real server. |
-| **Linux** | 🟡 Built, hardly tried | The AppImage is built on Ubuntu 22.04, starts there, draws its window, and every part answers its self-check. Not yet used on a real Linux desktop. |
+| **Linux** | 🟡 Built, being tried | The AppImage used on Ubuntu 24.04 with GNOME, Xfce and sway in a virtual system: every page, menus, settings, cards, the tray icon; started on Ubuntu 26.04. Not yet on a PC of its own, nor connected to a server from there. |
 
 ## Still to do
 
 - **Real-world tests:** changing files on the real server and sending to it (transfer, library refresh), DuckDNS and
   Nginx Proxy Manager.
-- **Linux:** use on a real Linux desktop.
+- **Linux:** use on a PC of its own, with a server.
 - **Phone app:** more use on a real phone.

@@ -206,7 +206,7 @@ QString holdsFilm(const QString& path, const QList<check::FilmFiles>& films)
     return {};
 }
 
-Step stepOf(const Offer& o, const Thing& t) { return {t, o.kind, o.why, o.name, o.stay}; }
+Step stepOf(const Offer& o, const Thing& t) { return {t, o.kind, t.of.isEmpty() ? o.why : q("Goes with an Episode"), o.name, o.stay}; }
 
 }  // namespace
 
@@ -251,6 +251,8 @@ QList<Offer> twice(const Input& in)
     for (const check::FilmFiles& f : in.films)
         for (const check::File& x : f.files) known.insert(x.path, x);
     for (const check::File& x : in.copies) known.insert(x.path, x);
+    QHash<QString, QList<const check::File*>> beside;           // what lies in a folder of theirs, by folder
+    for (const check::File& x : in.copies) beside[x.path.left(x.path.lastIndexOf(QLatin1Char('/')))] << &x;
     QList<Offer> l;
     for (const check::Finding& f : in.findings) {
         if (f.kind != check::Kind::Twice || f.versions.size() < 2) continue;
@@ -276,6 +278,9 @@ QList<Offer> twice(const Input& in)
                 const auto x = known.constFind(p);
                 if (x == known.constEnd()) o.cannot = q("Its size isn't known. A new Media Inspection finds it.");
                 o.things << (x == known.constEnd() ? Thing{p, g.paths.size() == 1 ? g.size : 0, 0, false, 1} : Thing{p, x->size, x->modified, false, 1});
+                // Its subtitles, its text and its picture go along: nothing else there needs them.
+                if (v.isShow())
+                    for (const QString& s : check::besideOf({p}, beside.value(p.left(p.lastIndexOf(QLatin1Char('/')))))) o.things << Thing{s, known[s].size, known[s].modified, false, 1, p};
             }
             l << o;
         }
@@ -335,6 +340,7 @@ Found find(const Input& in)
     for (Offer& o : all) {
         bool never = o.things.isEmpty(), other = false, gone = false;
         for (const Thing& t : std::as_const(o.things)) {
+            if (!t.of.isEmpty()) continue;            // (a subtitle that can't go is no reason for its episode to stay)
             const Step s = stepOf(o, t);
             never = never || !whyNever(t.path, in.folders, in.home).isEmpty();
             if (in.clock > 0) {
@@ -444,9 +450,10 @@ Plan plan(const QList<Offer>& chosen, const Input& in)
         // A film goes whole or not at all: half of one is of no use to anybody.
         QString why = !o.cannot.isEmpty() ? o.cannot : before.why(o);
         for (const Thing& t : o.things)
-            if (why.isEmpty()) why = whyNot(stepOf(o, t), in);
+            if (why.isEmpty() && t.of.isEmpty()) why = whyNot(stepOf(o, t), in);
         for (const Thing& t : o.things) {
             if (!why.isEmpty()) p.left << qMakePair(t.path, why);
+            else if (const QString own = t.of.isEmpty() ? QString() : whyNot(stepOf(o, t), in); !own.isEmpty()) p.left << qMakePair(t.path, own);
             else if (!p.holds(t.path)) p.steps << stepOf(o, t);
         }
         if (why.isEmpty()) before.add(o);
@@ -458,8 +465,8 @@ QStringList toLookAt(const QList<Step>& some)
 {
     QStringList l;
     for (const Step& s : some)
-        for (const QString& p : QStringList{s.thing.path} + s.stay)
-            if (!l.contains(p)) l << p;
+        for (const QString& p : QStringList{s.thing.path, s.thing.of} + s.stay)
+            if (!p.isEmpty() && !l.contains(p)) l << p;
     return l;
 }
 
@@ -474,6 +481,8 @@ Round round(const Plan& confirmed, const QList<Step>& some, const Input& in)
         if (why.isEmpty())
             for (const QString& p : s->stay)
                 if (confirmed.holds(p)) why = q("The copy that would stay is in the list too.");
+        // A subtitle goes after its episode, or not at all.
+        if (why.isEmpty() && !s->thing.of.isEmpty() && !r.going.contains(s->thing.of) && in.now.value(s->thing.of).type != '-') why = q("Its episode stays.");
         if (!why.isEmpty()) r.stayed << qMakePair(path, why);
         else if (!r.going.contains(path)) r.going << path;
     }

@@ -134,3 +134,9 @@ Page::~Page()
         r->abort();
     }
 }
+
+QStringList Page::serversAtWork() const
+{
+    const QString name = serverInUse();
+    return name.isEmpty() || doing().isEmpty() ? QStringList() : QStringList{name};
+}

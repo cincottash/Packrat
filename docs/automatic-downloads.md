@@ -72,7 +72,8 @@ anything again.
 
 **Tools ▸ YouTube ▸ Automatic Checks of Channels…** gives each channel a time of its own:
 
-- **Check:** as in Settings, manually, every few hours, every day, or on some days at a time you choose.
+- **Check:** as in Settings, manually, every few hours, every day, every Sunday, or on a
+  [custom schedule](library-check.md#a-custom-schedule) with days from a calendar.
 - **New Videos:** **Only Tick** leaves them for **Start Download**. **Download** brings the new videos a check finds; an old
   video that is listed for the first time is only ticked.
 

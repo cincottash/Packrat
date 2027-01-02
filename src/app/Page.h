@@ -73,6 +73,7 @@ public:
     // Where something is put right that is on this page (Fixes.h): shown, with the keyboard in the field.
     bool leadTo(const fixes::Place&) override { return false; }
     virtual QString serverInUse() const { return {}; }   // the one it works with, if it has one of its own
+    virtual QStringList serversAtWork() const;     // those that doing() is about
     // What came of a click, in a bubble above the page's bottom bar (Bubble.h): tone "ok" (with a tick), "warn" or none; with a
     // link, if there is something to do about it ("Undo", "Show in Folder"). It isn't written into Activity.
     void tell(const QString& text, const QString& tone = {}, const QString& action = {}, std::function<void()> run = {});

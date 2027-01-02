@@ -25,6 +25,7 @@ const QList<Theme>& all();
 const Theme* find(const QString& key);
 QStringList groups();          // menu order
 bool systemIsDark();
+QString fixedFamily();         // letters that are all as wide: Cascadia Mono, Consolas, or the desktop's own
 const Theme& forChoice(const QString& key);  // "system" or unknown keys -> Light/Dark by the OS setting
 
 QPalette palette(const Theme& t);           // its colors as Qt's own (what painted parts read)

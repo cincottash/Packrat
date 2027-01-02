@@ -279,6 +279,29 @@ QStringList foldersOf(const Finding& f)
     return l;
 }
 
+QStringList besideOf(const QSet<QString>& videos, const QList<const File*>& folder)
+{
+    QHash<QString, bool> names;                                 // of its videos: do all that are called so count
+    bool any = false;
+    for (const File* x : folder)
+        if (isVideoName(nameOf(x->path))) {
+            const bool its = videos.contains(x->path);
+            const QString bare = bareName(nameOf(x->path));
+            names.insert(bare, its && names.value(bare, true));
+            any = any || its;
+        }
+    QStringList l;
+    for (const File* x : any ? folder : QList<const File*>()) {
+        const QString name = nameOf(x->path);
+        if (!isBesideName(name)) continue;
+        QString of;                                             // the longest name that it begins with is its own
+        for (auto b = names.cbegin(); b != names.cend(); ++b)
+            if (b.key().size() > of.size() && name.size() > b.key().size() && name.startsWith(b.key()) && !name.at(b.key().size()).isLetterOrNumber()) of = b.key();
+        if (!of.isEmpty() && names.value(of)) l << x->path;
+    }
+    return l;
+}
+
 Removal removalOf(const Finding& all, const QSet<int>& away, bool also, const QList<File>& now, const QStringList& roots, const QSet<QString>& open)
 {
     Removal r;
@@ -354,24 +377,8 @@ Removal removalOf(const Finding& all, const QSet<int>& away, bool also, const QL
     }
     QSet<QString> moving = going;
     for (auto i = in.cbegin(); i != in.cend(); ++i) {
-        QStringList videos;
-        bool any = false;
-        for (const File* x : i.value())
-            if (isVideoName(nameOf(x->path))) {
-                videos << bareName(nameOf(x->path));
-                any = any || going.contains(x->path);
-            }
-        if (!any || !isShow(f)) continue;
-        for (const File* x : i.value()) {
-            const QString name = nameOf(x->path);
-            if (!isBesideName(name)) continue;
-            QString of;                                         // the longest name that it begins with is its own
-            for (const QString& b : std::as_const(videos))
-                if (b.size() > of.size() && name.startsWith(b) && name.size() > b.size() && !name.at(b.size()).isLetterOrNumber()) of = b;
-            if (of.isEmpty()) continue;
-            const bool its = std::all_of(i.value().cbegin(), i.value().cend(), [&](const File* v) { return !isVideoName(nameOf(v->path)) || bareName(nameOf(v->path)) != of || going.contains(v->path); });
-            if (its) moving.insert(x->path);
-        }
+        if (isShow(f))
+            for (const QString& p : besideOf(going, i.value())) moving.insert(p);
     }
 
     // A folder goes as one when a video of it goes and there is nothing else in it but pictures and texts.

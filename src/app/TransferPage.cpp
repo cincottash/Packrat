@@ -2037,6 +2037,15 @@ QList<Page::Doing> TransferPage::doing() const
     return QList<Doing>{{QStringLiteral("Transfer"), m_sending.isEmpty() ? QStringLiteral("Starting") : m_sending.section(QLatin1Char('/'), -1), m_bar->value() / 100.0, m_speed}} + m_sync->doing();
 }
 
+QStringList TransferPage::serversAtWork() const
+{
+    QStringList l = m_sync->serversAtWork();
+    if (m_running && !m_dryRun)
+        for (const Leg& x : m_legs)
+            if (!x.to.server.isEmpty()) l << x.to.server;
+    return l;
+}
+
 QString TransferPage::badge() const { const int n = waiting(); return n > 0 ? core::fmt::count(n) : QString(); }
 QString TransferPage::statusText() const
 {

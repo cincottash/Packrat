@@ -36,7 +36,8 @@ A newer version installs over the one you have; its servers and settings stay.
 - **Files:** a list, or pictures with the posters of your films: spread two fingers to make them larger, pinch to go back.
   Hold one item to choose several; the bar at the bottom downloads them (whole folders too, into the phone's Download
   folder), copies, moves or renames them. Upload from the phone, new folders and files, search, Properties. Every drive of
-  the server is in the row at the top. Deleting is off until you allow it in Settings, and then goes to the server's Trash.
+  the server is in the row at the top. A tap on a picture shows it on the whole screen: two fingers or a double tap go closer,
+  a swipe goes to the next one of the folder. Deleting is off until you allow it in Settings, and then goes to the server's Trash.
 - **Config Files:** finds `docker-compose.yml`, `.env` and similar files, and edits them with a row of the keys the
   phone's keyboard hides. **Save** keeps the version before it (**Undo the Last Save**) and offers to apply the change.
 - **[Docker](docker.md):** containers, stacks, images, volumes and networks: start, stop, update, logs, a console inside,

@@ -28,7 +28,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QLocale>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
@@ -368,7 +367,7 @@ std::optional<NewPassword> newPassword(QWidget* parent, bool another)
     const QString least = q("At least 8 characters. A few words are easy to remember and hard to guess.");
     QLabel* under = d.row(f, q("Password"), one, least);
     QLabel* again = d.row(f, q("Repeat"), two);
-    auto* keep = new QCheckBox(q("Keep It in %1").arg(secrets::where()));
+    auto* keep = new QCheckBox(secrets::keepText());
     keep->setChecked(false);
     keep->setToolTip(q("Without this, Packrat asks for it again after its next start, and backups made automatically leave this part out until then."));
     d.body()->addWidget(keep);
@@ -417,34 +416,6 @@ void unlock(QWidget* parent, const QByteArray& locked, const QString& about, std
     });
     QObject::connect(d, &QDialog::accepted, parent, [got, e, then] { then(*got, e->text()); });
     d->open();
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Another time
-
-std::optional<When> otherTime(QWidget* parent, const When& now)
-{
-    AskDialog d(q("Another Time"), q("Set"), parent);
-    d.setAttribute(Qt::WA_DeleteOnClose, false);              // it lives here
-    d.say(q("Packrat makes a backup at this time while it runs, also from its icon beside the clock. One that was missed is made at the next start."));
-    QFormLayout* f = d.form();
-    auto *day = new QComboBox, *at = new QComboBox;
-    day->addItem(q("Every Day"), 0);
-    for (int i = 1; i <= 7; ++i) day->addItem(q("Every %1").arg(QLocale(QLocale::English).dayName(i)), i);
-    day->setCurrentIndex(qMax(0, day->findData(now.byHand() ? 7 : now.day)));
-    for (int m = 0; m < 24 * 60; m += 30) {
-        const QTime t = QTime(0, 0).addSecs(m * 60);
-        const When w{0, t};
-        at->addItem(textOf(w).section(q(" at "), 1), t);       // (written as everywhere on the page)
-    }
-    if (at->findData(now.at) < 0) at->insertItem(0, textOf(When{0, now.at}).section(q(" at "), 1), now.at);
-    at->setCurrentIndex(at->findData(now.at));
-    at->setMaxVisibleItems(14);
-    f->addRow(q("Day"), day);
-    f->addRow(q("Time"), at);
-    day->setFocus();
-    if (d.exec() != QDialog::Accepted) return std::nullopt;
-    return When{day->currentData().toInt(), at->currentData().toTime()};
 }
 
 // ---------------------------------------------------------------------------------------------------------------

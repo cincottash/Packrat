@@ -105,7 +105,7 @@ files · a map of what fills a drive, and what can go · folders kept in sync ·
 ### Linux (experimental)
 
 **[Packrat-x86_64.AppImage](https://github.com/cincottash/Packrat/releases/latest/download/Packrat-x86_64.AppImage)** is
-checked automatically before each release, but hasn't been used on a real Linux desktop yet. Starting the file:
+tested on Ubuntu with GNOME, Xfce and sway, so far only in a virtual system. Starting the file:
 **[Packrat on Linux](docs/linux.md)**.
 
 ## Guide

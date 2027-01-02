@@ -17,6 +17,7 @@ qt_add_executable(phone
     PhoneJellyfin.cpp
     PhoneNetwork.cpp
     PhoneOverview.cpp
+    PhonePicture.cpp
     PhoneServer.cpp
     PhoneServices.cpp
     PhoneStay.cpp
@@ -25,6 +26,7 @@ qt_add_executable(phone
     SavedFiles.cpp
     ScrollShot.cpp
     TerminalItem.cpp
+    PictureHands.cpp
     ThumbImages.cpp
     TwoFingers.cpp
     ../app/DockerHost.cpp
@@ -67,7 +69,7 @@ set(SCREENS
     PropertiesDialog Toast LockPage HomePage FilesPage ConfigsPage EditorPage ConsolePage NetworkPage ServicesPage LogPage
     ServersPage ServerForm SettingsPage ThemesPage Choice Tag TailscalePage TailscaleMachine TailscaleForm TailscaleKey
     FactRow ThingCard ChipRow TabChips CommandBox AskingBar Thumb Tick FileRow FileTile BarButton DockerPage DockerContainer DockerStack DockerVariables DockerClean DockerWatch GuidePage GuideTopic GuideArticle GuideWords GuideStep GuideBlock
-    LockPill LockLine OverviewPage Meter JellyfinPage JellyfinList JellyfinTitle JellyPicture JellyPoster NewKeyPage)
+    LockPill LockLine OverviewPage Meter JellyfinPage JellyfinList JellyfinTitle JellyPicture JellyPoster NewKeyPage PicturePage)
 set(SCREEN_FILES "")
 foreach(name IN LISTS SCREENS)
     # In the module's own folder (not its qml/): only there do the files see App and Theme without importing them.
@@ -90,10 +92,12 @@ qt_add_qml_module(phone
         PhoneJellyfin.h
         PhoneNetwork.h
         PhoneOverview.h
+        PhonePicture.h
         PhoneServer.h
         PhoneServices.h
         PhoneStore.h
         PhoneTailscale.h
+        PictureHands.h
         ScrollShot.h
         TerminalItem.h
         TwoFingers.h

@@ -69,7 +69,7 @@ public:
     // ---- When
     QString folder() const { return m_s.backupFolder; }
     void setFolder(const QString& folder);
-    core::backup::When when() const { return core::backup::whenOf(m_s.backupWhen); }
+    core::backup::When when() const { return core::backup::whenOf(m_s.backupWhen, m_s.backupRepeat); }
     void setWhen(const core::backup::When& w);
     void changed();                                               // Keep, Tell: saved
     void checkTime();                                             // is one due? (the timer's; also for the tests)

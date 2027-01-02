@@ -542,6 +542,7 @@ public:
     int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* ret) const override
     {
         if (hint == QStyle::SH_UnderlineShortcut) return 0;   // Fusion underlines every shortcut letter all the time
+        if (hint == QStyle::SH_DialogButtonBox_ButtonsHaveIcons) return 0;   // on Linux: a red X on Cancel, a dark tick on a blue OK
         return QProxyStyle::styleHint(hint, option, widget, ret);
     }
 

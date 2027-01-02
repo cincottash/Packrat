@@ -306,7 +306,7 @@ PairDialog::PairDialog(SyncFolders* tab, const SyncPair& from, QWidget* parent)
             check();
         });
     connect(choosePc, &QPushButton::clicked, this, [this] {
-        const QString one = QFileDialog::getExistingDirectory(this, QStringLiteral("Folder on This PC"), QDir::fromNativeSeparators(m_pc->text()), filedialogs::options(QFileDialog::ShowDirsOnly));
+        const QString one = filedialogs::folder(this, QStringLiteral("Folder on This PC"), QDir::fromNativeSeparators(m_pc->text()), filedialogs::options(QFileDialog::ShowDirsOnly));
         if (!one.isEmpty()) m_pc->setText(QDir::toNativeSeparators(one));
     });
     connect(m_choose, &QPushButton::clicked, this, [this] {

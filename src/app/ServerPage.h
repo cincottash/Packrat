@@ -188,6 +188,7 @@ public:
     void addServer() { addServerOver(nullptr); }              // the window with a new server's settings
     void addServerOver(QWidget* over);                        // over: the window it opens from
     void editServerAt(const QString& name, fixes::At field, QWidget* over = nullptr);   // over: the window it opens from
+    void setWorkAt(std::function<QStringList(const QString& server)> f) { m_workAt = std::move(f); }   // what other pages are doing there: "Transfer"
     void removeServer(const QString& which = {}, QWidget* over = nullptr);              // after a question; empty: the one shown here
     void chooseServer(const QString& name);                                             // the one in use, on every page
     // Jellyfin's libraries, whose folders a server's settings suggest.
@@ -315,6 +316,7 @@ private:
     bool staysPut(const QStringList& paths, const QString& verb);   // the own home folder or one of the system: said, and true
     void said(const QString& text, const QString& action = {}, std::function<void()> run = {});
     void changedOnServer(const QStringList& folders, const QStringList& now, const Picked& was);
+    std::function<QStringList(const QString&)> m_workAt;
     bool leaveJobs(const QString& doWhat);                    // before disconnecting: asks when jobs run; false: stay
     QString jobsQuestion() const;
     QString jobsLeft() const;

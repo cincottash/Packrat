@@ -1506,6 +1506,9 @@ QList<Page::Doing> StagingPage::doing() const
     return {{QStringLiteral("Staging"), m_copying ? QStringLiteral("Copying into the staging folder") : QStringLiteral("Adding to the source folder"), m_progress->value() / 1000.0, 0}};
 }
 
+// (What is on its way to Jellyfin; the staging itself is on this PC.)
+QStringList StagingPage::serversAtWork() const { return m_wayView->doing().isEmpty() ? QStringList() : QStringList{m_way->world().server}; }
+
 bool StagingPage::onWay() const { return m_tabs->currentIndex() == WayTab; }
 void StagingPage::showTab(int tab) { m_tabs->setCurrentIndex(qBound(0, tab, m_tabs->count() - 1)); }
 

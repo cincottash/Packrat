@@ -6,6 +6,7 @@
 #include "PhoneConsole.h"
 #include "PhoneDocker.h"
 #include "PhoneFiles.h"
+#include "PhonePicture.h"
 #include "PhoneGuide.h"
 #include "PhoneJellyfin.h"
 #include "PhoneNetwork.h"
@@ -32,6 +33,7 @@ class PhoneApp : public QObject {
     Q_PROPERTY(PhoneServer* server READ server CONSTANT)
     Q_PROPERTY(PhoneOverview* overview READ overview CONSTANT)
     Q_PROPERTY(PhoneFiles* files READ files CONSTANT)
+    Q_PROPERTY(PhonePicture* picture READ picture CONSTANT)
     Q_PROPERTY(PhoneConfigs* configs READ configs CONSTANT)
     Q_PROPERTY(PhoneServices* services READ services CONSTANT)
     Q_PROPERTY(PhoneNetwork* network READ network CONSTANT)
@@ -81,6 +83,7 @@ public:
     PhoneServer* server() { return &m_server; }
     PhoneOverview* overview() { return &m_overview; }
     PhoneFiles* files() { return &m_files; }
+    PhonePicture* picture() { return &m_picture; }
     PhoneConfigs* configs() { return &m_configs; }
     PhoneServices* services() { return &m_services; }
     PhoneNetwork* network() { return &m_network; }
@@ -179,6 +182,7 @@ private:
     PhoneStore m_store;
     PhoneServer m_server;
     PhoneFiles m_files;
+    PhonePicture m_picture{m_files};
     PhoneConfigs m_configs;
     PhoneServices m_services;
     PhoneNetwork m_network;

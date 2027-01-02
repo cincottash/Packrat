@@ -336,7 +336,7 @@ QList<Scheduler::Row> Scheduler::rowsOf(const QString& server) const
             add(j, &c);
         }
     // The backup of this server's settings: Packrat makes it, and only while it runs on this PC.
-    const core::backup::When when = core::backup::whenOf(m_s.backupWhen);
+    const core::backup::When when = core::backup::whenOf(m_s.backupWhen, m_s.backupRepeat);
     QString of = m_s.backupServer;
     if (of.isEmpty() || !m_host.profile(of)) of = m_host.profile(m_s.currentServer) ? m_s.currentServer : m_s.servers.isEmpty() ? QString() : m_s.servers.first().name;
     if (sample ? m_sample->backup.isValid() : !when.byHand() && of == server && !m_s.backupFolder.isEmpty()) {
@@ -346,10 +346,10 @@ QList<Scheduler::Row> Scheduler::rowsOf(const QString& server) const
         r.job.key = q("backup");
         r.job.name = q("Server Config Backup");
         cron::Job time;
-        time.when = q("%1 %2 * * %3").arg(next.time().minute()).arg(next.time().hour()).arg(sample || when.day ? QString::number(next.date().dayOfWeek() % 7) : q("*"));
+        if (next.isValid()) time.when = q("%1 %2 * * %3").arg(next.time().minute()).arg(next.time().hour()).arg(sample || when.day ? QString::number(next.date().dayOfWeek() % 7) : q("*"));
         time.time = cron::parse(time.when);
-        r.job.says = cron::shortWords(time);
-        r.next = next.toTimeZone(zone);
+        r.job.says = !sample && when.isCustom() ? when.often.label() : cron::shortWords(time);
+        if (next.isValid()) r.next = next.toTimeZone(zone);
         if (last.isValid()) r.job.last = last.toSecsSinceEpoch();
         rows << r;
     }

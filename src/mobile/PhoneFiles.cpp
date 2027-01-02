@@ -442,6 +442,22 @@ void PhoneFiles::lookForPictures()
     m_thumbs.look(m_folder, l);
 }
 
+bool PhoneFiles::isPicture(const QString& name) const { return core::files::isPicture(name); }
+
+QStringList PhoneFiles::pictures() const
+{
+    QStringList l;
+    for (const Item& i : std::as_const(m_shown))
+        if (!i.entry.isDir && isPicture(i.entry.name)) l << i.path;
+    return l;
+}
+
+qint64 PhoneFiles::sizeOf(const QString& path) const
+{
+    const int row = rowOf(path);
+    return row < 0 || row >= m_shown.size() ? -1 : m_shown.at(row).entry.size;
+}
+
 void PhoneFiles::pictureArrived(const QString& path)
 {
     ++m_stamps[path];

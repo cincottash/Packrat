@@ -182,6 +182,7 @@ private:
     PanelEdge* m_sidebarEdge = nullptr;
     QTimer m_fitSidebarSoon;
     bool m_sidebarNoRoom = false;           // folded away by fitSidebar() (not the user's choice, so not kept)
+    int m_least = 0;                         // the narrowest it may get (Linux: set as its limit only near that)
     bool m_sidebarAnyway = false;            // brought back in a window too narrow for it: stays
     QSlider* m_opacitySlider = nullptr;
     QLabel* m_opacityValue = nullptr;

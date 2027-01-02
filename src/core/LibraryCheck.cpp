@@ -2134,10 +2134,17 @@ QList<FilmFiles> filmFiles(const Input& in)
 
 QList<File> copyFiles(const QList<Finding>& findings, const Listing& seen)
 {
-    QSet<QString> wanted;
+    QSet<QString> wanted, episodes;
     for (const Finding& f : findings)
         if (f.kind == Kind::Twice)
-            for (const Version& v : f.versions) wanted += QSet<QString>(v.paths.cbegin(), v.paths.cend());
+            for (const Version& v : f.versions) (v.isShow() ? episodes : wanted) += QSet<QString>(v.paths.cbegin(), v.paths.cend());
+    QHash<QString, QList<const File*>> in;                      // the folders of the episodes
+    for (const QString& p : std::as_const(episodes)) in.insert(p.left(p.lastIndexOf(QLatin1Char('/'))), {});
+    for (const File& f : seen.files)
+        if (const auto at = f.type == 'f' ? in.find(f.path.left(f.path.lastIndexOf(QLatin1Char('/')))) : in.end(); at != in.end()) *at << &f;
+    for (const QList<const File*>& folder : std::as_const(in))
+        for (const QString& p : besideOf(episodes, folder)) wanted.insert(p);
+    wanted += episodes;
     QList<File> out;
     for (const File& f : seen.files)
         if (f.type == 'f' && f.size > 0 && wanted.contains(f.path)) out << f;

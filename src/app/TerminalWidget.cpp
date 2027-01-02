@@ -1,11 +1,11 @@
 #include "TerminalWidget.h"
 
 #include "MenuHelp.h"
+#include "Themes.h"
 
 #include <QApplication>
 #include <QClipboard>
 #include <QContextMenuEvent>
-#include <QFontInfo>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QPainter>
@@ -20,8 +20,7 @@ constexpr int kSideRoom = 8;   // under the last row, for the scroll bar
 
 QFont terminalFont(int points)
 {
-    QFont font(QStringLiteral("Cascadia Mono"));
-    if (!QFontInfo(font).fixedPitch()) font = QFont(QStringLiteral("Consolas"));
+    QFont font(themes::fixedFamily());
     font.setStyleHint(QFont::Monospace);
     font.setPointSizeF(points);
     return font;

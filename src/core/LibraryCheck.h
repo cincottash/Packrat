@@ -149,7 +149,8 @@ struct Input {
 };
 QList<Finding> look(const Input& in);
 QList<FilmFiles> filmFiles(const Input& in);
-// The files of films that are there more than once, as the check saw them: known without Jellyfin too.
+// The files of titles that are there more than once, as the check saw them: known without Jellyfin too. With the subtitles,
+// texts and pictures of a show's episodes.
 QList<File> copyFiles(const QList<Finding>& findings, const Listing& seen);
 QString guessText(Guess g);                   // "Sure", "Likely", "Needs a Match"
 

@@ -21,6 +21,14 @@ APPIMAGE_EXTRACT_AND_RUN=1 QT_QPA_PLATFORM=offscreen "$app" --self-check
 run=$tmp/squashfs-root/AppRun
 if ldd "$tmp/squashfs-root/usr/bin/Packrat" | grep "not found"; then echo "Libraries are missing"; exit 1; fi
 
+echo "== it needs no library that a standard desktop may lack"   # (Ubuntu 26.04 has no libOpenGL.so.0 until some program installs it)
+for lib in libOpenGL.so.0 libGLX.so.0; do
+    [ -e "$tmp/squashfs-root/usr/lib/$lib" ] && continue
+    users=$(find "$tmp/squashfs-root/usr" -type f \( -name '*.so*' -o -perm -u+x \) \
+            -exec sh -c 'readelf -d "$1" 2> /dev/null | grep -q "NEEDED.*\[$2\]" && echo "$1"' _ {} "$lib" \;)
+    if [ -n "$users" ]; then echo "$lib is needed by:"; echo "$users"; exit 1; fi
+done
+
 echo "== it draws its window"
 QT_QPA_PLATFORM=offscreen "$run" --sample --screenshot "$pictures/linux.png"
 test -s "$pictures/linux.png"

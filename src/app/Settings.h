@@ -195,7 +195,8 @@ struct Settings {
     QString backupServer;                // Server Config Backup: by name; empty: the Files page's
     bool backupConnects = false;         // the page connects by itself when it's opened (after the first time)
     QString backupFolder;                // on this PC; empty: none chosen yet
-    QString backupWhen = QStringLiteral("hand");      // "hand", "0@04:00": every day, "7@04:00": every Sunday
+    QString backupWhen = QStringLiteral("hand");      // "hand", "0@04:00": every day, "7@04:00": every Sunday, "custom"
+    core::Repeat backupRepeat;           // ... and that custom one; kept while another choice is in use
     QString backupSince, backupRan;      // when that was chosen, and when the last one was made by itself (ISO)
     int backupKeep = 8;                  // of those made by itself; 0: all
     QString backupTell = QStringLiteral("failed");    // "failed", "always", "never"

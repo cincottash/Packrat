@@ -18,7 +18,7 @@ Under **Where and When**, click **Choose…** beside **Folder**.
 ### Make the first one
 Click **Back Up Now**. It takes a few seconds, and only reads from the server.
 ### Let it happen automatically
-Choose a time beside **When**, such as **Every Sunday at 4:00 AM**. Packrat has to run for that, also [beside the clock](#jobs). A backup that was missed is made at the next start.
+Choose a time beside **When**, such as **Every Sunday at 4:00 AM**, or **Custom Schedule…** for days from a calendar. Packrat has to run for that, also [beside the clock](#jobs). A backup that was missed is made at the next start.
 
 ## What Changed Since
 Choose a backup in the list. The card under it compares it with the server as it is now: files that changed, are new or are gone. Click one to see its lines, red as they are in the backup, green as they are on the server.

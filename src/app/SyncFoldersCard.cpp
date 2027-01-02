@@ -556,7 +556,7 @@ void PairCard::choosePc()
 {
     const SyncPair* p = m_tab->pair(m_id);
     if (!p) return;
-    const QString f = QFileDialog::getExistingDirectory(window(), QStringLiteral("Folder on This PC"), p->pc, filedialogs::options(QFileDialog::ShowDirsOnly));
+    const QString f = filedialogs::folder(window(), QStringLiteral("Folder on This PC"), p->pc, filedialogs::options(QFileDialog::ShowDirsOnly));
     if (f.isEmpty() || !m_tab->pair(m_id)) return;
     SyncPair q = *m_tab->pair(m_id);
     q.pc = QDir::cleanPath(f);

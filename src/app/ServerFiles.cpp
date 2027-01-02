@@ -544,7 +544,7 @@ void ServerPage::uploadFolder()
     if (refused()) return;
     if (!m_conn->isOpen() || m_view != View::Folder) return;
     const QString to = m_path;
-    const QString folder = QFileDialog::getExistingDirectory(this, QStringLiteral("Upload a Folder to %1").arg(to), localStart(m_s.filesUploadFrom),
+    const QString folder = filedialogs::folder(this, QStringLiteral("Upload a Folder to %1").arg(to), localStart(m_s.filesUploadFrom),
                                                              filedialogs::options(QFileDialog::ShowDirsOnly));
     if (folder.isEmpty()) return;
     m_s.filesUploadFrom = QFileInfo(folder).absolutePath();
@@ -724,7 +724,7 @@ void ServerPage::downloadSelected()
     }
     qint64 bytes = 0;
     for (const RemoteEntry& e : selectedEntries()) bytes += e.isDir ? 0 : e.size;
-    const QString to = QFileDialog::getExistingDirectory(this, QStringLiteral("Download %1 To").arg(paths.size() == 1 ? named(paths) : QStringLiteral("%1 Items").arg(core::fmt::count(paths.size()))), localStart(m_s.filesDownloadTo),
+    const QString to = filedialogs::folder(this, QStringLiteral("Download %1 To").arg(paths.size() == 1 ? named(paths) : QStringLiteral("%1 Items").arg(core::fmt::count(paths.size()))), localStart(m_s.filesDownloadTo),
                                                          filedialogs::options(QFileDialog::ShowDirsOnly));
     if (to.isEmpty()) return;
     m_s.filesDownloadTo = to;

@@ -146,7 +146,7 @@ QString ask(QWidget* parent, const QString& current, bool firstRun)
     QObject::connect(path, &QLineEdit::textChanged, &d, canOk);
     lay->addWidget(buttons);
     QObject::connect(browse, &QPushButton::clicked, &d, [&] {
-        const QString f = QFileDialog::getExistingDirectory(&d, QStringLiteral("Choose App Data Folder"), path->text(),
+        const QString f = filedialogs::folder(&d, QStringLiteral("Choose App Data Folder"), path->text(),
                                                             filedialogs::options(QFileDialog::ShowDirsOnly));
         if (!f.isEmpty()) path->setText(QDir::toNativeSeparators(f));
     });

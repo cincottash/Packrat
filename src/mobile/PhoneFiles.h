@@ -97,6 +97,11 @@ public:
 
     // For the pictures' provider (ThumbImages), and the tests.
     Thumbs& thumbs() { return m_thumbs; }
+    // For a picture on the whole screen (PhonePicture).
+    Q_INVOKABLE bool isPicture(const QString& name) const;
+    Q_INVOKABLE int rowOf(const QString& path) const { return m_rows.value(path, -1); }
+    QStringList pictures() const;                             // the paths of those in the list, in its order
+    qint64 sizeOf(const QString& path) const;                 // -1: it isn't in the list
     // Everything the screen shows is there (--screenshot).
     bool settled() const { return !m_loading && m_thumbs.idle(); }
 
@@ -109,7 +114,6 @@ public:
     Q_INVOKABLE void endSearch();
     Q_INVOKABLE void togglePin();
     Q_INVOKABLE bool stepView(int steps);                     // above 0: larger, from the list to fewer and larger pictures
-    Q_INVOKABLE int rowOf(const QString& path) const { return m_rows.value(path, -1); }
 
     Q_INVOKABLE void toggleSelected(int row);
     Q_INVOKABLE void selectAll();

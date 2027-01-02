@@ -783,7 +783,7 @@ void AutoTab::folderChosen()
     const QString id = m_rule;
     if (d == kOther) {
         const QString start = !r->saveTo.isEmpty() ? r->saveTo : !m_s.torrentSaveTo.isEmpty() ? m_s.torrentSaveTo : m_defaultFolder;
-        d = QFileDialog::getExistingDirectory(this, QStringLiteral("Save Its Downloads To"), start, filedialogs::options(QFileDialog::ShowDirsOnly));
+        d = filedialogs::folder(this, QStringLiteral("Save Its Downloads To"), start, filedialogs::options(QFileDialog::ShowDirsOnly));
         if (d.isEmpty()) return fillForm();
         d = QDir::cleanPath(QDir::fromNativeSeparators(d));
     }

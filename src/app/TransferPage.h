@@ -50,6 +50,7 @@ public:
     QString key() const override { return QStringLiteral("transfer"); }
     bool leadTo(const fixes::Place& p) override;              // (FixPlaces.cpp)
     QString serverInUse() const override;
+    QStringList serversAtWork() const override;
     QString title() const override { return QStringLiteral("Transfer"); }
     QMenu* toolsMenu() override { return m_menu; }
     void goEntries(QList<GoEntry>& to) const override;        // Go to Anything (GoSources.cpp)

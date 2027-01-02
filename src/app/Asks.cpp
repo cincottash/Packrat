@@ -138,7 +138,7 @@ std::optional<Typed> secret(QWidget* parent, const Secret& s)
     p.field->setPlaceholderText(s.label);
     say(p.line, s.error, true);
     p.line->setVisible(!s.error.isEmpty());
-    auto* keep = new QCheckBox(QStringLiteral("Keep It in %1").arg(secrets::where()));
+    auto* keep = new QCheckBox(secrets::keepText());
     keep->setToolTip(QStringLiteral("Kept once it has worked, so it isn't asked for again."));
     keep->setChecked(s.keep && !s.once);
     keep->setVisible(!s.once);

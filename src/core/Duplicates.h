@@ -39,6 +39,9 @@ QString goingText(const Finding& f, int copy, const QSet<int>& away);   // what 
 bool without(Finding& f, const std::function<bool(const QString& path)>& gone);
 bool settle(Finding& f);
 
+// The subtitles, texts and pictures of a folder that belong to these videos and to no other one of it. folder: all of its files.
+QStringList besideOf(const QSet<QString>& videos, const QList<const File*>& folder);
+
 // What is moved, file by file or folder by folder, with everything as it is on the server at this moment.
 struct Removal {
     QList<Finding> go;                        // the size and the time of a folder are still to be asked for

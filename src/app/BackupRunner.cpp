@@ -712,6 +712,7 @@ void BackupRunner::setWhen(const When& w)
 {
     if (w == when() || m_sample) return;
     m_s.backupWhen = keyOf(w);
+    if (w.isCustom()) m_s.backupRepeat = w.often;
     m_s.backupSince = now().toString(Qt::ISODate);
     m_tryAgain = {};
     save();

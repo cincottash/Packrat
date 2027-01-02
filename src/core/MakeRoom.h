@@ -59,6 +59,7 @@ struct Thing {                                    // one file or folder, as it w
     qint64 size = 0, modified = 0;
     bool isDir = false;
     int count = 1;
+    QString of;                                   // the video it goes with, and never without it: a subtitle
 };
 struct Offer {                                    // a row of the list
     Kind kind = Kind::LeftOver;

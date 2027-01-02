@@ -18,6 +18,7 @@
 #include "Net.h"
 #include "Notice.h"
 #include "PageTable.h"
+#include "RepeatDialog.h"
 #include "PathCombo.h"
 #include "PathField.h"
 #include "ReadOnly.h"
@@ -368,12 +369,8 @@ void BackupPage::makeWhen(QVBoxLayout* b)
         m_id.clear();
         m_runner->setFolder(t);
     });
-    connect(m_when, &QComboBox::activated, this, [this](int i) {
-        const QVariant what = m_when->itemData(i);
-        if (what.isValid()) return m_runner->setWhen(whenOf(what.toString()));
-        showWhen();                                               // (as it was, until another one is set)
-        if (const auto w = backupdialogs::otherTime(this, m_runner->when())) m_runner->setWhen(*w);
-    });
+    m_custom = new CustomWhen(m_when, q("Packrat makes a backup while it's open; one that was missed is made at the next start."));
+    connect(m_custom, &CustomWhen::picked, this, [this](const QString& when, const core::Repeat& r) { m_runner->setWhen(whenOf(when, r)); });
     connect(m_keep, &QComboBox::activated, this, [this] {
         m_s.backupKeep = m_keep->currentData().toInt();
         m_runner->changed();
@@ -542,12 +539,10 @@ void BackupPage::showWhen()
 
     const When when = m_runner->when();
     QList<When> usual{When{-1, QTime(4, 0)}, When{0, QTime(4, 0)}, When{7, QTime(4, 0)}};
-    if (!when.byHand() && !usual.contains(when)) usual << when;
+    if (!when.byHand() && !when.isCustom() && !usual.contains(when)) usual << when;
     m_when->clear();
     for (const When& w : std::as_const(usual)) m_when->addItem(textOf(w), keyOf(w));
-    m_when->insertSeparator(m_when->count());
-    m_when->addItem(q("Another Time…"));
-    m_when->setCurrentIndex(qMax(0, m_when->findData(when.byHand() ? keyOf(usual.first()) : keyOf(when))));
+    m_custom->show(when.byHand() ? keyOf(usual.first()) : keyOf(when), m_s.backupRepeat);
 
     QList<int> keeps{4, 8, 12, 26, 52};
     if (m_s.backupKeep > 0 && !keeps.contains(m_s.backupKeep)) {
@@ -578,7 +573,8 @@ void BackupPage::showWhen()
         tone = q("warn");
     } else if (!when.byHand() && !m_runner->sample()) {
         const QDateTime then = nextAfter(when, now);
-        if (then.isValid()) next = q("The next one: %1.").arg(momentText(then, now));
+        next = then.isValid() ? q("The next one: %1.").arg(momentText(then, now)) : q("This schedule is over. Choose another one for more backups.");
+        if (!then.isValid()) tone = q("warn");
     }
     fields::say(m_next, next, tone);
     m_next->setVisible(!next.isEmpty());
@@ -897,7 +893,7 @@ void BackupPage::showDetails(const QString& title, const QString& text)
 
 void BackupPage::chooseFolder()
 {
-    const QString f = QFileDialog::getExistingDirectory(this, q("Choose the Folder for the Backups"), m_runner->folder().isEmpty() ? QDir::homePath() : m_runner->folder(), filedialogs::options(QFileDialog::ShowDirsOnly));
+    const QString f = filedialogs::folder(this, q("Choose the Folder for the Backups"), m_runner->folder().isEmpty() ? QDir::homePath() : m_runner->folder(), filedialogs::options(QFileDialog::ShowDirsOnly));
     if (f.isEmpty()) return;
     m_id.clear();
     m_runner->setFolder(f);
@@ -974,7 +970,7 @@ void BackupPage::saveKeys(const QString& id)
     if (locked.isEmpty()) return fail(why);
     const QString day = dayText(b->manifest.made, m_runner->now());
     backupdialogs::unlock(this, locked, q("The files of the backup of %1 with their passwords, and the keys of the certificates, are saved into a new folder. Whoever sees that folder can read them.").arg(day), [this, id](const QByteArray& contents, const QString&) {
-        const QString to = QFileDialog::getExistingDirectory(this, q("Save Passwords and Keys To"), QDir::homePath(), filedialogs::options(QFileDialog::ShowDirsOnly));
+        const QString to = filedialogs::folder(this, q("Save Passwords and Keys To"), QDir::homePath(), filedialogs::options(QFileDialog::ShowDirsOnly));
         if (to.isEmpty()) return;
         QString no;
         const QString in = core::backup::saveKeys(contents, to, q("Passwords and Keys %1").arg(id), &no);

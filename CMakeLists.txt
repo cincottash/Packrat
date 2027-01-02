@@ -39,6 +39,9 @@ if(STATIC_BUILD AND MINGW)
     set(CMAKE_CXX_STANDARD_LIBRARIES "${CMAKE_CXX_STANDARD_LIBRARIES} -lbz2 -lbrotlidec -lbrotlicommon -lws2_32 -lcrypt32 -liphlpapi -lbcrypt")
 endif()
 
+# Linux: link OpenGL as libGL, which Qt needs anyway. CMake's default (libOpenGL and libGLX, never called by the app) kept it
+# from starting where libOpenGL isn't installed, such as a standard Ubuntu 26.04.
+set(OpenGL_GL_PREFERENCE LEGACY)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Widgets Svg Network Sql)
 find_package(ZLIB REQUIRED)   # reading IMDb's .gz title files
 if(STATIC_BUILD AND MINGW AND TARGET harfbuzz::harfbuzz)

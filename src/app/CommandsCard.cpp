@@ -13,7 +13,6 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QContextMenuEvent>
-#include <QFontDatabase>
 #include <QHBoxLayout>
 #include <QHelpEvent>
 #include <QKeyEvent>
@@ -38,13 +37,7 @@ constexpr int kInset = 10;                     // the list is wider than what is
 
 QFont codeFont(const QFont& from)
 {
-    static const QString family = [] {
-        const QStringList all = QFontDatabase::families();
-        for (const QString& f : {QStringLiteral("Cascadia Mono"), QStringLiteral("Consolas"), QStringLiteral("DejaVu Sans Mono")})
-            if (all.contains(f)) return f;
-        return QFontDatabase::systemFont(QFontDatabase::FixedFont).family();
-    }();
-    QFont f(family);
+    QFont f(themes::fixedFamily());
     f.setStyleHint(QFont::Monospace);
     f.setPointSizeF(qMax(7.0, (from.pointSizeF() > 0 ? from.pointSizeF() : 10.0) - 1.0));
     return f;

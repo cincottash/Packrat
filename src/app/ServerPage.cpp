@@ -70,6 +70,11 @@ QString baseName(const QString& path) { return path.section(QLatin1Char('/'), -1
 QString folderName(const QString& path) { return path == QLatin1String("/") ? QStringLiteral("System Drive") : baseName(path); }
 
 const QString kReadOnlyTip = QStringLiteral("Packrat can look at this server and copy from it, but can't change or delete anything on it.");
+#ifdef Q_OS_WIN
+const QString kFileManager = QStringLiteral("Explorer");
+#else
+const QString kFileManager = QStringLiteral("the file manager");
+#endif
 const QString kBusy = QStringLiteral("The server takes no second connection: wait for the job that runs, or stop it.");
 
 QFrame* upright()   // a thin line between groups of buttons
@@ -553,7 +558,7 @@ QWidget* ServerPage::buildTop()
     m_newBtn = new ToolIcon(QStringLiteral("plus"), QStringLiteral("A new folder or text file here"));
     m_newBtn->setObjectName(QStringLiteral("primary"));
     m_newBtn->setText(QStringLiteral("New"));
-    m_uploadBtn = new ToolIcon(QStringLiteral("upload"), QStringLiteral("Files or a folder of this computer, into the folder shown (or drop them from Explorer onto the list)"));
+    m_uploadBtn = new ToolIcon(QStringLiteral("upload"), QStringLiteral("Files or a folder of this computer, into the folder shown (or drop them from %1 onto the list)").arg(kFileManager));
     m_uploadBtn->setObjectName(QStringLiteral("tool"));
     m_uploadBtn->setText(QStringLiteral("Upload"));
     for (ToolIcon* b : {m_newBtn, m_uploadBtn}) {
@@ -564,7 +569,7 @@ QWidget* ServerPage::buildTop()
     m_copyBtn = new ToolIcon(QStringLiteral("copy"), QStringLiteral("Copy (Ctrl+C)"));
     m_pasteBtn = new ToolIcon(QStringLiteral("paste"), QStringLiteral("Paste (Ctrl+V)"));
     m_renameBtn = new ToolIcon(QStringLiteral("rename"), QStringLiteral("Rename (F2)"));
-    m_downloadBtn = new ToolIcon(QStringLiteral("download"), QStringLiteral("Download to this computer (or drag it onto Explorer)"));
+    m_downloadBtn = new ToolIcon(QStringLiteral("download"), QStringLiteral("Download to this computer (or drag it onto %1)").arg(kFileManager));
     m_trashBtn = new ToolIcon(QStringLiteral("trash"), QStringLiteral("Move to the Trash (Delete)"));
     m_moreBtn = new ToolIcon(QStringLiteral("more"), QStringLiteral("More Commands"));
     m_restoreBtn = new QPushButton(QStringLiteral("Restore"));
@@ -1922,8 +1927,10 @@ void ServerPage::removeServer(const QString& which, QWidget* over)
     const core::SshProfile old = *cur;
     const QString name = old.name;
     const bool shown = name == m_s.currentServer;
-    if (!asks::sure(over ? over : this, {QStringLiteral("Remove %1 from the list?").arg(name), QStringLiteral("Its tabs, pinned folders and saved password go too. Nothing on the server changes."),
-                           QStringLiteral("Remove"), true, QStringLiteral("Remove Server")}) ||
+    const QStringList work = m_workAt ? m_workAt(name) : QStringList();
+    const QString busy = work.isEmpty() ? QString() : QStringLiteral(APP_NAME " is still working with it (%1), and what isn't done yet can fail. ").arg(work.join(QStringLiteral(", ")));
+    if (!asks::sure(over ? over : this, {QStringLiteral("Remove %1 from the list?").arg(name), busy + QStringLiteral("Its tabs, pinned folders and saved password go too. Nothing on the server changes."),
+                           busy.isEmpty() ? QStringLiteral("Remove") : QStringLiteral("Remove Anyway"), true, QStringLiteral("Remove Server")}) ||
         (shown && !leaveJobs(QStringLiteral("Remove the Server"))))
         return;
     if (shown && m_conn->isOpen()) disconnect();
